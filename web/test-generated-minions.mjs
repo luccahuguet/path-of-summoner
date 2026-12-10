@@ -4093,3 +4093,228 @@ test('a shared Priority link restores the selector and first search, and an unkn
   assert.equal(select('army-objective').props.value, 'balanced')
   assert.equal(workers.at(-1).request.options.objective, 'balanced')
 })
+
+test('Spectre base Spirit inputs show catalog costs, update live badges and requests, keep imported ranges, save, reset and share', async t => {
+  const { items } = browserStorage(t)
+  const requests = []
+  const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
+  let view = await clientView(t, WorkerClass)
+  const descendants = node => (node.children ?? []).flatMap(child => [child, ...descendants(child)])
+  const badge = id => { const found = descendants(view.control(`${id}-presence`).parent).find(n => n.props?.class === 'minion-cost-badge'); return found && text(found) }
+  const edit = (name, value) => view.control(name).props.onInput(inputEvent(value))
+  const submit = (save = false) => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const group = id => normalizeMinionPlanning(journal, research, requests.at(-1).options.overrides).groups.find(g => g.id === id)
+  const alert = () => view.nodes().find(n => n.props?.role === 'alert')
+
+  const caption = view.nodes().find(n => n.props?.class === 'army-score-note minion-pool-caption')
+  assert.equal(text(caption), 'PoE2 1.0.0 adjusted Spectre Spirit costs by monster stats. Enter the base cost shown on your gem if different.')
+  assert.equal(caption.parent.type, 'fieldset')
+  assert.equal(text(caption.parent.children.find(n => n.type === 'legend')), 'Spectres', 'The caption sits under the Spectres legend only')
+  assert.equal(view.nodes().filter(n => n.props?.class === 'army-score-note minion-pool-caption').length, 1)
+  for (const skill of research.planning_catalog.skills.filter(s => s.species === null)) assert.equal(view.control(`${skill.id}-base-spirit`), undefined, `${skill.name} has no base Spirit input`)
+  for (const [id, name, cost] of [['frost-wraith', 'Frost Wraith', 59], ['lightning-wraith', 'Lightning Wraith', 71]]) {
+    const input = view.control(`${id}-base-spirit`)
+    assert.deepEqual([input.props['aria-label'], input.props.placeholder, input.props.min, input.props.step, input.props.form, input.props.max], [`${name} base Spirit`, String(cost), '0', '1', 'minion-planning', undefined])
+    assert.equal(valueOf(input), '')
+    assert.equal(badge(id), `${cost} Spirit · max 1`)
+    const row = view.control(`${id}-presence`).parent.parent
+    assert.equal(row.props.class, 'minion-pool-row')
+    const next = row.parent.children[row.parent.children.indexOf(row) + 1]
+    assert.equal(next.props.class, 'minion-pool-setting', 'The input sits directly under its Spectre row')
+    assert.ok(descendants(next).includes(input))
+    assert.match(text(next), /^Base Spirit \(in-game\)/)
+  }
+  const posted = requests.length
+  edit('frost-wraith-base-spirit', '42')
+  assert.equal(valueOf(view.control('frost-wraith-base-spirit')), 42)
+  assert.equal(badge('frost-wraith'), '42 Spirit · max 2', 'A custom gem cost updates the live badge before Compare')
+  assert.equal(badge('lightning-wraith'), '71 Spirit · max 1')
+  assert.equal(requests.length, posted, 'The badge updates before any search')
+  submit()
+  assert.deepEqual(requests.at(-1).options.overrides.groups['frost-wraith'], { base_spirit: [42, 42] })
+  assert.deepEqual(group('frost-wraith').inputs.baseSpirit.value, [42, 42])
+  assert.equal(group('frost-wraith').inputs.baseSpirit.source, 'planning override: frost-wraith base Spirit')
+  assert.deepEqual(group('lightning-wraith').inputs.baseSpirit.value, [71, 71], 'Other Spectres keep the catalog cost')
+  const values = view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')
+  assert.match(text(values), /Frost Wraith · Base Spirit reservation42(?!,)/, 'A single cost reads as one number')
+
+  // Invalid costs stay visible for correction and never apply, including intermediate badInput (NaN) and decimals.
+  edit('frost-wraith-base-spirit', '-3')
+  assert.ok(view.control('frost-wraith-base-spirit'), 'An invalid cost keeps the pool and field on screen')
+  assert.equal(valueOf(view.control('frost-wraith-base-spirit')), -3)
+  assert.equal(badge('frost-wraith'), '59 Spirit · max 1', 'The pool falls back to the catalog cost while the entry is invalid')
+  const before = requests.length
+  submit()
+  assert.equal(requests.length, before)
+  assert.match(text(alert()), /Invalid frost-wraith base reservation override/)
+  edit('frost-wraith-base-spirit', '1.5')
+  assert.match(text(values), /Frost Wraith · Base Spirit reservation1\.5/, 'Decimal invalid costs keep their decimal in Current overrides')
+  const frostInput = view.control('frost-wraith-base-spirit')
+  frostInput.value = '-'
+  frostInput.valueAsNumber = NaN
+  frostInput.validity = { badInput: true }
+  frostInput.props.onInput({ currentTarget: { value: '', valueAsNumber: NaN, validity: { badInput: true } } })
+  assert.equal(frostInput.value, '-', 'badInput leaves the in-progress character intact instead of wiping the field')
+  assert.equal(frostInput.props.placeholder, '59', 'badInput keeps the catalog placeholder instead of NaN–NaN')
+  assert.match(text(values), /Frost Wraith · Base Spirit reservationInvalid value/, 'badInput shows Invalid value instead of NaN–NaN')
+  submit()
+  assert.equal(requests.length, before, 'badInput never applies')
+  frostInput.validity = { badInput: false }
+  edit('frost-wraith-base-spirit', '0')
+  assert.equal(badge('frost-wraith'), '0 Spirit', 'Zero is an accepted cost')
+  edit('frost-wraith-base-spirit', '42')
+  submit(true)
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).groups['frost-wraith'], { base_spirit: [42, 42] })
+
+  // Share links carry the cost and restore it on a fresh mount.
+  const query = encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', case: 'default', includeSupportVariants: false })
+  assert.match(query, /[?&]groups=/)
+  const decoded = decodeShareUrl(query, research)
+  assert.equal(decoded.error, undefined)
+  assert.deepEqual(decoded.state.overrides.groups['frost-wraith'], { base_spirit: [42, 42] })
+  view.dispose()
+  view = await clientView(t, WorkerClass, 'default', { share: decoded })
+  assert.equal(valueOf(view.control('frost-wraith-base-spirit')), 42)
+  assert.equal(badge('frost-wraith'), '42 Spirit · max 2')
+  assert.deepEqual(requests.at(-1).options.overrides.groups['frost-wraith'], { base_spirit: [42, 42] })
+
+  // Clearing falls back to the catalog cost and drops the emptied group.
+  edit('frost-wraith-base-spirit', '')
+  assert.equal(valueOf(view.control('frost-wraith-base-spirit')), '')
+  assert.equal(view.control('frost-wraith-base-spirit').props.placeholder, '59')
+  assert.equal(badge('frost-wraith'), '59 Spirit · max 1')
+  submit()
+  assert.equal(requests.at(-1).options.overrides.groups['frost-wraith'], undefined, 'A cleared cost leaves no empty group behind')
+  assert.deepEqual(group('frost-wraith').inputs.baseSpirit.value, [59, 59])
+
+  // Saved inputs restore the cost, and Reset clears it.
+  view = await reloadSavedInputs(t, view, items, JSON.parse(items.get(savedInputsKey)), WorkerClass)
+  assert.equal(valueOf(view.control('frost-wraith-base-spirit')), 42)
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(items.has(savedInputsKey), false)
+  assert.equal(valueOf(view.control('frost-wraith-base-spirit')), '')
+  assert.equal(badge('frost-wraith'), '59 Spirit · max 1')
+  assert.deepEqual(requests.at(-1).options.overrides, defaultInputs)
+
+  // An imported range stays intact until the player types a single cost.
+  const ranged = { ...defaultInputs, groups: { ...defaultInputs.groups, 'lightning-wraith': { base_spirit: [40, 50], summoned: true } } }
+  view = await reloadSavedInputs(t, view, items, ranged, WorkerClass)
+  assert.equal(valueOf(view.control('lightning-wraith-base-spirit')), '')
+  assert.equal(view.control('lightning-wraith-base-spirit').props.placeholder, '40–50')
+  assert.equal(badge('lightning-wraith'), '40–50 Spirit · max 2')
+  assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Lightning Wraith · Base Spirit reservation40–50/)
+  submit()
+  assert.deepEqual(requests.at(-1).options.overrides.groups['lightning-wraith'], { base_spirit: [40, 50], summoned: true }, 'Compare never clobbers an imported range')
+  edit('lightning-wraith-base-spirit', '45')
+  submit()
+  assert.deepEqual(requests.at(-1).options.overrides.groups['lightning-wraith'], { base_spirit: [45, 45], summoned: true }, 'Clearing or typing keeps other group settings')
+  edit('lightning-wraith-base-spirit', '')
+  submit()
+  assert.deepEqual(requests.at(-1).options.overrides.groups['lightning-wraith'], { summoned: true })
+})
+
+test('Per-skill effective levels follow the common level, survive level edits, never unlock skills, reset cleanly and share', async t => {
+  const { items } = browserStorage(t)
+  const requests = []
+  const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
+  let view = await clientView(t, WorkerClass)
+  const ancestors = node => node.parent ? [node.parent, ...ancestors(node.parent)] : []
+  const edit = (name, value) => view.control(name).props.onInput(inputEvent(value))
+  const submit = (save = false) => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const panel = () => view.nodes().find(n => n.type === 'details' && n.props?.class === 'calibration-inputs per-skill-levels')
+  const summary = () => text(panel().children.find(n => n.type === 'summary'))
+  const group = id => normalizeMinionPlanning(journal, research, requests.at(-1).options.overrides).groups.find(g => g.id === id)
+  const resetLevels = () => view.control('reset-per-skill-levels')
+  const modeled = research.planning_catalog.skills.filter(s => s.id !== 'warrior' && s.model_levels !== null)
+  assert.ok(modeled.length >= 10)
+
+  const advanced = view.nodes().find(n => n.type === 'details' && n.props?.class === 'army-method army-guidance generated-advanced')
+  assert.ok(ancestors(panel()).includes(advanced), 'The panel lives in Advanced assumptions')
+  assert.equal(panel().props.open, undefined, 'The panel starts collapsed')
+  const detail = panel().parent
+  const options = detail.children.find(n => n.props?.class === 'advanced-options')
+  assert.equal(detail.children.indexOf(panel()), detail.children.indexOf(options) + 1, 'The panel follows Skill & target overrides')
+  assert.equal(summary(), 'Per-skill effective levels')
+  assert.match(text(panel()), /Blank follows common gem level \+ bonus\. Effective level changes combat scaling without unlocking higher-tier skills\./)
+  assert.equal(view.control('warrior-effective-level'), undefined, 'Warrior keeps its own control')
+  for (const skill of modeled) {
+    const input = view.control(`${skill.id}-effective-level`)
+    assert.deepEqual([input.props['aria-label'], input.props.placeholder, input.props.min, input.props.step, input.props.max], [`${skill.name} effective level`, '7', '1', '1', undefined])
+    assert.equal(valueOf(input), '')
+    assert.ok(ancestors(input).includes(panel()))
+  }
+  assert.equal(resetLevels().props.disabled, true)
+  assert.equal(resetLevels().props.type, 'button')
+
+  edit('gem-level-bonus', '2')
+  assert.equal(view.control('frost-mage-effective-level').props.placeholder, '9', 'Placeholders track common level + bonus')
+  edit('effective-level', '10')
+  assert.equal(view.control('sniper-effective-level').props.placeholder, '12')
+
+  // A higher combat level never engraves a locked skill.
+  edit('storm-mage-effective-level', '20')
+  submit()
+  assert.equal(group('storm-mage').inputs.effectiveLevel.value, 20)
+  assert.equal(group('storm-mage').eligible, false)
+  assert.ok(group('storm-mage').missing.some(reason => reason.startsWith('common gem level 11 to engrave')))
+  edit('storm-mage-effective-level', '')
+
+  edit('frost-mage-effective-level', '15')
+  edit('sniper-effective-level', '4')
+  assert.equal(summary(), 'Per-skill effective levels · 2 custom')
+  assert.equal(resetLevels().props.disabled, false)
+  edit('effective-level', '11')
+  edit('gem-level-bonus', '1')
+  assert.equal(valueOf(view.control('frost-mage-effective-level')), 15, 'Common level edits keep explicit per-skill levels')
+  assert.equal(valueOf(view.control('sniper-effective-level')), 4)
+  assert.equal(view.control('arsonist-effective-level').props.placeholder, '12')
+  submit()
+  assert.equal(group('frost-mage').inputs.effectiveLevel.value, 15)
+  assert.equal(group('sniper').inputs.effectiveLevel.value, 4)
+  assert.equal(group('arsonist').inputs.effectiveLevel.value, 12, 'Blank skills follow common level + bonus')
+  assert.equal(group('warrior').inputs.effectiveLevel.value, 12, 'Warrior keeps following the common level')
+  assert.equal(group('storm-mage').eligible, true, 'Common level 11 engraves Storm Mage')
+  assert.equal(requests.at(-1).options.overrides.groups['storm-mage'], undefined, 'A cleared level leaves no empty group behind')
+  assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Skeletal Frost Mage · Effective level15/)
+
+  // Share links and saved inputs carry per-skill levels.
+  submit(true)
+  const saved = JSON.parse(items.get(savedInputsKey))
+  assert.equal(saved.groups['frost-mage'].effective_level, 15)
+  const decoded = decodeShareUrl(encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', case: 'default', includeSupportVariants: false }), research)
+  assert.equal(decoded.error, undefined)
+  assert.deepEqual([decoded.state.overrides.groups['frost-mage'], decoded.state.overrides.groups.sniper], [{ effective_level: 15 }, { effective_level: 4 }])
+  view.dispose()
+  view = await clientView(t, WorkerClass, 'default', { share: decoded })
+  assert.equal(valueOf(view.control('frost-mage-effective-level')), 15)
+  assert.equal(summary(), 'Per-skill effective levels · 2 custom')
+  view = await reloadSavedInputs(t, view, items, saved, WorkerClass)
+  assert.equal(valueOf(view.control('frost-mage-effective-level')), 15)
+  assert.equal(valueOf(view.control('sniper-effective-level')), 4)
+
+  // Reset per-skill levels keeps every other group setting and the Warrior level.
+  edit('frost-wraith-base-spirit', '42')
+  view.control('hound-presence').props.onChange({ currentTarget: { checked: true } })
+  view.control('warrior-follow-common').props.onChange({ currentTarget: { checked: false } })
+  edit('warrior-level', '9')
+  edit('frost-mage-present', '80')
+  resetLevels().props.onClick()
+  assert.equal(summary(), 'Per-skill effective levels')
+  assert.equal(resetLevels().props.disabled, true)
+  for (const skill of modeled) assert.equal(valueOf(view.control(`${skill.id}-effective-level`)), '')
+  submit()
+  const groups = requests.at(-1).options.overrides.groups
+  assert.deepEqual(groups['frost-wraith'], { base_spirit: [42, 42] })
+  assert.deepEqual(groups.hound, { summoned: true })
+  assert.deepEqual(groups.warrior, { effective_level: 9 })
+  assert.deepEqual(groups['frost-mage'], { presence: { present: 0.8 } })
+  assert.equal(groups.sniper, undefined)
+  assert.equal(group('frost-mage').inputs.effectiveLevel.value, 12)
+
+  // Reset default assumptions clears everything.
+  edit('sniper-effective-level', '3')
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(valueOf(view.control('sniper-effective-level')), '')
+  assert.equal(view.control('sniper-effective-level').props.placeholder, '7')
+  assert.deepEqual(requests.at(-1).options.overrides, defaultInputs)
+})

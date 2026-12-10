@@ -358,6 +358,12 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .minion-pin:disabled { opacity: 0.4; cursor: default; }
 .minion-pin:focus-visible { outline: 2px solid #ead099; outline-offset: 2px; }
 .minion-pool-option small.minion-pin-warning { color: #e0a96d; }
+.minion-pool-caption { margin: 0 0 0.4rem; }
+.minion-pool-setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.75rem; padding: 0.4rem 0.25rem 0.5rem 1.85rem; border-bottom: 1px solid #262a29; color: #c7b58d; font-size: 0.76rem; }
+.minion-pool-setting > span { flex: 1 1 7.5rem; min-width: 0; overflow-wrap: anywhere; }
+.minion-pool-setting small { display: block; margin-top: 0.15rem; color: #989d96; font-size: 0.7rem; }
+.minion-pool .minion-pool-setting input { width: 5.5rem; padding: 0.35rem 0.55rem; border: 1px solid #65553c; border-radius: var(--radius-sm); background: #111416; color: #f3e6c8; font: inherit; cursor: text; }
+.per-skill-count { color: #989d96; font-size: 0.74rem; }
 .support-pool-count { margin-left: 0.4rem; color: #989d96; font-size: 0.74rem; }
 .support-pool > .army-score-note { margin: 0.5rem 1.8rem 0.75rem; }
 .support-pool-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 1.8rem 0.75rem; }

@@ -356,7 +356,7 @@ async function checkPage() {
       } finally { URL.createObjectURL = createObjectURL; HTMLAnchorElement.prototype.click = click }
       return exports
     }
-    report.validation = [['effective-level', '', ''], ['free-warriors-from-sceptre', '256', 'save-inputs'], ['warrior-level', '0', 'save-inputs'], ['max-support-gems', '1.5', 'save-inputs'], ['pack-targets', '0', 'save-inputs'], ['sniper-present', '101', '']].map(([name, value, submitter]) => {
+    report.validation = [['effective-level', '', ''], ['free-warriors-from-sceptre', '256', 'save-inputs'], ['warrior-level', '0', 'save-inputs'], ['max-support-gems', '1.5', 'save-inputs'], ['pack-targets', '0', 'save-inputs'], ['sniper-present', '101', ''], ['frost-mage-effective-level', '0', 'save-inputs'], ['frost-wraith-base-spirit', '1.5', '']].map(([name, value, submitter]) => {
       const input = form.elements.namedItem(name)
       const previous = input.value
       input.value = value
@@ -369,6 +369,7 @@ async function checkPage() {
       if (name === 'effective-level') report.missingLevel = { exports: exportDraft(), error: document.querySelector('[role="alert"]')?.textContent }
       input.value = previous
       input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.dispatchEvent(new Event('blur'))
       return result
     })
     reveal(document.querySelector('[name="add-reservation-modifier"]'))
@@ -457,6 +458,71 @@ async function checkPage() {
     wolfIcon.loading = 'eager'
     await wolfIcon.decode()
     report.level20.wolfIconWidth = wolfIcon.naturalWidth
+    // Spectre base Spirit sub-rows sit under their rows, wrap cleanly and drive the live badge.
+    const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const inside = (inner, outer) => { const a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1 }
+    report.spectreBaseSpirit = {
+      names: [...form.querySelectorAll('.minion-pool input[name$="-base-spirit"]')].map(input => input.name),
+      caption: document.querySelector('.minion-pool-caption')?.innerText ?? '',
+      captionLegend: document.querySelector('.minion-pool-caption')?.closest('fieldset')?.querySelector('legend')?.innerText ?? '',
+      rows: ['frost-wraith', 'lightning-wraith'].map(id => {
+        const input = form.elements.namedItem(`${id}-base-spirit`), setting = input.closest('.minion-pool-setting'), row = setting.previousElementSibling
+        const pin = row.querySelector('.minion-pin')
+        return {
+          id, visible: input.checkVisibility(), placeholder: input.placeholder, underRow: row.classList.contains('minion-pool-row') && Boolean(row.querySelector(`[name="${id}-presence"]`)),
+          below: setting.getBoundingClientRect().top >= row.getBoundingClientRect().bottom - 1, inputInside: inside(input, setting), settingInside: inside(setting, document.querySelector('.minion-pool')),
+          overflow: setting.scrollWidth - setting.clientWidth, rowOverflow: row.scrollWidth - row.clientWidth, pinInside: inside(pin, row), pinWidth: pin.getBoundingClientRect().width,
+          checkboxWidth: row.querySelector('input[type="checkbox"]').getBoundingClientRect().width,
+        }
+      }),
+    }
+    const frostCost = form.elements.namedItem('frost-wraith-base-spirit')
+    frostCost.focus()
+    frostCost.select()
+    if (!document.execCommand('insertText', false, '-')) throw new Error('Native Spectre base Spirit editing failed')
+    await frame()
+    report.spectreBaseSpirit.badInput = {
+      badInput: frostCost.validity.badInput,
+      placeholder: frostCost.placeholder,
+      overridesText: document.querySelector('[aria-label="Current overrides"]').innerText,
+    }
+    frostCost.select()
+    if (!document.execCommand('delete')) throw new Error('Native Spectre base Spirit clearing failed')
+    await frame()
+    report.spectreBaseSpirit.afterDelete = { badInput: frostCost.validity.badInput, value: frostCost.value }
+    frostCost.value = '42'
+    frostCost.dispatchEvent(new Event('input', { bubbles: true }))
+    await frame()
+    report.spectreBaseSpirit.customBadge = frostCost.closest('.minion-pool-setting').previousElementSibling.querySelector('.minion-cost-badge')?.innerText ?? ''
+    frostCost.value = ''
+    frostCost.dispatchEvent(new Event('input', { bubbles: true }))
+    frostCost.dispatchEvent(new Event('blur'))
+    await frame()
+    report.spectreBaseSpirit.clearedBadge = frostCost.closest('.minion-pool-setting').previousElementSibling.querySelector('.minion-cost-badge')?.innerText ?? ''
+    report.spectreBaseSpirit.poolOverflow = document.querySelector('.minion-pool').scrollWidth - document.querySelector('.minion-pool').clientWidth
+    report.spectreBaseSpirit.pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+    // The per-skill level panel opens inside Advanced assumptions without overflow.
+    const perSkill = document.querySelector('.generated-advanced .per-skill-levels')
+    const wasAdvancedOpen = advanced.open
+    advanced.open = true
+    perSkill.open = true
+    await frame()
+    const levelInputs = [...perSkill.querySelectorAll('input[name$="-effective-level"]')]
+    report.perSkillLevels = {
+      summary: perSkill.querySelector('summary').innerText,
+      afterSkillOverrides: perSkill.previousElementSibling?.classList.contains('advanced-options') ?? false,
+      names: levelInputs.map(input => input.name),
+      placeholders: [...new Set(levelInputs.map(input => input.placeholder))],
+      allVisible: levelInputs.every(input => input.checkVisibility()),
+      allInside: levelInputs.every(input => inside(input, perSkill)),
+      noNativeMax: levelInputs.every(input => !input.hasAttribute('max')),
+      reset: { visible: form.elements.namedItem('reset-per-skill-levels').checkVisibility(), disabled: form.elements.namedItem('reset-per-skill-levels').disabled },
+      overflow: perSkill.scrollWidth - perSkill.clientWidth,
+      gridOverflow: perSkill.querySelector('.planning-fields').scrollWidth - perSkill.querySelector('.planning-fields').clientWidth,
+      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }
+    perSkill.open = false
+    advanced.open = wasAdvancedOpen
     // Pin a minion and filter the support pool, measure layout, then restore the draft.
     const supportPool = document.querySelector('.support-pool')
     supportPool.open = true
@@ -723,7 +789,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting its rendered page (${code})`)))
-  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, priority, sandbox, duplicateSummary, validation, level20, constraints, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
+  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, priority, sandbox, duplicateSummary, validation, level20, spectreBaseSpirit, perSkillLevels, constraints, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
   assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
@@ -752,7 +818,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     coreVisible: true,
     movedInsideAdvanced: true,
     filePicker: false,
-    nested: ['Spirit reservation efficiency', 'Pack coverage', 'Target defenses & combat uptime', 'Minion presence & ability'].map(title => ({ title, closed: true })),
+    nested: ['Per-skill effective levels', 'Spirit reservation efficiency', 'Pack coverage', 'Target defenses & combat uptime', 'Minion presence & ability'].map(title => ({ title, closed: true })),
   }, 'Step 1 and Step 2 core controls stay open while secondary controls and nested assumptions stay collapsed in Advanced')
   assert.equal(step2Grid.cellCount, 4, 'Step 2 core grid renders exactly 4 inputs')
   assert.ok(Math.abs(step2Grid.toggleBarWidth - step2Grid.gridWidth) <= 2, 'Require full support sets spans the full grid width without floating')
@@ -913,6 +979,29 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     assert.match(badge.text, /^(\d+ free \+ )?\d+(–\d+)? Spirit( · max \d+)?$/)
   }
   assert.equal(level20.badges.find(b => b.minion === 'wolf-pack-presence')?.text, '60 Spirit · max 1')
+  assert.deepEqual(spectreBaseSpirit.names, ['frost-wraith-base-spirit', 'lightning-wraith-base-spirit'], 'Only Spectres get a base Spirit input')
+  assert.equal(spectreBaseSpirit.caption, 'PoE2 1.0.0 adjusted Spectre Spirit costs by monster stats. Enter the base cost shown on your gem if different.')
+  assert.equal(spectreBaseSpirit.captionLegend, 'Spectres')
+  for (const row of spectreBaseSpirit.rows) {
+    assert.deepEqual([row.visible, row.underRow, row.below, row.inputInside, row.settingInside, row.overflow, row.rowOverflow, row.pinInside], [true, true, true, true, true, 0, 0, true], `${row.id} base Spirit sub-row wraps cleanly under its row`)
+    assert.ok(row.pinWidth >= 60 && row.checkboxWidth >= 12, `${row.id} checkbox and Pin button keep their size`)
+  }
+  assert.deepEqual(spectreBaseSpirit.rows.map(row => row.placeholder), ['59', '71'])
+  // Bones of Ullr is 22.5% here: round(42 / 1.225) = 34 and round(59 / 1.225) = 48.
+  assert.equal(level20.badges.find(b => b.minion === 'frost-wraith-presence')?.text, '48 Spirit · max 2')
+  assert.equal(spectreBaseSpirit.badInput.badInput, true, 'Typing a minus sign keeps native badInput state instead of wiping the field')
+  assert.equal(spectreBaseSpirit.badInput.placeholder, '59', 'badInput preserves the catalog placeholder instead of NaN–NaN')
+  assert.ok(!spectreBaseSpirit.badInput.overridesText.includes('NaN'), 'Current overrides never renders NaN–NaN')
+  assert.deepEqual(spectreBaseSpirit.afterDelete, { badInput: false, value: '' }, 'Deleting the partial sign recovers cleanly')
+  assert.equal(spectreBaseSpirit.customBadge, '34 Spirit · max 2', 'A typed gem cost updates the live badge')
+  assert.equal(spectreBaseSpirit.clearedBadge, '48 Spirit · max 2', 'Clearing returns to the catalog cost')
+  assert.deepEqual([spectreBaseSpirit.poolOverflow, spectreBaseSpirit.pageOverflow], [0, 0])
+  assert.deepEqual(perSkillLevels, {
+    summary: 'Per-skill effective levels', afterSkillOverrides: true,
+    names: research.planning_catalog.skills.filter(s => s.id !== 'warrior' && s.model_levels !== null).map(s => `${s.id}-effective-level`),
+    placeholders: ['20'], allVisible: true, allInside: true, noNativeMax: true, reset: { visible: true, disabled: true },
+    overflow: 0, gridOverflow: 0, pageOverflow: 0,
+  }, 'The per-skill level panel lists every non-Warrior modeled skill without overflow')
   const [, warriorCost, warriorMax] = level20.badges.find(b => b.minion === 'warrior-presence')?.text.match(/^2 free \+ (\d+) Spirit · max (\d+)$/) ?? []
   assert.equal(Number(warriorMax), 2 + Math.floor(100 / Number(warriorCost)), 'Warrior max counts 2 sceptre-free Warriors plus paid ones within 100 Spirit')
   assert.deepEqual([constraints.pinPressed, constraints.pinText, constraints.pinInsideRow], ['true', 'Pinned', true], 'The Pin toggle presses and stays inside its minion row')

@@ -104,8 +104,11 @@ function planningValues(inputs: object, path: string[] = []): { label: string; v
       : group && key === 'support_sockets' ? 'Support sockets'
       : planningLabels[fullPath.join('.')] ?? planningLabels[key] ?? key
     const label = `${group ? `${group} · ` : ''}${fullPath.includes('evidence') ? 'Presence ' : ''}${field}`
+    const formatBound = (n: number) => Number.isInteger(n) ? number.format(n) : String(n)
     const formatted = typeof value === 'boolean' ? value ? 'Yes' : 'No'
-      : Array.isArray(value) ? range(value[0], value[1])
+      : Array.isArray(value) ? (value.length === 2 && value.every(v => typeof v === 'number' && Number.isFinite(v))
+        ? (value[0] === value[1] ? formatBound(value[0]) : `${formatBound(value[0])}–${formatBound(value[1])}`)
+        : 'Invalid value')
       : key === 'uptime_basis' ? value === 'encounter' ? 'Whole encounter' : 'While able to act'
       : key === 'pack_formation' ? packFormationLabels[value as keyof typeof packFormationLabels]
       : key === 'unknown_pack_coverage' ? value === 'primary' ? 'First target only' : 'All targets within reach'
@@ -230,7 +233,10 @@ const GameIcon = (props: { name: string | undefined; tint?: boolean }) => <Show 
 const StatIcon = (props: { path: string }) => <svg class="stat-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d={props.path} /></svg>
 const actorCountNote = (unit: MinionUnit) =>
   unit.actors_per_count ? ` (${minionActorCount(unit)} ${unit.damage_profile === 'wolf_pack' ? 'wolves' : unit.damage_profile === 'hound' ? 'hounds' : 'minions'})` : ''
-function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pinned: string[]; onInclude: (id: string, included: boolean) => void; onLoyalPack: (enabled: boolean) => void; onPin: (id: string, pinned: boolean) => void }) {
+// Spectre species constants are pre-1.0 catalog costs. Players enter the cost printed on their gem instead.
+const spectreSpiritCaption = 'PoE2 1.0.0 adjusted Spectre Spirit costs by monster stats. Enter the base cost shown on your gem if different.'
+const catalogBaseSpirit = (skill: PlanningSnapshot['groups'][number]['skill']) => skill.reservation.constant ? range(...skill.reservation.constant) : ''
+function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pinned: string[]; groups: PlanningOverrides['groups']; onInclude: (id: string, included: boolean) => void; onLoyalPack: (enabled: boolean) => void; onPin: (id: string, pinned: boolean) => void; onBaseSpirit: (id: string, value: number | undefined) => void }) {
   const [showUnavailable, setShowUnavailable] = createSignal(false)
   return <details class="minion-pool army-guidance" aria-labelledby="minion-pool-title" open>
     <summary id="minion-pool-title">Minion pool</summary>
@@ -241,11 +247,17 @@ function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pi
         const groups = () => snapshot().groups.filter(group => (group.species !== null) === spectres)
         const visible = () => groups().filter(group => group.eligible || showUnavailable() || props.pinned.includes(group.id)).map(group => group.id)
         return <fieldset><legend>{spectres ? 'Spectres' : 'Minions'}</legend>
+          <Show when={spectres}><p class="army-score-note minion-pool-caption">{spectreSpiritCaption}</p></Show>
           <Show when={visible().length} fallback={<p class="army-score-note">No available {spectres ? 'Spectres' : 'minions'} at these inputs.</p>}>
             <div><For each={visible()}>{id => {
               const group = () => groups().find(group => group.id === id)!
               const included = () => group().eligible && (group().inputs.summoned.value ?? (group().skill.grant !== 'ascendancy'))
               const pinned = () => props.pinned.includes(id)
+              // A single cost edits as one number (including NaN while typing a sign/exponent). An imported distinct range stays intact until the player types a cost.
+              const baseSpirit = () => props.groups?.[id]?.base_spirit
+              const singleBaseSpirit = () => { const base = baseSpirit(); return base && Object.is(base[0], base[1]) ? base[0] : '' }
+              const importedBaseRange = () => { const base = baseSpirit(); return base && Number.isFinite(base[0]) && Number.isFinite(base[1]) && base[0] !== base[1] ? base : null }
+              const baseSpiritPlaceholder = () => { const imported = importedBaseRange(); return imported ? range(...imported) : catalogBaseSpirit(group().skill) }
               return <>
                 <div class="minion-pool-row" classList={{ 'is-pinned': pinned() }}>
                 <label class="minion-pool-option" classList={{ 'is-unavailable': !group().eligible }}>
@@ -259,6 +271,12 @@ function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pi
                   <label class="minion-pool-option minion-pool-suboption">
                     <input name="loyal-pack" type="checkbox" form="minion-planning" aria-label="Loyal Pack (+2 Infernal Hounds)" checked={props.loyalPack} onChange={event => props.onLoyalPack(event.currentTarget.checked)} />
                     <span>Loyal Pack (+2 Infernal Hounds)<small>3 Infernal Hounds total · 0 Spirit · shares one support setup</small></span>
+                  </label>
+                </Show>
+                <Show when={spectres && group().eligible}>
+                  <label class="minion-pool-setting">
+                    <span>Base Spirit (in-game)<small>{importedBaseRange() ? 'Imported range · type a single cost to replace' : 'Blank uses the pre-1.0 cost'}</small></span>
+                    <NumberInput name={`${id}-base-spirit`} form="minion-planning" waitOnClear min="0" step="1" inputmode="numeric" aria-label={`${group().skill.name} base Spirit`} placeholder={baseSpiritPlaceholder()} value={singleBaseSpirit()} onValue={value => props.onBaseSpirit(id, value)} />
                   </label>
                 </Show>
               </>
@@ -741,6 +759,19 @@ export default function GeneratedMinions(props: {
   const ullrEfficiency = () => currentInputs().bones_of_ullr_efficiency_percent ?? defaultBudget.bones_of_ullr_efficiency_percent
   let cancelSearch = () => {}
   const setGroup = (id: string, change: GroupOverride) => setDraft(previous => ({ ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], ...change } } }))
+  // Clearing removes the key and any emptied group, so a cleared draft matches untouched inputs.
+  const withoutGroupKeys = (groups: PlanningOverrides['groups'], ids: string[], key: keyof GroupOverride) => Object.fromEntries(Object.entries(groups ?? {}).flatMap(([id, group]) => {
+    if (!ids.includes(id)) return [[id, group]]
+    const { [key]: _removed, ...rest } = group
+    return Object.keys(rest).length ? [[id, rest]] : []
+  }))
+  const setGroupValue = <K extends keyof GroupOverride>(id: string, key: K, value: GroupOverride[K] | undefined) => value === undefined
+    ? setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, [id], key) }))
+    : setGroup(id, { [key]: value })
+  const perSkillLevelSkills = minions.planning_catalog.skills.filter(s => s.id !== 'warrior' && s.model_levels !== null)
+  const commonCombatLevel = () => gemLevel() + gemLevelBonus()
+  const customSkillLevelCount = () => perSkillLevelSkills.filter(skill => draft().groups?.[skill.id]?.effective_level !== undefined).length
+  const resetSkillLevels = () => setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, perSkillLevelSkills.map(skill => skill.id), 'effective_level') }))
   const setPresence = (id: string, field: 'present' | 'acting', value: number | undefined) => {
     const { evidence, ...presence } = draft().groups?.[id]?.presence ?? {}
     setGroup(id, { presence: { ...presence, [field]: value === undefined ? undefined : value / 100 } })
@@ -784,6 +815,16 @@ export default function GeneratedMinions(props: {
       if (autoComparable()) apply(draft())
     }, autoCompareDelayMs)
   }, { defer: true }))
+  // An invalid Spectre base Spirit keeps the pool, and the field being corrected, on screen with catalog costs.
+  const poolSnapshot = createMemo(() => {
+    const valid = draftComparison()?.snapshot
+    if (valid) return valid
+    const inputs = currentInputs()
+    const validCost = (base: unknown) => Array.isArray(base) && base.length === 2 && base.every(v => Number.isSafeInteger(v) && v >= 0) && base[0] <= base[1]
+    if (Object.values(inputs.groups ?? {}).every(group => group.base_spirit === undefined || validCost(group.base_spirit))) return undefined
+    const groups = Object.fromEntries(Object.entries(inputs.groups ?? {}).map(([id, { base_spirit, ...group }]) => [id, validCost(base_spirit) ? { ...group, base_spirit } : group]))
+    try { return prepareDraft({ ...inputs, groups }).snapshot } catch { return undefined }
+  })
   const draftTarget = () => draftComparison()?.assumptions
   const enabledMinionCount = createMemo(() => {
     const snapshot = draftComparison()?.snapshot
@@ -820,14 +861,8 @@ export default function GeneratedMinions(props: {
     if (excludedSupports().length) parts.push(`${excludedSupports().length} ${excludedSupports().length === 1 ? 'support' : 'supports'} off`)
     return parts.join(' · ')
   })
-  const setLevels = (change: Pick<PlanningOverrides, 'effective_level' | 'gem_level_bonus'>) => setDraft(previous => ({
-    ...previous, ...change,
-    ...(previous.groups ? { groups: Object.fromEntries(Object.entries(previous.groups).map(([id, group]) => {
-      if (id === 'warrior') return [id, group]
-      const { effective_level, ...settings } = group
-      return [id, settings]
-    })) } : {}),
-  }))
+  // Explicit per-skill levels survive common level edits. Blank per-skill levels follow the common level + bonus.
+  const setLevels = (change: Pick<PlanningOverrides, 'effective_level' | 'gem_level_bonus'>) => setDraft(previous => ({ ...previous, ...change }))
   const apply = (next: PlanningOverrides, save = false) => {
     clearAutoCompare()
     try {
@@ -1214,7 +1249,7 @@ export default function GeneratedMinions(props: {
             <label class="planning-toggle"><input name="require-full-supports" type="checkbox" checked={draft().require_full_supports ?? true} onChange={event => setDraft(previous => ({ ...previous, require_full_supports: event.currentTarget.checked }))} /><span>Require full support sets ({supportSockets()} per skill)<small>Turn off to allow 0–{supportSockets()} supports per skill.</small></span></label>
           </div>
 
-          <MinionPool snapshot={draftComparison()?.snapshot} loyalPack={draft().loyal_pack ?? false} pinned={pinnedGroups()} onInclude={(id, included) => setDraft(previous => {
+          <MinionPool snapshot={poolSnapshot()} loyalPack={draft().loyal_pack ?? false} pinned={pinnedGroups()} groups={draft().groups} onBaseSpirit={(id, value) => setGroupValue(id, 'base_spirit', value === undefined ? undefined : [value, value])} onInclude={(id, included) => setDraft(previous => {
             let next: PlanningOverrides = { ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], summoned: included } } }
             if (id === 'hound' && !included) delete next.loyal_pack
             // An excluded minion cannot stay required.
@@ -1251,6 +1286,17 @@ export default function GeneratedMinions(props: {
                   }} /><span>Follow common gem level + bonus<small>Turn off to set a separate Warrior level.</small></span></label>
                 </div>
               </div>
+              <details class="calibration-inputs per-skill-levels">
+                <summary>Per-skill effective levels<Show when={customSkillLevelCount()}>{count => <span class="per-skill-count"> · {count()} custom</span>}</Show></summary>
+                <p>Blank follows common gem level + bonus. Effective level changes combat scaling without unlocking higher-tier skills.</p>
+                <div class="planning-fields">
+                  <For each={perSkillLevelSkills}>{skill => <label>{skill.name}
+                    <NumberInput name={`${skill.id}-effective-level`} waitOnClear min="1" step="1" inputmode="numeric" aria-label={`${skill.name} effective level`} placeholder={Number.isFinite(commonCombatLevel()) ? String(commonCombatLevel()) : ''} value={draft().groups?.[skill.id]?.effective_level ?? ''} onValue={value => setGroupValue(skill.id, 'effective_level', value)} />
+                    <small>{draft().groups?.[skill.id]?.effective_level === undefined ? 'Follows common level' : 'Custom level'}</small>
+                  </label>}</For>
+                </div>
+                <div class="planning-actions"><button type="button" name="reset-per-skill-levels" class="journal-button" disabled={!customSkillLevelCount()} onClick={resetSkillLevels}>Reset per-skill levels</button></div>
+              </details>
               <details class="calibration-inputs">
                 <summary>Spirit reservation efficiency</summary>
                 <p>Declare your passive effects and other sources. Add each source once. These controls model increased or reduced efficiency only.</p>
