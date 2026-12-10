@@ -45,7 +45,7 @@ async function runWorker(request, onProgress) {
     const messages = on(worker, 'message')
     worker.postMessage(request)
     for await (const [data] of messages) {
-      if ('progress' in data) onProgress?.(data.progress)
+      if ('progress' in data) onProgress?.(data.progress, data)
       else return data
     }
   } finally { await worker.terminate() }
@@ -181,7 +181,8 @@ test('live search progress keeps the worker running, shows time estimates, and c
   t.mock.timers.tick(1000)
   const restarted = workers.at(-1)
   restarted.onmessage({ data: { result: compareMinionOptions(restarted.request.journal, restarted.request.research, restarted.request.options) } })
-  assert.equal(restarted.terminated, true)
+  assert.equal(restarted.terminated, false, 'Completed worker stays warm for reuse')
+  assert.equal(restarted.onmessage, null, 'Completed worker clears handlers while idle')
   assert.equal(busy(), false)
   assert.equal(bar().props['attr:value'], 1)
   assert.match(text(panel()), /Search complete100%Elapsed4s/)
@@ -189,12 +190,15 @@ test('live search progress keeps the worker running, shows time estimates, and c
   t.mock.timers.tick(1000)
   assert.match(text(panel()), /Elapsed4s/, 'The completed timer is stopped')
   trigger(1)
+  assert.equal(workers.at(-1), restarted, 'New search after completion reuses the warm worker')
   workers.at(-1).onerror()
+  assert.equal(restarted.terminated, true, 'Worker error terminates and discards the warm worker')
   assert.match(text(panel()), /Search stopped0%/)
   assert.equal(bar().props['attr:value'], 0, 'Failed startup does not leave an indeterminate progress bar')
   assert.equal(busy(), false)
   trigger(2)
   const closing = workers.at(-1), beforeClose = text(panel())
+  assert.notEqual(closing, restarted, 'Search after worker error spawns a fresh worker')
   view.dispose()
   assert.equal(closing.terminated, true)
   assert.equal(closing.onmessage, null)
@@ -244,7 +248,10 @@ test('Cancel stops startup or live progress and Search again restarts the same a
   control.props.onClick()
   const restarted = workers.at(-1)
   assert.notEqual(restarted, initial)
-  assert.deepEqual(restarted.request, initial.request, 'Restart uses applied inputs rather than the unsaved draft')
+  const { requestId: initialId, ...initialPayload } = initial.request
+  const { requestId: restartedId, ...restartedPayload } = restarted.request
+  assert.ok(restartedId > initialId, 'Restart increments requestId')
+  assert.deepEqual(restartedPayload, initialPayload, 'Restart uses applied inputs rather than the unsaved draft')
   assert.equal(text(control), 'Cancel search')
   assert.equal(busy(), true)
   assert.equal(bar().props['attr:value'], undefined)
@@ -281,13 +288,14 @@ test('support variants toggle reruns the worker while preserving applied and sav
   const { items } = browserStorage(t, { [savedInputsKey]: JSON.stringify(overrides) })
   const workers = []
   const view = await clientView(t, class {
-    constructor() { workers.push(this) }
-    postMessage(request) { this.request = request }
+    constructor() { this.terminated = false; this.requests = []; workers.push(this) }
+    postMessage(request) { this.request = request; this.requests.push(request) }
     terminate() { this.terminated = true }
   })
   const toggle = view.control('support-variants')
   const composition = row => JSON.stringify(row.candidate.allocations.map(a => [a.group, a.count]).sort())
   const initial = workers.at(-1)
+  const initialOverrides = structuredClone(initial.request.options.overrides)
   assert.equal(toggle.props.checked, false)
   assert.equal(toggle.props.role, 'switch')
   assert.equal(initial.request.options.includeSupportVariants, false)
@@ -296,14 +304,17 @@ test('support variants toggle reruns the worker while preserving applied and sav
   assert.equal(grouped.result.rows.length, 10)
   assert.equal(new Set(grouped.result.rows.map(composition)).size, 10)
   initial.onmessage({ data: grouped })
+  assert.equal(initial.terminated, false)
+  assert.equal(initial.onmessage, null)
   assert.match(text(view.nodes().find(node => node.props?.class === 'generated-status')), /best supports per composition/)
   view.control('spirit').props.onInput(inputEvent('9'))
   toggle.props.onChange({ currentTarget: { checked: true } })
   const expanded = workers.at(-1)
-  assert.notEqual(expanded, initial)
-  assert.equal(initial.onmessage, null)
+  assert.equal(expanded, initial, 'Switching support variants reuses the idle warm worker')
+  assert.equal(workers.length, 1)
+  assert.equal(expanded.requests.length, 2)
   assert.equal(expanded.request.options.includeSupportVariants, true)
-  assert.deepEqual(expanded.request.options.overrides, initial.request.options.overrides)
+  assert.deepEqual(expanded.request.options.overrides, initialOverrides)
   assert.equal(view.control('copy-combination'), undefined, 'Changing mode clears earlier results')
   const variants = await runWorker(expanded.request)
   assert.ok(variants.result, variants.error)
@@ -312,7 +323,8 @@ test('support variants toggle reruns the worker while preserving applied and sav
   expanded.onmessage({ data: variants })
   assert.match(text(view.nodes().find(node => node.props?.class === 'generated-status')), /support variants included/)
   toggle.props.onChange({ currentTarget: { checked: false } })
-  assert.equal(workers.at(-1).request.options.includeSupportVariants, false)
+  assert.equal(expanded.requests.length, 2, 'Returning to a cached mode reuses the cached result without another worker run')
+  assert.match(text(view.nodes().find(node => node.props?.class === 'generated-status')), /best supports per composition/)
   assert.equal(view.control('support-variants'), toggle, 'Keyboard focus keeps the same control')
   assert.equal(valueOf(view.control('spirit')), 9, 'Switching views preserves the unsaved draft')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)), overrides)
@@ -1449,12 +1461,16 @@ test('worker completion handles every response/failure and restarts clear earlie
   trigger(0)
   const worker = workers.at(-1)
   worker.onmessage({ data: { result: compareMinionOptions(worker.request.journal, worker.request.research, worker.request.options) } })
-  assert.equal(worker.terminated, true)
+  assert.equal(worker.terminated, false, 'Completed worker stays warm for reuse')
+  assert.equal(worker.onmessage, null, 'Idle warm worker clears active handlers')
   assert.equal(status().props['aria-busy'], false)
   assert.ok(view.nodes().some(node => node.props?.['data-candidate-id']))
   trigger(1)
+  assert.equal(workers.at(-1), worker, 'Restart after completion reuses the warm worker')
   assert.equal(status().props['aria-busy'], true)
   assert.equal(view.nodes().some(node => node.props?.['data-candidate-id']), false)
+  view.dispose()
+  assert.equal(worker.terminated, true)
   assert.equal(worker.onmessage, null)
 })
 
@@ -2983,4 +2999,204 @@ test('share links sync applied inputs to the URL, copy the exact link, and resto
   location.search = '?utm_source=reddit'
   view = await mount()
   assert.equal(node(n => n.props?.role === 'alert'), undefined)
+})
+
+test('real worker echoes requestId on progress, result, and error messages', async () => {
+  const progressMessages = []
+  const response = await runWorker({ journal, research, options: { overrides }, requestId: 42 }, (_update, raw) => progressMessages.push(raw))
+  assert.ok(progressMessages.length > 0)
+  assert.ok(progressMessages.every(message => message.requestId === 42), 'Every progress message echoes requestId')
+  assert.equal(response.requestId, 42, 'Result message echoes requestId')
+  assert.ok(response.result, response.error)
+
+  const failure = await runWorker({ journal, research, options: { metric: 'invalidMetric' }, requestId: 99 })
+  assert.equal(failure.requestId, 99, 'Error message echoes requestId')
+  assert.match(failure.error, /Ranking metric/)
+})
+
+test('warm worker reuse and bounded 16-entry session LRU cache avoid redundant worker work across switches and evictions', async t => {
+  browserStorage(t)
+  browserAddress(t)
+  const workers = [], allRequests = []
+  const WorkerClass = class {
+    constructor() { this.terminated = false; this.requests = []; workers.push(this) }
+    postMessage(request) { this.request = request; this.requests.push(request); allRequests.push(request) }
+    terminate() { this.terminated = true }
+  }
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const node = predicate => view.nodes().find(predicate)
+  const select = id => node(n => n.type === 'select' && n.props?.id === id)
+  const busy = () => node(n => n.props?.['aria-busy'] !== undefined).props['aria-busy']
+  const submitSpirit = spirit => {
+    view.control('spirit').props.onInput(inputEvent(String(spirit)))
+    node(n => n.type === 'form').props.onSubmit({ preventDefault() {} })
+  }
+  const completeCurrent = () => {
+    const worker = workers.at(-1)
+    const request = worker.request
+    const result = compareMinionOptions(request.journal, request.research, request.options)
+    worker.onmessage({ data: { result, requestId: request.requestId } })
+    return result
+  }
+
+  // Initial averageDps + default run (spirit 0 keeps calculations fast).
+  submitSpirit(0)
+  // Submitting while initial default (100) was still in-flight preempts worker 0 and spawns worker 1.
+  assert.equal(workers.length, 2)
+  assert.equal(workers[0].terminated, true)
+  const warm = workers[1]
+  const avgResult = completeCurrent()
+  assert.equal(warm.terminated, false)
+  assert.equal(busy(), false)
+
+  // Switch to Boss DPS: reuses the SAME warm worker instance with increasing requestId.
+  select('army-ranking').props.onChange({ currentTarget: { value: 'singleTarget' } })
+  assert.equal(workers.length, 2, 'Metric switch after idle completion reuses the warm worker')
+  assert.equal(warm.terminated, false)
+  assert.equal(warm.requests.length, 2)
+  assert.ok(warm.requests[1].requestId > warm.requests[0].requestId)
+  const bossResult = completeCurrent()
+  assert.equal(busy(), false)
+  const bossCardIds = view.nodes().filter(n => n.props?.['data-candidate-id']).map(n => n.props['data-candidate-id'])
+
+  // Switch to Pack DPS: still the SAME warm worker instance.
+  select('army-ranking').props.onChange({ currentTarget: { value: 'multipleMobs' } })
+  assert.equal(workers.length, 2)
+  assert.equal(warm.requests.length, 3)
+  assert.ok(warm.requests[2].requestId > warm.requests[1].requestId)
+  completeCurrent()
+  assert.equal(busy(), false)
+
+  // Switch back to Boss DPS: served synchronously from LRU cache with zero worker postMessage.
+  const requestsBeforeHit = allRequests.length
+  select('army-ranking').props.onChange({ currentTarget: { value: 'singleTarget' } })
+  assert.equal(allRequests.length, requestsBeforeHit, 'Cached Boss view does not post to the worker')
+  assert.equal(workers.length, 2)
+  assert.equal(warm.terminated, false)
+  assert.equal(busy(), false)
+  assert.deepEqual(view.nodes().filter(n => n.props?.['data-candidate-id']).map(n => n.props['data-candidate-id']), bossCardIds)
+  assert.equal(bossResult.metric, 'singleTarget')
+
+  // Switch preset to reducedUptime: cache miss reuses warm worker; returning to default hits cache.
+  select('army-scenario').props.onChange({ currentTarget: { value: 'reducedUptime' } })
+  assert.equal(workers.length, 2)
+  assert.equal(allRequests.length, requestsBeforeHit + 1)
+  completeCurrent()
+  select('army-scenario').props.onChange({ currentTarget: { value: 'default' } })
+  assert.equal(allRequests.length, requestsBeforeHit + 1, 'Returning to cached preset serves immediately from cache')
+  assert.equal(busy(), false)
+
+  // Fill the remaining LRU slots beyond 16 entries and verify LRU eviction preserves recently-used entries.
+  // Cached so far (4 entries, oldest -> newest): avg/0, pack/0, boss/reducedUptime/0, boss/default/0.
+  // Refresh avg/0 so pack/0 becomes the oldest entry.
+  select('army-ranking').props.onChange({ currentTarget: { value: 'averageDps' } })
+  assert.equal(allRequests.length, requestsBeforeHit + 1, 'Refreshing averageDps hits cache')
+  assert.equal(avgResult.metric, 'averageDps')
+
+  // Add 13 distinct new entries (spirit 1..13 under averageDps/default) -> total 17 insertions, evicting pack/0.
+  for (let spirit = 1; spirit <= 13; spirit++) {
+    submitSpirit(spirit)
+    completeCurrent()
+  }
+  assert.equal(workers.length, 2, 'All 13 sequential completed runs reuse the single warm worker')
+  const countBeforeChecks = allRequests.length
+
+  // avg/0 was refreshed right before the 13 insertions, so it must still be cached!
+  submitSpirit(0)
+  assert.equal(allRequests.length, countBeforeChecks, 'Recently used entry stays in the 16-entry LRU cache')
+  assert.equal(busy(), false)
+
+  // pack/0 was the least-recently-used entry, so it must have been evicted and require a worker run!
+  select('army-ranking').props.onChange({ currentTarget: { value: 'multipleMobs' } })
+  assert.equal(allRequests.length, countBeforeChecks + 1, 'Evicted least-recently-used entry triggers a fresh worker request')
+  assert.equal(busy(), true)
+  completeCurrent()
+  assert.equal(busy(), false)
+
+  // Unmounting terminates the idle warm worker cleanly.
+  assert.equal(warm.terminated, false)
+  view.dispose()
+  assert.equal(warm.terminated, true, 'Component unmount terminates an idle warm worker')
+  assert.equal(warm.onmessage, null)
+  assert.equal(warm.onerror, null)
+  assert.equal(warm.onmessageerror, null)
+})
+
+test('in-flight preemption, stale requestId guard, cache-hit preemption, and worker error recovery stay race-free', async t => {
+  browserStorage(t)
+  browserAddress(t)
+  const workers = []
+  const WorkerClass = class {
+    constructor() { this.terminated = false; this.requests = []; workers.push(this) }
+    postMessage(request) { this.request = request; this.requests.push(request) }
+    terminate() { this.terminated = true }
+  }
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const node = predicate => view.nodes().find(predicate)
+  const select = id => node(n => n.type === 'select' && n.props?.id === id)
+  const busy = () => node(n => n.props?.['aria-busy'] !== undefined).props['aria-busy']
+  const alert = () => node(n => n.props?.role === 'alert')
+
+  // Complete initial averageDps run (cached) using fast spirit 0.
+  view.control('spirit').props.onInput(inputEvent('0'))
+  node(n => n.type === 'form').props.onSubmit({ preventDefault() {} })
+  const workerA = workers.at(-1)
+  const avgResult = compareMinionOptions(workerA.request.journal, workerA.request.research, workerA.request.options)
+  workerA.onmessage({ data: { result: avgResult, requestId: workerA.request.requestId } })
+  assert.equal(busy(), false)
+
+  // Start Boss DPS (in-flight on warm workerA), then preempt with Pack DPS before Boss completes.
+  select('army-ranking').props.onChange({ currentTarget: { value: 'singleTarget' } })
+  const bossRequestId = workerA.request.requestId
+  assert.equal(busy(), true)
+  select('army-ranking').props.onChange({ currentTarget: { value: 'multipleMobs' } })
+  assert.equal(workerA.terminated, true, 'Preempting an in-flight search terminates the busy worker immediately')
+  const workerC = workers.at(-1)
+  assert.notEqual(workerC, workerA)
+  const packRequestId = workerC.request.requestId
+  assert.ok(packRequestId > bossRequestId)
+
+  // Stale progress and result carrying the superseded requestId are ignored even on the active worker handler.
+  workerC.onmessage({ data: { progress: { stage: 'ranking', fraction: 0.9, completedCandidates: 9, totalCandidates: 10, elapsedMs: 100, estimatedTotalMs: 110 }, requestId: bossRequestId } })
+  assert.equal(node(n => n.type === 'progress').props['attr:value'], undefined, 'Stale progress with old requestId is ignored')
+  workerC.onmessage({ data: { result: avgResult, requestId: bossRequestId } })
+  assert.equal(busy(), true, 'Stale result with old requestId is ignored')
+
+  // Matching requestId completes Pack DPS cleanly.
+  const packResult = compareMinionOptions(workerC.request.journal, workerC.request.research, workerC.request.options)
+  workerC.onmessage({ data: { result: packResult, requestId: packRequestId } })
+  assert.equal(busy(), false)
+
+  // Start Boss DPS again (miss, in-flight on warm workerC), then switch back to cached averageDps mid-flight.
+  select('army-ranking').props.onChange({ currentTarget: { value: 'singleTarget' } })
+  assert.equal(workers.at(-1), workerC)
+  assert.equal(busy(), true)
+  const workerCountBeforeCacheHit = workers.length
+  select('army-ranking').props.onChange({ currentTarget: { value: 'averageDps' } })
+  assert.equal(workerC.terminated, true, 'Cache hit while another search is in-flight terminates the busy worker')
+  assert.equal(workers.length, workerCountBeforeCacheHit, 'Cache hit does not spawn a new worker')
+  assert.equal(busy(), false)
+
+  // Worker error discards the worker, does not cache the error, and subsequent retry spawns a fresh worker and succeeds.
+  select('army-ranking').props.onChange({ currentTarget: { value: 'singleTarget' } })
+  const brokenWorker = workers.at(-1)
+  assert.notEqual(brokenWorker, workerC)
+  brokenWorker.onerror()
+  assert.equal(brokenWorker.terminated, true)
+  assert.equal(busy(), false)
+  assert.match(text(alert()), /The comparison worker failed/)
+
+  // Switch away to cached averageDps (clears alert) and back to Boss DPS (must NOT serve cached error!).
+  select('army-ranking').props.onChange({ currentTarget: { value: 'averageDps' } })
+  assert.equal(alert(), undefined)
+  assert.equal(busy(), false)
+  select('army-ranking').props.onChange({ currentTarget: { value: 'singleTarget' } })
+  const recoveredWorker = workers.at(-1)
+  assert.notEqual(recoveredWorker, brokenWorker, 'Error recovery spawns a fresh worker')
+  assert.equal(busy(), true)
+  const bossResult = compareMinionOptions(recoveredWorker.request.journal, recoveredWorker.request.research, recoveredWorker.request.options)
+  recoveredWorker.onmessage({ data: { result: bossResult, requestId: recoveredWorker.request.requestId } })
+  assert.equal(busy(), false)
+  assert.equal(alert(), undefined)
+  assert.equal(recoveredWorker.terminated, false)
 })

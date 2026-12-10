@@ -2,7 +2,8 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, Index, onC
 import { stringify as stringifyYaml } from 'yaml'
 import { minions } from './data'
 import { minionActorCount, armyCode, defaultFreezeWindow, packCoverageSummary, packFormationLabels, type DamageMetric, type MinionUnit } from './minion-budget'
-import { comparisonCaseLabels, prepareMinionComparison, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase } from './minion-comparison'
+import { comparisonCaseLabels, prepareMinionComparison, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
+import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
 import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
@@ -655,9 +656,61 @@ export default function GeneratedMinions(props: {
       setShareStatus(hasUnapplied() ? 'Share link copied for the last compared inputs. Compare to include your edits.' : 'Share link copied.')
     } catch { setShareStatus('Could not copy share link.') }
   }
+  let warmWorker: Worker | undefined
+  let workerBusy = false
+  let nextRequestId = 0
+  let activeRequestId = 0
+  let activeTimer: ReturnType<typeof setInterval> | undefined
+  let lastSearchRun = 0
+  const resultCache = new LruCache<string, Comparison>(defaultComparisonCacheSize)
+  const clearTimer = () => {
+    if (activeTimer !== undefined) {
+      clearInterval(activeTimer)
+      activeTimer = undefined
+    }
+  }
+  const abortWorker = () => {
+    workerBusy = false
+    if (warmWorker) {
+      warmWorker.onmessage = null
+      warmWorker.onerror = null
+      warmWorker.onmessageerror = null
+      warmWorker.terminate()
+      warmWorker = undefined
+    }
+  }
+  onCleanup(() => {
+    activeRequestId = 0
+    clearTimer()
+    abortWorker()
+    resultCache.clear()
+  })
   createEffect(() => {
-    searchRun()
-    const request: ComparisonRequest = { journal: defaultPublicJournal, research: minions, options: { metric: props.metric, case: props.case, includeSupportVariants: includeSupportVariants(), overrides: overrides() } }
+    const run = searchRun()
+    const bypassCache = run !== lastSearchRun
+    lastSearchRun = run
+    const options: MinionComparisonOptions = { metric: props.metric, case: props.case, includeSupportVariants: includeSupportVariants(), overrides: overrides() }
+    const cacheKey = comparisonCacheKey(options, defaultPublicJournal, minions)
+    clearTimer()
+    if (!bypassCache) {
+      const cached = resultCache.get(cacheKey)
+      if (cached !== undefined) {
+        activeRequestId = ++nextRequestId
+        if (workerBusy) abortWorker()
+        cancelSearch = () => {}
+        setResult(cached)
+        setError('')
+        setCancelled(false)
+        setProgress(undefined)
+        setElapsedMs(0)
+        setLoading(false)
+        return
+      }
+    }
+    const requestId = ++nextRequestId
+    activeRequestId = requestId
+    if (workerBusy) abortWorker()
+    const request: ComparisonRequest = { journal: defaultPublicJournal, research: minions, options, requestId }
     setResult(undefined)
     setError('')
     setLoading(true)
@@ -665,26 +718,52 @@ export default function GeneratedMinions(props: {
     setProgress(undefined)
     setElapsedMs(0)
     const started = performance.now()
-    const timer = setInterval(() => setElapsedMs(performance.now() - started), 1000)
-    let worker: Worker | undefined
-    const stop = () => { clearInterval(timer); if (worker) { worker.onmessage = null; worker.onerror = null; worker.onmessageerror = null; worker.terminate() } }
+    activeTimer = setInterval(() => setElapsedMs(performance.now() - started), 1000)
     const receive = (data: ComparisonResponse) => {
+      if (requestId !== activeRequestId) return
+      if (data.requestId !== undefined && data.requestId !== requestId) return
       if ('progress' in data) { setProgress(data.progress); return }
-      stop()
+      clearTimer()
       setElapsedMs(performance.now() - started)
-      if ('result' in data) setResult(data.result)
-      else setError(data.error)
+      if ('result' in data) {
+        activeRequestId = 0
+        workerBusy = false
+        if (warmWorker) {
+          warmWorker.onmessage = null
+          warmWorker.onerror = null
+          warmWorker.onmessageerror = null
+        }
+        resultCache.set(cacheKey, data.result)
+        setResult(data.result)
+      } else {
+        activeRequestId = 0
+        abortWorker()
+        setError(data.error)
+      }
       setLoading(false)
     }
-    cancelSearch = () => { stop(); setElapsedMs(performance.now() - started); setCancelled(true); setLoading(false) }
+    cancelSearch = () => {
+      if (requestId !== activeRequestId) return
+      activeRequestId = 0
+      clearTimer()
+      abortWorker()
+      setElapsedMs(performance.now() - started)
+      setCancelled(true)
+      setLoading(false)
+    }
     try {
-      worker = new Worker(new URL('./minion-comparison.worker.ts', import.meta.url), { type: 'module' })
-      worker.onmessage = ({ data }: MessageEvent<ComparisonResponse>) => receive(data)
-      worker.onerror = () => receive({ error: 'The comparison worker failed. Reload the page to try again.' })
-      worker.onmessageerror = () => receive({ error: 'The comparison result could not be read. Reload the page to try again.' })
-      worker.postMessage(request)
-    } catch (e) { receive({ error: e instanceof Error ? e.message : 'The comparison worker could not start.' }) }
-    onCleanup(stop)
+      if (!warmWorker) warmWorker = new Worker(new URL('./minion-comparison.worker.ts', import.meta.url), { type: 'module' })
+      workerBusy = true
+      warmWorker.onmessage = ({ data }: MessageEvent<ComparisonResponse>) => receive(data)
+      warmWorker.onerror = () => receive({ error: 'The comparison worker failed. Reload the page to try again.', requestId })
+      warmWorker.onmessageerror = () => receive({ error: 'The comparison result could not be read. Reload the page to try again.', requestId })
+      warmWorker.postMessage(request)
+    } catch (e) { receive({ error: e instanceof Error ? e.message : 'The comparison worker could not start.', requestId }) }
+    onCleanup(() => {
+      clearTimer()
+      if (activeRequestId === requestId) activeRequestId = 0
+      if (workerBusy) abortWorker()
+    })
   })
   return <div class="generated-comparison" classList={{ 'has-floating-bar': showFloatingActions() }}>
     <Show when={shareError()}>{message => <p class="generated-limit share-link-error" role="alert">Shared link could not be loaded. {message()} Showing {savedInputs() === undefined ? 'the default setup' : 'your saved inputs'} instead.</p>}</Show>
