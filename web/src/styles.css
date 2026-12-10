@@ -378,8 +378,9 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .planning-values dl > div { display: flex; justify-content: space-between; align-items: start; gap: 1rem; padding: 0.45rem 0; border-bottom: 1px solid #262a29; font-size: 0.8rem; }
 .planning-values dt { color: #989d96; }
 .planning-values dd { min-width: 0; margin: 0; color: #f3e6c8; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.minion-pool > .army-ranking { justify-content: flex-end; margin: 0.75rem 1.8rem; }
-.minion-pool > .army-score-note { margin: 0.5rem 1.8rem 1rem; }
+.minion-pool > .army-score-note { margin: 0.75rem 1.8rem; }
+.minion-pool-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 1.8rem 1rem; }
+.minion-pool-actions > .army-ranking { margin: 0 0 0 auto; }
 .minion-pool-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: 1.5rem; }
 .minion-pool fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .minion-pool legend { margin-bottom: 0.4rem; color: #c7b58d; font-size: 0.82rem; }
@@ -499,7 +500,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
   .army-budget strong { margin-top: 0; font-size: 1.3rem; }
   .army-budget > span, .army-budget small { margin-top: 0; font-size: 0.72rem; }
   .army-guidance > summary, .research-copy { padding-left: 1.1rem; padding-right: 1.1rem; }
-  .planning-values dl, .minion-pool-columns, .minion-pool > .army-ranking, .minion-pool > .army-score-note, .support-pool > .army-score-note, .support-pool-actions, .support-pool-columns { margin-left: 1.1rem; margin-right: 1.1rem; }
+  .planning-values dl, .minion-pool-columns, .minion-pool-actions, .minion-pool > .army-score-note, .support-pool > .army-score-note, .support-pool-actions, .support-pool-columns { margin-left: 1.1rem; margin-right: 1.1rem; }
   .minion-research { grid-template-columns: 1fr; }
   .minion-sources { padding-left: 2.3rem; padding-right: 1.1rem; }
   .assumptions-heading, .assumptions-summary, .assumptions-full > summary, .assumptions-list { padding-left: 1.1rem; padding-right: 1.1rem; }
@@ -521,6 +522,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 }
 
 @media (max-width: 420px) {
+  .minion-pool-actions > .army-ranking { margin-left: 0; }
   .generated-stats strong { font-size: 0.9rem; }
   .floating-action-bar { padding: 0.55rem 0.75rem calc(0.55rem + env(safe-area-inset-bottom)); gap: 0.5rem; }
   .floating-action-status { font-size: 0.8rem; }

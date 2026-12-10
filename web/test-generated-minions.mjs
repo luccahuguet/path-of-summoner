@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { on, once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
-import test from 'node:test'
+import test, { after } from 'node:test'
 import { renderToString } from 'solid-js/web'
 import { createServer } from 'vite'
 import solid from 'vite-plugin-solid'
+import ts from 'typescript'
 import { parse } from 'yaml'
 import { yamlJsonPlugin } from './vite.config.ts'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, compareMinionOptions, fitBreakdownLine, prepareMinionComparison } from './src/minion-comparison.ts'
@@ -54,34 +55,54 @@ async function runWorker(request, onProgress) {
   } finally { await worker.terminate() }
 }
 
-async function views(t, renderer) {
-  const alias = renderer ? [
-    { find: /^solid-js$/, replacement: fileURLToPath(new URL('./node_modules/solid-js/dist/solid.js', import.meta.url)) },
-    { find: /^solid-js\/store$/, replacement: fileURLToPath(new URL('./node_modules/solid-js/store/dist/store.js', import.meta.url)) },
-  ] : []
-  const server = await createServer({ root: fileURLToPath(new URL('.', import.meta.url)), configFile: false, plugins: [solid(renderer ? { solid: { generate: 'universal', moduleName: renderer } } : { ssr: true }), yamlJsonPlugin()], resolve: { alias }, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'silent' })
-  t.after(() => server.close())
-  const generated = await server.ssrLoadModule('/src/GeneratedMinions.tsx')
-  return { server, ...generated, MinionOptions: (await server.ssrLoadModule('/src/MinionOptions.tsx')).default, App: (await server.ssrLoadModule('/src/App.tsx')).default }
+const sharedViews = new Map()
+let sharedRendererDir, sharedRendererPath
+const activeRoots = new Set()
+after(async () => {
+  for (const promise of sharedViews.values()) await (await promise).server.close()
+  sharedViews.clear()
+  if (sharedRendererDir) rmSync(sharedRendererDir, { recursive: true, force: true })
+})
+
+async function views(_t, renderer) {
+  const key = renderer ?? 'ssr'
+  if (!sharedViews.has(key)) {
+    sharedViews.set(key, (async () => {
+      const alias = renderer ? [
+        { find: /^solid-js$/, replacement: fileURLToPath(new URL('./node_modules/solid-js/dist/solid.js', import.meta.url)) },
+        { find: /^solid-js\/store$/, replacement: fileURLToPath(new URL('./node_modules/solid-js/store/dist/store.js', import.meta.url)) },
+      ] : []
+      const server = await createServer({ root: fileURLToPath(new URL('.', import.meta.url)), configFile: false, plugins: [solid(renderer ? { solid: { generate: 'universal', moduleName: renderer } } : { ssr: true }), yamlJsonPlugin()], resolve: { alias }, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'silent' })
+      const generated = await server.ssrLoadModule('/src/GeneratedMinions.tsx')
+      return { server, ...generated, MinionOptions: (await server.ssrLoadModule('/src/MinionOptions.tsx')).default, App: (await server.ssrLoadModule('/src/App.tsx')).default }
+    })())
+  }
+  return sharedViews.get(key)
+}
+
+function getSharedRenderer() {
+  if (!sharedRendererPath) {
+    sharedRendererDir = mkdtempSync(join(tmpdir(), 'poe2-solid-'))
+    sharedRendererPath = join(sharedRendererDir, 'renderer.mjs')
+    // Solid's installed renderer targets objects: actual reactive controls/handlers, no DOM emulator.
+    writeFileSync(sharedRendererPath, `
+      import { createRenderer } from ${JSON.stringify(fileURLToPath(new URL('./node_modules/solid-js/universal/dist/universal.js', import.meta.url)))};
+      export const nodes = [];
+      function detach(parent, node) { parent.children.splice(parent.children.indexOf(node), 1); node.parent = undefined }
+      export const { render, createElement, createTextNode, insertNode, setProp, insert, spread, mergeProps, effect, memo, createComponent, use } = createRenderer({
+        createElement: type => { const node = { type, children: [], props: {}, validity: { badInput: false } }; nodes.push(node); return node },
+        createTextNode: text => ({ text }), isTextNode: node => 'text' in node, replaceText: (node, text) => node.text = text,
+        insertNode(parent, node, anchor) { if (node.parent) detach(node.parent, node); parent.children.splice(anchor ? parent.children.indexOf(anchor) : parent.children.length, 0, node); node.parent = parent },
+        removeNode: detach, setProperty: (node, name, value) => node.props[name] = value,
+        getParentNode: node => node.parent, getFirstChild: node => node.children[0], getNextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1]
+      });
+    `)
+  }
+  return sharedRendererPath
 }
 
 async function clientView(t, WorkerClass = class { postMessage() {} terminate() {} }, selectedCase = 'default', extraProps = {}, component = view => view.default({ metric: 'averageDps', case: selectedCase, compareFeedbackMinMs: 0, ...extraProps })) {
-  const directory = mkdtempSync(join(tmpdir(), 'poe2-solid-'))
-  t.after(() => rmSync(directory, { recursive: true, force: true }))
-  const renderer = join(directory, 'renderer.mjs')
-  // Solid's installed renderer targets objects: actual reactive controls/handlers, no DOM emulator.
-  writeFileSync(renderer, `
-    import { createRenderer } from ${JSON.stringify(fileURLToPath(new URL('./node_modules/solid-js/universal/dist/universal.js', import.meta.url)))};
-    export const nodes = [];
-    function detach(parent, node) { parent.children.splice(parent.children.indexOf(node), 1); node.parent = undefined }
-    export const { render, createElement, createTextNode, insertNode, setProp, insert, spread, mergeProps, effect, memo, createComponent, use } = createRenderer({
-      createElement: type => { const node = { type, children: [], props: {}, validity: { badInput: false } }; nodes.push(node); return node },
-      createTextNode: text => ({ text }), isTextNode: node => 'text' in node, replaceText: (node, text) => node.text = text,
-      insertNode(parent, node, anchor) { if (node.parent) detach(node.parent, node); parent.children.splice(anchor ? parent.children.indexOf(anchor) : parent.children.length, 0, node); node.parent = parent },
-      removeNode: detach, setProperty: (node, name, value) => node.props[name] = value,
-      getParentNode: node => node.parent, getFirstChild: node => node.children[0], getNextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1]
-    });
-  `)
+  const renderer = getSharedRenderer()
   const originalWorker = globalThis.Worker
   globalThis.Worker = WorkerClass
   t.after(() => { if (originalWorker === undefined) delete globalThis.Worker; else globalThis.Worker = originalWorker })
@@ -89,13 +110,38 @@ async function clientView(t, WorkerClass = class { postMessage() {} terminate() 
   const target = await view.server.ssrLoadModule(renderer)
   const data = await view.server.ssrLoadModule('/src/data.ts')
   const root = target.createElement('root')
-  const dispose = target.render(() => component(view), root)
-  t.after(dispose)
+  activeRoots.add(root)
+  const rawDispose = target.render(() => component(view), root)
+  let disposed = false
+  const dispose = () => {
+    if (disposed) return
+    disposed = true
+    rawDispose()
+  }
+  t.after(() => {
+    dispose()
+    activeRoots.delete(root)
+    if (activeRoots.size === 0) {
+      target.nodes.length = 0
+    } else {
+      let write = 0
+      for (let i = 0; i < target.nodes.length; i++) {
+        let cur = target.nodes[i]
+        while (cur.parent) cur = cur.parent
+        if (activeRoots.has(cur)) target.nodes[write++] = target.nodes[i]
+      }
+      target.nodes.length = write
+    }
+  })
   const nodes = () => target.nodes.filter(node => { while (node.parent) node = node.parent; return node === root })
   return { data, dispose, nodes, savedInputsKey: view.savedInputsKey, stepsOpenKey: view.stepsOpenKey, autoCompareDelayMs: view.autoCompareDelayMs, downloadRevokeDelayMs: view.downloadRevokeDelayMs, control: name => nodes().find(node => node.props?.name === name) }
 }
 const text = node => node.text ?? (node.children ?? []).map(text).join('')
 const valueOf = node => node.props.type === 'number' ? node.value === '' ? '' : Number(node.value) : node.props.value
+// Node 22.12+/24.x strict assert Myers diff allocates off-heap Int32Array copies and hard-codes customInspect: false,
+// so DOM-node comparisons assert on booleans instead of passing mock renderer nodes to assert.equal/deepEqual.
+const assertAbsent = (value, message) => assert.ok(value === undefined, message)
+const assertSameNode = (actual, expected, message) => assert.ok(actual === expected, message)
 const inputEvent = value => ({ currentTarget: { value: String(value), valueAsNumber: String(value).trim() === '' ? NaN : Number(value), validity: { badInput: false } } })
 const savedInputsKey = 'path-of-summoner:inputs:v1'
 const stepsOpenKey = 'path-of-summoner:steps-open:v1'
@@ -234,7 +280,7 @@ test('Cancel stops startup or live progress and Search again restarts the same a
     assert.equal(busy(), false)
     assert.match(text(panel()), /Search cancelled/)
     assert.equal(text(control), 'Search again')
-    assert.equal(view.control('search-control'), control, 'The keyboard-focused control keeps its identity')
+    assertSameNode(view.control('search-control'), control, 'The keyboard-focused control keeps its identity')
   }
   assert.equal(text(control), 'Cancel search')
   assert.equal(control.props.type, 'button')
@@ -271,7 +317,7 @@ test('Cancel stops startup or live progress and Search again restarts the same a
   const completed = workers.at(-1)
   completed.onmessage({ data: { result: compareMinionOptions(completed.request.journal, completed.request.research, completed.request.options) } })
   assert.match(text(panel()), /Search complete100%/)
-  assert.equal(view.control('search-control'), undefined, 'Completion removes the cancel action')
+  assertAbsent(view.control('search-control'), 'Completion removes the cancel action')
 })
 
 test('the actual worker streams monotone progress before its unchanged terminal result', async () => {
@@ -320,7 +366,7 @@ test('support variants toggle reruns the worker while preserving applied and sav
   assert.equal(expanded.requests.length, 2)
   assert.equal(expanded.request.options.includeSupportVariants, true)
   assert.deepEqual(expanded.request.options.overrides, initialOverrides)
-  assert.equal(view.control('copy-combination'), undefined, 'Changing mode clears earlier results')
+  assertAbsent(view.control('copy-combination'), 'Changing mode clears earlier results')
   const variants = await runWorker(expanded.request)
   assert.ok(variants.result, variants.error)
   assert.deepEqual(variants.result.reference, grouped.result.reference)
@@ -330,7 +376,7 @@ test('support variants toggle reruns the worker while preserving applied and sav
   toggle.props.onChange({ currentTarget: { checked: false } })
   assert.equal(expanded.requests.length, 2, 'Returning to a cached mode reuses the cached result without another worker run')
   assert.match(text(view.nodes().find(node => node.props?.class === 'generated-status')), /best supports per composition/)
-  assert.equal(view.control('support-variants'), toggle, 'Keyboard focus keeps the same control')
+  assertSameNode(view.control('support-variants'), toggle, 'Keyboard focus keeps the same control')
   assert.equal(valueOf(view.control('spirit')), 9, 'Switching views preserves the unsaved draft')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)), overrides)
   assert.equal(readFileSync(researchPath, 'utf8'), source.research)
@@ -425,9 +471,9 @@ test('Save inputs persists and applies the draft, restores on remount, and Reset
     assert.equal(valueOf(view.control('spirit')), 350)
     assert.equal(valueOf(view.control('effective-level')), 10)
     assert.equal(valueOf(view.control('quality')), 7)
-    assert.equal(view.control('strength'), undefined)
-    assert.equal(view.control('dexterity'), undefined)
-    assert.equal(view.control('frost-mage-base-level'), undefined)
+    assertAbsent(view.control('strength'))
+    assertAbsent(view.control('dexterity'))
+    assertAbsent(view.control('frost-mage-base-level'))
     assert.equal(view.control('hound-presence').props.checked, false)
     view.nodes().find(node => node.type === 'button' && text(node) === 'Reset default assumptions').props.onClick()
     assert.equal(items.has(savedInputsKey), false)
@@ -586,17 +632,17 @@ test('a calm hint appears only above 1,000 Total Spirit and never blocks the sea
   const view = await clientView(t, class { postMessage(request) { requests.push(request) } terminate() {} })
   const hint = () => view.nodes().find(node => node.props?.class === 'spirit-high-hint')
   const edit = value => view.control('spirit').props.onInput(inputEvent(value))
-  assert.equal(hint(), undefined, 'Default Spirit shows no hint')
+  assertAbsent(hint(), 'Default Spirit shows no hint')
   for (const value of ['1000', '999', '0', '']) {
     edit(value)
-    assert.equal(hint(), undefined, `Spirit ${value || 'blank'} shows no hint`)
+    assertAbsent(hint(), `Spirit ${value || 'blank'} shows no hint`)
   }
   for (const value of ['1001', '1500', '2000']) {
     edit(value)
     const node = hint()
     assert.ok(node, `Spirit ${value} shows the hint`)
     assert.equal(node.type, 'small')
-    assert.equal(node.parent, view.control('spirit').parent, 'The hint sits inside the Total Spirit field')
+    assertSameNode(node.parent, view.control('spirit').parent, 'The hint sits inside the Total Spirit field')
     assert.equal(node.props.role, undefined, 'The hint is not an alert')
     assert.equal(text(node), 'High Spirit budgets above 1,000 can take longer to search. Narrowing the minion pool or pinning key minions keeps searches fast.')
     assert.ok(!text(node).includes(';'))
@@ -605,7 +651,7 @@ test('a calm hint appears only above 1,000 Total Spirit and never blocks the sea
   view.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} })
   assert.equal(requests.at(-1).options.overrides.spirit, 2000, 'High Spirit stays searchable')
   edit('1000')
-  assert.equal(hint(), undefined, 'Returning to 1,000 hides the hint')
+  assertAbsent(hint(), 'Returning to 1,000 hides the hint')
 })
 
 test('optional Bones of Ullr efficiency applies, saves, restores and resets with readable values', async t => {
@@ -651,7 +697,7 @@ test('optional Bones of Ullr efficiency applies, saves, restores and resets with
     assert.equal(requests.length, before)
     assert.equal(JSON.parse(items.get(savedInputsKey)).bones_of_ullr_efficiency_percent, 0, 'Invalid or fractional input preserves the save')
     if (value === '25.5') {
-      assert.equal(slider(), undefined, 'Fractional draft hides whole-number slider instead of rounding')
+      assertAbsent(slider(), 'Fractional draft hides whole-number slider instead of rounding')
       assert.match(text(view.nodes().find(n => n.props?.role === 'alert')), /Bones of Ullr efficiency must be a nonnegative whole number/)
     }
   }
@@ -683,13 +729,13 @@ test('optional Bones of Ullr efficiency applies, saves, restores and resets with
   // Whole numbers above 30% remain editable without clamping, hiding the 0-30 slider.
   edit('35')
   assert.equal(valueOf(field()), 35)
-  assert.equal(slider(), undefined, 'Values above 30% hide the 0-30 slider without clamping')
+  assertAbsent(slider(), 'Values above 30% hide the 0-30 slider without clamping')
   submit(true)
   assert.equal(JSON.parse(items.get(savedInputsKey)).bones_of_ullr_efficiency_percent, 35)
   view.dispose()
   view = await clientView(t, WorkerClass)
   assert.equal(valueOf(field()), 35)
-  assert.equal(slider(), undefined)
+  assertAbsent(slider())
   // Old fractional saved inputs are rejected cleanly via the standard restore error (not silently rounded).
   view.dispose()
   items.set(savedInputsKey, JSON.stringify({ bones_of_ullr_efficiency_percent: 25.5 }))
@@ -711,7 +757,7 @@ test('reservation checkboxes and multiple custom rows preserve drafts, saves, ex
   view.control('add-reservation-modifier').props.onClick()
   const sourceControl = view.control('reservation-custom-1-name')
   edit('reservation-custom-1-name', 'Rune source')
-  assert.equal(view.control('reservation-custom-1-name'), sourceControl, 'Typing preserves the focused row control')
+  assertSameNode(view.control('reservation-custom-1-name'), sourceControl, 'Typing preserves the focused row control')
   edit('reservation-custom-1-percent', '-2.25')
   edit('reservation-custom-1-scope', 'group', 'onChange')
   edit('reservation-custom-1-group', 'wolf-pack', 'onChange')
@@ -779,7 +825,7 @@ test('reservation checkboxes and multiple custom rows preserve drafts, saves, ex
   view = await reloadSavedInputs(t, view, items, JSON.parse(saved), WorkerClass)
   check(52971, false)
   view.control('remove-reservation-custom-1').props.onClick()
-  assert.equal(view.control('reservation-custom-1-name'), undefined)
+  assertAbsent(view.control('reservation-custom-1-name'))
   assert.equal(view.control('reservation-custom-2-percent').value, '5.5')
   const originalSave = storage.setItem
   storage.setItem = () => { throw new Error('Storage failed') }
@@ -801,7 +847,7 @@ test('reservation checkboxes and multiple custom rows preserve drafts, saves, ex
   assert.deepEqual(requests.at(-1).options.overrides.reservation_efficiency.custom, reorder.reservation_efficiency.custom)
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(items.has(savedInputsKey), false)
-  assert.equal(view.control('reservation-custom-2-percent'), undefined)
+  assertAbsent(view.control('reservation-custom-2-percent'))
   for (const id of [33240, 52971, 10315]) assert.equal(view.control(`reservation-passive-${id}`).props.checked, false)
   assert.equal(requests.at(-1).options.overrides.reservation_efficiency, undefined)
   assert.equal(readFileSync(researchPath, 'utf8'), source.research)
@@ -849,7 +895,7 @@ test('one collapsed input summary preserves readable drafts and saved status thr
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(items.has(savedInputsKey), false)
   assert.equal(pairs()['Common gem level'], '7')
-  assert.equal(savedStatus(), undefined)
+  assertAbsent(savedStatus())
 })
 
 test('bad saved data and denied storage preserve defaults or earlier saved inputs', async t => {
@@ -921,7 +967,7 @@ test('Hound pool inclusion preserves saved values, draft/apply, refresh and rese
   toggle.props.onChange({ currentTarget: { checked: true } })
   save()
   assert.equal(JSON.parse(items.get(savedInputsKey)).groups.hound.summoned, true, 'Yes is saved as an explicit boolean')
-  assert.equal(toggle, view.control('hound-presence'))
+  assertSameNode(toggle, view.control('hound-presence'))
   assert.equal(toggle.props.checked, true)
   view.nodes().find(node => node.type === 'button' && text(node) === 'Reset default assumptions').props.onClick()
   assert.equal(items.has(savedInputsKey), false)
@@ -967,7 +1013,7 @@ test('collapsible minion pool filters eligibility and preserves inclusion choice
   assert.deepEqual(pool().children.find(node => node.props?.class === 'minion-pool-columns').children.map(node => text(node.children.find(child => child.type === 'legend'))), ['Minions', 'Spectres'])
   assert.equal(view.control('frost-wraith-presence').props.checked, true)
   assert.equal(view.control('lightning-wraith-presence').props.checked, true)
-  assert.equal(view.control('reaver-presence'), undefined, 'Level 7 hides the locked Reaver')
+  assertAbsent(view.control('reaver-presence'), 'Level 7 hides the locked Reaver')
   view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
   assert.equal(view.control('reaver-presence').props.disabled, true)
   assert.equal(view.control('reaver-presence').props.checked, false)
@@ -993,7 +1039,7 @@ test('collapsible minion pool filters eligibility and preserves inclusion choice
   assert.equal(view.control('frost-wraith-presence').props.checked, false)
   assert.equal(view.control('lightning-wraith-presence').props.checked, false)
   level('5')
-  assert.equal(view.control('frost-wraith-presence'), undefined)
+  assertAbsent(view.control('frost-wraith-presence'))
   assert.match(text(pool()), /No available Spectres/)
   level('7')
   assert.equal(view.control('frost-wraith-presence').props.checked, false)
@@ -1022,7 +1068,7 @@ test('collapsible minion pool filters eligibility and preserves inclusion choice
   view = await clientView(t, WorkerClass, 'conservative')
   assert.equal(view.control('frost-wraith-presence').props.disabled, false, 'The pool follows the conservative level-7 Spectre policy')
   assert.equal(view.control('lightning-wraith-presence').props.checked, true)
-  assert.equal(view.control('reaver-presence'), undefined, 'Other combat levels remain outside model coverage')
+  assertAbsent(view.control('reaver-presence'), 'Other combat levels remain outside model coverage')
   assert.equal(readFileSync(researchPath, 'utf8'), source.research)
 })
 
@@ -1035,11 +1081,11 @@ test('planning controls preserve identities and neutral defaults without per-ski
   assert.equal(view.control('spirit').props.placeholder, '100')
   assert.equal(view.control('free-warriors-from-sceptre').props.placeholder, '2')
   assert.equal(valueOf(view.control('quality')), 0)
-  assert.equal(view.control('strength'), undefined)
-  assert.equal(view.control('frost-mage-quality'), undefined)
-  assert.equal(view.control('frost-mage-base-level'), undefined)
-  assert.equal(view.control('hound-quality'), undefined, 'Hound uses common quality')
-  assert.equal(view.control('frost-wraith-quality'), undefined)
+  assertAbsent(view.control('strength'))
+  assertAbsent(view.control('frost-mage-quality'))
+  assertAbsent(view.control('frost-mage-base-level'))
+  assertAbsent(view.control('hound-quality'), 'Hound uses common quality')
+  assertAbsent(view.control('frost-wraith-quality'))
   view.control('spirit').props.onInput(inputEvent('150'))
   view.control('free-warriors-from-sceptre').props.onInput(inputEvent('2'))
   view.control('hound-presence').props.onChange({ currentTarget: { checked: true } })
@@ -1063,7 +1109,7 @@ test('common quality slider shares numeric drafts, marks corruption range and pr
   assert.equal(view.control('gem-quality-slider').props.min, '0')
   assert.equal(view.control('gem-quality-slider').props.max, '23')
   assert.equal(view.control('gem-quality-slider').props.step, '1')
-  assert.equal(corruptionLabel(), undefined)
+  assertAbsent(corruptionLabel())
   assert.ok(snapshot().groups.every(g => g.inputs.quality.value === 0))
   const before = requests.length
   slide('20')
@@ -1075,8 +1121,8 @@ test('common quality slider shares numeric drafts, marks corruption range and pr
   for (const value of ['-1', '7.5', '20.5']) {
     edit(value)
     assert.equal(valueOf(view.control('quality')), Number(value), 'Invalid drafts remain visible for correction')
-    assert.equal(view.control('gem-quality-slider'), undefined, 'The slider must not round or clamp an invalid draft')
-    assert.equal(corruptionLabel(), undefined, 'Fractional quality must not receive a corruption label')
+    assertAbsent(view.control('gem-quality-slider'), 'The slider must not round or clamp an invalid draft')
+    assertAbsent(corruptionLabel(), 'Fractional quality must not receive a corruption label')
     submit()
     assert.equal(JSON.parse(items.get(savedInputsKey)).quality, 20, 'Invalid quality cannot replace saved inputs')
     assert.equal(requests.length, before + 1)
@@ -1096,18 +1142,18 @@ test('common quality slider shares numeric drafts, marks corruption range and pr
     assert.ok(snapshot().groups.every(g => g.inputs.quality.value === quality))
   }
   edit('35')
-  assert.equal(view.control('gem-quality-slider'), undefined, 'Higher bonus quality is not clamped to the slider')
-  assert.equal(corruptionLabel(), undefined, 'Quality above the supported corruption range is not labeled corrupted')
+  assertAbsent(view.control('gem-quality-slider'), 'Higher bonus quality is not clamped to the slider')
+  assertAbsent(corruptionLabel(), 'Quality above the supported corruption range is not labeled corrupted')
   submit()
   assert.equal(JSON.parse(items.get(savedInputsKey)).quality, 35)
   view.dispose()
   view = await clientView(t, WorkerClass)
   assert.equal(valueOf(view.control('quality')), 35)
-  assert.equal(view.control('gem-quality-slider'), undefined)
+  assertAbsent(view.control('gem-quality-slider'))
   view.nodes().find(node => node.type === 'button' && text(node) === 'Reset default assumptions').props.onClick()
   assert.equal(valueOf(view.control('quality')), 0)
   assert.equal(valueOf(view.control('gem-quality-slider')), 0)
-  assert.equal(corruptionLabel(), undefined)
+  assertAbsent(corruptionLabel())
 })
 
 test('Warrior effective level is independent, saved, validated and preserved across legacy saves', async t => {
@@ -1145,7 +1191,7 @@ test('Warrior effective level is independent, saved, validated and preserved acr
   for (const value of [0, -1, 1.5]) {
     edit('warrior-level', value)
     assert.equal(valueOf(view.control('warrior-level')), value)
-    assert.equal(slider(), undefined, 'Invalid values must not be rounded or clamped by a range control')
+    assertAbsent(slider(), 'Invalid values must not be rounded or clamped by a range control')
     submit(true)
     assert.equal(requests.length, previous)
     assert.equal(JSON.parse(items.get(savedInputsKey)).groups.warrior.effective_level, 12)
@@ -1164,14 +1210,14 @@ test('Warrior effective level is independent, saved, validated and preserved acr
   edit('warrior-level', '')
   assert.equal(valueOf(slider()), 1, 'A saved level 1 wins over the default 7')
   edit('warrior-level', 21)
-  assert.equal(slider(), undefined)
+  assertAbsent(slider())
   submit(true)
   assert.equal(level(), 21, 'Unsupported positive levels are preserved')
   assert.ok(prepareMinionComparison(journal, research, requests.at(-1).options).snapshot.groups.find(g => g.id === 'warrior').missing.includes('supported effective level 1–20'))
   view.dispose()
   view = await clientView(t, WorkerClass)
   assert.equal(valueOf(view.control('warrior-level')), 21)
-  assert.equal(slider(), undefined)
+  assertAbsent(slider())
   view.nodes().find(node => node.type === 'button' && text(node) === 'Reset default assumptions').props.onClick()
   assert.equal(valueOf(slider()), 7)
   assert.equal(level(), 7)
@@ -1252,7 +1298,7 @@ test('Warrior follow toggle persists, exports, restores and agrees with worker a
   for (const [i, row] of response.result.rows.entries()) assert.ok(cli.includes(`#${i + 1} supports: ${row.candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`))
   edit('effective-level', 19)
   assert.equal(valueOf(view.control('warrior-level')), 21)
-  assert.equal(view.control('warrior-level-slider'), undefined, 'Unsupported positive levels are preserved')
+  assertAbsent(view.control('warrior-level-slider'), 'Unsupported positive levels are preserved')
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(view.control('warrior-follow-common').props.checked, true)
   assert.equal(valueOf(view.control('warrior-level-slider')), 7)
@@ -1298,9 +1344,9 @@ test('common engraving slider and numeric entry share drafts, preserve saved val
   const submit = () => view.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} })
   const level = id => normalizeMinionPlanning(journal, research, requests.at(-1).options.overrides).groups.find(g => g.id === id).inputs.effectiveLevel.value
   const settings = view.nodes().find(node => node.type === 'details' && node.children.some(child => child.type === 'summary' && text(child) === 'Per-skill settings'))
-  assert.equal(settings, undefined, 'No settings disclosure when all modeled qualities are known')
-  for (const skill of research.planning_catalog.skills.filter(s => s.id !== 'warrior')) assert.equal(view.control(`${skill.id}-level`), undefined, 'Only weapon Warriors have a separate level control')
-  for (const skill of research.planning_catalog.skills) assert.equal(view.control(`${skill.id}-utility`), undefined, 'Support choices are automatic')
+  assertAbsent(settings, 'No settings disclosure when all modeled qualities are known')
+  for (const skill of research.planning_catalog.skills.filter(s => s.id !== 'warrior')) assertAbsent(view.control(`${skill.id}-level`), 'Only weapon Warriors have a separate level control')
+  for (const skill of research.planning_catalog.skills) assertAbsent(view.control(`${skill.id}-utility`), 'Support choices are automatic')
   assert.equal(view.control('gem-level-slider').props.type, 'range')
   assert.equal(view.control('gem-level-slider').props.min, '1')
   assert.equal(view.control('gem-level-slider').props.max, '20')
@@ -1350,7 +1396,7 @@ test('common engraving slider and numeric entry share drafts, preserve saved val
   const snapshot = normalizeMinionPlanning(journal, research, outsideCoverage)
   assert.ok(snapshot.groups.find(g => g.id === 'lightning-wraith').missing.includes('supported effective level 1–20'))
   assert.equal(valueOf(view.control('effective-level')), 21, 'A saved value beyond the slider is preserved')
-  assert.equal(view.control('gem-level-slider'), undefined, 'The slider cannot misrepresent an out-of-range saved value')
+  assertAbsent(view.control('gem-level-slider'), 'The slider cannot misrepresent an out-of-range saved value')
   submit()
   assert.equal(requests.at(-1).options.overrides.effective_level, 21)
   edit('effective-level', 20)
@@ -1363,7 +1409,7 @@ test('common engraving slider and numeric entry share drafts, preserve saved val
   for (const value of [0, -1, 1.5]) {
     edit('effective-level', value)
     assert.equal(valueOf(view.control('effective-level')), value, 'Invalid drafts remain visible for correction')
-    assert.equal(view.control('gem-level-slider'), undefined, 'The slider must not round or clamp an invalid draft')
+    assertAbsent(view.control('gem-level-slider'), 'The slider must not round or clamp an invalid draft')
     submit()
     assert.equal(requests.length, previous, 'Invalid drafts retain the prior applied inputs')
     assert.match(text(view.nodes().find(node => node.props?.role === 'alert')), /Invalid .*shared effective level/)
@@ -1433,15 +1479,15 @@ test('shared gem bonus saves, restores, uses saved defaults and never unlocks Re
   assert.equal(snapshot().groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 9)
   edit('11')
   assert.equal(valueOf(view.control('gem-level-bonus')), 11)
-  assert.equal(slider(), undefined, 'A custom bonus beyond the slider stays numeric without clamping')
+  assertAbsent(slider(), 'A custom bonus beyond the slider stays numeric without clamping')
   submit(true)
   assert.equal(JSON.parse(items.get(savedInputsKey)).gem_level_bonus, 11)
   view.dispose()
   view = await clientView(t, WorkerClass)
   assert.equal(valueOf(view.control('gem-level-bonus')), 11)
-  assert.equal(slider(), undefined)
+  assertAbsent(slider())
   edit('')
-  assert.equal(slider(), undefined, 'Blank retains an out-of-range saved bonus')
+  assertAbsent(slider(), 'Blank retains an out-of-range saved bonus')
   submit()
   assert.equal(requests.at(-1).options.overrides.gem_level_bonus, 11)
   view.nodes().find(node => node.type === 'button' && text(node) === 'Reset default assumptions').props.onClick()
@@ -1503,7 +1549,7 @@ test('worker completion handles every response/failure and restarts clear earlie
     assert.equal(worker.terminated, true)
     assert.match(text(alert()), message)
     trigger()
-    assert.equal(alert(), undefined)
+    assertAbsent(alert())
     assert.equal(worker.onmessage, null)
   }
   trigger(0)
@@ -2351,7 +2397,7 @@ test('Loyal Pack UI toggle, 3 Infernal Hounds, and Hound + Wolf Pack coexistence
   assert.doesNotMatch(noHoundCli, /Loyal Pack: allocated/)
   // Unchecking Hound hides the Loyal Pack sub-toggle and clears stale loyal_pack override.
   view.control('hound-presence').props.onChange({ currentTarget: { checked: false } })
-  assert.equal(view.control('loyal-pack'), undefined)
+  assertAbsent(view.control('loyal-pack'))
   assert.doesNotMatch(text(view.nodes().find(n => n.type === 'details' && n.props['aria-label'] === 'Current overrides')), /Loyal Pack/)
 })
 
@@ -3110,7 +3156,7 @@ test('share links sync applied inputs to the URL, copy the exact link, and resto
   assert.equal(items.get(savedInputsKey), saved, 'Opening a shared link keeps saved inputs')
   assert.equal(items.get(stepsOpenKey), collapsed, 'Opening a shared link keeps saved collapse state')
   assert.deepEqual(replaced, [], 'The arriving shared URL stays as is')
-  assert.equal(node(n => n.props?.role === 'alert'), undefined)
+  assertAbsent(node(n => n.props?.role === 'alert'))
   node(n => n.type === 'details' && n.props?.['data-step'] === 'step1').props.onToggle({ currentTarget: { open: false } })
   assert.equal(items.get(stepsOpenKey), collapsed, 'Collapsing during a shared view keeps the saved preference')
   assert.match(text(node(n => n.props?.class === 'army-score-note' && n.props?.role === 'status')), /Unsaved changes/)
@@ -3144,7 +3190,7 @@ test('share links sync applied inputs to the URL, copy the exact link, and resto
   // Applying inputs clears the malformed-link alert once the URL is replaced.
   view.control('spirit').props.onInput(inputEvent('180'))
   submit(false)
-  assert.equal(node(n => n.props?.role === 'alert'), undefined, 'Comparing clears the malformed-link alert')
+  assertAbsent(node(n => n.props?.role === 'alert'), 'Comparing clears the malformed-link alert')
 
   // Valid shared link with sensitivity preset validates saved localStorage against default case (no false restore alert).
   view.dispose()
@@ -3156,7 +3202,7 @@ test('share links sync applied inputs to the URL, copy the exact link, and resto
   items.set(savedInputsKey, encounterSaved)
   location.search = '?v=1&spirit=150&case=equalUptime'
   view = await mount()
-  assert.equal(node(n => n.props?.role === 'alert'), undefined, 'Saved encounter-uptime inputs do not trigger a false alert under a shared preset')
+  assertAbsent(node(n => n.props?.role === 'alert'), 'Saved encounter-uptime inputs do not trigger a false alert under a shared preset')
   assert.match(text(node(n => n.props?.class === 'army-score-note' && n.props?.role === 'status')), /Unsaved changes/, 'Valid saved inputs are still recognized for comparison')
 
   // Corrupted saved localStorage does not flash a restore alert when opening a valid shared link.
@@ -3164,14 +3210,14 @@ test('share links sync applied inputs to the URL, copy the exact link, and resto
   items.set(savedInputsKey, '{bad-json')
   location.search = '?v=1&spirit=150'
   view = await mount()
-  assert.equal(node(n => n.props?.role === 'alert'), undefined, 'Corrupt localStorage stays silent when a valid shared link is active')
+  assertAbsent(node(n => n.props?.role === 'alert'), 'Corrupt localStorage stays silent when a valid shared link is active')
 
   // Unrelated tracking parameters are not a shared link.
   view.dispose()
   items.delete(savedInputsKey)
   location.search = '?utm_source=reddit'
   view = await mount()
-  assert.equal(node(n => n.props?.role === 'alert'), undefined)
+  assertAbsent(node(n => n.props?.role === 'alert'))
 })
 
 test('real worker echoes requestId on progress, result, and error messages', async () => {
@@ -3361,7 +3407,7 @@ test('in-flight preemption, stale requestId guard, cache-hit preemption, and wor
 
   // Switch away to cached averageDps (clears alert) and back to Boss DPS (must NOT serve cached error!).
   select('army-ranking').props.onChange({ currentTarget: { value: 'averageDps' } })
-  assert.equal(alert(), undefined)
+  assertAbsent(alert())
   assert.equal(busy(), false)
   select('army-ranking').props.onChange({ currentTarget: { value: 'singleTarget' } })
   const recoveredWorker = workers.at(-1)
@@ -3370,7 +3416,7 @@ test('in-flight preemption, stale requestId guard, cache-hit preemption, and wor
   const bossResult = compareMinionOptions(recoveredWorker.request.journal, recoveredWorker.request.research, recoveredWorker.request.options)
   recoveredWorker.onmessage({ data: { result: bossResult, requestId: recoveredWorker.request.requestId } })
   assert.equal(busy(), false)
-  assert.equal(alert(), undefined)
+  assertAbsent(alert())
   assert.equal(recoveredWorker.terminated, false)
 })
 
@@ -3443,7 +3489,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
   assert.match(overridesPanel(), /Pinned minionsSkeletal Brute(?!,)/)
   view.control('clear-pins').props.onClick()
   assert.doesNotMatch(overridesPanel(), /Pinned minions/)
-  assert.equal(view.control('clear-pins'), undefined)
+  assertAbsent(view.control('clear-pins'))
 })
 
 test('A saved pin on a locked minion stays visible and unpinnable', async t => {
@@ -3458,7 +3504,7 @@ test('A saved pin on a locked minion stays visible and unpinnable', async t => {
   assert.equal(pin.props.disabled, false)
   assert.ok(view.nodes().some(n => n.type === 'small' && text(n) === 'Pinned but not available. Unpin it or enable it to get lineups.'))
   pin.props.onClick()
-  assert.equal(view.control('brute-pin'), undefined, 'Unpinned locked minion hides again when Show unavailable is off')
+  assertAbsent(view.control('brute-pin'), 'Unpinned locked minion hides again when Show unavailable is off')
   view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
   assert.equal(view.control('brute-pin').props['aria-pressed'], false)
   assert.equal(view.control('brute-pin').props.disabled, true)
@@ -3764,14 +3810,14 @@ test('unreadable saved inputs offer a one-click clear that handles denied storag
   const applied = requests.length
   clear().props.onClick()
   assert.equal(items.has(savedInputsKey), false)
-  assert.equal(alert(), undefined)
-  assert.equal(clear(), undefined)
+  assertAbsent(alert())
+  assertAbsent(clear())
   assert.equal(requests.length, applied, 'Clearing saved data keeps the applied defaults')
   assert.equal(valueOf(view.control('effective-level')), 7)
   view.dispose()
   view = await clientView(t, WorkerClass)
-  assert.equal(alert(), undefined, 'The next visit starts cleanly')
-  assert.equal(clear(), undefined)
+  assertAbsent(alert(), 'The next visit starts cleanly')
+  assertAbsent(clear())
 
   // Save and Reset replace or remove the bad entry, so the clear action goes away.
   for (const action of ['save', 'reset']) {
@@ -3781,8 +3827,8 @@ test('unreadable saved inputs offer a one-click clear that handles denied storag
     assert.ok(clear(), action)
     if (action === 'save') view.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: 'save-inputs' } })
     else view.nodes().find(node => node.type === 'button' && text(node) === 'Reset default assumptions').props.onClick()
-    assert.equal(clear(), undefined, action)
-    assert.equal(alert(), undefined, action)
+    assertAbsent(clear(), action)
+    assertAbsent(alert(), action)
     if (action === 'save') assert.equal(JSON.parse(items.get(savedInputsKey)).effective_level, 7)
     else assert.equal(items.has(savedInputsKey), false)
   }
@@ -3792,12 +3838,12 @@ test('unreadable saved inputs offer a one-click clear that handles denied storag
   items.set(savedInputsKey, '{')
   const query = encodeShareUrl({ overrides: { ...publicDefaultInputs, spirit: 50 }, metric: 'averageDps', case: 'default', includeSupportVariants: false })
   view = await clientView(t, WorkerClass, 'default', { share: decodeShareUrl(query, research) })
-  assert.equal(clear(), undefined, 'Shared links leave saved data alone')
+  assertAbsent(clear(), 'Shared links leave saved data alone')
   view.dispose()
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Storage denied') } })
   view = await clientView(t, WorkerClass)
   assert.match(text(alert()), /Saved inputs could not be restored/)
-  assert.equal(clear(), undefined, 'Blocked storage has nothing to clear')
+  assertAbsent(clear(), 'Blocked storage has nothing to clear')
 })
 
 test('worker errors show their detail and Search again restarts in a fresh worker', async t => {
@@ -3818,7 +3864,7 @@ test('worker errors show their detail and Search again restarts in a fresh worke
   const second = workers.at(-1)
   assert.notEqual(second, first, 'Retry spawns a fresh worker')
   assert.deepEqual(second.request.options, first.request.options, 'Retry reruns the same applied inputs')
-  assert.equal(alert(), undefined)
+  assertAbsent(alert())
   assert.equal(text(control()), 'Cancel search')
   second.onerror({ message: '' })
   assert.equal(text(alert()), 'The comparison worker failed. Try Search again or reload the page.')
@@ -3830,8 +3876,8 @@ test('worker errors show their detail and Search again restarts in a fresh worke
   const fourth = workers.at(-1)
   assert.notEqual(fourth, third)
   fourth.onmessage({ data: { result: compareMinionOptions(fourth.request.journal, fourth.request.research, fourth.request.options), requestId: fourth.request.requestId } })
-  assert.equal(alert(), undefined)
-  assert.equal(control(), undefined, 'A completed retry removes the control')
+  assertAbsent(alert())
+  assertAbsent(control(), 'A completed retry removes the control')
   assert.ok(view.nodes().some(node => node.props?.['data-candidate-id']))
 })
 
@@ -3894,7 +3940,7 @@ test('fallback-backed number fields stay blank while cleared and resume on new i
     t.mock.timers.tick(ui.view.autoCompareDelayMs)
     assert.equal(ui.allRequests.length, before + 1, `${name} resumes auto-compare on blur`)
     assert.equal(read(ui.allRequests.at(-1).options.overrides), undefined, `${name} applies its default`)
-    assert.equal(ui.view.control(name), input, `${name} keeps its identity`)
+    assertSameNode(ui.view.control(name), input, `${name} keeps its identity`)
   }
   // Typing a new value after clearing resumes without blur. The paired slider also refills the box.
   const quality = ui.view.control('quality')
@@ -4046,7 +4092,7 @@ test('Check my current army sandbox loads ranked armies, compares locally and ne
   assert.equal(workers.length, workerCount, 'The sandbox never starts a worker')
   assert.deepEqual(writes, [], 'The sandbox never writes localStorage')
   assert.deepEqual(result.rows[0], top, 'The ranked rows are unchanged')
-  assert.equal(view.nodes().find(node => node.props?.class === 'floating-action-bar'), undefined, 'Sandbox edits never mark planning inputs as changed')
+  assertAbsent(view.nodes().find(node => node.props?.class === 'floating-action-bar'), 'Sandbox edits never mark planning inputs as changed')
   await new Promise(resolve => setTimeout(resolve, view.autoCompareDelayMs + 50))
   assert.equal(requests.length, requestCount, 'Sandbox edits never schedule an auto-compare')
 })
@@ -4062,7 +4108,7 @@ test('Priority selector reruns the worker and syncs the Fit formula, Copy text, 
   assert.ok(priority, 'Priority renders in the Step 3 toolbar')
   assert.equal(priority.parent.type, 'label')
   assert.match(text(priority.parent), /^Priority/)
-  assert.equal(priority.parent.parent, select('army-ranking').parent.parent, 'Priority sits beside Rank for')
+  assertSameNode(priority.parent.parent, select('army-ranking').parent.parent, 'Priority sits beside Rank for')
   assert.equal(priority.parent.parent.children.indexOf(priority.parent), priority.parent.parent.children.indexOf(select('army-ranking').parent) + 1)
   assert.equal(priority.props['aria-label'], 'Priority for Fit score')
   assert.equal(priority.props.value, 'balanced')
@@ -4126,7 +4172,7 @@ test('a shared Priority link restores the selector and first search, and an unkn
   assert.equal(select('army-ranking').props.value, 'singleTarget')
   assert.equal(workers.at(-1).request.options.objective, 'dpsControl', 'The first search uses the shared Priority')
   assert.deepEqual(replaced, [], 'The arriving shared URL stays as is')
-  assert.equal(node(n => n.props?.role === 'alert'), undefined)
+  assertAbsent(node(n => n.props?.role === 'alert'))
   view.dispose()
   location.search = '?v=1&spirit=150&obj=hardcore'
   view = await clientView(t, WorkerClass, 'default', {}, view => view.MinionOptions())
@@ -4153,7 +4199,7 @@ test('Spectre base Spirit inputs show catalog costs, update live badges and requ
   assert.equal(text(spectrePanel.children.find(n => n.type === 'summary')), 'Custom Spectre base Spirit')
   assert.equal(text(spectrePanel.children.find(n => n.type === 'p')), 'PoE2 1.0.0 adjusted Spectre Spirit costs by monster stats. Enter the base cost shown on your gem if different.')
   assert.equal(view.nodes().filter(n => n.props?.class === 'minion-pool-setting').length, 0, 'Minion pool no longer renders inline Spectre base Spirit rows')
-  for (const skill of research.planning_catalog.skills.filter(s => s.species === null)) assert.equal(view.control(`${skill.id}-base-spirit`), undefined, `${skill.name} has no base Spirit input`)
+  for (const skill of research.planning_catalog.skills.filter(s => s.species === null)) assertAbsent(view.control(`${skill.id}-base-spirit`), `${skill.name} has no base Spirit input`)
   for (const [id, name, cost] of [['frost-wraith', 'Frost Wraith', 59], ['lightning-wraith', 'Lightning Wraith', 71]]) {
     const input = view.control(`${id}-base-spirit`)
     assert.deepEqual([input.props['aria-label'], input.props.placeholder, input.props.min, input.props.step, input.props.form, input.props.max], [`${name} base Spirit`, String(cost), '0', '1', 'minion-planning', undefined])
@@ -4273,7 +4319,7 @@ test('Per-skill effective levels follow the common level, survive level edits, n
   assert.equal(detail.children.indexOf(panel()), detail.children.indexOf(options) + 1, 'The panel follows Skill & target overrides')
   assert.equal(summary(), 'Per-skill effective levels')
   assert.match(text(panel()), /Blank follows common gem level \+ bonus\. Effective level changes combat scaling without unlocking higher-tier skills\./)
-  assert.equal(view.control('warrior-effective-level'), undefined, 'Warrior keeps its own control')
+  assertAbsent(view.control('warrior-effective-level'), 'Warrior keeps its own control')
   for (const skill of modeled) {
     const input = view.control(`${skill.id}-effective-level`)
     assert.deepEqual([input.props['aria-label'], input.props.placeholder, input.props.min, input.props.step, input.props.max], [`${skill.name} effective level`, '7', '1', '1', undefined])
@@ -4407,7 +4453,7 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   const firstResult = respond()
   const top = firstResult.rows[0]
   assert.ok(top, 'Default search yields a #1 lineup')
-  assert.equal(badgeNode(), undefined, 'Badge clears once search completes with no pending edits')
+  assertAbsent(badgeNode(), 'Badge clears once search completes with no pending edits')
   const compositionList = inSidebar(n => n.type === 'ul' && n.props?.class === 'setup-sidebar-composition')
   assert.ok(compositionList, 'Sidebar Current #1 composition renders as a semantic <ul> list')
   const compositionItems = compositionList.children.filter(n => n.type === 'li').map(text)
@@ -4462,7 +4508,7 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   assert.equal(text(statusNode()), 'Applied, not saved')
   assert.equal(text(badgeNode()), 'Updating…')
   respond()
-  assert.equal(badgeNode(), undefined)
+  assertAbsent(badgeNode())
   assert.equal(text(statusNode()), 'Applied, not saved')
   assert.equal(items.has(savedInputsKey), false)
 
@@ -4719,7 +4765,7 @@ test('mobile #1 shortcut, decluttered Step 3 header, collapsed Inputs and model 
 
   const statusLine = node(n => n.props?.class === 'generated-status')
   assert.match(text(statusLine), /^10 lineups for 100 Spirit · best supports per composition · exact support search$/)
-  assert.equal(descendants(statusLine).find(n => n.props?.class === 'results-preset-badge'), undefined, 'Default case shows no preset badge')
+  assertAbsent(descendants(statusLine).find(n => n.props?.class === 'results-preset-badge'), 'Default case shows no preset badge')
 
   const drawer = node(n => n.type === 'details' && n.props?.class === 'results-coverage-drawer army-guidance')
   assert.ok(drawer)
@@ -4747,7 +4793,7 @@ test('mobile #1 shortcut, decluttered Step 3 header, collapsed Inputs and model 
 
   // Returning to default clears the preset badge.
   scenarioSelect.props.onChange({ currentTarget: { value: 'default' } })
-  assert.equal(node(n => n.props?.class === 'results-preset-badge'), undefined, 'Default case clears the preset badge')
+  assertAbsent(node(n => n.props?.class === 'results-preset-badge'), 'Default case clears the preset badge')
 
   // Blocking errors and cancelled progress stay visible outside the drawer.
   scenarioSelect.props.onChange({ currentTarget: { value: 'reducedUptime' } })
@@ -5019,4 +5065,289 @@ test('explicit Compare shows Comparing... for at least the minimum delay, reveal
   assert.equal(statusText(), '')
   await new Promise(resolve => setTimeout(resolve, 85))
   assert.equal(statusText(), '', 'Cancelled pending timer never fires after Reset')
+})
+
+test('MinionPool Enable all and Disable all respect eligibility, Companion limit, sceptre Warriors, Loyal Pack, pins, all-disabled No minions state, and persistence', async t => {
+  const { items } = browserStorage(t)
+  const { location } = browserAddress(t)
+  const workers = [], requests = []
+  const WorkerClass = class {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request; requests.push(request) }
+    terminate() {}
+  }
+  const respond = (view) => {
+    const req = requests.at(-1)
+    const result = compareMinionOptions(req.journal, req.research, req.options)
+    workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+    return result
+  }
+
+  let view = await clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 25 })
+  const form = () => view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning')
+  const submit = save => form().props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const enableBtn = () => view.control('minion-pool-enable-all')
+  const disableBtn = () => view.control('minion-pool-disable-all')
+  const poolNode = () => view.nodes().find(n => n.type === 'details' && n.props?.['aria-labelledby'] === 'minion-pool-title')
+  const allSkills = research.planning_catalog.skills
+  const level7Eligible = allSkills.filter(s => s.min_cut_level === null || s.min_cut_level <= 7).map(s => s.id)
+  const level7Locked = allSkills.filter(s => s.min_cut_level !== null && s.min_cut_level > 7).map(s => s.id)
+
+  // Initial level 7 state: buttons render with expected attributes/copy and both start enabled (Hound is opt-in).
+  assert.equal(enableBtn().props.type, 'button')
+  assert.equal(enableBtn().props.class, 'journal-button')
+  assert.equal(text(enableBtn()), 'Enable all')
+  assert.equal(enableBtn().props.disabled, false, 'Enable all starts enabled at level 7 because Hound is eligible and unchecked')
+  assert.equal(disableBtn().props.type, 'button')
+  assert.equal(disableBtn().props.class, 'journal-button')
+  assert.equal(text(disableBtn()), 'Disable all')
+  assert.equal(disableBtn().props.disabled, false, 'Disable all starts enabled at level 7 because 6 minions are checked')
+  const poolNote = text(poolNode())
+  assert.ok(poolNote.includes('Disable all clears any pins.'), 'Helper text explains that Disable all clears pins')
+  assert.ok(!poolNote.includes(';'), 'MinionPool copy contains no semicolons')
+
+  // Complete initial default search before editing.
+  respond(view)
+
+  // 1. Enable all at level 7: enables all 7 eligible minions, never enables locked skills, preserves free_warriors_from_sceptre = 0 and loyal_pack.
+  view.control('free-warriors-from-sceptre').props.onInput(inputEvent('0'))
+  view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
+  enableBtn().props.onClick()
+  for (const id of level7Eligible) {
+    assert.equal(view.control(`${id}-presence`).props.checked, true, `Enable all enables eligible ${id}`)
+  }
+  for (const id of level7Locked) {
+    assert.equal(view.control(`${id}-presence`).props.checked, false, `Enable all never enables locked ${id}`)
+    assert.equal(view.control(`${id}-presence`).props.disabled, true, `Locked ${id} stays disabled`)
+  }
+  assert.equal(valueOf(view.control('free-warriors-from-sceptre')), 0, 'Enable all preserves free_warriors_from_sceptre = 0')
+  assert.equal(view.control('loyal-pack').props.checked, false, 'Enable all leaves loyal_pack unchanged (false)')
+  assert.equal(enableBtn().props.disabled, true, 'Enable all disables itself once every eligible minion is enabled')
+  assert.equal(disableBtn().props.disabled, false)
+
+  // Verify Loyal Pack stays true if already checked and another eligible minion is re-enabled via Enable all.
+  view.control('loyal-pack').props.onChange({ currentTarget: { checked: true } })
+  view.control('sniper-presence').props.onChange({ currentTarget: { checked: false } })
+  assert.equal(enableBtn().props.disabled, false)
+  enableBtn().props.onClick()
+  assert.equal(view.control('sniper-presence').props.checked, true)
+  assert.equal(view.control('loyal-pack').props.checked, true, 'Enable all preserves existing loyal_pack = true')
+
+  // Save and verify locked skills were NOT written as summoned: true, and share URL + localStorage round-trip.
+  submit(true)
+  const savedAfterEnableAll = JSON.parse(items.get(savedInputsKey))
+  assert.equal(savedAfterEnableAll.free_warriors_from_sceptre, 0)
+  for (const id of level7Eligible) assert.equal(savedAfterEnableAll.groups[id]?.summoned, true)
+  for (const id of level7Locked) assert.equal(savedAfterEnableAll.groups[id]?.summoned, undefined, `Locked ${id} has no summoned override`)
+  const enableShareQuery = encodeShareUrl({ overrides: savedAfterEnableAll, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false })
+  const enableDecoded = decodeShareUrl(enableShareQuery, research, defaultPublicJournal)
+  assert.equal(enableDecoded.error, undefined)
+  for (const id of level7Eligible) assert.equal(enableDecoded.state.overrides.groups[id]?.summoned, true)
+  for (const id of level7Locked) assert.equal(enableDecoded.state.overrides.groups[id]?.summoned, undefined)
+
+  // 2. Enable all at launch-day Spirit levels (level 14 at 200/300 Spirit and level 20 at 350 Spirit, all 13 skills enabled):
+  // search stays legal, returns 10 ranked rows, and enforces <= 1 Companion per lineup.
+  view.control('effective-level').props.onInput(inputEvent('14'))
+  view.control('spirit').props.onInput(inputEvent('200'))
+  view.control('free-warriors-from-sceptre').props.onInput(inputEvent('2'))
+  assert.equal(enableBtn().props.disabled, false, 'Raising level unlocks opt-in Companions so Enable all re-enables')
+  enableBtn().props.onClick()
+  for (const skill of allSkills) {
+    assert.equal(view.control(`${skill.id}-presence`).props.checked, true, `Level 14 Enable all checks ${skill.id}`)
+  }
+  assert.equal(valueOf(view.control('free-warriors-from-sceptre')), 2, 'Enable all preserves free_warriors_from_sceptre = 2')
+  assert.equal(enableBtn().props.disabled, true)
+  for (const [level, spirit] of [[14, 200], [14, 300], [20, 350]]) {
+    view.control('effective-level').props.onInput(inputEvent(String(level)))
+    view.control('spirit').props.onInput(inputEvent(String(spirit)))
+    submit(false)
+    const launchResult = respond(view)
+    await new Promise(resolve => setTimeout(resolve, 40))
+    assert.equal(launchResult.completion, 'complete', `Level ${level} / ${spirit} Spirit all-enabled search completes`)
+    assert.equal(launchResult.rows.length, 10, `Level ${level} / ${spirit} Spirit all-enabled search returns 10 ranked lineups`)
+    for (const row of launchResult.rows) {
+      const companionCount = row.candidate.allocations.filter(a => ['wolf-pack', 'rhoa-companion'].includes(a.group)).length
+      assert.ok(companionCount <= 1, `Level ${level} / ${spirit} Spirit lineup respects Companion limit (got ${companionCount})`)
+    }
+  }
+  // Reset back to level 14 / 100 Spirit for the rest of the flow.
+  view.control('effective-level').props.onInput(inputEvent('14'))
+  view.control('spirit').props.onInput(inputEvent('100'))
+
+  // Also check with only Wolf Pack and Rhoa Companion enabled at 200 Spirit (enough Spirit for both, so Companion cap is actively binding).
+  const companionOnlyResult = compareMinionOptions(defaultPublicJournal, research, {
+    overrides: {
+      ...defaultInputs,
+      spirit: 200,
+      effective_level: 14,
+      groups: Object.fromEntries(allSkills.map(s => [s.id, { summoned: ['wolf-pack', 'rhoa-companion'].includes(s.id) }])),
+    },
+  })
+  assert.ok(companionOnlyResult.rows.length > 0)
+  for (const row of companionOnlyResult.rows) {
+    const companionCount = row.candidate.allocations.filter(a => ['wolf-pack', 'rhoa-companion'].includes(a.group)).length
+    assert.ok(companionCount <= 1, 'Search enforces at most 1 Companion even when Spirit could afford both')
+  }
+
+  // 3. Disable all: disables every eligible minion, clears loyal_pack and pins, disables itself, shows No minions with zero errors.
+  view.control('sniper-pin').props.onClick()
+  view.control('brute-pin').props.onClick()
+  assert.equal(view.control('sniper-pin').props['aria-pressed'], true)
+  assert.equal(view.control('brute-pin').props['aria-pressed'], true)
+  assert.equal(view.control('loyal-pack').props.checked, true)
+  disableBtn().props.onClick()
+  for (const skill of allSkills) {
+    assert.equal(view.control(`${skill.id}-presence`).props.checked, false, `Disable all unchecks ${skill.id}`)
+  }
+  assertAbsent(view.control('loyal-pack'), 'Disable all clears Loyal Pack and hides its suboption')
+  assert.equal(view.control('sniper-pin').props['aria-pressed'], false, 'Disable all clears Sniper pin')
+  assert.equal(view.control('brute-pin').props['aria-pressed'], false, 'Disable all clears Brute pin')
+  assert.equal(disableBtn().props.disabled, true, 'Disable all disables itself once nothing is enabled and no pins remain')
+  assert.equal(enableBtn().props.disabled, false, 'Enable all re-enables once minions are disabled')
+  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step2').children[0]), /0 minions enabled/)
+  assert.equal(text(view.nodes().find(n => n.props?.class === 'setup-sidebar-summary').children[3].children[1]), '0 enabled')
+
+  // 4. Stale pin on a locked skill keeps Disable all enabled even when all eligible skills are disabled, and clicking Disable all clears it.
+  view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: false } })
+  view.control('brute-presence').props.onChange({ currentTarget: { checked: true } })
+  view.control('brute-pin').props.onClick()
+  assert.equal(view.control('brute-pin').props['aria-pressed'], true)
+  view.control('effective-level').props.onInput(inputEvent('7'))
+  // Now brute is locked (min_cut_level 13) and all level-7 eligible skills are already unchecked, yet brute remains pinned.
+  assert.equal(disableBtn().props.disabled, false, 'Disable all stays enabled when a stale pin remains')
+  disableBtn().props.onClick()
+  assertAbsent(view.control('brute-pin'), 'Stale pin cleared (hidden since unavailable and unpinned)')
+  assert.equal(disableBtn().props.disabled, true, 'Disable all disables once stale pin is cleared')
+
+  // 5. Invalid snapshot (cleared required common gem level) disables both buttons safely.
+  view.control('effective-level').props.onInput(inputEvent(''))
+  assert.equal(enableBtn().props.disabled, true, 'Enable all disables when snapshot is unavailable')
+  assert.equal(disableBtn().props.disabled, true, 'Disable all disables when snapshot is unavailable')
+  view.control('effective-level').props.onInput(inputEvent('7'))
+  assert.equal(enableBtn().props.disabled, false)
+  assert.equal(disableBtn().props.disabled, true)
+
+  // 6. Explicit Compare in all-disabled state shows friendly 'No minions' result with zero errors + pos-ix09 Compare feedback.
+  submit(false)
+  const allDisabledResult = respond(view)
+  await new Promise(resolve => setTimeout(resolve, 40))
+  assert.equal(allDisabledResult.completion, 'complete')
+  assert.equal(allDisabledResult.rows.length, 1)
+  assert.equal(allDisabledResult.rows[0].candidate.units.length, 0)
+  assert.equal(view.nodes().some(n => n.props?.role === 'alert'), false, 'All-disabled state produces zero error alerts')
+  assert.match(text(view.nodes().find(n => n.props?.class === 'army-mix')), /No minions/)
+  assert.match(text(view.nodes().find(n => n.props?.class === 'mobile-top-shortcut')), /No minions/)
+  assert.match(text(view.nodes().find(n => n.props?.class === 'setup-sidebar-composition')), /No minions/)
+  assert.match(text(view.nodes().find(n => n.props?.class === 'army-score-note compare-feedback-status')), /^Compared \d{2}:\d{2} · results updated$/)
+
+  // 7. Save bar, Save inputs, and share URL round-trip cleanly in the all-disabled state.
+  assert.ok(view.nodes().some(n => n.props?.class === 'floating-action-bar'), 'Floating Save bar appears for unsaved all-disabled state')
+  submit(true)
+  assert.equal(view.nodes().some(n => n.props?.class === 'floating-action-bar'), false, 'Floating Save bar hides once all-disabled state is saved')
+  const savedAllDisabled = JSON.parse(items.get(savedInputsKey))
+  assert.equal(savedAllDisabled.loyal_pack, undefined)
+  assert.equal(savedAllDisabled.required_groups, undefined)
+  for (const id of level7Eligible) assert.equal(savedAllDisabled.groups[id]?.summoned, false)
+  const disabledShareQuery = encodeShareUrl({ overrides: savedAllDisabled, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false })
+  assert.equal(location.search, disabledShareQuery, 'Address bar syncs all-disabled share URL')
+  const disabledDecoded = decodeShareUrl(disabledShareQuery, research, defaultPublicJournal)
+  assert.equal(disabledDecoded.error, undefined)
+  for (const id of level7Eligible) assert.equal(disabledDecoded.state.overrides.groups[id]?.summoned, false)
+  assert.equal(disabledDecoded.state.overrides.loyal_pack, undefined)
+  assert.equal(disabledDecoded.state.overrides.required_groups, undefined)
+  const reEncoded = encodeShareUrl(disabledDecoded.state)
+  assert.equal(reEncoded, disabledShareQuery, 'All-disabled share URL round-trips identically')
+
+  // Reload from localStorage: restores all-disabled state and Step 2 auto-collapses cleanly on completion.
+  view.dispose()
+  view = await clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 0 })
+  for (const id of level7Eligible) assert.equal(view.control(`${id}-presence`).props.checked, false, `Restored ${id} stays unchecked`)
+  assert.equal(view.control('minion-pool-disable-all').props.disabled, true, 'Disable all stays disabled after restoring all-disabled save')
+  assert.equal(view.control('minion-pool-enable-all').props.disabled, false, 'Enable all stays enabled after restoring all-disabled save')
+  const restoredResult = respond(view)
+  assert.equal(restoredResult.rows.length, 1)
+  assert.equal(restoredResult.rows[0].candidate.units.length, 0)
+  assert.equal(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step2').props.open, false, 'Step 2 auto-collapses cleanly once restored all-disabled search completes')
+})
+
+test('static guard: no strict assert in web/test-*.mjs receives a mock renderer DOM node', () => {
+  const webDir = new URL('.', import.meta.url)
+  const strictMethods = new Set(['equal', 'notEqual', 'strictEqual', 'notStrictEqual', 'deepEqual', 'deepStrictEqual'])
+  const unwrap = expr => ts.isParenthesizedExpression(expr) ? unwrap(expr.expression) : expr
+  const isNodeCall = (expr, nodeHelpers) => {
+    const e = unwrap(expr)
+    if (!ts.isCallExpression(e)) return false
+    const callee = unwrap(e.expression)
+    if (ts.isPropertyAccessExpression(callee)) {
+      const prop = callee.name.text
+      if (prop === 'control') return true
+      if (prop === 'find') {
+        const recv = unwrap(callee.expression)
+        if (ts.isCallExpression(recv)) {
+          const rCallee = unwrap(recv.expression)
+          if (ts.isPropertyAccessExpression(rCallee) && rCallee.name.text === 'nodes') return true
+          if (ts.isIdentifier(rCallee) && rCallee.text === 'descendants') return true
+        }
+        if (ts.isPropertyAccessExpression(recv) && recv.name.text === 'children') return true
+      }
+      return false
+    }
+    return ts.isIdentifier(callee) && nodeHelpers.has(callee.text)
+  }
+  const isDomNodeExpr = (expr, nodeHelpers, nodeVars) => {
+    const e = unwrap(expr)
+    if (isNodeCall(e, nodeHelpers)) return true
+    if (ts.isPropertyAccessExpression(e) && e.name.text === 'parent') return true
+    if (ts.isIdentifier(e) && nodeVars.has(e.text)) return true
+    return false
+  }
+  const violations = []
+  for (const name of readdirSync(webDir).filter(f => /^test-.*\.mjs$/.test(f)).sort()) {
+    const content = readFileSync(new URL(name, webDir), 'utf8')
+    const sourceFile = ts.createSourceFile(name, content, ts.ScriptTarget.Latest, true)
+    const walk = (n, outerHelpers, outerVars) => {
+      const createsScope = ts.isSourceFile(n) || ts.isBlock(n) || ts.isForStatement(n) || ts.isForOfStatement(n) || ts.isForInStatement(n)
+      const helpers = createsScope ? new Set(outerHelpers) : outerHelpers
+      const vars = createsScope ? new Set(outerVars) : outerVars
+      if (createsScope && 'statements' in n && Array.isArray(n.statements)) {
+        // Collect declarations inside this lexical block (two passes for helpers calling sibling helpers).
+        const declare = () => {
+          for (const stmt of n.statements) {
+            if (!ts.isVariableStatement(stmt)) continue
+            for (const decl of stmt.declarationList.declarations) {
+              if (!ts.isIdentifier(decl.name) || !decl.initializer) continue
+              const id = decl.name.text
+              const init = unwrap(decl.initializer)
+              if (ts.isArrowFunction(init) && !ts.isBlock(init.body) && isDomNodeExpr(init.body, helpers, vars)) {
+                helpers.add(id)
+                vars.delete(id)
+              } else if (isDomNodeExpr(init, helpers, vars)) {
+                vars.add(id)
+                helpers.delete(id)
+              } else {
+                helpers.delete(id)
+                vars.delete(id)
+              }
+            }
+          }
+        }
+        declare()
+        declare()
+      }
+      if (ts.isCallExpression(n)) {
+        const callee = unwrap(n.expression)
+        if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === 'assert' && strictMethods.has(callee.name.text)) {
+          for (const arg of n.arguments.slice(0, 2)) {
+            if (isDomNodeExpr(arg, helpers, vars)) {
+              const { line } = sourceFile.getLineAndCharacterOfPosition(n.getStart(sourceFile))
+              violations.push(`${name}:${line + 1}: ${n.getText(sourceFile)}`)
+            }
+          }
+        }
+      }
+      ts.forEachChild(n, child => walk(child, helpers, vars))
+    }
+    walk(sourceFile, new Set(), new Set())
+  }
+  assert.deepEqual(violations, [], `Strict assert received mock DOM node(s) — use assertAbsent/assertSameNode or assert on primitives:\n${violations.join('\n')}`)
 })

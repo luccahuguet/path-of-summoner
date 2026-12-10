@@ -264,12 +264,22 @@ const poolCommandNotes: Record<string, string> = {
   reaver: 'Enrage command and Rage not scored',
   brute: 'Basic attacks only · Shattering Roar command and stun payoff not scored',
 }
-function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pinned: string[]; onInclude: (id: string, included: boolean) => void; onLoyalPack: (enabled: boolean) => void; onPin: (id: string, pinned: boolean) => void }) {
+const isGroupIncluded = (group: PlanningSnapshot['groups'][number]) =>
+  group.eligible && (group.inputs.summoned.value ?? (group.skill.grant !== 'ascendancy'))
+function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pinned: string[]; onInclude: (id: string, included: boolean) => void; onIncludeAll: (ids: string[], included: boolean) => void; onLoyalPack: (enabled: boolean) => void; onPin: (id: string, pinned: boolean) => void }) {
   const [showUnavailable, setShowUnavailable] = createSignal(false)
+  const eligibleGroups = () => props.snapshot?.eligibleGroups ?? []
+  const eligibleIds = () => eligibleGroups().map(group => group.id)
+  const enableAllDisabled = () => !props.snapshot || eligibleGroups().every(isGroupIncluded)
+  const disableAllDisabled = () => !props.snapshot || (!eligibleGroups().some(isGroupIncluded) && props.pinned.length === 0)
   return <details class="minion-pool army-guidance" aria-labelledby="minion-pool-title" open>
     <summary id="minion-pool-title">Minion pool</summary>
-    <label class="army-ranking"><input name="show-unavailable-minions" type="checkbox" checked={showUnavailable()} onChange={event => setShowUnavailable(event.currentTarget.checked)} />Show unavailable</label>
-    <p class="army-score-note">Choose what the search may use. Pin a minion to require it in every ranked lineup. Lineups update once you pause editing.</p>
+    <p class="army-score-note">Choose what the search may use. Pin a minion to require it in every ranked lineup. Disable all clears any pins. Lineups update once you pause editing.</p>
+    <div class="minion-pool-actions">
+      <button type="button" name="minion-pool-enable-all" class="journal-button" disabled={enableAllDisabled()} onClick={() => props.onIncludeAll(eligibleIds(), true)}>Enable all</button>
+      <button type="button" name="minion-pool-disable-all" class="journal-button" disabled={disableAllDisabled()} onClick={() => props.onIncludeAll(eligibleIds(), false)}>Disable all</button>
+      <label class="army-ranking"><input name="show-unavailable-minions" type="checkbox" checked={showUnavailable()} onChange={event => setShowUnavailable(event.currentTarget.checked)} />Show unavailable</label>
+    </div>
     <Show when={props.snapshot} fallback={<p class="army-score-note">Enter valid planning inputs to see the pool.</p>}>{snapshot => <div class="minion-pool-columns">
       <For each={[false, true]}>{spectres => {
         const groups = () => snapshot().groups.filter(group => (group.species !== null) === spectres)
@@ -278,7 +288,7 @@ function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pi
           <Show when={visible().length} fallback={<p class="army-score-note">No available {spectres ? 'Spectres' : 'minions'} at these inputs.</p>}>
             <div><For each={visible()}>{id => {
               const group = () => groups().find(group => group.id === id)!
-              const included = () => group().eligible && (group().inputs.summoned.value ?? (group().skill.grant !== 'ascendancy'))
+              const included = () => isGroupIncluded(group())
               const pinned = () => props.pinned.includes(id)
               return <>
                 <div class="minion-pool-row" classList={{ 'is-pinned': pinned() }}>
@@ -938,7 +948,7 @@ export default function GeneratedMinions(props: {
   const enabledMinionCount = createMemo(() => {
     const snapshot = draftComparison()?.snapshot
     if (!snapshot) return null
-    return snapshot.groups.filter(group => group.eligible && (group.inputs.summoned.value ?? (group.skill.grant !== 'ascendancy'))).length
+    return snapshot.groups.filter(isGroupIncluded).length
   })
   const step1Summary = createMemo(() => {
     const inputs = currentInputs()
@@ -1565,6 +1575,18 @@ export default function GeneratedMinions(props: {
             if (id === 'hound' && !included) delete next.loyal_pack
             // An excluded minion cannot stay required.
             if (!included && next.required_groups?.includes(id)) next = withList(next, 'required_groups', next.required_groups.filter(group => group !== id))
+            return next
+          })} onIncludeAll={(ids, included) => setDraft(previous => {
+            let next: PlanningOverrides = { ...previous }
+            if (ids.length) {
+              const groups = { ...previous.groups }
+              for (const id of ids) groups[id] = { ...groups[id], summoned: included }
+              next.groups = groups
+            }
+            if (!included) {
+              if (ids.includes('hound')) delete next.loyal_pack
+              next = withList(next, 'required_groups', [])
+            }
             return next
           })} onLoyalPack={enabled => setDraft(previous => ({ ...previous, loyal_pack: enabled }))} onPin={(id, pin) => setDraft(previous => withList(previous, 'required_groups', pin ? [...previous.required_groups ?? [], id] : (previous.required_groups ?? []).filter(group => group !== id)))} />
 

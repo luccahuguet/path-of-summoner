@@ -727,6 +727,74 @@ async function checkPage() {
     for (let attempt = 0; attempt < 200 && !document.querySelector('#generated-minion-options .army-card'); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 25))
     }
+    // Check MinionPool Enable all / Disable all buttons, disabled toggles, pin clearing, No minions state, and overflow.
+    {
+      step2.open = true
+      const minionPool = document.querySelector('.minion-pool')
+      minionPool.open = true
+      const actionsBar = minionPool.querySelector('.minion-pool-actions')
+      const enableAll = minionPool.querySelector('button[name="minion-pool-enable-all"]')
+      const disableAll = minionPool.querySelector('button[name="minion-pool-disable-all"]')
+      const showUnavailable = minionPool.querySelector('input[name="show-unavailable-minions"]')
+      const sniperPin = form.elements.namedItem('sniper-pin')
+      await frame()
+      const poolRect = minionPool.getBoundingClientRect()
+      const checkInsidePool = el => { const r = el.getBoundingClientRect(); return r.left >= poolRect.left - 1 && r.right <= poolRect.right + 1 }
+      const initial = {
+        viewport: window.innerWidth,
+        noteText: minionPool.querySelector(':scope > .army-score-note')?.innerText ?? '',
+        enableText: enableAll?.innerText ?? '',
+        disableText: disableAll?.innerText ?? '',
+        enableDisabled: Boolean(enableAll?.disabled),
+        disableDisabled: Boolean(disableAll?.disabled),
+        controlsVisible: Boolean(enableAll?.checkVisibility() && disableAll?.checkVisibility() && showUnavailable?.checkVisibility()),
+        controlsInside: Boolean(enableAll && disableAll && showUnavailable && checkInsidePool(enableAll) && checkInsidePool(disableAll) && checkInsidePool(showUnavailable.closest('label'))),
+        actionsOverflow: actionsBar ? actionsBar.scrollWidth - actionsBar.clientWidth : -1,
+        poolOverflow: minionPool.scrollWidth - minionPool.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+      sniperPin.click()
+      await frame()
+      const pinPressedBefore = sniperPin.getAttribute('aria-pressed')
+      enableAll.click()
+      await frame()
+      const enabledChecks = [...minionPool.querySelectorAll('input[name$="-presence"]')].map(i => ({ name: i.name, checked: i.checked, disabled: i.disabled }))
+      const afterEnableAll = {
+        enableDisabled: enableAll.disabled,
+        disableDisabled: disableAll.disabled,
+        allChecked: enabledChecks.length === 7 && enabledChecks.every(c => c.checked && !c.disabled),
+        pinStillPressed: sniperPin.getAttribute('aria-pressed'),
+        poolOverflow: minionPool.scrollWidth - minionPool.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+      disableAll.click()
+      await frame()
+      const disabledChecks = [...minionPool.querySelectorAll('input[name$="-presence"]')].map(i => ({ name: i.name, checked: i.checked }))
+      const afterDisableAll = {
+        enableDisabled: enableAll.disabled,
+        disableDisabled: disableAll.disabled,
+        noneChecked: disabledChecks.length === 7 && disabledChecks.every(c => !c.checked),
+        pinCleared: sniperPin.getAttribute('aria-pressed'),
+        step2Summary: step2.querySelector('.step-collapsed-summary')?.textContent ?? '',
+        actionsOverflow: actionsBar.scrollWidth - actionsBar.clientWidth,
+        poolOverflow: minionPool.scrollWidth - minionPool.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+      // Wait for auto-compare to produce the clean 'No minions' result with zero errors.
+      for (let attempt = 0; attempt < 200 && !document.querySelector('#generated-minion-options .army-mix')?.innerText.includes('No minions'); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+      const noMinionsResult = {
+        mixText: document.querySelector('#generated-minion-options .army-mix')?.innerText ?? '',
+        alerts: [...document.querySelectorAll('[role="alert"]')].filter(n => n.checkVisibility()).length,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+      report.minionPoolBulk = { initial, pinPressedBefore, afterEnableAll, afterDisableAll, noMinionsResult }
+      reset.click()
+      for (let attempt = 0; attempt < 200 && (!document.querySelector('#generated-minion-options .army-card') || document.querySelector('#generated-minion-options .army-mix')?.innerText.includes('No minions')); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+    }
     const isWide = window.innerWidth >= 1500
     window.scrollTo(0, 0)
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -1061,7 +1129,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting its rendered page (${code})`)))
-  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, priority, sandbox, duplicateSummary, validation, level20, spectreBaseSpirit, perSkillLevels, constraints, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
+  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, priority, sandbox, duplicateSummary, validation, level20, spectreBaseSpirit, perSkillLevels, constraints, minionPoolBulk, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
   assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
@@ -1354,6 +1422,24 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.deepEqual([constraints.poolOverflow, constraints.minionPoolOverflow, constraints.pageOverflow], [0, 0, 0], 'Support pool and pinned minion pool fit the viewport')
   assert.deepEqual(constraints.restored.pinPressed, 'false')
   assert.match(constraints.restored.summary, /All 19 supports/)
+  assert.equal(minionPoolBulk.initial.viewport, width, `MinionPool bulk actions run at true ${width}px viewport width`)
+  assert.ok(minionPoolBulk.initial.noteText.includes('Disable all clears any pins.'), 'MinionPool note states that Disable all clears pins')
+  assert.equal(minionPoolBulk.initial.noteText.includes(';'), false, 'MinionPool note contains no semicolons')
+  assert.deepEqual([minionPoolBulk.initial.enableText, minionPoolBulk.initial.disableText], ['Enable all', 'Disable all'])
+  assert.deepEqual([minionPoolBulk.initial.enableDisabled, minionPoolBulk.initial.disableDisabled], [false, false], 'Both Enable all and Disable all start enabled at default level 7')
+  assert.deepEqual([minionPoolBulk.initial.controlsVisible, minionPoolBulk.initial.controlsInside], [true, true], 'Enable all, Disable all, and Show unavailable stay visible inside MinionPool')
+  assert.deepEqual([minionPoolBulk.initial.actionsOverflow, minionPoolBulk.initial.poolOverflow, minionPoolBulk.initial.pageOverflow], [0, 0, 0], 'MinionPool actions bar fits with zero horizontal overflow')
+  assert.equal(minionPoolBulk.pinPressedBefore, 'true')
+  assert.deepEqual(minionPoolBulk.afterEnableAll, { enableDisabled: true, disableDisabled: false, allChecked: true, pinStillPressed: 'true', poolOverflow: 0, pageOverflow: 0 }, 'Enable all checks all eligible minions, preserves pins, disables itself, and keeps zero overflow')
+  assert.equal(minionPoolBulk.afterDisableAll.enableDisabled, false)
+  assert.equal(minionPoolBulk.afterDisableAll.disableDisabled, true)
+  assert.equal(minionPoolBulk.afterDisableAll.noneChecked, true, 'Disable all unchecks all eligible minions')
+  assert.equal(minionPoolBulk.afterDisableAll.pinCleared, 'false', 'Disable all clears pinned minions')
+  assert.match(minionPoolBulk.afterDisableAll.step2Summary, /0 minions enabled/)
+  assert.deepEqual([minionPoolBulk.afterDisableAll.actionsOverflow, minionPoolBulk.afterDisableAll.poolOverflow, minionPoolBulk.afterDisableAll.pageOverflow], [0, 0, 0], 'MinionPool stays overflow-free after Disable all')
+  assert.equal(minionPoolBulk.noMinionsResult.mixText, 'No minions', 'All-disabled pool cleanly renders the No minions result')
+  assert.equal(minionPoolBulk.noMinionsResult.alerts, 0, 'All-disabled pool renders zero error alerts')
+  assert.equal(minionPoolBulk.noMinionsResult.pageOverflow, 0)
   assert.equal(level20.planningOverflow, 0, 'Planning inputs fit the viewport')
   assert.equal(reservation.sameControl && reservation.focused && reservation.groupSelector, true, 'Custom rows retain focus and expose scoped skill selection')
   assert.deepEqual(reservation.typing, [{ value: '', badInput: true }, { value: '-5', badInput: false }, { value: '-5', badInput: false }, { value: '-5.2', badInput: false }, { value: '-5.25', badInput: false }], 'Signed fractional values survive native editing')

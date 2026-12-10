@@ -950,6 +950,14 @@ Mandatory references gate for **pos-2880**, checked **2026-12-10** against pinne
 
 **Calculator behavior:** Only automatic attacks/hits and native pools are scored. None of the seven command skills above are modeled or scored. The UI states this plainly up front in the hero and Step 3 results, names each minion's unscored command in `MinionPool` and summarizes the top three player-facing model limits above a collapsed full-limits disclosure.
 
+## Test runner memory guard for Node.js strict `assert` diffing (checked 2026-12-10)
+
+In Node.js 22.12+ and 24.x (verified locally on **Node v24.22.2**), failing strict `node:assert` calls (`assert.equal`, `assert.strictEqual`, `assert.deepStrictEqual`, etc.) inspect values with `customInspect: false` and run a Myers diff that allocates off-heap `Int32Array` backing stores outside V8's `--max-old-space-size` heap ceiling. On large circular object graphs such as Solid universal-renderer mock DOM trees in `web/test-generated-minions.mjs`, a single failing strict assertion can spike process RSS past 15–25 GB in seconds and bypass `--max-old-space-size` completely.
+
+- Upstream bug reports and fix: [nodejs/node#62792](https://github.com/nodejs/node/issues/62792), [nodejs/node#61346](https://github.com/nodejs/node/issues/61346), and open fix [nodejs/node#68107](https://github.com/nodejs/node/pull/68107).
+- **Repository safeguard:** `web/test-generated-minions.mjs` asserts only on primitives (`assertAbsent`, `assertSameNode`) with an AST static guard over `web/test-*.mjs`, and `web/run-tests.mjs` (`npm test`) wraps `node --test --test-concurrency=4` in a 4 GB OS cgroup (`systemd-run --quiet --user --scope -p MemoryMax=4G -p MemorySwapMax=0 -p OOMPolicy=kill`) alongside `NODE_OPTIONS=--max-old-space-size=2048`, falling back with a warning on platforms without user `systemd-run`.
+- **Retirement condition:** Drop the `systemd-run` workaround in `web/run-tests.mjs` once [nodejs/node#68107](https://github.com/nodejs/node/pull/68107) ships in a supported Node release pinned by `web/package.json`.
+
 ## Maintaining references
 
 For each mechanic, record the rule, direct links, source date or patch, confidence, remaining uncertainty and the calculator's actual behavior. Prefer GGG statements and pinned game data. Label firsthand observations, calculator implementations and community advice separately. Keep speculative modeling assumptions out of confirmed mechanics, and retain known implementation mismatches rather than documenting intended behavior as shipped.
