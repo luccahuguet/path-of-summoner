@@ -4,7 +4,8 @@ import { join, relative } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { resolvePublicSiteUrl, rewriteShareMetaHtml } from './vite.config.ts'
+import { parse } from 'yaml'
+import { resolvePublicSiteUrl, rewriteShareMetaHtml, yamlJsonPlugin } from './vite.config.ts'
 
 const webDir = fileURLToPath(new URL('.', import.meta.url))
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -209,4 +210,85 @@ test('built web/dist ships og-image.png and contains zero personal journal or pr
       assert.ok(!lower.includes(term.toLowerCase()), `${rel} contains forbidden leak "${term}"`)
     }
   }
+})
+
+test('yamlJsonPlugin compiles data/minions.yml to JSON and src/data.ts + GeneratedMinions.tsx avoid top-level yaml imports', () => {
+  const plugin = yamlJsonPlugin()
+  const minionsPath = join(repoRoot, 'data', 'minions.yml')
+  const rawYaml = readFileSync(minionsPath, 'utf8')
+  const expected = parse(rawYaml)
+
+  const transformed = plugin.transform(rawYaml, minionsPath)
+  assert.ok(transformed && typeof transformed === 'object' && typeof transformed.code === 'string', 'Expected transformed module code for .yml')
+  assert.equal(transformed.map, null)
+  assert.ok(transformed.code.startsWith('export default '), 'Compiled YAML module must default-export JSON')
+  const compiled = JSON.parse(transformed.code.slice('export default '.length))
+  assert.deepEqual(compiled, expected, 'Compiled data/minions.yml must deep-equal yaml.parse output')
+
+  assert.equal(plugin.transform(rawYaml, `${minionsPath}?raw`), null, '?raw imports must bypass YAML compilation')
+  assert.equal(plugin.transform(rawYaml, `${minionsPath}?url`), null, '?url imports must bypass YAML compilation')
+  assert.equal(plugin.transform('export const x = 1', join(webDir, 'src', 'data.ts')), null, 'Non-YAML files must be ignored')
+  assert.ok(plugin.transform(rawYaml, `${minionsPath}?t=12345`)?.code.startsWith('export default '), 'HMR timestamp query must still compile YAML')
+
+  const inspectImports = (filePath) => {
+    const content = readFileSync(filePath, 'utf8')
+    const source = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true)
+    const staticImports = []
+    const dynamicImports = []
+    function visit(node) {
+      if (ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier)) {
+        staticImports.push(node.moduleSpecifier.text)
+      } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length > 0 && ts.isStringLiteralLike(node.arguments[0])) {
+        dynamicImports.push(node.arguments[0].text)
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
+    return { staticImports, dynamicImports }
+  }
+
+  const dataImports = inspectImports(join(webDir, 'src', 'data.ts'))
+  assert.ok(!dataImports.staticImports.includes('yaml'), 'web/src/data.ts must not statically import yaml')
+  assert.ok(!dataImports.dynamicImports.includes('yaml'), 'web/src/data.ts must not dynamically import yaml')
+  assert.ok(dataImports.staticImports.includes('../../data/minions.yml'), 'web/src/data.ts must import compiled ../../data/minions.yml')
+  assert.ok(!dataImports.staticImports.some(spec => spec.includes('minions.yml?raw')), 'web/src/data.ts must not import minions.yml?raw')
+
+  const generatedImports = inspectImports(join(webDir, 'src', 'GeneratedMinions.tsx'))
+  assert.ok(!generatedImports.staticImports.includes('yaml'), 'web/src/GeneratedMinions.tsx must not statically import yaml')
+  assert.ok(generatedImports.dynamicImports.includes('yaml'), 'web/src/GeneratedMinions.tsx must lazy-load yaml via dynamic import()')
+})
+
+test('built web/dist keeps yaml runtime out of the initial entry chunk and unpreloaded in index.html', (t) => {
+  const distDir = join(webDir, 'dist')
+  const assetsDir = join(distDir, 'assets')
+  if (!existsSync(distDir) || !existsSync(assetsDir)) {
+    t.skip('web/dist not built yet')
+    return
+  }
+
+  const indexHtml = readFileSync(join(distDir, 'index.html'), 'utf8')
+  const scriptSrcs = [...indexHtml.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/gi)].map(match => match[1])
+  const preloadHrefs = [...indexHtml.matchAll(/<link\b[^>]*\brel="modulepreload"[^>]*\bhref="([^"]+)"[^>]*>/gi)].map(match => match[1])
+  const entryScript = scriptSrcs.find(src => /\/assets\/index-[^/]+\.js$/.test(src))
+  assert.ok(entryScript, `Expected initial entry script in dist/index.html, found: ${scriptSrcs.join(', ')}`)
+
+  const entryFile = entryScript.replace(/^\/+/, '')
+  const entryContent = readFileSync(join(distDir, entryFile), 'utf8')
+  assert.ok(entryContent.includes('planning_catalog'), 'Initial entry chunk must include compiled minions data')
+  assert.ok(entryContent.includes('skeletal-warrior'), 'Initial entry chunk must include compiled minion catalog entries')
+
+  const yamlRuntimeMarkers = ['yaml.document', 'yaml.map', 'yaml.scalar', 'yaml.seq', 'yaml.node.type', 'YAMLParseError', 'parseDocument']
+  for (const marker of yamlRuntimeMarkers) {
+    assert.ok(!entryContent.includes(marker), `Initial entry chunk ${entryFile} must not bundle yaml runtime marker "${marker}"`)
+  }
+
+  const assetJsFiles = readdirSync(assetsDir).filter(name => name.endsWith('.js'))
+  const lazyYamlChunk = assetJsFiles.find(name => {
+    if (name === entryFile.split('/').pop()) return false
+    const content = readFileSync(join(assetsDir, name), 'utf8')
+    return content.includes('yaml.document') && content.includes('yaml.node.type')
+  })
+  assert.ok(lazyYamlChunk, `Expected a separate lazy yaml chunk in dist/assets/, found: ${assetJsFiles.join(', ')}`)
+  assert.ok(!scriptSrcs.some(src => src.includes(lazyYamlChunk)), `dist/index.html must not load lazy yaml chunk ${lazyYamlChunk} via <script>`)
+  assert.ok(!preloadHrefs.some(href => href.includes(lazyYamlChunk)), `dist/index.html must not preload lazy yaml chunk ${lazyYamlChunk} via modulepreload`)
 })

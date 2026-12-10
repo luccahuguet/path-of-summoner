@@ -1,5 +1,4 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, Index, onCleanup, onMount, Show, splitProps, untrack, type JSX } from 'solid-js'
-import { stringify as stringifyYaml } from 'yaml'
 import { minions } from './data'
 import { minionActorCount, armyCode, defaultFreezeWindow, packCoverageSummary, packFormationLabels, type DamageMetric, type MinionUnit } from './minion-budget'
 import { comparisonCaseLabels, prepareMinionComparison, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
@@ -598,19 +597,27 @@ export default function GeneratedMinions(props: {
       if (!save || inputKey(overrides()) !== inputKey(next)) setOverrides(applied)
     } catch (e) { setInputError(e instanceof Error ? e.message : 'Invalid planning inputs.') }
   }
+  const downloadPlanning = (format: 'json' | 'yaml', contents: string) => {
+    const url = URL.createObjectURL(new Blob([contents], { type: format === 'json' ? 'application/json' : 'application/yaml' }))
+    try {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `minion-planning.${format}`
+      link.click()
+    } finally { URL.revokeObjectURL(url) }
+    setInputError('')
+  }
   const exportPlanning = (format: 'json' | 'yaml') => {
     try {
       const inputs = currentInputs()
       prepareDraft(inputs)
-      const contents = format === 'json' ? JSON.stringify(inputs, null, 2) : stringifyYaml(inputs)
-      const url = URL.createObjectURL(new Blob([contents], { type: format === 'json' ? 'application/json' : 'application/yaml' }))
-      try {
-        const link = document.createElement('a')
-        link.href = url
-        link.download = `minion-planning.${format}`
-        link.click()
-      } finally { URL.revokeObjectURL(url) }
-      setInputError('')
+      if (format === 'json') {
+        downloadPlanning('json', JSON.stringify(inputs, null, 2))
+        return
+      }
+      return import('yaml')
+        .then(({ stringify }) => downloadPlanning('yaml', stringify(inputs)))
+        .catch(e => { setInputError(e instanceof Error ? e.message : 'The planning file could not be exported.') })
     } catch (e) { setInputError(e instanceof Error ? e.message : 'The planning file could not be exported.') }
   }
   const setSpiritField = <K extends keyof SpiritHelperInputs>(field: K, value: number | undefined) =>

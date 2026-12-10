@@ -11,6 +11,7 @@ import { renderToString } from 'solid-js/web'
 import { createServer } from 'vite'
 import solid from 'vite-plugin-solid'
 import { parse } from 'yaml'
+import { yamlJsonPlugin } from './vite.config.ts'
 import { compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
 import { defaultPublicJournal, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
 import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, rhoaCoverageWarning } from './src/minion-delivery.ts'
@@ -56,7 +57,7 @@ async function views(t, renderer) {
     { find: /^solid-js$/, replacement: fileURLToPath(new URL('./node_modules/solid-js/dist/solid.js', import.meta.url)) },
     { find: /^solid-js\/store$/, replacement: fileURLToPath(new URL('./node_modules/solid-js/store/dist/store.js', import.meta.url)) },
   ] : []
-  const server = await createServer({ root: fileURLToPath(new URL('.', import.meta.url)), configFile: false, plugins: [solid(renderer ? { solid: { generate: 'universal', moduleName: renderer } } : { ssr: true })], resolve: { alias }, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'silent' })
+  const server = await createServer({ root: fileURLToPath(new URL('.', import.meta.url)), configFile: false, plugins: [solid(renderer ? { solid: { generate: 'universal', moduleName: renderer } } : { ssr: true }), yamlJsonPlugin()], resolve: { alias }, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'silent' })
   t.after(() => server.close())
   const generated = await server.ssrLoadModule('/src/GeneratedMinions.tsx')
   return { server, ...generated, MinionOptions: (await server.ssrLoadModule('/src/MinionOptions.tsx')).default, App: (await server.ssrLoadModule('/src/App.tsx')).default }
@@ -339,6 +340,7 @@ test('public web shell uses neutral defaultPublicJournal, renders three steps wi
     terminate() {}
   })
   assert.deepEqual(Object.keys(view.data), ['minions'], 'Public data module exports only minions')
+  assert.deepEqual(view.data.minions, research, 'Compiled data.minions matches parsed data/minions.yml')
   const ready = workers.at(-1)
   assert.deepEqual(ready.request.journal, defaultPublicJournal, 'Worker receives neutral defaultPublicJournal')
   const result = compareMinionOptions(ready.request.journal, ready.request.research, ready.request.options)
@@ -493,7 +495,8 @@ test('support gem limits save, restore, clear, export and agree across worker, C
   globalThis.document = { createElement: () => ({ click() {} }) }
   t.after(() => { if (previousDocument === undefined) delete globalThis.document; else globalThis.document = previousDocument })
   for (const format of ['json', 'yaml']) {
-    view.control(`export-planning-${format}`).props.onClick()
+    await view.control(`export-planning-${format}`).props.onClick()
+    assert.equal(blobs.at(-1).type, format === 'json' ? 'application/json' : 'application/yaml')
     assert.equal(parse(await blobs.at(-1).text()).max_support_gems, 5)
     assert.equal(parse(await blobs.at(-1).text()).require_full_supports, false)
   }
@@ -711,13 +714,14 @@ test('reservation checkboxes and multiple custom rows preserve drafts, saves, ex
   globalThis.document = { createElement: () => { const link = { click: () => downloads.push(link.download) }; return link } }
   t.after(() => { if (previousDocument === undefined) delete globalThis.document; else globalThis.document = previousDocument })
   for (const format of ['json', 'yaml']) {
-    view.control(`export-planning-${format}`).props.onClick()
+    await view.control(`export-planning-${format}`).props.onClick()
+    assert.equal(blobs.at(-1).type, format === 'json' ? 'application/json' : 'application/yaml')
     assert.deepEqual(parse(await blobs.at(-1).text()), JSON.parse(saved))
   }
   assert.deepEqual(downloads, ['minion-planning.json', 'minion-planning.yaml'])
   edit('effective-level', '')
   const exportsBefore = blobs.length, requestsBefore = requests.length
-  for (const format of ['json', 'yaml']) view.control(`export-planning-${format}`).props.onClick()
+  for (const format of ['json', 'yaml']) await view.control(`export-planning-${format}`).props.onClick()
   assert.equal(blobs.length, exportsBefore, 'A cleared required level cannot be exported with an implicit default')
   assert.match(text(view.nodes().find(n => n.props?.role === 'alert')), /Common gem level is required/)
   assert.equal(requests.length, requestsBefore, 'Rejected exports keep the applied inputs')
@@ -1172,7 +1176,8 @@ test('Warrior follow toggle persists, exports, restores and agrees with worker a
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({ click() {} }) } })
   t.after(() => { if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument); else delete globalThis.document })
   for (const format of ['json', 'yaml']) {
-    view.control(`export-planning-${format}`).props.onClick()
+    await view.control(`export-planning-${format}`).props.onClick()
+    assert.equal(blobs.at(-1).type, format === 'json' ? 'application/json' : 'application/yaml')
     assert.deepEqual(parse(await blobs.at(-1).text()), inputs)
   }
   view = await reloadSavedInputs(t, view, items, { ...inputs, effective_level: 8, groups: { ...inputs.groups, warrior: { ...inputs.groups.warrior, effective_level: 1 } } }, WorkerClass)

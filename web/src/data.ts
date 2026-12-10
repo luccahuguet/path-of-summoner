@@ -1,9 +1,8 @@
-import { parse } from 'yaml'
 import type { AssumptionEvidence, ArmyScenario, DamageAssumptions } from './minion-budget'
 import type { PlanningCatalog } from './minion-planning'
-import minionsRaw from '../../data/minions.yml?raw'
+import minionsData from '../../data/minions.yml'
 
-export const minions = parse(minionsRaw) as {
+export const minions = minionsData as {
   planning_catalog: PlanningCatalog
   checked_on: string
   context: string

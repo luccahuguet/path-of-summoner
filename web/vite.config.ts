@@ -1,6 +1,22 @@
 import { resolve } from 'node:path'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import solid from 'vite-plugin-solid'
+import { parse as parseYaml } from 'yaml'
+
+export function yamlJsonPlugin(): Plugin {
+  return {
+    name: 'yaml-json',
+    transform(code, id) {
+      const [filePath, query = ''] = id.split('?', 2)
+      if (!/\.ya?ml$/i.test(filePath)) return null
+      if (query && !/^(?:v|t)=[^&]+$/.test(query)) return null
+      return {
+        code: `export default ${JSON.stringify(parseYaml(code))}\n`,
+        map: null,
+      }
+    },
+  }
+}
 
 export function resolvePublicSiteUrl(env: Record<string, string | undefined>): string | null {
   const raw = (env.VITE_SITE_URL || env.VERCEL_PROJECT_PRODUCTION_URL || env.VERCEL_URL || '').trim()
@@ -29,6 +45,7 @@ export function rewriteShareMetaHtml(html: string, siteUrl: string | null): stri
 export default defineConfig({
   plugins: [
     solid(),
+    yamlJsonPlugin(),
     {
       name: 'public-share-meta',
       transformIndexHtml: html => rewriteShareMetaHtml(html, resolvePublicSiteUrl(process.env)),
