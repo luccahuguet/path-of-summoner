@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { parse } from 'yaml'
-import { calculateArmyHits, minionActionTiming } from './src/minion-budget.ts'
+import { calculateArmyHits, hasNoModeledHits, minionActionTiming } from './src/minion-budget.ts'
 import { compareMinionOptions } from './src/minion-comparison.ts'
 import { deliveryFields, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { validatePlanningCatalog } from './src/minion-planning.ts'
@@ -16,7 +16,7 @@ const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} != ${b}`)
 test('pinned delivery distinguishes actor range, impact radius and unresolved spell reach', () => {
   validatePlanningCatalog(catalog)
   // Native actor fields from Minions.lua / Spectres.lua, not measured firing limits.
-  const expected = { sniper: [1.5, 80], warrior: [1, 12], 'frost-mage': [1.25, 80], 'storm-mage': [1.25, 80], 'frost-wraith': [1.5, 6], 'lightning-wraith': [1.5, 6], arsonist: [1, 80], reaver: [.83, 14], brute: [1.75, 16], hound: [.75, 10], 'wolf-pack': [.8, 12] }
+  const expected = { sniper: [1.5, 80], warrior: [1, 12], 'frost-mage': [1.25, 80], 'storm-mage': [1.25, 80], 'frost-wraith': [1.5, 6], 'lightning-wraith': [1.5, 6], arsonist: [1, 80], reaver: [.83, 14], brute: [1.75, 16], cleric: [1, 80], hound: [.75, 10], 'wolf-pack': [.8, 12] }
   assert.equal(catalog.skills.length, Object.keys(expected).length)
   assert.equal(catalog.source.game_patch, '1.0.0 notes (0.5.5 base tables)')
   for (const s of catalog.skills) {
@@ -82,6 +82,13 @@ test('delivery validation rejects missing fields, invalid evidence, ambiguous un
 test('supported action rates reuse hit timing without summing correlated Ice Shard components', () => {
   const speedModifiers = { 'Rapid Casting I': 1.15, 'Multishot II': .8, 'Heavy Swing': .9 }
   for (const s of catalog.skills) {
+    if (hasNoModeledHits(s.profiles[0])) {
+      // Cleric healing/resurrection are unmodeled: no calculator timing, no hit components.
+      assert.throws(() => minionActionTiming(s.profiles[0]), /Missing damage profile/)
+      assert.deepEqual(calculateArmyHits([{ name: s.name, count: 2, base_spirit: [0, 0], role: 'fixture', damage_profile: s.profiles[0], effective_level: 13, supports: ['Rapid Casting I'] }], 7, { ...research.damage_assumptions, shock_uptime: 0 }, {}), [])
+      assert.equal(minionActionSummary(s), 'No modeled hits. Heal Buff and Skeleton resurrection unmodeled. Native capacity and Muster type only.')
+      continue
+    }
     const supports = Object.keys(speedModifiers).filter(name => catalog.supports.find(support => support.name === name).compatible_groups.includes(s.id))
     const timing = minionActionTiming(s.profiles[0], supports)
     const speed = supports.reduce((rate, name) => rate * speedModifiers[name], 1)

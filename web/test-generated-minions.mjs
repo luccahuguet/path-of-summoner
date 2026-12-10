@@ -13,7 +13,7 @@ import solid from 'vite-plugin-solid'
 import { parse } from 'yaml'
 import { compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
 import { defaultPublicJournal, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
-import { minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
+import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
 const researchPath = new URL('../data/minions.yml', import.meta.url)
@@ -1945,6 +1945,58 @@ test('basic-only Brute proposals agree across worker, browser, Copy and CLI with
   assert.match(emptyCli, /Skeletal Brute estimates cover basic attacks only/, 'CLI retains the limitation even when no Brute fits')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)), saved)
   assert.equal(readFileSync(researchPath, 'utf8'), source.research)
+})
+
+test('Skeletal Cleric capacity-only proposals agree across worker, browser, Copy and CLI with visible omissions', async t => {
+  const saved = { spirit: 52, effective_level: 13, quality: 20, bones_of_ullr_efficiency_percent: 0, groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ['cleric', 'reaver'].includes(s.id) }])) }
+  const { items } = browserStorage(t, { [savedInputsKey]: JSON.stringify(saved) })
+  const workers = []
+  const view = await clientView(t, class { constructor() { workers.push(this) } postMessage(request) { this.request = request } terminate() {} })
+  assert.equal(view.control('cleric-presence').props.checked, true)
+  assert.equal(view.control('cleric-presence').props.disabled, false)
+  assert.ok(view.nodes().some(n => n.type === 'small' && text(n) === 'Muster + capacity only · healing and revival unmodeled'))
+  const request = workers.at(-1).request
+  const response = await runWorker(request)
+  assert.ok(response.result, response.error)
+  const result = response.result
+  assert.deepEqual(stable(result), stable(compareMinionOptions(defaultPublicJournal, research, request.options)))
+  const clericRow = result.rows.find(row => row.candidate.allocations.some(a => a.group === 'cleric'))
+  assert.ok(clericRow, 'A Cleric lineup ranks when it is the only way to add capacity and a second Undead type')
+  assert.ok(clericRow.hitComponents.every(hit => hit.unit !== 'Skeletal Cleric'), 'Cleric adds no hit component')
+  workers.at(-1).onmessage({ data: response })
+  const warning = view.nodes().find(n => n.type === 'p' && n.props.class === 'generated-limit' && text(n) === clericCoverageWarning)
+  assert.ok(warning)
+  for (let parent = warning.parent; parent; parent = parent.parent) assert.notEqual(parent.type, 'details')
+  assert.ok(view.nodes().some(n => n.type === 'img' && n.props.src === '/icons/skeletal-cleric.webp'))
+  const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
+  // 52 Spirit at level 13: one Reaver (31) plus one Cleric (21) earns +14% Muster from two configured Undead types.
+  assert.deepEqual(result.rows[0].candidate.allocations.map(a => [a.group, a.count]), [['cleric', 1], ['reaver', 1]])
+  assert.ok(Math.abs(result.rows[0].candidate.scenario.multiplier - 1.14) < 1e-12)
+  await view.control('copy-combination').props.onClick()
+  assert.ok(writes[0].split('\n').includes(clericCoverageWarning), 'Copy carries the complete Cleric warning')
+  assert.match(writes[0], /Skeletal Cleric · level 13 · quality 20%/)
+  assert.match(writes[0], /No modeled hits\. Heal Buff and Skeleton resurrection unmodeled\./)
+  assert.doesNotMatch(writes[0], /;/)
+  const directory = mkdtempSync(join(tmpdir(), 'poe2-cleric-planning-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const path = join(directory, 'planning.json')
+  writeFileSync(path, JSON.stringify(saved))
+  const cli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
+  assert.match(cli, /cleric\.effectiveLevel=13/)
+  assert.ok(cli.split('\n').includes(clericCoverageWarning), 'CLI preserves the complete visible coverage warning')
+  for (const [i, row] of result.rows.entries()) assert.ok(cli.includes(`#${i + 1} supports: ${row.candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`))
+  const ssr = await views(t)
+  const absent = { ...result, rows: result.rows.filter(row => row.candidate.allocations.every(a => a.group !== 'cleric')) }
+  assert.ok(render(() => ssr.GeneratedResults({ result: absent })).includes(clericCoverageWarning), 'The warning stays visible when no Cleric ranks')
+  const disabled = structuredClone(absent)
+  disabled.snapshot.eligibleGroups.find(g => g.id === 'cleric').inputs.summoned.value = false
+  assert.ok(!render(() => ssr.GeneratedResults({ result: disabled })).includes(clericCoverageWarning))
+  writeFileSync(path, JSON.stringify({ ...saved, effective_level: 12 }))
+  const lockedCli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
+  assert.ok(!lockedCli.split('\n').includes(clericCoverageWarning), 'Locked Cleric below engraving 13 shows no Cleric warning')
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)), saved)
 })
 
 test('opt-in Wolf Pack proposals agree across worker, browser, Copy and CLI with visible omissions', async t => {

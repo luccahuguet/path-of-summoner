@@ -1,9 +1,10 @@
-import { minionActionTiming } from './minion-budget.ts'
+import { hasNoModeledHits, minionActionTiming } from './minion-budget.ts'
 import type { AssumptionEvidence } from './minion-budget.ts'
 import type { PlanningCatalog } from './minion-planning.ts'
 
 export const bruteCoverageWarning = 'Skeletal Brute estimates cover basic attacks only, a partial automatic gameplay profile. Bonebreaker strike/shockwave, Stun, quality effects and Shattering Roar are unmodeled. Rankings may undervalue Brutes.'
 export const wolfCoverageWarning = 'Wolf Pack estimates cover basic attacks only. Leap Slam, Pounce-generated wolves and alternate attack-speed quality are unmodeled. Default Companion limit is one Wolf Pack. Rankings do not cover full Wolf gameplay.'
+export const clericCoverageWarning = 'Skeletal Cleric scores native capacity and Undead Muster credit only. Healing and skeleton resurrection are unmodeled.'
 export const stormCoverageWarning = 'Storm Mage estimates include base Arc and standard quality. Shocked-target pulses, alternate cast-speed quality and Death Storm are unmodeled.'
 
 // Units belong to the fields, so unknown values retain their meaning and units.
@@ -46,6 +47,7 @@ export function minionDeliveryDetails(catalog: PlanningCatalog, skill: PlanningC
 }
 
 export function minionActionSummary(skill: PlanningCatalog['skills'][number], supports: string[] = []) {
+  if (hasNoModeledHits(skill.profiles[0])) return `No modeled hits. ${skill.delivery.components.join(' and ')} unmodeled. Native capacity and Muster type only.`
   const timing = minionActionTiming(skill.profiles[0], supports)
   return `Modeled ${skill.delivery.action}: ${decimal.format(1 / timing.rate)}s/cycle · ${decimal.format(timing.rate)} actions/s per minion before uptime (base ${skill.delivery.values.base_interval_seconds.kind}).`
 }

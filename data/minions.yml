@@ -108,7 +108,7 @@ model_assumptions:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src
     patch: '0.5.5'
     confidence: medium
-    note: Pinned skill, support, minion, Spectre and ally tables drive the shared calculator. No unrecorded passive scaling, Brute Bonebreaker/Stun/quality/command, Reaver Rage/Enrage, Hound aura/command, Wolf Leap Slam/Pounce/alternate quality, player damage redirection or measured aggro/survival is modeled. Check game behavior before treating base DPS as final damage.
+    note: Pinned skill, support, minion, Spectre and ally tables drive the shared calculator. No unrecorded passive scaling, Brute Bonebreaker/Stun/quality/command, Cleric healing/resurrection/quality, Reaver Rage/Enrage, Hound aura/command, Wolf Leap Slam/Pounce/alternate quality, player damage redirection or measured aggro/survival is modeled. Check game behavior before treating base DPS as final damage.
   hit_coverage:
     value: expected distinct targets per component. No repeated explosion overlap
     source: data/minions.yml
@@ -293,6 +293,7 @@ planning_catalog:
         calculator are scored. Commands, aggro, actual survival, correlated uptime are excluded. DPS uses typed target mitigation. Freeze uses target Cold
         resistance. Timely control uses a declared window, limited by kill time only when Life is supplied. Pack control assumes homogeneous average targets. First-Freeze timing omits decay and repeated-Freeze resistance. Deep Freeze duration stays unscored.",
       "Brute scores basic attacks only, a partial automatic gameplay profile. Bonebreaker initial strike/shockwave, Stun, quality effects and Shattering Roar are unmodeled. Rankings may undervalue Brutes, and are not a verified lower bound.",
+      "Skeletal Cleric scores native Life and ES capacity and its Undead reviving Muster type only. Healing, skeleton resurrection, revived-skeleton immunity quality, alternate quality and Umbral Souls are unmodeled. Its Spirit and Life tables are pre-1.0 0.5.5 values.",
       "Storm Mage scores base Arc and standard-quality extra ES. Shocked-target pulses, alternate cast-speed quality and Death Storm are unmodeled.",
       "Unrecorded gear/passive damage, speed, resistance and recovery are not
         scored. Gear and tree remain fixed for each run.",
@@ -308,7 +309,7 @@ planning_catalog:
         summon placeholder. Quality is common to every minion. Level inputs
         can differ per skill group.",
       "Common gem level before bonuses determines skill engraving availability:
-        Sniper 1, Arsonist 3, Frost Mage 5, Bind Spectre 7, Wolf Pack 8, Reaver 9, Storm Mage 11 and Brute 13. Effective-level
+        Sniper 1, Arsonist 3, Frost Mage 5, Bind Spectre 7, Wolf Pack 8, Reaver 9, Storm Mage 11, Brute 13 and Cleric 13. Effective-level
         overrides and the shared gem level bonus do not unlock skills. Personal gem inventory, finite cuts and
         support acquisition tiers are not constraints."
     ]
@@ -646,6 +647,43 @@ planning_catalog:
           chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
           detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: skills
+    - id: cleric
+      name: Skeletal Cleric
+      gem: Skeletal Cleric
+      species: null
+      reviving_type: cleric
+      profiles: [ cleric ]
+      tags: [ minion, persistent, undead, spell ]
+      grant: null
+      min_cut_level: 13
+      max_count: 255
+      model_levels: [ 1, 20 ]
+      reservation:
+        scope: undead
+        levels: [ 1, 20 ]
+        costs: [ 60, 44, 33, 27, 25, 25, 23, 23, 23, 22, 22, 22, 21, 21, 21, 21, 20, 20, 20, 20 ]
+        constant: null
+        source: skills
+      coverage: { damage: none, freeze: none, durability: scored }
+      quality_coverage: { damage: none, freeze: none, durability: none }
+      delivery:
+        version: 1
+        actor: "RaisedSkeletonCleric"
+        skill: "HealSkeletonClericMinion"
+        action: "cast"
+        components: ["Heal Buff", "Skeleton resurrection"]
+        values:
+          base_interval_seconds: {"value": 1, "kind": "sourced", "source": "minion_skills#L671", "confidence": "high", "note": "Heal Buff castTime. Healing is unmodeled and earns no score. AI cast frequency, targets and cooldown are unmeasured. Resurrection has no exported skill record."}
+          actor_range_units: {"value": 80, "kind": "sourced", "source": "minions#L245-L284", "confidence": "high", "note": "Raw actor attackRange is weapon data. No damaging skill uses it, and it is not a verified heal or resurrection range."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "minions#L245-L284", "confidence": "low", "note": "Cleric has no damaging attack. Melee reach is not applicable."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L671", "confidence": "low", "note": "Heal Buff target range is not established. No damaging spell is modeled."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L245-L284", "confidence": "low", "note": "Heal and resurrection target selection has not been sourced or measured."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L671", "confidence": "low", "note": "Heal Buff has no projectile."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L671", "confidence": "low", "note": "Heal Buff has no projectile."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L671", "confidence": "low", "note": "No damaging area hit. Magnified Area I grants no scored Cleric benefit."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L671", "confidence": "low", "note": "No chain is established for Cleric actions."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L671", "confidence": "low", "note": "No detonation is established for Cleric actions."}
+      source: skills
     - id: hound
       name: Infernal Hound
       gem: Infernal Hound
@@ -851,7 +889,7 @@ planning_catalog:
       attribute: intelligence
       attribute_cost: 5
       family: Rapid Casting
-      compatible_groups: [ frost-mage, frost-wraith, lightning-wraith, storm-mage ]
+      compatible_groups: [ frost-mage, frost-wraith, lightning-wraith, storm-mage, cleric ]
       requires: [ Spell ]
       excludes: [ Instant, FixedCastTime, NoAttackOrCastTime ]
       model_exclusion_group: null
@@ -918,6 +956,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
+          cleric,
           hound, wolf-pack
         ]
       requires: [ CreatesMinion ]
@@ -984,6 +1023,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
+          cleric,
           hound, wolf-pack
         ]
       requires: [ CreatesMinion ]
@@ -1010,6 +1050,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
+          cleric,
           hound, wolf-pack
         ]
       requires: [ CreatesMinion, Persistent, AND ]
@@ -1039,7 +1080,7 @@ planning_catalog:
       attribute: intelligence
       attribute_cost: 5
       family: Increased Area of Effect
-      compatible_groups: [ frost-mage, frost-wraith, arsonist ]
+      compatible_groups: [ frost-mage, frost-wraith, arsonist, cleric ]
       requires: [ Area, MinionsCanExplode ]
       excludes: []
       model_exclusion_group: null
@@ -1063,7 +1104,8 @@ planning_catalog:
           storm-mage,
           arsonist,
           reaver,
-          brute
+          brute,
+          cleric
         ]
       requires: [ CreatesMinion, Undead ]
       excludes: []

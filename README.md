@@ -6,11 +6,11 @@ Path of Summoner runs an exact Spirit-budget search across modeled minions, comp
 
 ## What it does
 
-- **Exact Spirit-budget search**: Evaluates feasible minion counts and support loadouts across 11 modeled minion, companion, and Spectre profiles (effective levels 1–20) and 19 support gems without heuristic shortlists.
+- **Exact Spirit-budget search**: Evaluates feasible minion counts and support loadouts across 12 modeled minion, companion, and Spectre profiles (effective levels 1–20) and 19 support gems without heuristic shortlists.
 - **Three-step web workflow**: Set your Spirit pool (with an optional gear, campaign, and Beidat's Will Spirit helper), configure your unlocked minions, levels, quality, support limits, and assumptions, then inspect your top ten lineups with per-lineup Spirit budget bars and one-click text summaries.
 - **Level-scaled costs and scoped reservation**: Applies level-scaled base Spirit costs with per-allocation rounding for Bones of Ullr (Undead skills only), passive presets (Lord of Horrors, The Soul Meridian, Easy Going), and custom reservation efficiency modifiers.
 - **Flexible ranking and sensitivity cases**: Switch between `averageDps`, `singleTarget`, and `multipleMobs` metrics, compare five uptime and Shock sensitivity presets, cap total filled support gems, or toggle full vs. partial support sets.
-- **Honest model assumptions**: Surfaces active data provenance, partial-profile warnings (such as Skeletal Brute basic attacks, Storm Mage base Arc, and Wolf Pack basic attacks), and explicit exclusions (commands, aggro, actual survival, and unrecorded passives or gear) beside every result.
+- **Honest model assumptions**: Surfaces active data provenance, partial-profile warnings (such as Skeletal Brute basic attacks, Storm Mage base Arc, Skeletal Cleric capacity and Muster credit without healing or revival, and Wolf Pack basic attacks), and explicit exclusions (commands, aggro, actual survival, and unrecorded passives or gear) beside every result.
 - **Shareable setup links**: Keeps the applied setup, ranking metric, sensitivity preset, and support-variants toggle in the page URL. `Copy share link` copies it, and opening a link restores that setup without replacing the visitor's saved browser inputs.
 - **Shared browser and CLI engine**: Runs the same TypeScript calculator in a browser web worker and from the command line, with browser-local `Save inputs` and JSON or YAML export for CLI runs.
 

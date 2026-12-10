@@ -4,7 +4,7 @@ import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
 import { compareMinionOptions, comparisonCaseLabels } from './src/minion-comparison.ts'
 import { defaultFreezeWindow, minionActorCount, packCoverageSummary } from './src/minion-budget.ts'
-import { bruteCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
+import { bruteCoverageWarning, clericCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { createDefaultPlanningJournal, reservationGroupSummary, reservationSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
 const build = createDefaultPlanningJournal()
@@ -32,6 +32,7 @@ console.log(`Modeled support pool (${generated.snapshot.catalog.supports.length}
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'brute' && g.inputs.summoned.value !== false)) console.log(bruteCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'wolf-pack' && g.inputs.summoned.value === true)) console.log(wolfCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'storm-mage' && g.inputs.summoned.value !== false)) console.log(stormCoverageWarning)
+if (generated.snapshot.eligibleGroups.some(g => g.id === 'cleric' && g.inputs.summoned.value !== false)) console.log(clericCoverageWarning)
 console.log(generated.includeSupportVariants ? 'Support variants included.' : 'Best support configuration per minion composition (types and counts).')
 console.log(`Search ${generated.completion} within the support domain: ${generated.statistics.countVectors} count vectors checked in the ranking pass, ${generated.statistics.feasibleScenarios}/${generated.statistics.scenarios} feasible scenarios, ${generated.statistics.evaluatedCandidates} contenders over ${generated.statistics.passes} passes, ${generated.statistics.prunedBranches} branches safely pruned, ${Math.round(generated.statistics.elapsedMs)} ms.`)
 console.log(generated.snapshot.resources.requireFullSupports ? `Every selected skill has ${sockets.mixed ? 'its configured' : sockets.max} supports. Utility effects remain unscored.` : 'Numeric supports determine ranking. Utility fills spare slots within the remaining support budget; its benefits are unscored.')

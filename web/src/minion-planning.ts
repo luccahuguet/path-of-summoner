@@ -1,4 +1,4 @@
-import { calculateArmy, minionActionTiming, minionImpactRadius, minionSnapshotCommit, normalizeMinionPresence } from './minion-budget.ts'
+import { calculateArmy, hasNoModeledHits, minionActionTiming, minionImpactRadius, minionSnapshotCommit, normalizeMinionPresence } from './minion-budget.ts'
 import type { AssumptionEvidence, DamageAssumptions, MinionPresence } from './minion-budget.ts'
 import { deliveryFields, type MinionDelivery } from './minion-delivery.ts'
 
@@ -216,7 +216,8 @@ export function validatePlanningCatalog(catalog: PlanningCatalog) {
       ensure(extra === undefined && (fragment === undefined || lines && integer(Number(lines[1]), 1) && (lines[2] === undefined || integer(Number(lines[2]), Number(lines[1])))), 'Invalid delivery source location')
     }
     ensure(skill.profiles.every(profile => minionImpactRadius(profile) === delivery.values.impact_radius_units.value), 'Delivery radius does not match calculator snapshot')
-    ensure(skill.profiles.every(profile => minionActionTiming(profile).baseInterval === delivery.values.base_interval_seconds.value), 'Delivery interval does not match calculator timing')
+    // No-hit profiles have no calculator timing to match. Their delivery records stay informational.
+    ensure(skill.profiles.every(profile => hasNoModeledHits(profile) || minionActionTiming(profile).baseInterval === delivery.values.base_interval_seconds.value), 'Delivery interval does not match calculator timing')
   }
   const ids = new Set(catalog.skills.map(s => s.id))
   const names = new Set<string>()

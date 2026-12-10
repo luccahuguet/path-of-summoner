@@ -179,6 +179,11 @@ const meleeProfiles: Record<string, { damage: number; attackTime: number; life: 
   wolf_pack: { damage: .7, attackTime: .8, life: 1.1, spread: .2 },
 }
 
+// Skeletal Cleric (REFERENCES.md, poe2-4tr): no damaging skill. Healing and resurrection are unmodeled, so it
+// contributes native capacity and Undead Muster type credit only. Its six legal modeled supports are listed here.
+const noHitProfiles: Record<string, Set<string>> = { cleric: new Set(['Meat Shield I', 'Elemental Army', 'Last Gasp', 'Rapid Casting I', 'Magnified Area I', 'Muster']) }
+export function hasNoModeledHits(profile: string) { return Object.hasOwn(noHitProfiles, profile) }
+
 const actionIntervals: Record<string, number> = { mage_current: 1.25, mage_boss: 1.25, mage_clear: 1.25, storm_mage: 1.25, frost_wraith: 1.5, lightning_wraith: 1.5, arsonist: 1, sniper: 1.5 }
 export const packFormationLabels = { ideal: 'Ideal coverage', compact: 'Compact · 1 m', spread: 'Spread · 3 m' }
 export function minionImpactRadius(profile: string): number | null {
@@ -246,10 +251,11 @@ function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: numbe
 
 export function minionFiringUptime(profile: string, assumptions: DamageAssumptions, presence?: Partial<MinionPresence>) {
   const { acting } = normalizeMinionPresence(presence)
-  const { lightning_firing_uptime = 1, ranged_firing_uptime = 1 } = assumptions
-  const uptime = profile === 'lightning_wraith' ? lightning_firing_uptime : Object.hasOwn(meleeProfiles, profile) ? assumptions.warrior_attack_uptime : ranged_firing_uptime
   const basis = assumptions.uptime_basis === undefined ? 'conditional' : assumptions.uptime_basis
   if (!['conditional', 'encounter'].includes(basis)) throw new Error('Firing uptime basis must be conditional or encounter')
+  if (hasNoModeledHits(profile)) return 0
+  const { lightning_firing_uptime = 1, ranged_firing_uptime = 1 } = assumptions
+  const uptime = profile === 'lightning_wraith' ? lightning_firing_uptime : Object.hasOwn(meleeProfiles, profile) ? assumptions.warrior_attack_uptime : ranged_firing_uptime
   if (!Number.isFinite(uptime) || uptime < 0 || uptime > 1) throw new Error('Uptime must be between 0 and 1')
   if (basis === 'encounter' && uptime > acting) throw new Error('Whole-encounter firing uptime cannot exceed the acting fraction')
   return basis === 'encounter' ? uptime : uptime * acting
@@ -300,6 +306,11 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     if (!Number.isFinite(multiplier) || multiplier <= 0) throw new Error('Damage multiplier must be positive')
     const quality = unit.quality ?? (unit.spectre ? spectreQuality : mageQuality)
     if (!Number.isFinite(quality) || quality < 0) throw new Error('Minion quality must be a nonnegative percentage')
+    if (hasNoModeledHits(profile)) {
+      if (supports.some(name => !noHitProfiles[profile].has(name))) throw new Error(`Support is not legal on ${unit.name}`)
+      actorLevel(unit.effective_level ?? NaN)
+      continue
+    }
     const uptime = minionFiringUptime(profile, assumptions, unit.presence)
     const rate = minionActionTiming(profile, supports).rate * uptime * actors
     const add = (component: string, parts: TypedHit, critChance: number, spell: boolean, packTargets: number, qualityMultiplier = 1, freezeMultiplier = 1, delivery: { packOnly?: boolean; damage?: number; radius?: number } = {}) => {
@@ -400,7 +411,8 @@ export function calculateArmyCapacity(units: MinionUnit[], mageLevel: number, as
     if (unit.count === 0) continue
     const profile = unit.damage_profile ?? ''
     const mage = ['mage_current', 'mage_boss', 'mage_clear'].includes(profile)
-    const lifeMultiplier = mage || profile === 'storm_mage' ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
+    const nativeEs = profile === 'storm_mage' || profile === 'cleric'
+    const lifeMultiplier = mage || nativeEs ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
     if (typeof lifeMultiplier !== 'number') throw new Error(`Missing durability profile for ${unit.name}`)
     const level = unit.effective_level ?? (mage ? mageLevel : profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : ['frost_wraith', 'lightning_wraith'].includes(profile) ? assumptions.spectre_effective_level : NaN)
     // Native ES converts part of this base pool; adding ES again would double-count it.
@@ -410,9 +422,10 @@ export function calculateArmyCapacity(units: MinionUnit[], mageLevel: number, as
     if (supports.includes('Loyalty') && profile !== 'wolf_pack') throw new Error('Loyalty requires a companion profile')
     if (unit.quality !== undefined && (!Number.isFinite(unit.quality) || unit.quality < 0)) throw new Error('Minion quality must be a nonnegative percentage')
     let pool = basePool
-    if (profile === 'storm_mage') {
+    if (nativeEs) {
+      // Storm Mage quality adds ES from final Life. Cleric quality has no pool effect.
       const life = Math.round(basePool * .85)
-      pool = life + (Math.round(basePool * .15) + Math.round(life * (unit.quality ?? 0) / 100))
+      pool = life + (Math.round(basePool * .15) + (profile === 'storm_mage' ? Math.round(life * (unit.quality ?? 0) / 100) : 0))
     } else if (profile === 'hound') {
       pool = Math.max(1, Math.round(basePool * (1 + (unit.quality ?? 0) / 100)))
     } else if (profile === 'wolf_pack' && supports.includes('Loyalty')) {
