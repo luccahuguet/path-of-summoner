@@ -1,0 +1,484 @@
+export const minionSnapshotCommit = '2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1'
+
+export interface MinionUnit {
+  name: string
+  count: number // Skill allocations: packs for a pack skill, individual summons otherwise.
+  actors_per_count?: number
+  free_count?: number
+  base_spirit: [number, number]
+  role: string
+  spectre?: boolean
+  damage_profile?: string
+  effective_level?: number
+  quality?: number
+  supports?: string[]
+  damage_multiplier?: number
+  presence?: Partial<MinionPresence>
+  impact_radius_units?: number | null
+}
+
+export function minionActorCount(unit: MinionUnit) {
+  const actors = unit.actors_per_count === undefined ? 1 : unit.actors_per_count
+  if (!Number.isSafeInteger(unit.count) || unit.count < 0 || !Number.isSafeInteger(actors) || actors < 1 || !Number.isSafeInteger(unit.count * actors)) throw new Error('Invalid minion count')
+  return unit.count * actors
+}
+
+export interface MinionPresence { present: number; acting: number }
+export function normalizeMinionPresence(value?: Partial<MinionPresence>): MinionPresence {
+  if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['present', 'acting'].includes(key)))) throw new Error('Minion presence must contain present and acting fractions')
+  const present = value?.present === undefined ? 1 : value.present, acting = value?.acting === undefined ? present : value.acting
+  if (![present, acting].every(n => typeof n === 'number' && Number.isFinite(n)) || acting < 0 || acting > present || present > 1) throw new Error('Minion fractions require 0 <= acting <= present <= 1')
+  return { present, acting }
+}
+
+export function armyCode(units: MinionUnit[]) {
+  const composition = JSON.stringify(units.filter(unit => unit.count > 0).map(unit => [unit.name, unit.count]).sort())
+  let hash = 2166136261
+  for (let i = 0; i < composition.length; i++) hash = Math.imul(hash ^ composition.charCodeAt(i), 16777619) >>> 0
+  // ponytail: three-letter hashes for this local catalog; widen codes if data validation finds a collision.
+  const short = hash % (26 ** 3)
+  return [Math.floor(short / 676), Math.floor(short / 26) % 26, short % 26].map(index => String.fromCharCode(65 + index)).join('')
+}
+
+export function calculateArmy(units: MinionUnit[], efficiency: number) {
+  if (!Number.isFinite(efficiency) || efficiency <= -100) throw new Error('Reservation efficiency must be finite and greater than -100%')
+  const rows = units.map(unit => {
+    const free = unit.free_count ?? 0
+    if (!Number.isSafeInteger(unit.count) || unit.count < 0 || !Number.isSafeInteger(free) || free < 0 || free > unit.count) throw new Error(`Invalid minion count: ${unit.name}`)
+    if (!Array.isArray(unit.base_spirit) || unit.base_spirit.length !== 2 || [...unit.base_spirit].some(base => !Number.isFinite(base) || base < 0) || unit.base_spirit[0] > unit.base_spirit[1]) throw new Error(`Invalid reservation range: ${unit.name}`)
+    const paid = unit.count - free
+    const [min, max] = unit.base_spirit.map(base => {
+      const cost = Math.round(base / (1 + efficiency / 100))
+      if (!Number.isSafeInteger(cost) || base > 0 && cost <= 0 || !Number.isSafeInteger(paid * cost)) throw new Error(`Unrepresentable reservation cost: ${unit.name}`)
+      return paid * cost
+    })
+    return { ...unit, min, max }
+  })
+  return {
+    rows,
+    count: units.reduce((total, unit) => total + minionActorCount(unit), 0),
+    min: rows.reduce((total, row) => total + row.min, 0),
+    max: rows.reduce((total, row) => total + row.max, 0),
+  }
+}
+
+export interface DamageAssumptions {
+  frost_mage_quality?: number
+  bind_spectre_quality?: number
+  spectre_effective_level: number
+  warrior_effective_level: number
+  arsonist_effective_level: number
+  warrior_attack_uptime: number
+  ranged_firing_uptime?: number
+  lightning_firing_uptime?: number
+  shock_uptime: number
+  pack_targets: number
+  pack_formation?: 'ideal' | 'compact' | 'spread'
+  pack_radius_metres?: number
+  unknown_pack_coverage?: 'primary' | 'all'
+  pierce_followthrough?: boolean
+  freeze_threshold?: number
+  enemy_cold_resistance?: number
+  enemy_fire_resistance?: number
+  enemy_lightning_resistance?: number
+  enemy_armour?: number
+  enemy_level?: number
+  enemy_life?: number
+  freeze_window?: number
+  uptime_basis?: 'conditional' | 'encounter'
+  added_attack_cold?: HitRange
+}
+
+export type FreezeCalibration = Partial<Pick<DamageAssumptions, 'freeze_threshold' | 'freeze_window' | 'enemy_life' | 'pack_targets'>>
+export const defaultFreezeWindow = 5
+export function validateFreezeCalibration(calibration: FreezeCalibration) {
+  if (!calibration || typeof calibration !== 'object' || Array.isArray(calibration)) throw new Error('Freeze calibration must be an object')
+  for (const [value, label] of [[calibration.freeze_threshold, 'Freeze threshold'], [calibration.freeze_window, 'Freeze window'], [calibration.enemy_life, 'Enemy Life']] as const) {
+    if (value !== undefined && (!Number.isFinite(value) || value <= 0)) throw new Error(`${label} must be positive`)
+  }
+  if (calibration.pack_targets !== undefined && (!Number.isSafeInteger(calibration.pack_targets) || calibration.pack_targets < 1)) throw new Error('Pack targets must be a positive integer')
+}
+
+export interface AssumptionEvidence {
+  source: string
+  patch: string
+  confidence: 'high' | 'medium' | 'low'
+  note: string
+}
+
+export type SupportProfiles = Record<string, string[]>
+
+export interface ArmyScenario {
+  damage_overrides: Partial<DamageAssumptions>
+  note: string
+}
+
+const modeledSupports = new Set([
+  'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Rapid Casting I',
+  'Controlled Destruction', 'Multishot II', 'Elemental Armament II', 'Meat Shield I',
+  'Deep Freeze', 'Pierce', 'Pierce I', 'Elemental Army', 'Last Gasp', 'Maim', 'Magnified Area I', 'Muster', 'Loyalty',
+  'Heavy Swing', 'Heft', 'Brutality I',
+])
+
+export type HitRange = [number, number]
+export type TypedHit = Record<'physical' | 'cold' | 'fire' | 'lightning', HitRange>
+export interface HitComponent {
+  unit: string
+  component: string
+  nonCritical: { raw: TypedHit; mitigated: TypedHit; rate: number }
+  critical: { raw: TypedHit; mitigated: TypedHit; rate: number }
+  packTargets: number
+  packOnly?: boolean
+  impactRadiusMetres?: number
+  freezeMultiplier: number
+}
+
+function supportedHit(parts: TypedHit, supports: string[], spell: boolean) {
+  const has = (name: string) => supports.includes(name)
+  if (supports.some(name => !modeledSupports.has(name))) throw new Error('Unsupported gem in campaign damage snapshot')
+  const attunements = supports.filter(name => name.endsWith('Attunement'))
+  if (attunements.length > 1) throw new Error('This snapshot supports one Attunement per skill')
+  if (!spell && (has('Rapid Casting I') || has('Controlled Destruction'))) throw new Error('Spell support on an attack profile')
+  if (spell && (has('Elemental Armament II') || has('Maim'))) throw new Error('Attack support on a spell profile')
+  const hit = structuredClone(parts)
+  for (const endpoint of [0, 1] as const) {
+    const total = Object.values(parts).reduce((sum, range) => sum + range[endpoint], 0)
+    for (const type of ['cold', 'fire', 'lightning'] as const) {
+      if (attunements[0] === `${type[0].toUpperCase()}${type.slice(1)} Attunement`) hit[type][endpoint] += total * 0.25
+      else if (attunements.length) hit[type][endpoint] *= 0.5
+      if (has('Brutality I')) hit[type][endpoint] *= 0.5
+      if (has('Elemental Armament II')) hit[type][endpoint] *= 1.25
+    }
+    // Conversion/gains precede type modifiers; Heft changes only Physical maximum.
+    if (has('Brutality I')) hit.physical[endpoint] += total * 0.25
+    hit.physical[endpoint] *= (endpoint === 1 && has('Heft') ? 1.3 : 1) * (has('Heavy Swing') ? 1.35 : 1)
+  }
+  const damage = (has('Controlled Destruction') ? 1.3 : 1) * (has('Multishot II') ? 0.75 : 1) * (has('Meat Shield I') ? 0.65 : 1)
+  return { hit, damage }
+}
+
+// 1.0 Spectre spell estimate (REFERENCES.md, poe2-lln.15): GGG's L851–L853 fix removes the ally/monster damage ratio from
+// Spectre spells. PoB2 Data.lua#L316 SpectreBeastDamageFixup = 1.25 is retained as a modeling assumption.
+export const spectreSpellMultiplier = 1.25
+
+// PoB2 snapshot 2450f2fc, actors 1–40 checked 2026-10-10; method in docs/minion-options.md.
+// shortcut: effective levels 1–20 only, import higher actor data before extending coverage.
+const allyDamage = [0, 3.11, 4.42, 5.82, 7.31, 8.92, 10.63, 12.46, 14.42, 16.51, 18.73, 21.10, 23.62, 26.31, 29.16, 32.19, 35.42, 38.83, 42.46, 46.31, 50.39, 54.71, 59.29, 64.14, 69.27, 74.69, 80.43, 86.50, 92.91, 99.69, 106.84, 114.40, 122.37, 130.79, 139.67, 149.04, 158.91, 169.32, 180.29, 191.86, 204.04]
+const allyLife = [0, 51, 83, 116, 150, 186, 223, 261, 300, 341, 382, 426, 471, 517, 565, 614, 665, 718, 772, 828, 886, 945, 1007, 1070, 1135, 1203, 1272, 1344, 1417, 1493, 1571, 1652, 1734, 1820, 1907, 1998, 2091, 2186, 2285, 2386, 2490]
+// Pinned Misc.lua target tables, levels 1–85; no named-monster modifiers.
+const enemyArmour = [0, 3, 6, 8, 10, 13, 16, 19, 22, 26, 30, 34, 39, 43, 49, 54, 60, 67, 73, 81, 89, 97, 106, 116, 126, 137, 149, 161, 174, 189, 204, 220, 237, 255, 274, 295, 317, 340, 364, 391, 418, 448, 479, 512, 547, 585, 624, 666, 711, 758, 808, 861, 917, 976, 1039, 1105, 1176, 1250, 1329, 1412, 1500, 1594, 1692, 1796, 1906, 2023, 2146, 2276, 2413, 2558, 2712, 2874, 3044, 3225, 3416, 3617, 3829, 4053, 4290, 4540, 4803, 5081, 5375, 5684, 6011, 6355]
+const enemyPoise = [0, 30, 40, 48, 57, 67, 79, 93, 106, 122, 142, 165, 192, 220, 254, 290, 344, 390, 437, 488, 542, 599, 659, 724, 791, 862, 937, 1015, 1097, 1183, 1273, 1367, 1464, 1567, 1660, 1758, 1864, 1976, 2093, 2219, 2352, 2494, 2644, 2804, 2971, 3150, 3369, 3598, 3846, 4109, 4387, 4685, 5002, 5338, 5697, 6078, 6485, 6915, 7377, 7866, 8386, 8940, 9528, 10153, 10819, 26703, 28651, 30662, 32890, 35192, 53405, 57263, 61392, 65810, 70537, 106973, 114630, 122820, 131580, 140949, 213635, 225270, 236905, 248540, 260175, 271810]
+const meleeProfiles: Record<string, { damage: number; attackTime: number; life: number; spread?: number }> = {
+  warrior: { damage: 0.7, attackTime: 1, life: 0.88 },
+  reaver: { damage: 0.46, attackTime: 0.83, life: 0.7 },
+  // shortcut: basic attacks only, model Bonebreaker after measured AI/priming evidence.
+  // 1.0.0 L956: Skeletal Brute deals 20% more damage in general (2.0 -> 2.4).
+  brute: { damage: 2.4, attackTime: 1.75, life: 1.2 },
+  hound: { damage: 1.25, attackTime: 0.75, life: 0.88 },
+  // shortcut: basic attacks only, model Leap Slam after measured AI/timing evidence.
+  wolf_pack: { damage: .7, attackTime: .8, life: 1.1, spread: .2 },
+}
+
+const actionIntervals: Record<string, number> = { mage_current: 1.25, mage_boss: 1.25, mage_clear: 1.25, storm_mage: 1.25, frost_wraith: 1.5, lightning_wraith: 1.5, arsonist: 1, sniper: 1.5 }
+export const packFormationLabels = { ideal: 'Ideal coverage', compact: 'Compact · 1 m', spread: 'Spread · 3 m' }
+export function minionImpactRadius(profile: string): number | null {
+  return ['mage_current', 'mage_boss', 'mage_clear'].includes(profile) ? 8 : profile === 'arsonist' ? 16 : null
+}
+
+function packCoverageInputs(assumptions: DamageAssumptions) {
+  const formation = assumptions.pack_formation ?? 'ideal'
+  const radius = assumptions.pack_radius_metres ?? (formation === 'compact' ? 1 : formation === 'spread' ? 3 : undefined)
+  const unknown = assumptions.unknown_pack_coverage ?? (radius === undefined ? 'all' : 'primary')
+  return { radius, unknown }
+}
+
+export function packCoverageSummary(assumptions: DamageAssumptions) {
+  const { radius, unknown } = packCoverageInputs(assumptions)
+  return `${radius === undefined ? 'Ideal area' : `${radius} m pack disk`} · Wraiths / wide Arc chains: ${unknown === 'all' ? 'all targets (Storm Mage max 3, Lightning Wraith max 11)' : 'first target'} · aligned Pierce: ${assumptions.pierce_followthrough ? 'yes' : 'no'}`
+}
+
+// Expected distinct enemies, never repeated explosion overlap or an engagement multiplier.
+function areaCoverage(profile: string, unit: MinionUnit, supports: string[], assumptions: DamageAssumptions) {
+  // An impact radius cannot establish chain jump distance.
+  const baseRadius = profile === 'lightning_wraith' ? null : unit.impact_radius_units === undefined ? minionImpactRadius(profile) : unit.impact_radius_units
+  if (baseRadius !== null && (!Number.isFinite(baseRadius) || baseRadius <= 0)) throw new Error('Impact radius must be positive or unknown')
+  const radius = baseRadius === null ? undefined : Math.floor(baseRadius * Math.floor(100 * Math.sqrt(supports.includes('Magnified Area I') ? 1.35 : 1)) / 100) / 10
+  const { radius: packRadius, unknown } = packCoverageInputs(assumptions)
+  const targets = assumptions.pack_targets
+  const primary = Math.min(targets, supports.includes('Multishot II') ? 3 : 1)
+  return { radius, targets: radius === undefined ? unknown === 'all' ? targets : primary : packRadius === undefined ? targets : primary + (targets - primary) * Math.min(1, (radius / packRadius) ** 2) }
+}
+export function minionActionTiming(profile: string, supports: string[] = []) {
+  const baseInterval = meleeProfiles[profile]?.attackTime ?? actionIntervals[profile]
+  if (typeof baseInterval !== 'number') throw new Error(`Missing damage profile for ${profile}`)
+  const speed = (supports.includes('Rapid Casting I') ? 1.15 : 1) * (supports.includes('Multishot II') ? 0.8 : 1) * (supports.includes('Heavy Swing') ? 0.9 : 1)
+  return { baseInterval, rate: speed / baseInterval }
+}
+
+function actorLevel(gemLevel: number) {
+  if (!Number.isInteger(gemLevel) || gemLevel < 1 || gemLevel > 20) {
+    throw new Error('This damage snapshot covers effective gem levels 1–20')
+  }
+  return gemLevel * 2
+}
+
+function spellHit(level: number, base: number, incremental: number, growth: number, min = 0.8, max = 1.2): HitRange {
+  const effectiveness = 3.885209 * base * (1 + incremental * (level - 1)) * (1 + growth) ** (level - 1)
+  return [Math.round(effectiveness * min), Math.round(effectiveness * max)]
+}
+
+export function campaignTarget(level: number) {
+  if (!Number.isSafeInteger(level) || level < 1 || level > 85) throw new Error('Enemy level must be an integer between 1 and 85')
+  // Generic campaign Unique assumption: base Poise × 6; no Map Boss or named modifiers.
+  return { enemy_level: level, enemy_armour: enemyArmour[level], freeze_threshold: enemyPoise[level] * 6 }
+}
+
+function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: number): TypedHit {
+  const physicalMean = (hit.physical[0] + hit.physical[1]) / 2
+  const armour = assumptions.enemy_armour ?? 0
+  // Pinned CalcDefence/CalcOffence: A / (A + 10 × hit), capped at 75% for enemies.
+  // Each crit/noncrit pass uses its own Physical mean, never total army DPS.
+  const physicalReduction = physicalMean > 0 ? Math.min(0.75, armour / (armour + 10 * physicalMean)) : 0
+  const factor = { physical: 1 - physicalReduction, cold: 1 - (assumptions.enemy_cold_resistance ?? 0) / 100,
+    fire: 1 - (assumptions.enemy_fire_resistance ?? 0) / 100, lightning: 1 - (assumptions.enemy_lightning_resistance ?? 0) / 100 }
+  return Object.fromEntries(Object.entries(hit).map(([type, range]) => [type, range.map(value => value * factor[type as keyof TypedHit] * shock)])) as TypedHit
+}
+
+export function minionFiringUptime(profile: string, assumptions: DamageAssumptions, presence?: Partial<MinionPresence>) {
+  const { acting } = normalizeMinionPresence(presence)
+  const { lightning_firing_uptime = 1, ranged_firing_uptime = 1 } = assumptions
+  const uptime = profile === 'lightning_wraith' ? lightning_firing_uptime : Object.hasOwn(meleeProfiles, profile) ? assumptions.warrior_attack_uptime : ranged_firing_uptime
+  const basis = assumptions.uptime_basis === undefined ? 'conditional' : assumptions.uptime_basis
+  if (!['conditional', 'encounter'].includes(basis)) throw new Error('Firing uptime basis must be conditional or encounter')
+  if (!Number.isFinite(uptime) || uptime < 0 || uptime > 1) throw new Error('Uptime must be between 0 and 1')
+  if (basis === 'encounter' && uptime > acting) throw new Error('Whole-encounter firing uptime cannot exceed the acting fraction')
+  return basis === 'encounter' ? uptime : uptime * acting
+}
+
+// Retain per-hit endpoints before/after defenses, with separate crit/noncrit rates.
+export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles): HitComponent[] {
+  const mageQuality = assumptions.frost_mage_quality ?? 0
+  if (!Number.isFinite(mageQuality) || mageQuality < 0) throw new Error('Frost Mage quality must be a nonnegative percentage')
+  const spectreQuality = assumptions.bind_spectre_quality ?? 0
+  if (!Number.isFinite(spectreQuality) || spectreQuality < 0) throw new Error('Bind Spectre quality must be a nonnegative percentage')
+  const { lightning_firing_uptime: lightningUptime = 1, ranged_firing_uptime: rangedUptime = 1 } = assumptions
+  for (const uptime of [assumptions.warrior_attack_uptime, assumptions.shock_uptime, lightningUptime, rangedUptime]) {
+    if (!Number.isFinite(uptime) || uptime < 0 || uptime > 1) throw new Error('Uptime must be between 0 and 1')
+  }
+  if (assumptions.uptime_basis !== undefined && !['conditional', 'encounter'].includes(assumptions.uptime_basis)) throw new Error('Firing uptime basis must be conditional or encounter')
+  validateFreezeCalibration(assumptions)
+  if (assumptions.pack_formation !== undefined && (typeof assumptions.pack_formation !== 'string' || !Object.hasOwn(packFormationLabels, assumptions.pack_formation))) throw new Error('Invalid pack formation')
+  if (assumptions.pack_radius_metres !== undefined && (typeof assumptions.pack_radius_metres !== 'number' || !Number.isFinite(assumptions.pack_radius_metres) || assumptions.pack_radius_metres <= 0)) throw new Error('Pack radius must be positive')
+  if (assumptions.unknown_pack_coverage !== undefined && !['primary', 'all'].includes(assumptions.unknown_pack_coverage)) throw new Error('Unknown pack coverage must be primary or all')
+  if (assumptions.pierce_followthrough !== undefined && typeof assumptions.pierce_followthrough !== 'boolean') throw new Error('Pierce follow-through must be a boolean')
+  for (const type of ['cold', 'fire', 'lightning'] as const) {
+    const resistance = assumptions[`enemy_${type}_resistance`]
+    if (resistance !== undefined && (!Number.isFinite(resistance) || resistance < -100 || resistance > 100)) throw new Error(`Enemy ${type[0].toUpperCase()}${type.slice(1)} resistance must be between -100 and 100`)
+  }
+  if (assumptions.enemy_armour !== undefined && (!Number.isFinite(assumptions.enemy_armour) || assumptions.enemy_armour < 0)) throw new Error('Enemy armour must be nonnegative')
+  if (assumptions.enemy_level !== undefined) campaignTarget(assumptions.enemy_level)
+  const addedAttackCold: HitRange = assumptions.added_attack_cold === undefined ? [0, 0] : assumptions.added_attack_cold
+  if (!Array.isArray(addedAttackCold) || addedAttackCold.length !== 2 || [...addedAttackCold].some(value => typeof value !== 'number' || !Number.isFinite(value) || value < 0) || addedAttackCold[0] > addedAttackCold[1]) {
+    throw new Error('Added attack Cold damage must be a nonnegative [min, max] range')
+  }
+  const targets = assumptions.pack_targets
+  if (targets === undefined) throw new Error('Pack targets must be a positive integer')
+  const shock = armyShockMultiplier(units, assumptions, supportProfiles)
+  const hits: HitComponent[] = []
+  for (const unit of units) {
+    normalizeMinionPresence(unit.presence)
+    const actors = minionActorCount(unit)
+    if (unit.count === 0) continue
+    const profile = unit.damage_profile ?? ''
+    const supports = unit.supports ?? supportProfiles[profile]
+    if (!Array.isArray(supports)) throw new Error(`Missing support profile for ${unit.name}`)
+    if (supports.includes('Loyalty') && profile !== 'wolf_pack') throw new Error('Loyalty requires a companion profile')
+    if (supports.includes('Heavy Swing') && !Object.hasOwn(meleeProfiles, profile)) throw new Error('Heavy Swing requires a melee attack profile')
+    if (supports.includes('Muster') && ['hound', 'wolf_pack'].includes(profile)) throw new Error('Muster requires an undead minion profile')
+    if (supports.includes('Muster') && unit.damage_multiplier === undefined) throw new Error('Muster requires a resolved scenario multiplier')
+    const multiplier = unit.damage_multiplier ?? 1
+    if (!Number.isFinite(multiplier) || multiplier <= 0) throw new Error('Damage multiplier must be positive')
+    const quality = unit.quality ?? (unit.spectre ? spectreQuality : mageQuality)
+    if (!Number.isFinite(quality) || quality < 0) throw new Error('Minion quality must be a nonnegative percentage')
+    const uptime = minionFiringUptime(profile, assumptions, unit.presence)
+    const rate = minionActionTiming(profile, supports).rate * uptime * actors
+    const add = (component: string, parts: TypedHit, critChance: number, spell: boolean, packTargets: number, qualityMultiplier = 1, freezeMultiplier = 1, delivery: { packOnly?: boolean; damage?: number; radius?: number } = {}) => {
+      const supported = supportedHit(parts, supports, spell)
+      const scale = (hit: TypedHit, factor: number) => Object.fromEntries(Object.entries(hit).map(([type, range]) => [type, range.map(value => value * factor)])) as TypedHit
+      // ponytail: preserve fractional support endpoints; full game rounding needs a wider snapshot audit.
+      const raw = scale(supported.hit, supported.damage * multiplier * qualityMultiplier * (delivery.damage ?? 1) * (unit.spectre ? 1 + quality / 100 : 1))
+      const critical = scale(raw, 2) // +100% crit damage: monster + player-minion intrinsic constants.
+      const chance = supports.includes('Controlled Destruction') ? 0 : critChance
+      hits.push({ unit: unit.name, component, packTargets, freezeMultiplier, ...(delivery.packOnly ? { packOnly: true } : {}), ...(delivery.radius === undefined ? {} : { impactRadiusMetres: delivery.radius }),
+        nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock), rate: rate * (1 - chance) },
+        critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock), rate: rate * chance },
+      })
+    }
+    const parts = (physical: HitRange = [0, 0], cold: HitRange = [0, 0], fire: HitRange = [0, 0], lightning: HitRange = [0, 0]): TypedHit => ({ physical, cold, fire, lightning })
+    // ponytail: one hit per component per enemy; measured overlap can replace this cap.
+    if (['mage_current', 'mage_boss', 'mage_clear'].includes(profile)) {
+      const actor = actorLevel(unit.effective_level ?? mageLevel)
+      const qualityMultiplier = 1 + quality / 100
+      const primary = supports.includes('Multishot II') ? Math.min(3, targets) : 1
+      const projectile = parts(undefined, spellHit(actor, 1.05, 0.25, 0.0345))
+      add('Ice Shard projectile', projectile, .11, true, primary, qualityMultiplier, 2)
+      if (assumptions.pierce_followthrough && (supports.includes('Pierce I') || supports.includes('Pierce')) && targets > primary) {
+        add('Ice Shard after Pierce', projectile, .11, true, Math.min(primary, targets - primary), qualityMultiplier, 2, { packOnly: true, damage: .8 })
+      }
+      const coverage = areaCoverage(profile, unit, supports, assumptions)
+      add('Ice Shard explosion', parts(undefined, spellHit(actor, 0.85, 0.25, 0.0345)), .23, true, coverage.targets, qualityMultiplier, 2, { radius: coverage.radius })
+    } else if (profile === 'storm_mage') {
+      const actor = actorLevel(unit.effective_level ?? NaN)
+      if (supports.some(s => ['Multishot II', 'Pierce', 'Pierce I', 'Magnified Area I'].includes(s))) throw new Error('Projectile/area support is outside the base Arc profile')
+      const { radius, unknown } = packCoverageInputs(assumptions)
+      // A disk diameter within chain reach guarantees eligible jumps; wider layouts use a declared bound.
+      const chainTargets = radius !== undefined && radius * 2 <= 3.5 || unknown === 'all' ? Math.min(targets, 3) : 1
+      add('Arc', parts(undefined, undefined, undefined, spellHit(actor, 1.2, .25, .038, .1, 1.9)), .09, true, chainTargets)
+    } else if (profile === 'frost_wraith' || profile === 'lightning_wraith') {
+      const actor = actorLevel(unit.effective_level ?? assumptions.spectre_effective_level)
+      const lightning = profile === 'lightning_wraith'
+      const hit = spellHit(actor, lightning ? 5 : 2.8, .1, .0175, lightning ? .5 : .8, lightning ? 1.5 : 1.2).map(value => value * spectreSpellMultiplier) as HitRange
+      const coverage = areaCoverage(profile, unit, supports, assumptions)
+      add(lightning ? 'Lightning spell' : 'Frost explosion', lightning ? parts(undefined, undefined, undefined, hit) : parts(undefined, hit), lightning ? .06 : .07, true, lightning ? Math.min(coverage.targets, 11) : coverage.targets, 1, 1, { radius: lightning ? undefined : coverage.radius })
+    } else if (profile === 'sniper') {
+      const actor = actorLevel(unit.effective_level ?? NaN)
+      const base = Math.floor(allyDamage[actor]) * 1.15
+      const attack = parts([Math.floor(base * .7), Math.floor(base * 1.3)], [...addedAttackCold])
+      const primary = supports.includes('Multishot II') ? Math.min(3, targets) : 1
+      add('Automatic attack', attack, .05, false, primary, 1 + quality / 100)
+      if (assumptions.pierce_followthrough && (supports.includes('Pierce I') || supports.includes('Pierce')) && targets > primary) {
+        add('Arrow after Pierce', attack, .05, false, Math.min(primary, targets - primary), 1 + quality / 100, 1, { packOnly: true, damage: .8 })
+      }
+    } else if (Object.hasOwn(meleeProfiles, profile) || profile === 'arsonist') {
+      const melee = meleeProfiles[profile]
+      const actor = actorLevel(unit.effective_level ?? (profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : NaN))
+      const base = Math.floor(allyDamage[actor]) * (melee?.damage ?? .7)
+      const spread = melee?.spread ?? .3
+      const physical: HitRange = [Math.floor(base * (1 - spread)), Math.floor(base * (1 + spread))]
+      if (melee && supports.includes('Multishot II')) throw new Error('Projectile support on a melee profile')
+      // Neutral [0, 0] added attack Cold by default unless added_attack_cold is supplied.
+      const attack = melee ? parts(physical, [...addedAttackCold]) : parts(physical.map(value => value * .3) as HitRange, [...addedAttackCold], physical.map(value => value * .7) as HitRange)
+      const coverage = melee ? { targets: 1, radius: undefined } : areaCoverage(profile, unit, supports, assumptions)
+      add('Automatic attack', attack, .05, false, coverage.targets, 1, 1, { radius: coverage.radius })
+    } else throw new Error(`Missing damage profile for ${unit.name}`)
+  }
+  return hits
+}
+
+export function summarizeArmyHits(hits: HitComponent[], basis: 'raw' | 'mitigated' = 'mitigated', freezeOnly = false) {
+  let singleTarget = 0, multipleMobs = 0
+  for (const hit of hits) {
+    let dps = 0
+    for (const pass of [hit.nonCritical, hit.critical]) {
+      const ranges = freezeOnly ? [pass[basis].cold] : Object.values(pass[basis])
+      dps += ranges.reduce((sum, range) => sum + (range[0] + range[1]) / 2, 0) * pass.rate * (freezeOnly ? hit.freezeMultiplier : 1)
+    }
+    if (!hit.packOnly) singleTarget += dps
+    multipleMobs += dps * hit.packTargets
+  }
+  return { singleTarget, multipleMobs, averageDps: (singleTarget + multipleMobs) / 2 }
+}
+
+export function calculateArmyDamage(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles) {
+  return summarizeArmyHits(calculateArmyHits(units, mageLevel, assumptions, supportProfiles))
+}
+
+export function hasNativeLightningHit(profile: string) { return profile === 'lightning_wraith' || profile === 'storm_mage' }
+
+export function armyShockMultiplier(units: MinionUnit[], assumptions: DamageAssumptions, _supportProfiles: SupportProfiles = {}) {
+  return units.some(unit => {
+    const profile = unit.damage_profile ?? ''
+    return unit.count > 0 && hasNativeLightningHit(profile) && minionFiringUptime(profile, assumptions, unit.presence) > 0
+  }) ? 1 + 0.2 * assumptions.shock_uptime : 1
+}
+
+export function calculateArmyCapacity(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0) {
+  const total = { raw: 0, available: 0 }
+  for (const unit of units) {
+    const { present } = normalizeMinionPresence(unit.presence)
+    const actors = minionActorCount(unit)
+    if (unit.count === 0) continue
+    const profile = unit.damage_profile ?? ''
+    const mage = ['mage_current', 'mage_boss', 'mage_clear'].includes(profile)
+    const lifeMultiplier = mage || profile === 'storm_mage' ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
+    if (typeof lifeMultiplier !== 'number') throw new Error(`Missing durability profile for ${unit.name}`)
+    const level = unit.effective_level ?? (mage ? mageLevel : profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : ['frost_wraith', 'lightning_wraith'].includes(profile) ? assumptions.spectre_effective_level : NaN)
+    // Native ES converts part of this base pool; adding ES again would double-count it.
+    const basePool = Math.floor(allyLife[actorLevel(level)] * lifeMultiplier)
+    const supports = unit.supports ?? supportProfiles[profile]
+    if (!Array.isArray(supports) || supports.some(name => !modeledSupports.has(name))) throw new Error(`Missing or unsupported capacity support profile for ${unit.name}`)
+    if (supports.includes('Loyalty') && profile !== 'wolf_pack') throw new Error('Loyalty requires a companion profile')
+    if (unit.quality !== undefined && (!Number.isFinite(unit.quality) || unit.quality < 0)) throw new Error('Minion quality must be a nonnegative percentage')
+    let pool = basePool
+    if (profile === 'storm_mage') {
+      const life = Math.round(basePool * .85)
+      pool = life + (Math.round(basePool * .15) + Math.round(life * (unit.quality ?? 0) / 100))
+    } else if (profile === 'hound') {
+      pool = Math.max(1, Math.round(basePool * (1 + (unit.quality ?? 0) / 100)))
+    } else if (profile === 'wolf_pack' && supports.includes('Loyalty')) {
+      pool = Math.max(1, Math.round(basePool * .7))
+    }
+    const damageTaken = supports.includes('Meat Shield I') ? 0.65 : 1
+    const capacity = actors * (pool + extraShield) / damageTaken
+    total.raw += capacity
+    total.available += capacity * present
+  }
+  return total
+}
+
+export type DamageMetric = 'averageDps' | 'singleTarget' | 'multipleMobs'
+
+export function calculateArmyMetrics(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0) {
+  const hits = calculateArmyHits(units, mageLevel, assumptions, supportProfiles)
+  return {
+    damage: summarizeArmyHits(hits),
+    freezePressure: summarizeArmyHits(hits, 'mitigated', true),
+    durability: calculateArmyCapacity(units, mageLevel, assumptions, supportProfiles, extraShield).available,
+  }
+}
+
+// Pinned CalcOffence.lua: buildup % = 100 × 2.1 × weighted Cold hit / enemy threshold.
+// ponytail: constant average rate, first Freeze only; hit timing, buildup decay and repeat-Freeze resistance need measured traces.
+export function calculateFirstFreeze(pressure: number, threshold: number) {
+  if (!Number.isFinite(pressure) || pressure < 0 || !Number.isFinite(threshold) || threshold <= 0) throw new Error('Invalid Freeze calibration')
+  const relativePressure = pressure / threshold
+  const buildupPerSecond = 100 * 2.1 * relativePressure
+  // Use the reciprocal when pressure is larger, avoiding an overflowing ratio.
+  const seconds = pressure > threshold ? threshold / pressure / 2.1 : relativePressure > 0 ? (1 / 2.1) / relativePressure : null
+  return { buildupPerSecond, seconds }
+}
+
+// ponytail: homogeneous average pack target; measured delivery can replace this projection.
+export function calculateFreezeControl(metrics: Pick<ReturnType<typeof calculateArmyMetrics>, 'damage' | 'freezePressure'>, calibration: FreezeCalibration = {}) {
+  validateFreezeCalibration(calibration)
+  const targets = calibration.pack_targets ?? 1
+  const project = (metric: 'singleTarget' | 'multipleMobs', targets: number) => {
+    const firstFreeze = calibration.freeze_threshold === undefined ? null : calculateFirstFreeze(metrics.freezePressure[metric] / targets, calibration.freeze_threshold)
+    const killSeconds = calibration.enemy_life === undefined || metrics.damage[metric] <= 0 ? null : calibration.enemy_life / (metrics.damage[metric] / targets)
+    const window = Math.min(calibration.freeze_window ?? defaultFreezeWindow, killSeconds ?? Infinity)
+    // Preference: full credit in the first half, linearly fading to zero at the end.
+    const score = firstFreeze?.seconds == null || window === 0 ? 0 : 100 * Math.max(0, Math.min(1, 2 * (1 - firstFreeze.seconds / window)))
+    return { firstFreeze, killSeconds, window, score }
+  }
+  const singleTarget = project('singleTarget', 1), multipleMobs = project('multipleMobs', targets)
+  return { singleTarget, multipleMobs, averageDps: (singleTarget.score + multipleMobs.score) / 2 }
+}
+
+export interface ArmyScoreReference { damage: number; durability: number; freezePressure: number }
+export type ArmyMetricBound = ReturnType<typeof calculateArmyMetrics> & { fitScoreUpper?: number; composition?: { group: string; count: number }[] }
+// Provisional balanced default shared across scoring and search bounds (not Hardcore-only or measured survival).
+export const defaultFitWeights = Object.freeze({ damage: 0.6, durability: 0.2, timelyControl: 0.2 })
+
+export function scoreArmyMetrics(metrics: ReturnType<typeof calculateArmyMetrics>, reference: ArmyScoreReference, metric: DamageMetric, calibration: FreezeCalibration = {}) {
+  // Round only for display so small improvements cannot lose to a support ID.
+  const score = (value: number, maximum: number) => maximum > 0 ? Math.min(100, 100 * value / maximum) : 0
+  const dpsScore = score(metrics.damage[metric], reference.damage)
+  const durabilityScore = score(metrics.durability, reference.durability)
+  const control = calculateFreezeControl(metrics, calibration)
+  const controlScore = metric === 'averageDps' ? control.averageDps : control[metric].score
+  // ponytail: capacity and timely first Freeze proxy potential; measured survival/control can replace them.
+  const protectionScore = (durabilityScore + controlScore) / 2
+  const safetyScore = (2 * protectionScore + dpsScore) / 3
+  const fitScore = defaultFitWeights.damage * dpsScore + defaultFitWeights.durability * durabilityScore + defaultFitWeights.timelyControl * controlScore
+  return { dpsScore, durabilityScore, controlScore, protectionScore, safetyScore, fitScore }
+}

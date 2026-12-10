@@ -1,0 +1,51 @@
+import { minionActionTiming } from './minion-budget.ts'
+import type { AssumptionEvidence } from './minion-budget.ts'
+import type { PlanningCatalog } from './minion-planning.ts'
+
+export const bruteCoverageWarning = 'Skeletal Brute estimates cover basic attacks only, a partial automatic gameplay profile. Bonebreaker strike/shockwave, Stun, quality effects and Shattering Roar are unmodeled. Rankings may undervalue Brutes.'
+export const wolfCoverageWarning = 'Wolf Pack estimates cover basic attacks only. Leap Slam, Pounce-generated wolves and alternate attack-speed quality are unmodeled. Default Companion limit is one Wolf Pack. Rankings do not cover full Wolf gameplay.'
+export const stormCoverageWarning = 'Storm Mage estimates include base Arc and standard quality. Shocked-target pulses, alternate cast-speed quality and Death Storm are unmodeled.'
+
+// Units belong to the fields, so unknown values retain their meaning and units.
+export const deliveryFields = {
+  base_interval_seconds: ['Base action interval', 's'],
+  actor_range_units: ['Raw actor attackRange', 'game units'],
+  melee_reach_metres: ['Effective melee reach', 'm'],
+  firing_distance_metres: ['Effective firing distance', 'm'],
+  acquisition_distance_metres: ['AI acquisition distance', 'm'],
+  projectile_speed_metres_per_second: ['Projectile speed', 'm/s'],
+  projectile_lifetime_ms: ['Projectile lifetime', 'ms'],
+  impact_radius_units: ['Base impact radius', 'game units'],
+  chain_distance_metres: ['Chain jump distance', 'm'],
+  detonation_time_ms: ['Base detonation time', 'ms'],
+} as const
+
+export interface MinionDelivery {
+  version: 1
+  actor: string
+  skill: string
+  action: 'attack' | 'cast'
+  components: string[]
+  values: Record<keyof typeof deliveryFields, Omit<AssumptionEvidence, 'patch'> & {
+    value: number | null
+    kind: 'sourced' | 'measured' | 'assumed' | 'unknown'
+  }>
+}
+
+const decimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 })
+export function minionDeliveryDetails(catalog: PlanningCatalog, skill: PlanningCatalog['skills'][number]) {
+  return Object.entries(deliveryFields).map(([key, [label, unit]]) => {
+    const entry = skill.delivery.values[key as keyof typeof deliveryFields]
+    const [file, fragment] = entry.source.split('#')
+    return {
+      ...entry, label, unit, patch: catalog.source.game_patch, commit: catalog.source.commit,
+      source: `${catalog.source.files[file]}${fragment ? `#${fragment}` : ''}`,
+      text: entry.value === null ? 'Unknown' : `${decimal.format(entry.value)} ${unit}${key === 'impact_radius_units' ? ` (${decimal.format(entry.value / 10)} m)` : ''}`,
+    }
+  })
+}
+
+export function minionActionSummary(skill: PlanningCatalog['skills'][number], supports: string[] = []) {
+  const timing = minionActionTiming(skill.profiles[0], supports)
+  return `Modeled ${skill.delivery.action}: ${decimal.format(1 / timing.rate)}s/cycle · ${decimal.format(timing.rate)} actions/s per minion before uptime (base ${skill.delivery.values.base_interval_seconds.kind}).`
+}

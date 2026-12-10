@@ -1,0 +1,400 @@
+import { calculateArmy, minionActionTiming, minionImpactRadius, minionSnapshotCommit, normalizeMinionPresence } from './minion-budget.ts'
+import type { AssumptionEvidence, DamageAssumptions, MinionPresence } from './minion-budget.ts'
+import { deliveryFields, type MinionDelivery } from './minion-delivery.ts'
+
+type Attribute = 'strength' | 'dexterity' | 'intelligence'
+type Coverage = 'scored' | 'none' | 'unscored'
+type Metrics = Record<'damage' | 'freeze' | 'durability', Coverage>
+export interface PlanningCatalog {
+  version: 1
+  source: { commit: string; game_patch: string; files: Record<string, string> }
+  skill_requirements: { character_levels: number[]; intelligence: number[] }
+  limits: string[]
+  skills: {
+    id: string; name: string; gem: string; species: string | null; reviving_type: string
+    profiles: string[]; tags: string[]; grant: 'sceptre' | 'ascendancy' | null
+    min_cut_level: number | null; max_count: number; model_levels: [number, number] | null
+    default_included?: boolean
+    pack?: { sizes: number[]; quality_per_actor: number }
+    reservation: { scope: 'undead' | 'none'; levels: [number, number] | null; costs: number[] | null; constant: [number, number] | null; source: string }
+    coverage: Metrics; quality_coverage: Metrics; source: string; delivery: MinionDelivery
+  }[]
+  supports: {
+    name: string; aliases: string[]; tier: number; attribute: Attribute; attribute_cost: number
+    family: string; compatible_groups: string[]; requires: string[]; excludes: string[]
+    model_exclusion_group: string | null; coverage: Metrics; unscored_effects: string[]
+    context: 'muster' | null; source: string
+  }[]
+}
+
+interface SkillObservation {
+  unlocked?: boolean; summoned?: boolean | null
+  base_level?: number | null; effective_level?: number | null; quality?: number | null
+}
+export interface PlanningJournal {
+  character: { level?: number | null; spirit: number | null; strength?: number | null; dexterity?: number | null; intelligence?: number | null }
+  reservation: { bones_of_ullr_efficiency_percent: number }
+  equipment?: Record<string, { granted_skill?: string }>
+  current_minions: { free_warriors_from_sceptre: number; warrior_effective_level?: number | null; skeletal_frost_mages: SkillObservation }
+  skills: {
+    bind_spectre: SkillObservation & { bound_monster?: string | null }
+    infernal_hound: SkillObservation
+    skeletal_reaver?: SkillObservation
+  }
+}
+export function createDefaultPlanningJournal(): PlanningJournal {
+  return {
+    character: { spirit: 100 },
+    reservation: { bones_of_ullr_efficiency_percent: 0 },
+    equipment: { sceptre: { granted_skill: 'Level 7 Skeletal Warrior Minion' } },
+    current_minions: { free_warriors_from_sceptre: 0, warrior_effective_level: null, skeletal_frost_mages: {} },
+    skills: {
+      bind_spectre: { unlocked: true },
+      infernal_hound: { unlocked: true, summoned: false },
+      skeletal_reaver: { unlocked: true },
+    },
+  }
+}
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === 'object') {
+    Object.freeze(value)
+    for (const child of Object.values(value)) deepFreeze(child)
+  }
+  return value
+}
+export const defaultPublicJournal: PlanningJournal = deepFreeze(createDefaultPlanningJournal())
+export interface PlanningResearch {
+  planning_catalog: PlanningCatalog
+  damage_assumptions: DamageAssumptions
+  assumption_evidence: Record<string, AssumptionEvidence>
+  model_assumptions: Record<string, AssumptionEvidence & { value: unknown }>
+}
+export interface PlanningOverrides {
+  spirit?: number
+  free_warriors_from_sceptre?: number
+  support_sockets?: number
+  max_support_gems?: number
+  require_full_supports?: boolean
+  loyal_pack?: boolean
+  effective_level?: number // Common engraving level before bonuses, also the default combat level.
+  gem_level_bonus?: number
+  warrior_follows_common_level?: boolean
+  quality?: number
+  bones_of_ullr_efficiency_percent?: number
+  reservation_efficiency?: { passives?: number[]; custom?: CustomReservationModifier[] }
+  combat?: Partial<Pick<DamageAssumptions, 'uptime_basis' | 'warrior_attack_uptime' | 'ranged_firing_uptime' | 'lightning_firing_uptime' | 'shock_uptime' | 'pack_targets' | 'pack_formation' | 'pack_radius_metres' | 'unknown_pack_coverage' | 'pierce_followthrough' | 'freeze_threshold' | 'enemy_cold_resistance' | 'freeze_window'>>
+  target?: { level?: number; armour?: number; cold_resistance?: number; fire_resistance?: number; lightning_resistance?: number; freeze_threshold?: number; life?: number }
+  attributes?: Partial<Record<Attribute, number>> // Accepted for older planning files; ignored by search.
+  groups?: Record<string, {
+    base_level?: number; effective_level?: number; quality?: number; summoned?: boolean // Group quality is accepted for older files; ignored.
+    support_sockets?: number
+    base_spirit?: [number, number]
+    presence?: Partial<MinionPresence> & { evidence?: AssumptionEvidence }
+  }>
+  purchases?: Record<string, number> // Legacy planning files only; ignored.
+}
+export const reservationScopeLabels = { minion: 'All modeled minion skills', undead: 'Skills creating undead minions', companion: 'Companion skills', group: 'Selected skill' }
+export interface CustomReservationModifier {
+  id: string; name: string; percent: number; scope: keyof typeof reservationScopeLabels
+  group?: string
+  node_id?: number // Import adapters match node identity, never labels.
+}
+interface ReservationModifier extends CustomReservationModifier { source: string; evidence?: AssumptionEvidence }
+export const orderReservationModifiers = (modifiers: ReservationModifier[]) => [...modifiers].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+const reservationTreeSource = 'https://github.com/grindinggear/poe2-skilltree-export/blob/1e9eb2d8c1946398c3aaaacfbaead5c75c0d1fa6/data.json'
+export const reservationPassives = [
+  { node_id: 33240, name: 'Lord of Horrors', percent: 12, scope: 'minion' },
+  { node_id: 52971, name: 'The Soul Meridian', percent: 10, scope: 'minion' },
+  { node_id: 10315, name: 'Easy Going', percent: 25, scope: 'companion' },
+] as const
+export const reservationScopeLabel = (modifier: CustomReservationModifier) => modifier.scope === 'group' ? modifier.group ?? 'Select a skill' : reservationScopeLabels[modifier.scope]
+export const reservationModifierText = (modifier: CustomReservationModifier) => `${modifier.name}: ${Number.isFinite(modifier.percent) ? `${modifier.percent}%` : 'Invalid percentage'} ${modifier.scope === 'undead' ? 'undead reservation efficiency' : `reservation efficiency · ${reservationScopeLabel(modifier)}`}`
+export const isUndeadMinion = (skill: Pick<PlanningCatalog['skills'][number], 'tags'>) => skill.tags.includes('undead')
+const appliesReservation = (skill: Pick<PlanningCatalog['skills'][number], 'id' | 'tags' | 'reservation'>, modifier: CustomReservationModifier) =>
+  modifier.scope === 'minion' ? skill.tags.includes('minion') : modifier.scope === 'undead' ? skill.reservation.scope === 'undead' : modifier.scope === 'companion' ? skill.tags.includes('companion') : modifier.scope === 'group' && modifier.group === skill.id
+
+export function reservationEfficiency(skill: Pick<PlanningCatalog['skills'][number], 'id' | 'tags' | 'reservation'>, modifiers: ReservationModifier[]) {
+  let total = 0
+  // Stable source order keeps fractional addition and candidate ties independent of row order.
+  for (const modifier of orderReservationModifiers(modifiers)) {
+    ensure(typeof modifier.percent === 'number' && Number.isFinite(modifier.percent) && Object.hasOwn(reservationScopeLabels, modifier.scope), 'Invalid reservation efficiency modifier')
+    if (appliesReservation(skill, modifier)) total += modifier.percent
+  }
+  ensure(Number.isFinite(total) && total > -100, `Reservation efficiency for ${skill.id} must be finite and greater than -100%`)
+  return total
+}
+
+export function reservationSummary(snapshot: PlanningSnapshot) {
+  return snapshot.resources.reservationModifiers.map(modifier => {
+    const enabled = snapshot.eligibleGroups.filter(g => g.inputs.summoned.value !== false && (g.skill.grant !== 'ascendancy' || g.inputs.summoned.value === true) && appliesReservation(g.skill, modifier))
+    const feedback = !enabled.length ? ' · No enabled skills in scope' : enabled.every(g => g.inputs.baseSpirit.value?.[1] === 0) ? ' · Enabled skills have no Spirit cost' : ''
+    return `${reservationModifierText(modifier)}${feedback}`
+  })
+}
+export function reservationGroupSummary(snapshot: PlanningSnapshot, group: PlanningSnapshot['groups'][number]) {
+  const efficiency = reservationEfficiency(group.skill, snapshot.resources.reservationModifiers)
+  const base = group.inputs.baseSpirit.value
+  const cost = base && calculateArmy([{ name: group.skill.name, count: 1, base_spirit: base, role: 'Reservation summary' }], efficiency)
+  return `${group.skill.name}: ${efficiency}% applicable efficiency · ${cost ? cost.min === cost.max ? cost.max : `${cost.min}–${cost.max}` : 'unknown'} Spirit per paid ${group.skill.pack ? 'pack' : 'allocation'}`
+}
+export interface PlanningInput<T> { value: T | null; kind: 'observed' | 'assumed' | 'override' | 'unknown'; source: string; evidence?: AssumptionEvidence }
+export type PlanningSnapshot = ReturnType<typeof normalizeMinionPlanning>
+export const defaultSupportSockets = 4
+export const supportSocketRange = [2, 5] as const
+export function supportSocketSummary(snapshot: PlanningSnapshot) {
+  const active = snapshot.groups.filter(g => g.eligible && g.inputs.summoned.value !== false)
+  const scoped = active.length ? active : snapshot.groups
+  const counts = new Set(scoped.map(g => g.inputs.supportSockets.value ?? snapshot.resources.supportSockets))
+  if (counts.size === 1) {
+    const [sockets] = counts
+    return { min: sockets, max: sockets, mixed: false }
+  }
+  const values = [...counts]
+  return { min: Math.min(...values), max: Math.max(...values), mixed: true }
+}
+export function supportGemBudgetSummary(snapshot: PlanningSnapshot) {
+  const { min, max, mixed } = supportSocketSummary(snapshot)
+  const mode = snapshot.resources.requireFullSupports
+    ? mixed ? `${min}–${max} supports per skill (per-skill sockets)` : `${max} supports per skill`
+    : mixed ? `0–${max} supports per skill (per-skill sockets)` : `0–${max} supports per skill`
+  return `Support gem limit: ${snapshot.resources.maxSupportGems ?? 'Unlimited'} · ${mode}`
+}
+export const defaultGemQuality = 0
+export const defaultGemLevel = 7
+const input = <T>(value: T | null | undefined, source: string, assumed = false): PlanningInput<T> => ({ value: value ?? null, kind: value == null ? 'unknown' : assumed ? 'assumed' : 'observed', source })
+function ensure(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message) }
+const integer = (value: unknown, min = 0): value is number => Number.isSafeInteger(value) && (value as number) >= min
+const validSupportSockets = (value: unknown): value is number => integer(value, supportSocketRange[0]) && value <= supportSocketRange[1]
+const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+const strings = (value: unknown): value is string[] => Array.isArray(value) && [...value].every(v => typeof v === 'string' && v.trim()) && new Set(value).size === value.length
+const range = (value: unknown): value is [number, number] => Array.isArray(value) && value.length === 2 && value.every(v => integer(v)) && value[0] <= value[1]
+const keys = (value: unknown, allowed: string[], label: string) => {
+  if (value === undefined) return
+  ensure(object(value), `${label} must be an object`)
+  for (const key of Object.keys(value)) ensure(allowed.includes(key), `Unsupported ${label} field: ${key}`)
+}
+const validEvidence = (entry: unknown) => object(entry) && ['source', 'patch', 'note'].every(key => typeof entry[key] === 'string' && entry[key].trim()) && ['high', 'medium', 'low'].includes(entry.confidence as string)
+
+export function validatePlanningCatalog(catalog: PlanningCatalog) {
+  ensure(object(catalog) && catalog.version === 1, 'Unsupported planning catalog version')
+  ensure(object(catalog.source) && /^[a-f0-9]{40}$/.test(catalog.source.commit) && typeof catalog.source.game_patch === 'string' && catalog.source.game_patch.trim(), 'Missing catalog version provenance')
+  ensure(catalog.source.commit === minionSnapshotCommit, 'Catalog source does not match the calculator snapshot')
+  ensure(object(catalog.source.files) && Object.values(catalog.source.files).every(v => typeof v === 'string' && v.startsWith(`https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/${catalog.source.commit}/`)), 'Invalid catalog sources')
+  const source = (name: string) => ensure(Object.hasOwn(catalog.source.files, name), `Unknown catalog source: ${name}`)
+  ensure(Array.isArray(catalog.skills) && catalog.skills.length && Array.isArray(catalog.supports) && catalog.supports.length, 'Missing catalog skills/supports')
+  ensure(catalog.skills.every(object) && catalog.supports.every(object), 'Catalog skills/supports must be objects')
+  ensure(new Set(catalog.skills.map(s => s.id)).size === catalog.skills.length && new Set(catalog.supports.map(s => s.name)).size === catalog.supports.length, 'Duplicate catalog identities')
+  const profiles = catalog.skills.flatMap(s => s.profiles)
+  ensure(new Set(profiles).size === profiles.length, 'Duplicate skill-profile aliases')
+  ensure(object(catalog.skill_requirements) && Array.isArray(catalog.skill_requirements.character_levels) && Array.isArray(catalog.skill_requirements.intelligence) && catalog.skill_requirements.character_levels.length > 0 && catalog.skill_requirements.character_levels.length === catalog.skill_requirements.intelligence.length && [...catalog.skill_requirements.character_levels, ...catalog.skill_requirements.intelligence].every(v => integer(v)), 'Invalid skill requirements')
+  ensure(strings(catalog.limits), 'Invalid catalog limits')
+  const metrics = (value: Metrics) => ensure(object(value) && ['damage', 'freeze', 'durability'].every(k => ['scored', 'none', 'unscored'].includes(value[k as keyof Metrics])), 'Invalid metric coverage')
+  for (const skill of catalog.skills) {
+    ensure(typeof skill.id === 'string' && skill.id.trim() && typeof skill.name === 'string' && skill.name.trim() && typeof skill.gem === 'string' && skill.gem.trim() && typeof skill.reviving_type === 'string' && skill.reviving_type.trim(), 'Invalid skill identity')
+    ensure(skill.species === null || typeof skill.species === 'string' && skill.species.trim(), 'Invalid Spectre species')
+    ensure(strings(skill.tags) && strings(skill.profiles) && [null, 'sceptre', 'ascendancy'].includes(skill.grant), 'Invalid skill tags/profiles/grant')
+    ensure(integer(skill.max_count, 1) && (skill.min_cut_level === null || integer(skill.min_cut_level, 1)), 'Invalid skill bounds')
+    ensure(skill.model_levels === null || range(skill.model_levels) && skill.model_levels[0] > 0, 'Invalid model level range')
+    ensure(skill.default_included === undefined || typeof skill.default_included === 'boolean', 'Invalid default inclusion')
+    if (skill.pack !== undefined) ensure(object(skill.pack) && skill.model_levels && Array.isArray(skill.pack.sizes) && skill.pack.sizes.length === skill.model_levels[1] - skill.model_levels[0] + 1 && [...skill.pack.sizes].every(n => integer(n, 1)) && integer(skill.pack.quality_per_actor, 1), 'Invalid pack size table')
+    const reservation = skill.reservation
+    ensure(object(reservation) && ['undead', 'none'].includes(reservation.scope) && (reservation.levels === null || range(reservation.levels) && reservation.levels[0] > 0), 'Invalid reservation scope/range')
+    ensure(reservation.constant === null || range(reservation.constant), 'Invalid constant reservation')
+    ensure(reservation.costs === null || Array.isArray(reservation.costs) && reservation.levels && reservation.costs.length === reservation.levels[1] - reservation.levels[0] + 1 && [...reservation.costs].every(v => integer(v)), 'Invalid reservation level table')
+    ensure(!(reservation.constant && reservation.costs), 'Ambiguous reservation source')
+    metrics(skill.coverage); metrics(skill.quality_coverage); source(skill.source); source(reservation.source)
+    const delivery = skill.delivery
+    ensure(object(delivery) && delivery.version === 1 && [delivery.actor, delivery.skill].every(value => typeof value === 'string' && value.trim()) && ['attack', 'cast'].includes(delivery.action) && skill.tags.includes(delivery.action === 'cast' ? 'spell' : 'attack') && strings(delivery.components) && delivery.components.length > 0 && skill.profiles.length > 0, 'Invalid minion delivery identity')
+    ensure(object(delivery.values) && Object.keys(delivery.values).length === Object.keys(deliveryFields).length, 'Missing minion delivery fields')
+    for (const key of Object.keys(deliveryFields) as (keyof typeof deliveryFields)[]) {
+      const entry = delivery.values[key]
+      ensure(validEvidence({ ...entry, patch: catalog.source.game_patch }) && ['sourced', 'measured', 'assumed', 'unknown'].includes(entry.kind), `Invalid delivery evidence: ${skill.id}.${key}`)
+      ensure(entry.kind === 'unknown' ? entry.value === null : typeof entry.value === 'number' && Number.isFinite(entry.value) && entry.value > 0, `Invalid delivery value: ${skill.id}.${key}`)
+      const [file, fragment, extra] = entry.source.split('#')
+      source(file)
+      const lines = fragment?.match(/^L(\d+)(?:-L(\d+))?$/)
+      ensure(extra === undefined && (fragment === undefined || lines && integer(Number(lines[1]), 1) && (lines[2] === undefined || integer(Number(lines[2]), Number(lines[1])))), 'Invalid delivery source location')
+    }
+    ensure(skill.profiles.every(profile => minionImpactRadius(profile) === delivery.values.impact_radius_units.value), 'Delivery radius does not match calculator snapshot')
+    ensure(skill.profiles.every(profile => minionActionTiming(profile).baseInterval === delivery.values.base_interval_seconds.value), 'Delivery interval does not match calculator timing')
+  }
+  const ids = new Set(catalog.skills.map(s => s.id))
+  const names = new Set<string>()
+  for (const support of catalog.supports) {
+    ensure(typeof support.name === 'string' && support.name.trim() && strings(support.aliases), 'Invalid support identity')
+    for (const name of [support.name, ...support.aliases]) { ensure(!names.has(name), `Duplicate support alias: ${name}`); names.add(name) }
+    ensure(integer(support.tier, 1) && support.tier <= 5 && ['strength', 'dexterity', 'intelligence'].includes(support.attribute) && integer(support.attribute_cost, 1), 'Invalid support requirements')
+    ensure(typeof support.family === 'string' && support.family.trim() && strings(support.requires) && strings(support.excludes) && strings(support.compatible_groups) && support.compatible_groups.every(id => ids.has(id)), 'Invalid support compatibility/family')
+    ensure(support.model_exclusion_group === null || typeof support.model_exclusion_group === 'string', 'Invalid model exclusion')
+    ensure([null, 'muster'].includes(support.context) && strings(support.unscored_effects), 'Invalid contextual/utility coverage')
+    metrics(support.coverage); source(support.source)
+  }
+}
+
+// Resolve recorded quality for direct calculator/search callers.
+export function journalDamageAssumptions(journal: PlanningJournal, assumptions: DamageAssumptions): DamageAssumptions {
+  return { ...assumptions, frost_mage_quality: journal.current_minions.skeletal_frost_mages.quality ?? 0, bind_spectre_quality: journal.skills.bind_spectre.quality ?? 0 }
+}
+export function normalizeMinionPlanning(journal: PlanningJournal, research: PlanningResearch, overrides: PlanningOverrides = {}) {
+  const catalog = research.planning_catalog
+  validatePlanningCatalog(catalog)
+  for (const evidence of [research.assumption_evidence, research.model_assumptions]) {
+    ensure(object(evidence), 'Assumption evidence must be an object')
+    for (const entry of Object.values(evidence)) ensure(validEvidence(entry), 'Invalid assumption evidence')
+  }
+  for (const key of Object.keys(research.damage_assumptions)) ensure(Object.hasOwn(research.assumption_evidence, key), `Missing assumption evidence: ${key}`)
+  for (const entry of Object.values(research.model_assumptions)) ensure(Object.hasOwn(entry, 'value') && entry.value !== undefined, 'Missing model assumption value')
+  keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'support_sockets', 'max_support_gems', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases'], 'planning override')
+  keys(overrides.target, ['level', 'armour', 'cold_resistance', 'fire_resistance', 'lightning_resistance', 'freeze_threshold', 'life'], 'target override')
+  for (const [key, value] of Object.entries(overrides.target ?? {})) {
+    if (value === undefined) continue
+    ensure(typeof value === 'number' && Number.isFinite(value) && (key === 'level' ? integer(value, 1) && value <= 85 : key === 'armour' ? value >= 0 : ['freeze_threshold', 'life'].includes(key) ? value > 0 : value >= -100 && value <= 100), `Invalid target override: ${key}`)
+  }
+  keys(overrides.combat, ['uptime_basis', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'enemy_cold_resistance', 'freeze_window'], 'combat override')
+  for (const [key, value] of Object.entries(overrides.combat ?? {})) {
+    if (value === undefined) continue
+    ensure(key === 'pack_formation' ? typeof value === 'string' && ['ideal', 'compact', 'spread'].includes(value) : key === 'unknown_pack_coverage' ? typeof value === 'string' && ['primary', 'all'].includes(value) : key === 'pierce_followthrough' ? typeof value === 'boolean' : key === 'uptime_basis' ? ['conditional', 'encounter'].includes(value as string) : typeof value === 'number' && Number.isFinite(value) && (key.endsWith('_uptime') ? value >= 0 && value <= 1 : key === 'pack_targets' ? integer(value, 1) : ['freeze_threshold', 'freeze_window', 'pack_radius_metres'].includes(key) ? value > 0 : value >= -100 && value <= 100), `Invalid combat override: ${key}`)
+  }
+  ensure(overrides.effective_level === undefined || integer(overrides.effective_level, 1), 'Invalid assumed shared effective level')
+  const commonGemLevel = overrides.effective_level ?? defaultGemLevel
+  ensure(overrides.gem_level_bonus === undefined || integer(overrides.gem_level_bonus), 'Invalid assumed gem level bonus')
+  ensure(overrides.warrior_follows_common_level === undefined || typeof overrides.warrior_follows_common_level === 'boolean', 'Invalid Warrior follow common level setting')
+  const commonCombatLevel = commonGemLevel + (overrides.gem_level_bonus ?? 0)
+  ensure(integer(commonCombatLevel, 1), 'Invalid assumed common combat level')
+  const sharedLevel = overrides.effective_level === undefined && overrides.gem_level_bonus === undefined ? undefined : commonCombatLevel
+  ensure(overrides.quality === undefined || integer(overrides.quality), 'Invalid assumed common gem quality')
+  keys(overrides.attributes, ['strength', 'dexterity', 'intelligence'], 'attribute override')
+  for (const value of Object.values(overrides.attributes ?? {})) ensure(value === undefined || integer(value), 'Invalid assumed attribute')
+  keys(overrides.groups, catalog.skills.map(s => s.id), 'group override')
+  ensure(overrides.purchases === undefined || object(overrides.purchases), 'Invalid legacy purchase plan')
+  const diagnostics: { scope: string; code: string; message: string }[] = []
+  const diagnostic = (scope: string, code: string, message: string) => diagnostics.push({ scope, code, message })
+  const numericInput = (observed: number | null | undefined, assumed: number | undefined, source: string, min = 0) => {
+    ensure(observed == null || integer(observed, min), `Invalid observed ${source}`)
+    ensure(assumed === undefined || integer(assumed, min), `Invalid assumed ${source}`)
+    return assumed === undefined ? input(observed, source) : input(assumed, `planning override: ${source}`, true)
+  }
+  const spirit = numericInput(journal.character.spirit, overrides.spirit, 'total Spirit')
+  ensure(overrides.support_sockets === undefined || validSupportSockets(overrides.support_sockets), 'Support sockets must be a whole number from 2 to 5')
+  const supportSockets = overrides.support_sockets ?? defaultSupportSockets
+  ensure(overrides.max_support_gems === undefined || integer(overrides.max_support_gems), 'Support gem limit must be a nonnegative whole number')
+  const maxSupportGems = overrides.max_support_gems ?? null
+  ensure(overrides.require_full_supports === undefined || typeof overrides.require_full_supports === 'boolean', 'Require full supports must be a boolean')
+  const requireFullSupports = overrides.require_full_supports ?? true
+  ensure(overrides.loyal_pack === undefined || typeof overrides.loyal_pack === 'boolean', 'Loyal Pack must be a boolean')
+  const loyalPack = overrides.loyal_pack ?? false
+  if (spirit.value === null) diagnostic('resources', 'unknown-spirit', 'Total Spirit must be supplied before affordability checks.')
+  ensure(Number.isFinite(journal.reservation.bones_of_ullr_efficiency_percent) && journal.reservation.bones_of_ullr_efficiency_percent >= 0, 'Invalid observed Ullr efficiency')
+  const ullr = overrides.bones_of_ullr_efficiency_percent
+  ensure(ullr === undefined || typeof ullr === 'number' && Number.isFinite(ullr) && ullr >= 0, 'Invalid assumed Bones of Ullr efficiency')
+  const reservationModifiers: ReservationModifier[] = [{ id: 'bones-of-ullr', name: 'Bones of Ullr', scope: 'undead', percent: ullr ?? journal.reservation.bones_of_ullr_efficiency_percent, source: ullr === undefined ? 'journal.reservation.bones_of_ullr_efficiency_percent' : 'planning override: Bones of Ullr efficiency' }]
+  const efficiency = overrides.reservation_efficiency
+  keys(efficiency, ['passives', 'custom'], 'reservation efficiency')
+  const passives = efficiency?.passives ?? []
+  ensure(efficiency?.passives === undefined || Array.isArray(efficiency.passives) && [...passives].every(id => reservationPassives.some(p => p.node_id === id)) && new Set(passives).size === passives.length, 'Invalid or duplicate reservation passive IDs')
+  for (const preset of reservationPassives.filter(p => passives.includes(p.node_id))) {
+    reservationModifiers.push({ ...preset, id: `passive:${preset.node_id}`, source: `planning override: ${preset.name}`, evidence: { source: reservationTreeSource, patch: 'pre-1.0 0.5.2 skill tree export, checked vs 1.0.0 notes', confidence: 'low', note: 'Declared efficiency effect only. Exported pre-1.0 value has high confidence for 0.5.x, unverified for 1.0.0 until the 1.0.0 passive tree JSON is published. Allocation, prerequisites and other node effects are not verified.' } })
+  }
+  ensure(efficiency?.custom === undefined || Array.isArray(efficiency.custom), 'Custom reservation modifiers must be an array')
+  const ids = new Set<string>(), nodes = new Set<number>()
+  for (const row of efficiency?.custom ?? []) {
+    keys(row, ['id', 'name', 'percent', 'scope', 'group', 'node_id'], 'custom reservation modifier')
+    ensure(object(row) && typeof row.id === 'string' && row.id.trim() && row.id !== 'bones-of-ullr' && !row.id.startsWith('passive:') && !ids.has(row.id), 'Invalid or duplicate custom reservation ID')
+    ensure(typeof row.name === 'string' && row.name.trim(), 'Custom reservation modifier needs a name/source')
+    ensure(typeof row.percent === 'number' && Number.isFinite(row.percent), 'Custom reservation efficiency must be a finite percentage')
+    ensure(typeof row.scope === 'string' && Object.hasOwn(reservationScopeLabels, row.scope), 'Invalid custom reservation scope')
+    ensure(row.scope === 'group' ? catalog.skills.some(s => s.id === row.group) : row.group === undefined, 'Custom reservation group must match its selected-skill scope')
+    ensure(row.node_id === undefined || integer(row.node_id, 1) && !nodes.has(row.node_id), 'Invalid or duplicate reservation node identity')
+    ensure(!reservationPassives.some(p => p.node_id === row.node_id), 'Use the named reservation checkbox for this passive instead of a custom duplicate')
+    ids.add(row.id)
+    if (row.node_id !== undefined) nodes.add(row.node_id)
+    reservationModifiers.push({ ...row, source: `planning override: ${row.name}` })
+  }
+  reservationModifiers.splice(1, reservationModifiers.length - 1, ...orderReservationModifiers(reservationModifiers.slice(1)))
+
+  const mage = journal.current_minions.skeletal_frost_mages, bind = journal.skills.bind_spectre
+  numericInput(bind.quality, undefined, 'Bind Spectre quality')
+  const warriorMaxCount = catalog.skills.find(s => s.id === 'warrior')?.max_count
+  ensure(integer(journal.current_minions.free_warriors_from_sceptre) && (warriorMaxCount === undefined || journal.current_minions.free_warriors_from_sceptre <= warriorMaxCount), `Invalid free Warrior count${warriorMaxCount === undefined ? '' : ` (maximum ${warriorMaxCount})`}`)
+  ensure(overrides.free_warriors_from_sceptre === undefined || integer(overrides.free_warriors_from_sceptre) && (warriorMaxCount === undefined || overrides.free_warriors_from_sceptre <= warriorMaxCount), `Invalid assumed free Warriors from sceptre${warriorMaxCount === undefined ? '' : ` (maximum ${warriorMaxCount})`}`)
+  const freeWarriorsFromSceptre = overrides.free_warriors_from_sceptre === undefined
+    ? input(journal.current_minions.free_warriors_from_sceptre, 'journal.current_minions.free_warriors_from_sceptre')
+    : input(overrides.free_warriors_from_sceptre, 'planning override: free Warriors from sceptre', true)
+  const groups = catalog.skills.map(skill => {
+    keys(overrides.groups?.[skill.id], ['base_level', 'effective_level', 'quality', 'summoned', 'support_sockets', 'base_spirit', 'presence'], `group ${skill.id}`)
+    const change = overrides.groups?.[skill.id] ?? {}
+    ensure(change.support_sockets === undefined || validSupportSockets(change.support_sockets), `Support sockets for ${skill.id} must be a whole number from 2 to 5`)
+    const groupSupportSockets: PlanningInput<number> = change.support_sockets !== undefined
+      ? { value: change.support_sockets, kind: 'override', source: `planning override: ${skill.id} support sockets` }
+      : overrides.support_sockets !== undefined
+        ? { value: supportSockets, kind: 'override', source: 'planning override: support sockets' }
+        : { value: defaultSupportSockets, kind: 'assumed', source: 'planning default: 4 support sockets (PoE2 range 2–5)' }
+    keys(change.presence, ['present', 'acting', 'evidence'], `${skill.id} presence`)
+    const { evidence: presenceEvidence, ...fractions } = change.presence ?? {}
+    if (presenceEvidence !== undefined) {
+      keys(presenceEvidence, ['source', 'patch', 'confidence', 'note'], `${skill.id} presence evidence`)
+      ensure(validEvidence(presenceEvidence), `Invalid ${skill.id} presence evidence`)
+    }
+    const presence = input(normalizeMinionPresence(fractions), change.presence === undefined ? 'Unmeasured default: full presence and ability' : `planning override: ${skill.id} presence`, true)
+    presence.evidence = presenceEvidence ? { ...presenceEvidence } : { source: presence.source, patch: catalog.source.game_patch, confidence: 'low', note: 'Declared mean per-unit encounter fractions: present means exists. Acting means able to act. No death, revival, independent-copy or joint-presence model.' }
+    let observation: SkillObservation = {}, assumedLevel: number | undefined
+    if (skill.id === 'frost-mage') observation = mage
+    else if (skill.id === 'warrior') {
+      observation = { effective_level: journal.current_minions.warrior_effective_level, base_level: Number(journal.equipment?.sceptre?.granted_skill?.match(/^Level (\d+) Skeletal Warrior Minion$/)?.[1]) || null }
+      assumedLevel = research.damage_assumptions.warrior_effective_level
+    } else if (skill.species) {
+      observation = skill.species === bind.bound_monster ? bind : { unlocked: bind.unlocked }
+      assumedLevel = research.damage_assumptions.spectre_effective_level
+    } else if (skill.id === 'reaver') observation = journal.skills.skeletal_reaver ?? {}
+    else if (skill.id === 'hound') observation = journal.skills.infernal_hound
+    else if (skill.id === 'arsonist') assumedLevel = research.damage_assumptions.arsonist_effective_level
+    for (const key of ['unlocked', 'summoned'] as const) ensure(observation[key] == null || typeof observation[key] === 'boolean', `Invalid ${skill.id} ${key}`)
+    ensure(change.summoned === undefined || typeof change.summoned === 'boolean', `Invalid ${skill.id} summoned override`)
+    const followsCommonLevel = skill.id === 'warrior' && overrides.warrior_follows_common_level === true
+    if (followsCommonLevel) ensure(change.effective_level === undefined || integer(change.effective_level, 1), 'Invalid assumed warrior effective level')
+    const levelOverride = followsCommonLevel ? commonCombatLevel : change.effective_level === undefined ? sharedLevel : change.effective_level
+    let effectiveLevel = numericInput(observation.effective_level, levelOverride, `${skill.id} effective level`, 1)
+    if (followsCommonLevel) effectiveLevel.source = 'planning override: Warrior follows common gem level + bonus'
+    if (effectiveLevel.value === null && assumedLevel !== undefined) {
+      ensure(integer(assumedLevel, 1), `Invalid research ${skill.id} level`)
+      effectiveLevel = input(assumedLevel, `research.damage_assumptions: ${skill.id}`, true)
+    }
+    ensure(change.quality === undefined || integer(change.quality), `Invalid legacy ${skill.id} quality`)
+    const quality = numericInput(observation.quality, overrides.quality ?? defaultGemQuality, `${skill.id} quality`)
+    if (overrides.quality === undefined) quality.source = 'planning default: common gem quality'
+    const defaultInclusion = observation.summoned == null && skill.default_included !== undefined
+    const summoned = change.summoned === undefined ? input(observation.summoned ?? skill.default_included, defaultInclusion ? `catalog: ${skill.id} default inclusion` : `journal: ${skill.id} summoned`, defaultInclusion) : input(change.summoned, `planning override: ${skill.id} summoned`, true)
+    const level = effectiveLevel.value
+    const reservation = skill.reservation
+    const baseCost = reservation.constant ?? (level !== null && reservation.levels && reservation.costs && level >= reservation.levels[0] && level <= reservation.levels[1] ? [reservation.costs[level - reservation.levels[0]], reservation.costs[level - reservation.levels[0]]] as [number, number] : null)
+    ensure(change.base_spirit === undefined || range(change.base_spirit), `Invalid ${skill.id} base reservation override`)
+    const baseSpirit = input(change.base_spirit ?? baseCost, change.base_spirit ? `planning override: ${skill.id} base Spirit` : `catalog: ${reservation.source}`, true)
+    const applicableEfficiency = reservationEfficiency(skill, reservationModifiers)
+    if (baseSpirit.value) calculateArmy([{ name: skill.name, count: 1, base_spirit: baseSpirit.value, role: 'Reservation validation' }], applicableEfficiency)
+    const grantAvailable = skill.grant === 'sceptre' ? observation.base_level != null : skill.grant === 'ascendancy' && observation.unlocked === true
+    const missing: string[] = []
+    if (skill.min_cut_level !== null && commonGemLevel < skill.min_cut_level) missing.push(`common gem level ${skill.min_cut_level} to engrave ${skill.gem} (current: ${commonGemLevel})`)
+    if (skill.grant === 'ascendancy' && !grantAvailable) missing.push('ascendancy grant')
+    if (skill.model_levels === null || Object.values(skill.coverage).some(c => c === 'unscored')) missing.push('ordinary attack/pool model')
+    if (level === null) missing.push('effective level')
+    else if (skill.model_levels && (level < skill.model_levels[0] || level > skill.model_levels[1])) missing.push(`supported effective level ${skill.model_levels.join('–')}`)
+    if (baseSpirit.value === null) missing.push('base reservation')
+    for (const reason of missing) diagnostic(skill.id, 'incomplete-group', `Missing ${reason}. This does not invalidate candidates without ${skill.name}.`)
+    return {
+      id: skill.id, skill, gem: skill.gem, species: skill.species, revivingType: skill.reviving_type,
+      actorsPerCount: skill.pack ? level !== null && skill.model_levels && level >= skill.model_levels[0] && level <= skill.model_levels[1] ? skill.pack.sizes[level - skill.model_levels[0]] + Math.floor(quality.value! / skill.pack.quality_per_actor) : null : skill.id === 'hound' && loyalPack ? 3 : 1,
+      observed: { unlocked: observation.unlocked ?? null, summoned: input(observation.summoned, `journal: ${skill.id} summoned`) },
+      inputs: { effectiveLevel, quality, summoned, baseSpirit, presence, supportSockets: groupSupportSockets },
+      grantAvailable,
+      freeCount: skill.id === 'warrior' && grantAvailable ? freeWarriorsFromSceptre.value! : 0,
+      eligible: missing.length === 0, missing,
+    }
+  })
+  for (const message of catalog.limits) diagnostic('model', 'coverage-limit', message)
+  diagnostic('presence', 'buff-correlation-unmodeled', 'Configured reviving types retain Muster credit at zero living presence. Zero-present groups provide no automatic Shock. Shock reliability and correlation are unmodeled. Spirit uses selected integer counts throughout.')
+  return {
+    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => [key, { ...evidence, value: research.damage_assumptions[key as keyof DamageAssumptions] }])), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, supportSockets, maxSupportGems, requireFullSupports, loyalPack, reservationModifiers }, groups,
+    eligibleGroups: groups.filter(g => g.eligible),
+    diagnostics,
+  }
+}
