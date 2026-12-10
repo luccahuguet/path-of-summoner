@@ -1,0 +1,189 @@
+{
+  "copyright": "Path of Exile 2 game artwork \u00a9 Grinding Gear Games. Frost Wraith screenshot sourced from Game8.",
+  "icons": {
+    "Cold Attunement": {
+      "file": "cold-attunement.webp",
+      "page": "https://poe2db.tw/us/Cold_Attunement",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/addedcolddamagesupport.webp"
+    },
+    "Lightning Attunement": {
+      "file": "lightning-attunement.webp",
+      "page": "https://poe2db.tw/us/Lightning_Attunement",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/addedlightningdamagesupport.webp"
+    },
+    "Fire Attunement": {
+      "file": "fire-attunement.webp",
+      "page": "https://poe2db.tw/us/Fire_Attunement",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/addedfiredamagesupport.webp"
+    },
+    "Rapid Casting I": {
+      "file": "rapid-casting-i.webp",
+      "page": "https://poe2db.tw/us/Rapid_Casting_I",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/fastercastsupport.webp"
+    },
+    "Controlled Destruction": {
+      "file": "controlled-destruction.webp",
+      "page": "https://poe2db.tw/us/Controlled_Destruction",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/controlleddestructionsupport.webp"
+    },
+    "Multishot II": {
+      "file": "multishot-ii.webp",
+      "page": "https://poe2db.tw/us/Multishot_II",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/multipleprojectilessupport.webp"
+    },
+    "Elemental Armament II": {
+      "file": "elemental-armament-ii.webp",
+      "page": "https://poe2db.tw/us/Elemental_Armament_II",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/weaponelementaldamagesupport.webp"
+    },
+    "Meat Shield I": {
+      "file": "meat-shield-i.webp",
+      "page": "https://poe2db.tw/us/Meat_Shield_I",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/meatshield.webp"
+    },
+    "Deep Freeze": {
+      "file": "deep-freeze.webp",
+      "page": "https://poe2db.tw/us/Deep_Freeze",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/deepfreezesupport.webp"
+    },
+    "Pierce I": {
+      "file": "pierce-i.webp",
+      "page": "https://poe2db.tw/us/Pierce_I",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/piercesupport.webp"
+    },
+    "Elemental Army": {
+      "file": "elemental-army.webp",
+      "page": "https://poe2db.tw/us/Elemental_Army",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/elementalarmysupport.webp"
+    },
+    "Last Gasp": {
+      "file": "last-gasp.webp",
+      "page": "https://poe2db.tw/us/Last_Gasp",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/lastgaspsupport.webp"
+    },
+    "Maim": {
+      "file": "maim.webp",
+      "page": "https://poe2db.tw/us/Maim",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/maimsupport.webp"
+    },
+    "Magnified Area I": {
+      "file": "magnified-area-i.webp",
+      "page": "https://poe2db.tw/us/Magnified_Area_I",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/increasedareaofeffectsupport.webp"
+    },
+    "Muster": {
+      "file": "muster.webp",
+      "page": "https://poe2db.tw/us/Muster",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/variedtroopssupport.webp"
+    },
+    "Loyalty": {
+      "file": "loyalty.webp",
+      "page": "https://poe2db.tw/us/Loyalty",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/trustycompanionsupport.webp"
+    },
+    "Skeletal Warrior": {
+      "file": "skeletal-warrior.webp",
+      "atlas": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/gem-icons_64_64_BC1.dds.zst",
+      "coordinates": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/SkillAssets.lua",
+      "layer": 619,
+      "art": "Art/2DArt/SkillIcons/WitchWarriorSkeleton.dds",
+      "layer_indexing": "one-based DDS array layer"
+    },
+    "Skeletal Frost Mage": {
+      "file": "skeletal-frost-mage.webp",
+      "atlas": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/gem-icons_64_64_BC1.dds.zst",
+      "coordinates": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/SkillAssets.lua",
+      "layer": 603,
+      "art": "Art/2DArt/SkillIcons/WitchFrostSkeleton.dds",
+      "layer_indexing": "one-based DDS array layer"
+    },
+    "Skeletal Arsonist": {
+      "file": "skeletal-arsonist.webp",
+      "atlas": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/gem-icons_64_64_BC1.dds.zst",
+      "coordinates": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/SkillAssets.lua",
+      "layer": 589,
+      "art": "Art/2DArt/SkillIcons/WitchArsonistSkeleton.dds",
+      "layer_indexing": "one-based DDS array layer"
+    },
+    "Skeletal Reaver": {
+      "file": "skeletal-reaver.webp",
+      "atlas": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/gem-icons_64_64_BC1.dds.zst",
+      "coordinates": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/SkillAssets.lua",
+      "layer": 611,
+      "art": "Art/2DArt/SkillIcons/WitchReaverSkeleton.dds",
+      "layer_indexing": "one-based DDS array layer"
+    },
+    "Infernal Hound": {
+      "file": "infernal-hound.webp",
+      "atlas": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/gem-icons_64_64_BC1.dds.zst",
+      "coordinates": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/SkillAssets.lua",
+      "layer": 615,
+      "art": "Art/2DArt/SkillIcons/WitchSummonInfernalFamiliar.dds",
+      "layer_indexing": "one-based DDS array layer"
+    },
+    "Bind Spectre": {
+      "file": "bind-spectre.webp",
+      "atlas": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/gem-icons_64_64_BC1.dds.zst",
+      "coordinates": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/SkillAssets.lua",
+      "layer": 590,
+      "art": "Art/2DArt/SkillIcons/WitchBindSpectre.dds",
+      "layer_indexing": "one-based DDS array layer"
+    },
+    "Frost Wraith": {
+      "file": "frost-wraith.webp",
+      "page": "https://game8.co/games/Path-of-Exile-2/archives/514839",
+      "image": "https://img.game8.co/4151719/202c2fd723013bf672b8fe702db150dc.png/show"
+    },
+    "Lightning Wraith": {
+      "file": "bind-spectre.webp",
+      "note": "Bind Spectre skill icon; no individual Lightning Wraith portrait is bundled."
+    },
+    "Heavy Swing": {
+      "file": "heavy-swing.webp",
+      "page": "https://poe2db.tw/us/Heavy_Swing",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/meleephysicaldamagesupport.webp"
+    },
+    "Heft": {
+      "file": "heft.webp",
+      "page": "https://poe2db.tw/us/Heft",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/heftsupport.webp"
+    },
+    "Brutality I": {
+      "file": "brutality-i.webp",
+      "page": "https://poe2db.tw/us/Brutality_I",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/brutalitysupport.webp"
+    },
+    "Skeletal Sniper": {
+      "file": "skeletal-sniper.webp",
+      "atlas": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/gem-icons_64_64_BC1.dds.zst",
+      "coordinates": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/SkillAssets.lua",
+      "layer": 588,
+      "art": "Art/2DArt/SkillIcons/WitchArcherSkeleton.dds",
+      "layer_indexing": "one-based DDS array layer"
+    },
+    "Skeletal Storm Mage": {
+      "file": "skeletal-storm-mage.webp",
+      "atlas": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/gem-icons_64_64_BC1.dds.zst",
+      "coordinates": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/SkillAssets.lua",
+      "layer": 614,
+      "art": "Art/2DArt/SkillIcons/WitchStormSkeleton.dds",
+      "layer_indexing": "one-based DDS array layer"
+    },
+    "Skeletal Brute": {
+      "file": "skeletal-brute.webp",
+      "atlas": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/gem-icons_64_64_BC1.dds.zst",
+      "coordinates": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/SkillAssets.lua",
+      "layer": 595,
+      "art": "Art/2DArt/SkillIcons/WitchBruteSkeleton.dds",
+      "layer_indexing": "one-based DDS array layer"
+    },
+    "Wolf Pack": {
+      "file": "wolf-pack.webp",
+      "atlas": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/gem-icons_64_64_BC1.dds.zst",
+      "coordinates": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/SkillAssets.lua",
+      "layer": 152,
+      "art": "Art/2DArt/SkillIcons/DruidSummonWolf.dds",
+      "layer_indexing": "one-based DDS array layer"
+    }
+  }
+}
