@@ -3,7 +3,7 @@ import { minions } from './data'
 import { minionActorCount, armyCode, defaultFreezeWindow, packCoverageSummary, packFormationLabels, type DamageMetric, type MinionUnit } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, comparisonCaseLabels, prepareMinionComparison, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
-import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
+import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, searchConstraintSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
@@ -87,6 +87,10 @@ function planningValues(inputs: object, path: string[] = []): { label: string; v
         ...(efficiency.passives ?? []).map(id => ({ label: 'Reservation passive', value: reservationModifierText({ ...reservationPassives.find(p => p.node_id === id)!, id: `passive:${id}` }) })),
         ...(efficiency.custom ?? []).map(row => ({ label: 'Custom reservation', value: reservationModifierText(row) })),
       ]
+    }
+    if (key === 'required_groups' || key === 'excluded_supports') {
+      const names = (value as string[]).map(id => key === 'required_groups' ? minions.planning_catalog.skills.find(s => s.id === id)?.name ?? id : id)
+      return names.length ? [{ label: key === 'required_groups' ? 'Pinned minions' : 'Excluded supports', value: names.join(', ') }] : []
     }
     const fullPath = [...path, key]
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) return planningValues(value, fullPath)
@@ -200,25 +204,31 @@ const GameIcon = (props: { name: string | undefined; tint?: boolean }) => <Show 
 const StatIcon = (props: { path: string }) => <svg class="stat-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d={props.path} /></svg>
 const actorCountNote = (unit: MinionUnit) =>
   unit.actors_per_count ? ` (${minionActorCount(unit)} ${unit.damage_profile === 'wolf_pack' ? 'wolves' : unit.damage_profile === 'hound' ? 'hounds' : 'minions'})` : ''
-function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; onInclude: (id: string, included: boolean) => void; onLoyalPack: (enabled: boolean) => void }) {
+function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pinned: string[]; onInclude: (id: string, included: boolean) => void; onLoyalPack: (enabled: boolean) => void; onPin: (id: string, pinned: boolean) => void }) {
   const [showUnavailable, setShowUnavailable] = createSignal(false)
   return <details class="minion-pool army-guidance" aria-labelledby="minion-pool-title" open>
     <summary id="minion-pool-title">Minion pool</summary>
     <label class="army-ranking"><input name="show-unavailable-minions" type="checkbox" checked={showUnavailable()} onChange={event => setShowUnavailable(event.currentTarget.checked)} />Show unavailable</label>
-    <p class="army-score-note">Choose what the search may use. Compare or Save inputs to apply.</p>
+    <p class="army-score-note">Choose what the search may use. Pin a minion to require it in every ranked lineup. Compare or Save inputs to apply.</p>
     <Show when={props.snapshot} fallback={<p class="army-score-note">Enter valid planning inputs to see the pool.</p>}>{snapshot => <div class="minion-pool-columns">
       <For each={[false, true]}>{spectres => {
         const groups = () => snapshot().groups.filter(group => (group.species !== null) === spectres)
-        const visible = () => groups().filter(group => group.eligible || showUnavailable()).map(group => group.id)
+        const visible = () => groups().filter(group => group.eligible || showUnavailable() || props.pinned.includes(group.id)).map(group => group.id)
         return <fieldset><legend>{spectres ? 'Spectres' : 'Minions'}</legend>
           <Show when={visible().length} fallback={<p class="army-score-note">No available {spectres ? 'Spectres' : 'minions'} at these inputs.</p>}>
             <div><For each={visible()}>{id => {
               const group = () => groups().find(group => group.id === id)!
+              const included = () => group().eligible && (group().inputs.summoned.value ?? (group().skill.grant !== 'ascendancy'))
+              const pinned = () => props.pinned.includes(id)
               return <>
+                <div class="minion-pool-row" classList={{ 'is-pinned': pinned() }}>
                 <label class="minion-pool-option" classList={{ 'is-unavailable': !group().eligible }}>
-                  <input name={`${id}-presence`} type="checkbox" form="minion-planning" aria-label={`Allow ${group().skill.name}`} aria-describedby={!group().eligible ? `${id}-requirements` : undefined} checked={group().eligible && (group().inputs.summoned.value ?? (group().skill.grant !== 'ascendancy'))} disabled={!group().eligible} onChange={event => props.onInclude(id, event.currentTarget.checked)} />
-                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · 0 Spirit · Infernalist</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves`} · {group().inputs.baseSpirit.value ? range(...group().inputs.baseSpirit.value!) : 'Unknown'} Spirit per pack · Companion · basic attacks only</small></Show><Show when={id === 'brute'}><small>Basic attacks only · stun payoff unmodeled</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled · pre-1.0</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show></span>
+                  <input name={`${id}-presence`} type="checkbox" form="minion-planning" aria-label={`Allow ${group().skill.name}`} aria-describedby={!group().eligible ? `${id}-requirements` : undefined} checked={included()} disabled={!group().eligible} onChange={event => props.onInclude(id, event.currentTarget.checked)} />
+                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · 0 Spirit · Infernalist</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves`} · {group().inputs.baseSpirit.value ? range(...group().inputs.baseSpirit.value!) : 'Unknown'} Spirit per pack · Companion · basic attacks only</small></Show><Show when={id === 'brute'}><small>Basic attacks only · stun payoff unmodeled</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled · pre-1.0</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show><Show when={pinned() && !included()}><small class="minion-pin-warning" id={`${id}-pin-warning`}>Pinned but not available. Unpin it or enable it to get lineups.</small></Show></span>
                 </label>
+                {/* A pinned minion stays unpinnable even when locked, so a stale pin never blocks editing. */}
+                <button type="button" name={`${id}-pin`} class="minion-pin" aria-pressed={pinned()} aria-label={`${pinned() ? 'Unpin' : 'Pin'} ${group().skill.name}`} aria-describedby={pinned() && !included() ? `${id}-pin-warning` : undefined} title="Require at least one in every ranked lineup" disabled={!pinned() && !included()} onClick={() => props.onPin(id, !pinned())}>{pinned() ? 'Pinned' : 'Pin'}</button>
+                </div>
                 <Show when={id === 'hound' && group().eligible && group().inputs.summoned.value === true}>
                   <label class="minion-pool-option minion-pool-suboption">
                     <input name="loyal-pack" type="checkbox" form="minion-planning" aria-label="Loyal Pack (+2 Infernal Hounds)" checked={props.loyalPack} onChange={event => props.onLoyalPack(event.currentTarget.checked)} />
@@ -231,6 +241,34 @@ function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; on
         </fieldset>
       }}</For>
     </div>}</Show>
+  </details>
+}
+// Scored supports change ranked metrics. Utility supports only fill spare slots with unscored effects.
+const supportGroups = [
+  { label: 'Scored', supports: minions.planning_catalog.supports.filter(s => Object.values(s.coverage).includes('scored')).map(s => s.name) },
+  { label: 'Utility', supports: minions.planning_catalog.supports.filter(s => !Object.values(s.coverage).includes('scored')).map(s => s.name) },
+]
+const supportTotal = minions.planning_catalog.supports.length
+export const supportPoolSummary = (excluded: number) => excluded ? `${supportTotal - excluded} of ${supportTotal} supports · ${excluded} excluded` : `All ${supportTotal} supports`
+function SupportPool(props: { excluded: string[]; pinned: number; onExcluded: (excluded: string[]) => void; onClearPins: () => void }) {
+  const toggle = (name: string, allowed: boolean) => props.onExcluded(allowed ? props.excluded.filter(n => n !== name) : [...props.excluded, name])
+  const utility = supportGroups[1].supports
+  return <details class="support-pool army-guidance" aria-labelledby="support-pool-title">
+    <summary id="support-pool-title">Support pool <span class="support-pool-count">{supportPoolSummary(props.excluded.length)}</span></summary>
+    <p class="army-score-note">Unchecked supports never appear in ranked lineups or utility fills. Excluding Muster skips every Muster scenario.</p>
+    <div class="support-pool-actions">
+      <button type="button" name="support-pool-select-all" class="journal-button" disabled={!props.excluded.length} onClick={() => props.onExcluded([])}>Select all</button>
+      <button type="button" name="exclude-utility-supports" class="journal-button" disabled={utility.every(name => props.excluded.includes(name))} onClick={() => props.onExcluded([...new Set([...props.excluded, ...utility])])}>Exclude utility</button>
+      <Show when={props.pinned}><button type="button" name="clear-pins" class="journal-button" onClick={() => props.onClearPins()}>Clear pins ({props.pinned})</button></Show>
+    </div>
+    <div class="support-pool-columns">
+      <For each={supportGroups}>{group => <fieldset><legend>{group.label}</legend>
+        <div><For each={group.supports}>{name => <label class="support-pool-option">
+          <input name={`support-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`} type="checkbox" form="minion-planning" aria-label={`Allow ${name}`} checked={!props.excluded.includes(name)} onChange={event => toggle(name, event.currentTarget.checked)} />
+          <GameIcon name={name} /><span>{name}</span>
+        </label>}</For></div>
+      </fieldset>}</For>
+    </div>
   </details>
 }
 const duration = (ms: number) => {
@@ -282,7 +320,8 @@ export function GeneratedResults(props: { result: Comparison }) {
     <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'rhoa-companion' && g.inputs.summoned.value === true)}><p class="generated-limit">{rhoaCoverageWarning}</p></Show>
     <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'storm-mage' && g.inputs.summoned.value !== false)}><p class="generated-limit">{stormCoverageWarning}</p></Show>
     <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'cleric' && g.inputs.summoned.value !== false)}><p class="generated-limit">{clericCoverageWarning}</p></Show>
-    <For each={result().diagnostics.filter(d => d.code === 'assumed-enemy-level')}>{d => <p class="generated-limit">{d.message}</p>}</For>
+    <For each={result().diagnostics.filter(d => d.code === 'assumed-enemy-level' || d.scope === 'pins' || d.code === 'muster-excluded')}>{d => <p class="generated-limit">{d.message}</p>}</For>
+    <Show when={searchConstraintSummary(result().snapshot)}>{summary => <p class="army-score-note search-constraints">{summary()}.</p>}</Show>
     <p class="army-score-note">{supportGemBudgetSummary(result().snapshot)}</p>
     <Show when={lockedSkills().length}><p class="generated-limit">Requires higher engraving level: {lockedSkills().map(g => `${g.skill.name} (${g.skill.min_cut_level})`).join(', ')}.</p></Show>
     <Show when={result().snapshot.groups.some(g => g.missing.includes('ordinary attack/pool model'))}>
@@ -349,6 +388,7 @@ export function GeneratedResults(props: { result: Comparison }) {
               ...reservationSummary(result().snapshot),
               `Gems: ${skillGems} skill gems · ${supportGems} support gems`,
               supportGemBudgetSummary(result().snapshot),
+              ...(searchConstraintSummary(result().snapshot) ? [searchConstraintSummary(result().snapshot)!] : []),
               `Gem levels: engraving ${result().commonGemLevel} + shared bonus ${result().gemLevelBonus}. Per-minion levels below include bonuses and overrides.`,
               `${encounterLabels[result().metric]}: ${number.format(candidate.metrics.damage[result().metric])} · Fit: ${fitScore}/100 · Safety: ${Math.round(row.safetyScore * 10) / 10}/100`,
               `Target: ${targetSummary()}`,
@@ -523,6 +563,13 @@ export default function GeneratedMinions(props: {
     const { evidence, ...presence } = draft().groups?.[id]?.presence ?? {}
     setGroup(id, { presence: { ...presence, [field]: value === undefined ? undefined : value / 100 } })
   }
+  const pinnedGroups = () => draft().required_groups ?? []
+  const excludedSupports = () => draft().excluded_supports ?? []
+  // Empty constraint lists are omitted, so clearing them matches untouched default inputs.
+  const withList = (previous: PlanningOverrides, key: 'required_groups' | 'excluded_supports', values: string[]): PlanningOverrides => {
+    const { [key]: _old, ...rest } = previous
+    return values.length ? { ...rest, [key]: [...new Set(values)].sort() } : rest
+  }
   const setCombat = (change: NonNullable<PlanningOverrides['combat']>) => setDraft(previous => ({ ...previous, combat: { ...previous.combat, ...change } }))
   const setReservation = (change: NonNullable<PlanningOverrides['reservation_efficiency']>) => setDraft(previous => ({ ...previous, reservation_efficiency: { ...previous.reservation_efficiency, ...change } }))
   const editReservation = (id: string, change: Partial<CustomReservationModifier>) => setReservation({ custom: draft().reservation_efficiency!.custom!.map(row => row.id === id ? { ...row, ...change } : row) })
@@ -575,6 +622,8 @@ export default function GeneratedMinions(props: {
     parts.push(`${supportSockets()} sockets`)
     const count = enabledMinionCount()
     if (count !== null) parts.push(`${count} ${count === 1 ? 'minion' : 'minions'} enabled`)
+    if (pinnedGroups().length) parts.push(`${pinnedGroups().length} pinned`)
+    if (excludedSupports().length) parts.push(`${excludedSupports().length} ${excludedSupports().length === 1 ? 'support' : 'supports'} off`)
     return parts.join(' · ')
   })
   const setLevels = (change: Pick<PlanningOverrides, 'effective_level' | 'gem_level_bonus'>) => setDraft(previous => ({
@@ -922,11 +971,15 @@ export default function GeneratedMinions(props: {
             <label class="planning-toggle"><input name="require-full-supports" type="checkbox" checked={draft().require_full_supports ?? true} onChange={event => setDraft(previous => ({ ...previous, require_full_supports: event.currentTarget.checked }))} /><span>Require full support sets ({supportSockets()} per skill)<small>Turn off to allow 0–{supportSockets()} supports per skill.</small></span></label>
           </div>
 
-          <MinionPool snapshot={draftComparison()?.snapshot} loyalPack={draft().loyal_pack ?? false} onInclude={(id, included) => setDraft(previous => {
-            const next: PlanningOverrides = { ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], summoned: included } } }
+          <MinionPool snapshot={draftComparison()?.snapshot} loyalPack={draft().loyal_pack ?? false} pinned={pinnedGroups()} onInclude={(id, included) => setDraft(previous => {
+            let next: PlanningOverrides = { ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], summoned: included } } }
             if (id === 'hound' && !included) delete next.loyal_pack
+            // An excluded minion cannot stay required.
+            if (!included && next.required_groups?.includes(id)) next = withList(next, 'required_groups', next.required_groups.filter(group => group !== id))
             return next
-          })} onLoyalPack={enabled => setDraft(previous => ({ ...previous, loyal_pack: enabled }))} />
+          })} onLoyalPack={enabled => setDraft(previous => ({ ...previous, loyal_pack: enabled }))} onPin={(id, pin) => setDraft(previous => withList(previous, 'required_groups', pin ? [...previous.required_groups ?? [], id] : (previous.required_groups ?? []).filter(group => group !== id)))} />
+
+          <SupportPool excluded={excludedSupports()} pinned={pinnedGroups().length} onExcluded={excluded => setDraft(previous => withList(previous, 'excluded_supports', excluded))} onClearPins={() => setDraft(previous => withList(previous, 'required_groups', []))} />
 
           <details class="army-method army-guidance generated-advanced">
             <summary>Advanced assumptions</summary>
@@ -1053,7 +1106,7 @@ export default function GeneratedMinions(props: {
             <span class="share-link-status" role="status" aria-live="polite">{shareStatus()}</span>
           </div>
         </div>
-        <p class="army-score-note">{appliedSockets()} Full support sets are required by default. Copies of the same minion share one set. The support gem limit counts filled slots across all skills. All supports in the modeled pool are available. Personal gem inventory is ignored. Attribute limits are ignored.</p>
+        <p class="army-score-note">{appliedSockets()} Full support sets are required by default. Copies of the same minion share one set. The support gem limit counts filled slots across all skills. {overrides().excluded_supports?.length ? `${supportTotal - overrides().excluded_supports!.length} of ${supportTotal} modeled supports are available.` : 'All supports in the modeled pool are available.'} Personal gem inventory is ignored. Attribute limits are ignored.</p>
         <div aria-busy={loading()}>
           <Show when={result()?.completion !== 'unavailable'}>
           <div class="search-progress">

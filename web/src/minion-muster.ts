@@ -28,6 +28,20 @@ const placementPolicy = (groups: string[], multiplier: number): MinionSearchPoli
   damageMultipliers: Object.fromEntries(groups.map(id => [id, multiplier])),
 })
 
+// User pins and support exclusions from the planning snapshot, merged with a caller's support pool.
+// Omitted constraints add no policy fields, so unconstrained searches keep their exact policies.
+function searchConstraints(snapshot: PlanningSnapshot, allowedSupports?: string[]) {
+  const requiredGroups = snapshot.resources.requiredGroups ?? []
+  const excluded = new Set(snapshot.resources.excludedSupports ?? [])
+  const names = new Map(snapshot.catalog.supports.flatMap(s => [s.name, ...s.aliases].map(name => [name, s.name] as const)))
+  const allowed = allowedSupports === undefined
+    ? excluded.size ? snapshot.catalog.supports.map(s => s.name).filter(name => !excluded.has(name)) : undefined
+    : excluded.size ? allowedSupports.filter(name => !excluded.has(names.get(name) ?? name)) : [...allowedSupports]
+  const policy: MinionSearchPolicy = { ...requiredGroups.length ? { requiredGroups: [...requiredGroups] } : {}, ...allowed ? { allowedSupports: allowed } : {} }
+  const musterAvailable = snapshot.catalog.supports.some(s => s.name === 'Muster' && s.context === 'muster') && (allowed === undefined || allowed.some(name => names.get(name) === 'Muster'))
+  return { requiredGroups, policy, musterAvailable }
+}
+
 // Re-evaluate fixed allocations under new inputs; availability never follows from a previous result.
 export function evaluateMusterCandidate(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allocations: MinionAllocation[]) {
   const active = Array.isArray(allocations) ? allocations.filter(a => a?.count > 0) : []
@@ -35,7 +49,7 @@ export function evaluateMusterCandidate(snapshot: PlanningSnapshot, assumptions:
   const supportedGroups = active.filter(a => Array.isArray(a.supports) && a.supports.some(name => name === muster?.name || muster?.aliases.includes(name))).map(a => a.group).sort()
   const types = [...new Set(snapshot.groups.filter(g => active.some(a => a.group === g.id) && isUndeadMinion(g.skill)).map(g => g.revivingType))].sort()
   const multiplier = supportedGroups.length ? musterDamageMultiplier(types) : 1
-  const result = evaluateMinionCandidate(snapshot, assumptions, allocations, placementPolicy(supportedGroups, multiplier))
+  const result = evaluateMinionCandidate(snapshot, assumptions, allocations, { ...searchConstraints(snapshot).policy, ...placementPolicy(supportedGroups, multiplier) })
   if (!result.candidate) return result
   return { ...result, candidate: Object.assign(result.candidate, { scenario: {
     id: supportedGroups.length ? JSON.stringify(['muster', types, supportedGroups]) : 'regular',
@@ -55,16 +69,23 @@ function minimumFeasible(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
   return evaluateMinionCandidate(snapshot, assumptions, [{ group: g.id, count: Math.max(1, g.freeCount), supports }], policy).candidate !== null
 }
 
-function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, mode: 'exhaustive' | 'bounded' | 'contexts' = 'exhaustive'): MusterScenario[] {
+function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, mode: 'exhaustive' | 'bounded' | 'contexts' = 'exhaustive', allowedSupports?: string[]): MusterScenario[] {
   calculateArmyMetrics([], 1, assumptions, {})
-  const regular: MusterScenario = { id: 'regular', revivingTypes: null, supportedGroups: [], multiplier: 1, policy: {} }
-  if (!snapshot.catalog.supports.some(s => s.name === 'Muster' && s.context === 'muster')) return [regular]
+  const constraints = searchConstraints(snapshot, allowedSupports)
+  const constrained = (policy: MinionSearchPolicy): MinionSearchPolicy => ({ ...policy, ...constraints.policy })
+  const regular: MusterScenario = { id: 'regular', revivingTypes: null, supportedGroups: [], multiplier: 1, policy: constrained({}) }
+  if (!constraints.musterAvailable) return [regular]
   const pruneCompanions = mode !== 'exhaustive'
   const groups = snapshot.groups.filter(g => minimumFeasible(snapshot, assumptions, g, false)).sort((a, b) => a.id.localeCompare(b.id))
+  const groupMap = new Map(groups.map(g => [g.id, g]))
+  // An unavailable pin or a second pinned Companion leaves every scenario empty. Planning diagnostics explain why.
+  const pinned = constraints.requiredGroups.map(id => groupMap.get(id))
+  if (pinned.some(g => g === undefined) || !companionsFit(pinned.map(g => ({ group: g!.id, count: 1, supports: [] })), groupMap)) return [regular]
+  // Every Muster context must count each pinned Undead group's reviving type.
+  const pinnedTypes = [...new Set(pinned.filter(g => isUndeadMinion(g!.skill)).map(g => g!.revivingType))]
   const undeadGroups = groups.filter(g => isUndeadMinion(g.skill))
   const placements = mode === 'contexts' ? [] : undeadGroups.filter(g => minimumFeasible(snapshot, assumptions, g, true))
   const types = [...new Set(undeadGroups.map(g => g.revivingType))].sort()
-  const groupMap = new Map(groups.map(g => [g.id, g]))
   const forcedCompanions = new Map((pruneCompanions ? types : []).flatMap(type => {
     const suppliers = undeadGroups.filter(g => g.revivingType === type)
     // A non-Companion alternative makes this type optional for the Companion limit.
@@ -72,6 +93,7 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
   }))
   const scenarios = [regular]
   for (const revivingTypes of nonemptySubsets(types)) {
+    if (pinnedTypes.some(type => !revivingTypes.includes(type))) continue
     if (pruneCompanions && !companionsFit(revivingTypes.flatMap(type => {
       const g = forcedCompanions.get(type)
       return g ? [{ group: g.id, count: Math.max(1, g.freeCount), supports: [] }] : []
@@ -80,7 +102,7 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
     const allowed = groups.filter(g => !isUndeadMinion(g.skill) || revivingTypes.includes(g.revivingType))
     if (mode === 'contexts') {
       scenarios.push({ id: JSON.stringify(['context', revivingTypes]), revivingTypes: [...revivingTypes], supportedGroups: [], multiplier,
-        policy: { allowedGroups: allowed.map(g => g.id), requiredTypes: [...revivingTypes] },
+        policy: constrained({ allowedGroups: allowed.map(g => g.id), requiredTypes: [...revivingTypes] }),
       })
       continue
     }
@@ -88,7 +110,7 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
       const supportedGroups = supported.map(g => g.id)
       scenarios.push({
         id: JSON.stringify(['muster', revivingTypes, supportedGroups]), revivingTypes: [...revivingTypes], supportedGroups, multiplier,
-        policy: { allowedGroups: allowed.map(g => g.id), requiredTypes: [...revivingTypes], ...placementPolicy(supportedGroups, multiplier) },
+        policy: constrained({ allowedGroups: allowed.map(g => g.id), requiredTypes: [...revivingTypes], ...placementPolicy(supportedGroups, multiplier) }),
       })
     }
   }
@@ -105,8 +127,7 @@ export function createMusterRankingSearch(snapshot: PlanningSnapshot, assumption
   const replay = (run: typeof regular.batch, contexts = false) => (onCandidate?: (candidate: MusterCandidate) => void, onProgress?: (fraction: number) => void, canImprove?: (upper: ArmyMetricBound) => boolean, referenceMetric?: DamageMetric, scoreReference?: ArmyScoreReference) => {
     if (onCandidate !== undefined && typeof onCandidate !== 'function') throw new Error('Candidate consumer must be a function')
     if (onProgress !== undefined && typeof onProgress !== 'function') throw new Error('Progress consumer must be a function')
-    const prepared = prepareScenarios(snapshot, assumptions, contexts ? 'contexts' : canImprove !== undefined ? 'bounded' : 'exhaustive')
-    if (allowedSupports !== undefined) for (const scenario of prepared) scenario.policy.allowedSupports = [...allowedSupports]
+    const prepared = prepareScenarios(snapshot, assumptions, contexts ? 'contexts' : canImprove !== undefined ? 'bounded' : 'exhaustive', allowedSupports)
     const groupById = new Map(snapshot.groups.map(g => [g.id, g]))
     const started = performance.now(), candidates: MusterCandidate[] = []
     let countVectors = 0, loadouts = 0, prunedBranches = 0
@@ -127,7 +148,8 @@ export function createMusterRankingSearch(snapshot: PlanningSnapshot, assumption
       return { ...prepared[index], completion: result.completion, statistics: result.statistics, diagnostics: result.diagnostics, excludedGroups: result.excludedGroups }
     })
     const diagnostics = [...snapshot.diagnostics]
-    if (scenarios.length === 1 || contexts && !snapshot.groups.some(g => minimumFeasible(snapshot, assumptions, g, true))) diagnostics.push({ scope: 'muster', code: 'no-legal-placement', message: 'Muster placement is unavailable under the declared catalog, inputs and resources. Only the regular branch was searched.' })
+    if (!searchConstraints(snapshot, allowedSupports).musterAvailable && snapshot.catalog.supports.some(s => s.name === 'Muster' && s.context === 'muster')) diagnostics.push({ scope: 'muster', code: 'muster-excluded', message: 'Muster is excluded from the support pool. Only the regular branch was searched.' })
+    else if (scenarios.length === 1 || contexts && !snapshot.groups.some(g => minimumFeasible(snapshot, assumptions, g, true))) diagnostics.push({ scope: 'muster', code: 'no-legal-placement', message: 'Muster placement is unavailable under the declared catalog, inputs and resources. Only the regular branch was searched.' })
     if (!loadouts) diagnostics.push({ scope: 'search', code: 'empty-domain', message: 'No feasible regular or Muster candidates under the declared inputs and resources.' })
     return {
       candidates, scenarios, diagnostics,
@@ -137,6 +159,8 @@ export function createMusterRankingSearch(snapshot: PlanningSnapshot, assumption
   }
   const batch = replay(regular.batch), contexts = replay(regular.musterContexts, true)
   return Object.assign(replay(calls => calls.map(args => regular(...args))), {
-    batch: (...args: Parameters<typeof batch>) => args[2] && boundMetric && snapshot.catalog.supports.some(s => s.name === 'Muster' && s.context === 'muster') ? contexts(...args) : batch(...args),
+    // Configured-type contexts search Undead groups only inside Muster contexts, so they need Muster available.
+    // Caller-owned support lists can change between replays, so recheck each time.
+    batch: (...args: Parameters<typeof batch>) => args[2] && boundMetric && searchConstraints(snapshot, allowedSupports).musterAvailable ? contexts(...args) : batch(...args),
   })
 }

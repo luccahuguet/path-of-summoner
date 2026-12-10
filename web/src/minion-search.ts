@@ -394,7 +394,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   const excludedGroups = snapshot.groups.filter(g => !context.allowed(g) || !context.eligible(g)).map(g => ({ group: g.id, reasons: [...(context.eligible(g) ? [] : g.missing), ...(context.allowed(g) ? [] : ['excluded by scenario policy or unconfirmed/disabled summoning'])] }))
   const groups = snapshot.groups.filter(g => context.allowed(g) && context.eligible(g)).sort((a, b) => a.id.localeCompare(b.id))
   if (musterContext) {
-    ensure(Object.keys(policy).every(key => ['allowedGroups', 'allowedSupports', 'requiredTypes'].includes(key)), 'Invalid configured-type context policy')
+    ensure(Object.keys(policy).every(key => ['allowedGroups', 'allowedSupports', 'requiredGroups', 'requiredTypes'].includes(key)), 'Invalid configured-type context policy')
     ensure(!policy.requiredTypes?.length || groups.every(g => !isUndeadMinion(g.skill) || policy.requiredTypes!.includes(g.revivingType)), 'Unresolved configured-type context')
   }
   const candidates: MinionCandidate[] = []
@@ -691,11 +691,15 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   if (snapshot.resources.spirit.value !== null) {
     // Nonempty Undead compositions belong to one type context. Keep regular preflight diagnostics.
     if (musterContext && !policy.requiredTypes?.length && !searchGroups.length) {
-      loadouts++
-      if (!canImprove || canImprove(emptyMetrics())) {
-        countVectors++
-        emit([], emptyMetrics(), { spirit: { min: 0, max: 0, remaining: snapshot.resources.spirit.value } }, 0, 1)
-      } else prunedBranches++
+      // A pinned group outside this context leaves no legal army, not an empty one.
+      if (context.required.size) prunedBranches++
+      else {
+        loadouts++
+        if (!canImprove || canImprove(emptyMetrics())) {
+          countVectors++
+          emit([], emptyMetrics(), { spirit: { min: 0, max: 0, remaining: snapshot.resources.spirit.value } }, 0, 1)
+        } else prunedBranches++
+      }
     } else if (referenceObjectives) referenceObjectives.forEach((value, i) => {
       referenceObjective = value
       const sets = searchGroups.map((_, index) => {

@@ -20,7 +20,7 @@ const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'lvl', 'bonus', 'qual', 'sock', 'maxsup', 'full', 'loyal', 'ullr', 'wfollow', 'wlvl', 'passives', 'on', 'off', 'custom', 'target', 'combat', 'groups', 'metric', 'case', 'variants'] as const
+const params = ['v', 'spirit', 'fw', 'lvl', 'bonus', 'qual', 'sock', 'maxsup', 'full', 'loyal', 'ullr', 'wfollow', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'case', 'variants'] as const
 type Param = typeof params[number]
 const targetKeys = ['armour', 'cold_resistance', 'fire_resistance', 'freeze_threshold', 'level', 'life', 'lightning_resistance'] as const
 const combatEnums: Record<string, readonly string[]> = { uptime_basis: ['conditional', 'encounter'], pack_formation: ['ideal', 'compact', 'spread'], unknown_pack_coverage: ['primary', 'all'] }
@@ -38,6 +38,9 @@ const defined = <T extends object>(value: T | undefined) => Object.fromEntries(O
 const sortKeys = (value: unknown): unknown => Array.isArray(value) ? value.map(sortKeys)
   : isObject(value) ? Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => [k, sortKeys(v)])) : value
 const stableJson = (value: unknown) => JSON.stringify(sortKeys(value))
+// Readable support tokens: Elemental Army becomes elemental-army.
+export const supportToken = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+const sortedUnique = (values: string[] | undefined) => [...new Set(values ?? [])].sort()
 
 // The applied form the calculator uses: base budget and levels are explicit, neutral optional fields are omitted,
 // undefined entries are dropped and legacy fields the search ignores (attributes, purchases, group quality/base level) are removed.
@@ -57,6 +60,9 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
   if (overrides.max_support_gems !== undefined) result.max_support_gems = overrides.max_support_gems
   if (overrides.require_full_supports === false) result.require_full_supports = false
   if (overrides.loyal_pack === true) result.loyal_pack = true
+  const pinned = sortedUnique(overrides.required_groups), excluded = sortedUnique(overrides.excluded_supports)
+  if (pinned.length) result.required_groups = pinned
+  if (excluded.length) result.excluded_supports = excluded
   const passives = [...overrides.reservation_efficiency?.passives ?? []].sort((a, b) => a - b)
   const custom = (overrides.reservation_efficiency?.custom ?? []).map(row => defined(row) as CustomReservationModifier)
   if (passives.length || custom.length) result.reservation_efficiency = { ...passives.length ? { passives } : {}, ...custom.length ? { custom } : {} }
@@ -106,6 +112,8 @@ export function encodeShareUrl(state: ShareState) {
   const pool = (included: boolean) => Object.keys(groups).filter(id => groups[id].summoned === included).sort().join(',')
   if (pool(true)) values.on = pool(true)
   if (pool(false)) values.off = pool(false)
+  if (o.required_groups) values.pin = o.required_groups.join(',')
+  if (o.excluded_supports) values.nosup = o.excluded_supports.map(supportToken).sort().join(',')
   if (o.reservation_efficiency?.custom) values.custom = stableJson(o.reservation_efficiency.custom)
   if (o.target) values.target = pairs(Object.keys(o.target).sort().map(key => [key, formatNumber(o.target![key as keyof typeof o.target]!)]))
   if (o.combat) values.combat = pairs(Object.keys(o.combat).sort().map(key => {
@@ -211,6 +219,14 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     for (const id of included) groups[id] = { ...groups[id], summoned: true }
     for (const id of excluded) groups[id] = { ...groups[id], summoned: false }
     if (warriorLevel !== undefined) groups.warrior = { ...groups.warrior, effective_level: warriorLevel }
+    if (raw('pin') !== undefined) {
+      overrides.required_groups = parseList(raw('pin')!, 'Pinned minions')
+      if (overrides.required_groups.some(id => !groupIds.includes(id))) fail('Pinned minions name an unknown minion.')
+    }
+    if (raw('nosup') !== undefined) {
+      const supports = new Map(research.planning_catalog.supports.map(support => [supportToken(support.name), support.name]))
+      overrides.excluded_supports = parseList(raw('nosup')!, 'Excluded supports').map(token => supports.get(token) ?? fail('Excluded supports name an unknown support.'))
+    }
     overrides.groups = groups as PlanningOverrides['groups']
 
     const efficiency: NonNullable<PlanningOverrides['reservation_efficiency']> = {}

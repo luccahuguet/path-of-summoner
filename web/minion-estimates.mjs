@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels } from './src/minion-comparison.ts'
 import { defaultFreezeWindow, minionActorCount, packCoverageSummary } from './src/minion-budget.ts'
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
-import { createDefaultPlanningJournal, reservationGroupSummary, reservationSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
+import { createDefaultPlanningJournal, reservationGroupSummary, reservationSummary, searchConstraintSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
 const build = createDefaultPlanningJournal()
 const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
@@ -25,6 +25,8 @@ const socketSummary = sockets.mixed ? `${sockets.min}–${sockets.max} support s
 console.log(`Generated top ten for ${metric}, ${generated.case}; ${socketSummary}:`)
 console.log(`Common engraving level before bonuses: ${generated.commonGemLevel}. Shared gem level bonus: +${generated.gemLevelBonus}. Effective-level overrides do not unlock skills.`)
 console.log(supportGemBudgetSummary(generated.snapshot))
+const constraints = searchConstraintSummary(generated.snapshot)
+if (constraints) console.log(`Search constraints: ${constraints}.`)
 if (generated.snapshot.resources.loyalPack && generated.snapshot.eligibleGroups.some(g => g.id === 'hound' && g.inputs.summoned.value === true)) console.log('Loyal Pack: allocated (3 Infernal Hounds total sharing one skill setup at 0 Spirit).')
 for (const summary of reservationSummary(generated.snapshot)) console.log(summary)
 for (const g of generated.snapshot.groups) console.log(reservationGroupSummary(generated.snapshot, g))

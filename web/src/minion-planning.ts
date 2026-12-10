@@ -92,6 +92,8 @@ export interface PlanningOverrides {
     presence?: Partial<MinionPresence> & { evidence?: AssumptionEvidence }
   }>
   purchases?: Record<string, number> // Legacy planning files only; ignored.
+  required_groups?: string[] // Pinned skill IDs: every ranked lineup includes each at least once.
+  excluded_supports?: string[] // Support names the search may never use.
 }
 export const reservationScopeLabels = { minion: 'All modeled minion skills', undead: 'Skills creating undead minions', companion: 'Companion skills', group: 'Selected skill' }
 export interface CustomReservationModifier {
@@ -158,6 +160,15 @@ export function supportGemBudgetSummary(snapshot: PlanningSnapshot) {
     ? mixed ? `${min}–${max} supports per skill (per-skill sockets)` : `${max} supports per skill`
     : mixed ? `0–${max} supports per skill (per-skill sockets)` : `0–${max} supports per skill`
   return `Support gem limit: ${snapshot.resources.maxSupportGems ?? 'Unlimited'} · ${mode}`
+}
+// One shared line for results, Copy and CLI. Null when the search is unconstrained.
+export function searchConstraintSummary(snapshot: PlanningSnapshot) {
+  const { requiredGroups, excludedSupports } = snapshot.resources
+  const parts = [
+    ...(requiredGroups.length ? [`Pinned minions: ${requiredGroups.map(id => snapshot.groups.find(g => g.id === id)?.skill.name ?? id).join(', ')}`] : []),
+    ...(excludedSupports.length ? [`Excluded supports (${excludedSupports.length} of ${snapshot.catalog.supports.length}): ${excludedSupports.join(', ')}`] : []),
+  ]
+  return parts.length ? parts.join(' · ') : null
 }
 export const defaultGemQuality = 0
 export const defaultGemLevel = 7
@@ -245,7 +256,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   }
   for (const key of Object.keys(research.damage_assumptions)) ensure(Object.hasOwn(research.assumption_evidence, key), `Missing assumption evidence: ${key}`)
   for (const entry of Object.values(research.model_assumptions)) ensure(Object.hasOwn(entry, 'value') && entry.value !== undefined, 'Missing model assumption value')
-  keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'support_sockets', 'max_support_gems', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases'], 'planning override')
+  keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'support_sockets', 'max_support_gems', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases', 'required_groups', 'excluded_supports'], 'planning override')
   keys(overrides.target, ['level', 'armour', 'cold_resistance', 'fire_resistance', 'lightning_resistance', 'freeze_threshold', 'life'], 'target override')
   for (const [key, value] of Object.entries(overrides.target ?? {})) {
     if (value === undefined) continue
@@ -268,6 +279,15 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   for (const value of Object.values(overrides.attributes ?? {})) ensure(value === undefined || integer(value), 'Invalid assumed attribute')
   keys(overrides.groups, catalog.skills.map(s => s.id), 'group override')
   ensure(overrides.purchases === undefined || object(overrides.purchases), 'Invalid legacy purchase plan')
+  const identities = (value: unknown, known: string[], list: string, item: string) => {
+    if (value === undefined) return []
+    ensure(Array.isArray(value) && [...value].every(v => typeof v === 'string'), `${list} must be a list of names`)
+    for (const v of value as string[]) ensure(known.includes(v), `Unknown ${item}: ${v}`)
+    return [...new Set(value as string[])].sort()
+  }
+  const requiredGroups = identities(overrides.required_groups, catalog.skills.map(s => s.id), 'Pinned minions', 'pinned minion')
+  const excludedSupports = identities(overrides.excluded_supports, catalog.supports.map(s => s.name), 'Excluded supports', 'excluded support')
+  const allowedSupports = catalog.supports.map(s => s.name).filter(name => !excludedSupports.includes(name))
   const diagnostics: { scope: string; code: string; message: string }[] = []
   const diagnostic = (scope: string, code: string, message: string) => diagnostics.push({ scope, code, message })
   const numericInput = (observed: number | null | undefined, assumed: number | undefined, source: string, min = 0) => {
@@ -392,9 +412,22 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     }
   })
   for (const message of catalog.limits) diagnostic('model', 'coverage-limit', message)
+  // Pins are user constraints. An unmet pin empties the search rather than silently unpinning.
+  const pinned = requiredGroups.map(id => groups.find(g => g.id === id)!)
+  for (const g of pinned) {
+    const name = g.skill.name
+    if (!g.eligible) diagnostic('pins', 'pinned-unavailable', `Pinned ${name} is unavailable. It requires ${g.missing.join(' and ')}. Unpin it or adjust the inputs.`)
+    else if (g.inputs.summoned.value === false || g.skill.grant === 'ascendancy' && g.inputs.summoned.value !== true) diagnostic('pins', 'pinned-disabled', `Pinned ${name} is not enabled in the minion pool. Enable or unpin it.`)
+  }
+  const pinnedCompanions = pinned.filter(g => g.skill.tags.includes('companion'))
+  if (pinnedCompanions.length > 1) diagnostic('pins', 'pinned-companions', `Pinned ${pinnedCompanions.map(g => g.skill.name).join(' and ')} exceed the default limit of one Companion. Unpin all but one.`)
+  if (spirit.value !== null && pinned.every(g => g.inputs.baseSpirit.value !== null)) {
+    const minimum = pinned.reduce((total, g) => total + calculateArmy([{ name: g.skill.name, count: Math.max(1, g.freeCount), free_count: g.freeCount, base_spirit: g.inputs.baseSpirit.value!, role: 'Pinned minimum' }], reservationEfficiency(g.skill, reservationModifiers)).max, 0)
+    if (minimum > spirit.value) diagnostic('pins', 'pinned-spirit', `Pinned minions require at least ${minimum} Spirit, available Spirit is ${spirit.value}.`)
+  }
   diagnostic('presence', 'buff-correlation-unmodeled', 'Configured reviving types retain Muster credit at zero living presence. Zero-present groups provide no automatic Shock. Shock reliability and correlation are unmodeled. Spirit uses selected integer counts throughout.')
   return {
-    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => [key, { ...evidence, value: research.damage_assumptions[key as keyof DamageAssumptions] }])), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, supportSockets, maxSupportGems, requireFullSupports, loyalPack, reservationModifiers }, groups,
+    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => [key, { ...evidence, value: research.damage_assumptions[key as keyof DamageAssumptions] }])), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, supportSockets, maxSupportGems, requireFullSupports, loyalPack, reservationModifiers, requiredGroups, excludedSupports, allowedSupports }, groups,
     eligibleGroups: groups.filter(g => g.eligible),
     diagnostics,
   }

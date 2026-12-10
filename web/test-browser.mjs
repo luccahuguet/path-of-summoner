@@ -378,6 +378,30 @@ async function checkPage() {
     wolfIcon.loading = 'eager'
     await wolfIcon.decode()
     report.level20.wolfIconWidth = wolfIcon.naturalWidth
+    // Pin a minion and filter the support pool, measure layout, then restore the draft.
+    const supportPool = document.querySelector('.support-pool')
+    supportPool.open = true
+    const brutePin = form.elements.namedItem('brute-pin')
+    brutePin.click()
+    form.elements.namedItem('exclude-utility-supports').click()
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const pinRow = brutePin.closest('.minion-pool-row')
+    report.constraints = {
+      pinPressed: brutePin.getAttribute('aria-pressed'), pinText: brutePin.textContent,
+      pinInsideRow: brutePin.getBoundingClientRect().right <= pinRow.getBoundingClientRect().right + 1,
+      summary: supportPool.querySelector('summary').textContent,
+      supportCheckboxes: supportPool.querySelectorAll('input[type="checkbox"]').length,
+      unchecked: [...supportPool.querySelectorAll('input[type="checkbox"]')].filter(input => !input.checked).map(input => input.name).sort(),
+      poolOverflow: supportPool.scrollWidth - supportPool.clientWidth,
+      minionPoolOverflow: document.querySelector('.minion-pool').scrollWidth - document.querySelector('.minion-pool').clientWidth,
+      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      step2Summary: document.querySelector('[data-step="step2"] .step-collapsed-summary').textContent,
+    }
+    form.elements.namedItem('support-pool-select-all').click()
+    brutePin.click()
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    report.constraints.restored = { pinPressed: brutePin.getAttribute('aria-pressed'), summary: supportPool.querySelector('summary').textContent }
+    supportPool.open = false
     report.level20.wolfChecked = form.elements.namedItem('wolf-pack-presence').checked
     const follow = form.elements.namedItem('warrior-follow-common')
     follow.click()
@@ -620,7 +644,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting its rendered page (${code})`)))
-  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spectreTags, budgetBars, attribution, duplicateSummary, validation, level20, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
+  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spectreTags, budgetBars, attribution, duplicateSummary, validation, level20, constraints, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
   assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
@@ -758,6 +782,14 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.equal(level20.viewport, width, 'The browser uses the requested desktop or phone width')
   assert.ok(level20.pool.every(input => !input.disabled), 'All thirteen profiles remain eligible at effective level 20')
   assert.equal(level20.overflow, 0, 'The expanded minion pool fits the viewport')
+  assert.deepEqual([constraints.pinPressed, constraints.pinText, constraints.pinInsideRow], ['true', 'Pinned', true], 'The Pin toggle presses and stays inside its minion row')
+  assert.equal(constraints.supportCheckboxes, 19)
+  assert.deepEqual(constraints.unchecked, ['support-deep-freeze', 'support-elemental-army', 'support-last-gasp', 'support-maim'])
+  assert.match(constraints.summary, /15 of 19 supports · 4 excluded/)
+  assert.match(constraints.step2Summary, /· 1 pinned · 4 supports off/)
+  assert.deepEqual([constraints.poolOverflow, constraints.minionPoolOverflow, constraints.pageOverflow], [0, 0, 0], 'Support pool and pinned minion pool fit the viewport')
+  assert.deepEqual(constraints.restored.pinPressed, 'false')
+  assert.match(constraints.restored.summary, /All 19 supports/)
   assert.equal(level20.planningOverflow, 0, 'Planning inputs fit the viewport')
   assert.equal(reservation.sameControl && reservation.focused && reservation.groupSelector, true, 'Custom rows retain focus and expose scoped skill selection')
   assert.deepEqual(reservation.typing, [{ value: '', badInput: true }, { value: '-5', badInput: false }, { value: '-5', badInput: false }, { value: '-5.2', badInput: false }, { value: '-5.25', badInput: false }], 'Signed fractional values survive native editing')

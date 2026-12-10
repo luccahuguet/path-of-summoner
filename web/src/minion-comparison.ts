@@ -243,7 +243,8 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
   const context = structuredClone(prepareMinionComparison(journal, research, options))
   const { snapshot, assumptions, metric } = context
   const numericSupports = snapshot.catalog.supports.filter(s => Object.values(s.coverage).includes('scored')).map(s => s.name)
-  const utility = snapshot.catalog.supports.filter(s => !numericSupports.includes(s.name)).sort((a, b) => a.name.localeCompare(b.name))
+  // Excluded supports never fill spare slots. The search layer applies the same exclusions to ranking.
+  const utility = snapshot.catalog.supports.filter(s => !numericSupports.includes(s.name) && !snapshot.resources.excludedSupports.includes(s.name)).sort((a, b) => a.name.localeCompare(b.name))
   const fullSupportSets = snapshot.resources.requireFullSupports
   // Full sets include utility before ranking. Partial sets rank numeric supports first.
   const visitSearch = createMusterRankingSearch(snapshot, assumptions, fullSupportSets ? undefined : numericSupports, metric, !context.includeSupportVariants, fullSupportSets).batch
