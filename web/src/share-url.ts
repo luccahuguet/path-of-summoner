@@ -1,0 +1,252 @@
+// Pure share-link codec: no DOM, so Node tests import it directly.
+import type { DamageMetric } from './minion-budget.ts'
+import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
+import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, reservationPassives, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides } from './minion-planning.ts'
+
+export interface ShareState {
+  overrides: PlanningOverrides
+  metric: DamageMetric
+  case: MinionComparisonCase
+  includeSupportVariants: boolean
+}
+export interface ShareDecodeResult { hasParams: boolean; state?: ShareState; error?: string }
+
+export const shareVersion = '1'
+// Public calculator defaults. A link omits any field equal to these values.
+export const publicDefaultBudget = { spirit: 100, free_warriors_from_sceptre: 2, bones_of_ullr_efficiency_percent: 0, gem_level_bonus: 0 }
+export const publicDefaultLevels = { effective_level: defaultGemLevel, warrior_follows_common_level: true }
+export const publicDefaultInputs: PlanningOverrides = { ...publicDefaultLevels, ...publicDefaultBudget, groups: { warrior: { effective_level: defaultGemLevel } } }
+const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
+const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
+
+// Fixed parameter order keeps identical setups on identical URLs.
+const params = ['v', 'spirit', 'fw', 'lvl', 'bonus', 'qual', 'sock', 'maxsup', 'full', 'loyal', 'ullr', 'wfollow', 'wlvl', 'passives', 'on', 'off', 'custom', 'target', 'combat', 'groups', 'metric', 'case', 'variants'] as const
+type Param = typeof params[number]
+const targetKeys = ['armour', 'cold_resistance', 'fire_resistance', 'freeze_threshold', 'level', 'life', 'lightning_resistance'] as const
+const combatEnums: Record<string, readonly string[]> = { uptime_basis: ['conditional', 'encounter'], pack_formation: ['ideal', 'compact', 'spread'], unknown_pack_coverage: ['primary', 'all'] }
+const combatNumbers = ['enemy_cold_resistance', 'freeze_threshold', 'freeze_window', 'lightning_firing_uptime', 'pack_radius_metres', 'pack_targets', 'ranged_firing_uptime', 'shock_uptime', 'warrior_attack_uptime']
+const combatKeys = [...Object.keys(combatEnums), ...combatNumbers, 'pierce_followthrough'].sort()
+const customKeys = ['id', 'name', 'percent', 'scope', 'group', 'node_id']
+const groupKeys = ['effective_level', 'support_sockets', 'base_spirit', 'presence']
+const presenceKeys = ['present', 'acting', 'evidence']
+const evidenceKeys = ['source', 'patch', 'confidence', 'note']
+
+type Plain = Record<string, unknown>
+type GroupOverride = NonNullable<PlanningOverrides['groups']>[string]
+const isObject = (value: unknown): value is Plain => value !== null && typeof value === 'object' && !Array.isArray(value)
+const defined = <T extends object>(value: T | undefined) => Object.fromEntries(Object.entries(value ?? {}).filter(([, v]) => v !== undefined)) as T
+const sortKeys = (value: unknown): unknown => Array.isArray(value) ? value.map(sortKeys)
+  : isObject(value) ? Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => [k, sortKeys(v)])) : value
+const stableJson = (value: unknown) => JSON.stringify(sortKeys(value))
+
+// The applied form the calculator uses: base budget and levels are explicit, neutral optional fields are omitted,
+// undefined entries are dropped and legacy fields the search ignores (attributes, purchases, group quality/base level) are removed.
+export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningOverrides {
+  const effectiveLevel = overrides.effective_level ?? defaultGemLevel
+  const bonus = overrides.gem_level_bonus ?? publicDefaultBudget.gem_level_bonus
+  const follows = overrides.warrior_follows_common_level === true
+  const result: PlanningOverrides = {
+    effective_level: effectiveLevel, warrior_follows_common_level: follows,
+    spirit: overrides.spirit ?? publicDefaultBudget.spirit,
+    free_warriors_from_sceptre: overrides.free_warriors_from_sceptre ?? publicDefaultBudget.free_warriors_from_sceptre,
+    bones_of_ullr_efficiency_percent: overrides.bones_of_ullr_efficiency_percent ?? publicDefaultBudget.bones_of_ullr_efficiency_percent,
+    gem_level_bonus: bonus,
+  }
+  if (overrides.quality !== undefined && overrides.quality !== defaultGemQuality) result.quality = overrides.quality
+  if (overrides.support_sockets !== undefined && overrides.support_sockets !== defaultSupportSockets) result.support_sockets = overrides.support_sockets
+  if (overrides.max_support_gems !== undefined) result.max_support_gems = overrides.max_support_gems
+  if (overrides.require_full_supports === false) result.require_full_supports = false
+  if (overrides.loyal_pack === true) result.loyal_pack = true
+  const passives = [...overrides.reservation_efficiency?.passives ?? []].sort((a, b) => a - b)
+  const custom = (overrides.reservation_efficiency?.custom ?? []).map(row => defined(row) as CustomReservationModifier)
+  if (passives.length || custom.length) result.reservation_efficiency = { ...passives.length ? { passives } : {}, ...custom.length ? { custom } : {} }
+  const target = defined(overrides.target), combat = defined(overrides.combat)
+  if (Object.keys(target).length) result.target = target
+  if (Object.keys(combat).length) result.combat = combat
+  const groups: NonNullable<PlanningOverrides['groups']> = {}
+  for (const [id, { base_level: _level, quality: _quality, presence, ...settings }] of Object.entries(overrides.groups ?? {})) {
+    const group: GroupOverride = defined(settings)
+    const { evidence, ...fractions } = presence ?? {}
+    const cleanPresence = { ...defined(fractions), ...evidence === undefined ? {} : { evidence } }
+    if (Object.keys(cleanPresence).length) group.presence = cleanPresence
+    if (Object.keys(group).length) groups[id] = group
+  }
+  const warriorLevel = follows ? effectiveLevel + bonus : overrides.groups?.warrior?.effective_level ?? effectiveLevel + bonus
+  groups.warrior = { ...groups.warrior, effective_level: warriorLevel }
+  result.groups = groups
+  return result
+}
+
+// Leave URL-safe separators readable. Escape characters that break links in chat and Markdown.
+const encodeValue = (value: string) => encodeURIComponent(value).replace(/%2C/g, ',').replace(/%3A/g, ':').replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+const formatNumber = (value: number) => String(value)
+const pairs = (entries: [string, string][]) => entries.map(([key, value]) => `${key}:${value}`).join(',')
+
+export function encodeShareUrl(state: ShareState) {
+  const o = canonicalShareOverrides(state.overrides)
+  const values: Partial<Record<Param, string>> = {}
+  const number = (param: Param, value: number | undefined, neutral?: number) => { if (value !== undefined && value !== neutral) values[param] = formatNumber(value) }
+  number('spirit', o.spirit, publicDefaultBudget.spirit)
+  number('fw', o.free_warriors_from_sceptre, publicDefaultBudget.free_warriors_from_sceptre)
+  number('lvl', o.effective_level, defaultGemLevel)
+  number('bonus', o.gem_level_bonus, publicDefaultBudget.gem_level_bonus)
+  number('qual', o.quality)
+  number('sock', o.support_sockets)
+  number('maxsup', o.max_support_gems)
+  if (o.require_full_supports === false) values.full = '0'
+  if (o.loyal_pack) values.loyal = '1'
+  number('ullr', o.bones_of_ullr_efficiency_percent, publicDefaultBudget.bones_of_ullr_efficiency_percent)
+  const { warrior: { effective_level: warriorLevel, ...warrior } = {}, ...otherGroups } = o.groups!
+  if (!o.warrior_follows_common_level) {
+    values.wfollow = '0'
+    number('wlvl', warriorLevel, o.effective_level! + o.gem_level_bonus!)
+  }
+  if (o.reservation_efficiency?.passives) values.passives = o.reservation_efficiency.passives.join(',')
+  const groups: Record<string, GroupOverride> = { ...otherGroups, warrior }
+  const pool = (included: boolean) => Object.keys(groups).filter(id => groups[id].summoned === included).sort().join(',')
+  if (pool(true)) values.on = pool(true)
+  if (pool(false)) values.off = pool(false)
+  if (o.reservation_efficiency?.custom) values.custom = stableJson(o.reservation_efficiency.custom)
+  if (o.target) values.target = pairs(Object.keys(o.target).sort().map(key => [key, formatNumber(o.target![key as keyof typeof o.target]!)]))
+  if (o.combat) values.combat = pairs(Object.keys(o.combat).sort().map(key => {
+    const value = o.combat![key as keyof typeof o.combat]
+    return [key, typeof value === 'boolean' ? value ? '1' : '0' : typeof value === 'number' ? formatNumber(value) : String(value)]
+  }))
+  const settings = Object.fromEntries(Object.entries(groups).map(([id, { summoned: _summoned, ...rest }]) => [id, rest]).filter(([, rest]) => Object.keys(rest as object).length))
+  if (Object.keys(settings).length) values.groups = stableJson(settings)
+  if (state.metric !== defaultState.metric) values.metric = state.metric
+  if (state.case !== defaultState.case) values.case = state.case
+  if (state.includeSupportVariants) values.variants = '1'
+  if (!Object.keys(values).length) return ''
+  values.v = shareVersion
+  return `?${params.filter(param => values[param] !== undefined).map(param => `${param}=${encodeValue(values[param]!)}`).join('&')}`
+}
+
+class ShareError extends Error {}
+const fail = (message: string): never => { throw new ShareError(message) }
+const decimal = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
+const parseNumber = (raw: string, label: string) => {
+  const value = Number(raw)
+  if (!decimal.test(raw) || !Number.isFinite(value)) fail(`${label} must be a finite number.`)
+  return value === 0 ? 0 : value
+}
+const parseInteger = (raw: string, label: string, min = 0, max = Number.MAX_SAFE_INTEGER) => {
+  const value = Number(raw)
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < min || value > max) fail(`${label} must be a whole number${max !== Number.MAX_SAFE_INTEGER ? ` from ${min} to ${max}` : min ? ` of at least ${min}` : ''}.`)
+  return value
+}
+const parseFlag = (raw: string, label: string) => raw === '1' ? true : raw === '0' ? false : fail(`${label} must be 0 or 1.`)
+const parseList = (raw: string, label: string) => {
+  const items = raw.split(',')
+  if (items.some(item => !item) || new Set(items).size !== items.length) fail(`${label} has an empty or repeated entry.`)
+  return items
+}
+const parsePairs = (raw: string, allowed: readonly string[], label: string) => {
+  const entries = parseList(raw, label).map(item => {
+    const split = item.indexOf(':')
+    const key = item.slice(0, split), value = item.slice(split + 1)
+    if (split < 1 || !allowed.includes(key)) fail(`${label} has an unknown field.`)
+    return [key, value] as const
+  })
+  if (new Set(entries.map(([key]) => key)).size !== entries.length) fail(`${label} repeats a field.`)
+  return entries
+}
+const parseJson = (raw: string, label: string) => {
+  try { return JSON.parse(raw) as unknown }
+  catch { return fail(`${label} is not valid JSON.`) }
+}
+const onlyKeys = (value: unknown, allowed: string[], label: string): Plain => {
+  if (!isObject(value)) fail(`${label} must be an object.`)
+  if (Object.keys(value as Plain).some(key => !allowed.includes(key))) fail(`${label} has an unknown field.`)
+  return value as Plain
+}
+
+export function decodeShareUrl(search: string, research: MinionComparisonResearch, journal: PlanningJournal = defaultPublicJournal): ShareDecodeResult {
+  let query: URLSearchParams
+  try { query = new URLSearchParams(search) } catch { return { hasParams: false } }
+  if (!params.some(param => query.has(param))) return { hasParams: false }
+  try {
+    for (const param of params) if (query.getAll(param).length > 1) fail(`The ${param} setting appears more than once.`)
+    const raw = (param: Param) => query.get(param) ?? undefined
+    if (raw('v') === undefined) fail('Shared link is missing its version.')
+    if (raw('v') !== shareVersion) fail('Shared link version is not supported.')
+    const groupIds = research.planning_catalog.skills.map(skill => skill.id)
+    const overrides: PlanningOverrides = {}
+    const integerParam = (param: Param, label: string, min = 0, max?: number) => { const value = raw(param); return value === undefined ? undefined : parseInteger(value, label, min, max) }
+    overrides.spirit = integerParam('spirit', 'Spirit')
+    overrides.free_warriors_from_sceptre = integerParam('fw', 'Free Warriors')
+    overrides.effective_level = integerParam('lvl', 'Common gem level', 1)
+    overrides.gem_level_bonus = integerParam('bonus', 'Gem level bonus')
+    overrides.quality = integerParam('qual', 'Gem quality')
+    overrides.support_sockets = integerParam('sock', 'Support sockets', 2, 5)
+    overrides.max_support_gems = integerParam('maxsup', 'Support gem limit')
+    if (raw('full') !== undefined) overrides.require_full_supports = parseFlag(raw('full')!, 'Full support sets')
+    if (raw('loyal') !== undefined) overrides.loyal_pack = parseFlag(raw('loyal')!, 'Loyal Pack')
+    if (raw('ullr') !== undefined) {
+      overrides.bones_of_ullr_efficiency_percent = parseNumber(raw('ullr')!, 'Bones of Ullr efficiency')
+      if (overrides.bones_of_ullr_efficiency_percent < 0) fail('Bones of Ullr efficiency cannot be negative.')
+    }
+    overrides.warrior_follows_common_level = raw('wfollow') === undefined ? true : parseFlag(raw('wfollow')!, 'Warrior follow setting')
+    const warriorLevel = integerParam('wlvl', 'Warrior level', 1)
+    if (warriorLevel !== undefined && overrides.warrior_follows_common_level) fail('Warrior level needs wfollow=0.')
+
+    const groups: Record<string, Plain> = {}
+    if (raw('groups') !== undefined) {
+      const parsed = parseJson(raw('groups')!, 'Minion settings')
+      if (!isObject(parsed)) fail('Minion settings must be an object.')
+      for (const [id, value] of Object.entries(parsed as Plain)) {
+        if (!groupIds.includes(id)) fail('Minion settings name an unknown minion.')
+        const group = onlyKeys(value, id === 'warrior' ? groupKeys.filter(key => key !== 'effective_level') : groupKeys, 'A minion setting')
+        if (group.presence !== undefined) {
+          const presence = onlyKeys(group.presence, presenceKeys, 'Minion presence')
+          if (presence.evidence !== undefined) onlyKeys(presence.evidence, evidenceKeys, 'Presence evidence')
+        }
+        groups[id] = { ...group }
+      }
+    }
+    const included = raw('on') === undefined ? [] : parseList(raw('on')!, 'Enabled minions')
+    const excluded = raw('off') === undefined ? [] : parseList(raw('off')!, 'Disabled minions')
+    for (const id of [...included, ...excluded]) if (!groupIds.includes(id)) fail('The minion pool names an unknown minion.')
+    if (included.some(id => excluded.includes(id))) fail('A minion cannot be both enabled and disabled.')
+    for (const id of included) groups[id] = { ...groups[id], summoned: true }
+    for (const id of excluded) groups[id] = { ...groups[id], summoned: false }
+    if (warriorLevel !== undefined) groups.warrior = { ...groups.warrior, effective_level: warriorLevel }
+    overrides.groups = groups as PlanningOverrides['groups']
+
+    const efficiency: NonNullable<PlanningOverrides['reservation_efficiency']> = {}
+    if (raw('passives') !== undefined) efficiency.passives = parseList(raw('passives')!, 'Reservation passives').map(id => {
+      const node = parseInteger(id, 'Reservation passive')
+      if (!reservationPassives.some(passive => passive.node_id === node)) fail('Reservation passives name an unknown passive.')
+      return node
+    })
+    if (raw('custom') !== undefined) {
+      const custom = parseJson(raw('custom')!, 'Custom reservation modifiers')
+      if (!Array.isArray(custom) || !custom.length) fail('Custom reservation modifiers must be a nonempty list.')
+      for (const row of custom as unknown[]) onlyKeys(row, customKeys, 'A custom reservation modifier')
+      efficiency.custom = custom as CustomReservationModifier[]
+    }
+    if (efficiency.passives || efficiency.custom) overrides.reservation_efficiency = efficiency
+
+    if (raw('target') !== undefined) overrides.target = Object.fromEntries(parsePairs(raw('target')!, targetKeys, 'Target').map(([key, value]) => [key, parseNumber(value, `Target ${key.replace(/_/g, ' ')}`)]))
+    if (raw('combat') !== undefined) overrides.combat = Object.fromEntries(parsePairs(raw('combat')!, combatKeys, 'Combat').map(([key, value]) => {
+      const label = `Combat ${key.replace(/_/g, ' ')}`
+      if (key === 'pierce_followthrough') return [key, parseFlag(value, label)]
+      if (combatEnums[key]) return [key, combatEnums[key].includes(value) ? value : fail(`${label} is not a known option.`)]
+      return [key, parseNumber(value, label)]
+    }))
+
+    const metric = raw('metric') ?? defaultState.metric
+    if (!metrics.includes(metric as DamageMetric)) fail('Rank for is not a known option.')
+    const selectedCase = raw('case') ?? defaultState.case
+    if (!Object.hasOwn(comparisonCaseLabels, selectedCase)) fail('Sensitivity preset is not a known option.')
+    const includeSupportVariants = raw('variants') === undefined ? false : parseFlag(raw('variants')!, 'Support variants')
+
+    const canonical = canonicalShareOverrides(defined(overrides))
+    try { prepareMinionComparison(journal, research, { metric: metric as DamageMetric, case: selectedCase as MinionComparisonCase, overrides: canonical }) }
+    catch (e) { fail(`${(e instanceof Error ? e.message : 'Invalid inputs').replace(/[.\s]+$/, '')}.`) }
+    return { hasParams: true, state: { overrides: canonical, metric: metric as DamageMetric, case: selectedCase as MinionComparisonCase, includeSupportVariants } }
+  } catch (e) {
+    const message = e instanceof ShareError ? e.message : 'Shared link settings are invalid.'
+    return { hasParams: true, error: message.replace(/;/g, ',') }
+  }
+}

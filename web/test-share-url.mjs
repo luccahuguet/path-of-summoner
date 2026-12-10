@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { parse } from 'yaml'
+import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
+
+const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const base = { metric: 'averageDps', case: 'default', includeSupportVariants: false }
+const state = (overrides, extra = {}) => ({ ...base, ...extra, overrides })
+const roundTrip = (shared) => {
+  const query = encodeShareUrl(shared)
+  const decoded = decodeShareUrl(query, research)
+  assert.equal(decoded.error, undefined, `${query} decodes without error`)
+  assert.equal(decoded.hasParams, true)
+  assert.deepEqual(decoded.state, { ...shared, overrides: canonicalShareOverrides(shared.overrides) }, `${query} round-trips`)
+  assert.equal(encodeShareUrl(decoded.state), query, 'Re-encoding a decoded link reproduces the same query')
+  return query
+}
+
+test('default inputs and view options encode to a clean empty query', () => {
+  assert.equal(encodeShareUrl(state(publicDefaultInputs)), '')
+  assert.equal(encodeShareUrl(state({ warrior_follows_common_level: true })), '', 'Sparse overrides fall back to the public defaults')
+  assert.equal(encodeShareUrl(state({})), '?v=1&wfollow=0', 'An omitted follow setting keeps the calculator meaning of a manual Warrior level')
+  assert.equal(encodeShareUrl(state({ ...publicDefaultInputs, quality: 0, support_sockets: 4, require_full_supports: true, combat: { pack_radius_metres: undefined }, target: {}, reservation_efficiency: { passives: [], custom: [] } })), '', 'Neutral and empty values stay out of the URL')
+})
+
+test('common inputs round-trip through short readable parameters', () => {
+  const query = roundTrip(state({ ...publicDefaultInputs, spirit: 250, free_warriors_from_sceptre: 0, effective_level: 12, gem_level_bonus: 2, quality: 20, support_sockets: 3, max_support_gems: 9, require_full_supports: false, loyal_pack: true, bones_of_ullr_efficiency_percent: 22.5, groups: { hound: { summoned: true }, warrior: { effective_level: 14 } } }, { metric: 'singleTarget', case: 'conservative', includeSupportVariants: true }))
+  assert.equal(query, '?v=1&spirit=250&fw=0&lvl=12&bonus=2&qual=20&sock=3&maxsup=9&full=0&loyal=1&ullr=22.5&on=hound&metric=singleTarget&case=conservative&variants=1')
+  for (const sockets of [2, 3, 5]) roundTrip(state({ ...publicDefaultInputs, support_sockets: sockets }))
+  assert.equal(roundTrip(state({ ...publicDefaultInputs, warrior_follows_common_level: false, groups: { warrior: { effective_level: 11 } } })), '?v=1&wfollow=0&wlvl=11')
+  assert.equal(roundTrip(state({ ...publicDefaultInputs, warrior_follows_common_level: false })), '?v=1&wfollow=0', 'A manual Warrior level equal to the common level is implied')
+  roundTrip(state(publicDefaultInputs, { metric: 'multipleMobs' }))
+  for (const selected of ['reducedUptime', 'rangedDowntime', 'equalUptime']) roundTrip(state(publicDefaultInputs, { case: selected }))
+})
+
+test('advanced overrides round-trip losslessly', () => {
+  const advanced = {
+    ...publicDefaultInputs, effective_level: 13,
+    reservation_efficiency: { passives: [52971, 33240], custom: [{ id: 'custom-2', name: 'Jewel: 5% (minions), "rare" & more', percent: -5.25, scope: 'group', group: 'sniper' }, { id: 'custom-1', name: 'Ring', percent: 8, scope: 'undead', node_id: 123 }] },
+    target: { level: 70, armour: 1500, cold_resistance: -25.5, fire_resistance: 40, lightning_resistance: 75, freeze_threshold: 9000, life: 250000 },
+    combat: { uptime_basis: 'conditional', warrior_attack_uptime: 0.8, ranged_firing_uptime: 0.575, lightning_firing_uptime: 0.575, shock_uptime: 0.25, pack_targets: 7, pack_formation: 'spread', pack_radius_metres: 3.5, unknown_pack_coverage: 'all', pierce_followthrough: true, freeze_window: 4.5 },
+    groups: {
+      warrior: { effective_level: 13, summoned: false, support_sockets: 2 },
+      'frost-mage': { presence: { present: 0.755, acting: 0.305 }, base_spirit: [20, 22] },
+      'wolf-pack': { summoned: true }, sniper: { summoned: false, effective_level: 15 },
+      'storm-mage': { presence: { present: 0.5, evidence: { source: 'Own log', patch: '1.0.0', confidence: 'low', note: 'Ten boss fights' } } },
+    },
+  }
+  const query = roundTrip(state(advanced))
+  assert.match(query, /&passives=33240,52971&on=wolf-pack&off=sniper,warrior&custom=/, 'Passive IDs and pool IDs are sorted and readable')
+  assert.match(query, /&target=armour:1500,cold_resistance:-25.5,fire_resistance:40,freeze_threshold:9000,level:70,life:250000,lightning_resistance:75&/)
+  assert.match(query, /&combat=freeze_window:4.5,lightning_firing_uptime:0.575,pack_formation:spread,/)
+  assert.doesNotMatch(query, /[;()'!*\s]/, 'Unusual modifier names stay escaped in the query')
+  const decoded = decodeShareUrl(query, research).state.overrides
+  assert.deepEqual(decoded.reservation_efficiency.custom.map(row => row.id), ['custom-2', 'custom-1'], 'Custom rows keep their order')
+  assert.equal(decoded.reservation_efficiency.custom[0].name, 'Jewel: 5% (minions), "rare" & more')
+  // Legacy fields the search ignores are dropped, and dropping them leaves the query unchanged.
+  assert.equal(encodeShareUrl(state({ ...advanced, attributes: { strength: 5 }, purchases: {}, groups: { ...advanced.groups, sniper: { ...advanced.groups.sniper, quality: 9, base_level: 3 } } })), query)
+})
+
+test('encoding is deterministic regardless of key or ID order', () => {
+  const a = { ...publicDefaultInputs, spirit: 180, target: { level: 60, armour: 10 }, combat: { shock_uptime: 0.5, pack_targets: 3 }, reservation_efficiency: { passives: [10315, 33240] }, groups: { hound: { summoned: true }, warrior: { effective_level: 7, summoned: false }, 'frost-mage': { presence: { acting: 0.5, present: 0.9 } } } }
+  const b = { groups: { 'frost-mage': { presence: { present: 0.9, acting: 0.5 } }, warrior: { summoned: false, effective_level: 7 }, hound: { summoned: true } }, reservation_efficiency: { passives: [33240, 10315] }, combat: { pack_targets: 3, shock_uptime: 0.5 }, target: { armour: 10, level: 60 }, spirit: 180, gem_level_bonus: 0, bones_of_ullr_efficiency_percent: 0, free_warriors_from_sceptre: 2, warrior_follows_common_level: true, effective_level: 7 }
+  assert.equal(encodeShareUrl(state(a)), encodeShareUrl(state(b)))
+})
+
+test('links without Path of Summoner parameters are ignored without an error', () => {
+  for (const search of ['', '?', '?utm_source=reddit', '?utm_source=reddit&utm_medium=social', '?fbclid=abc']) assert.deepEqual(decodeShareUrl(search, research), { hasParams: false }, search)
+  const tracked = decodeShareUrl('?utm_source=reddit&v=1&spirit=150', research)
+  assert.equal(tracked.state.overrides.spirit, 150, 'Unrelated tracking parameters do not block a valid link')
+})
+
+test('malformed, truncated, out-of-range and unknown-version links fail with a plain notice', () => {
+  const invalid = [
+    '?spirit=150', '?v=2&spirit=150', '?v=abc', '?v=1&v=1',
+    '?v=1&spirit=', '?v=1&spirit=abc', '?v=1&spirit=-5', '?v=1&spirit=1.5', '?v=1&spirit=Infinity', '?v=1&spirit=1e400', '?v=1&spirit=99999999999999999999', '?v=1&spirit=0x10', '?v=1&spirit=150&spirit=200',
+    '?v=1&lvl=0', '?v=1&sock=1', '?v=1&sock=6', '?v=1&fw=999', '?v=1&ullr=-1', '?v=1&ullr=NaN', '?v=1&full=2', '?v=1&loyal=yes', '?v=1&variants=true',
+    '?v=1&wlvl=9', '?v=1&wfollow=0&wlvl=0',
+    '?v=1&metric=maxDps', '?v=1&case=nightmare', '?v=1&case=toString', '?v=1&case=constructor',
+    '?v=1&passives=1', '?v=1&passives=33240,33240', '?v=1&passives=33240,',
+    '?v=1&on=ghost', '?v=1&on=hound&off=hound', '?v=1&off=,',
+    '?v=1&target=level:90', '?v=1&target=level', '?v=1&target=speed:3', '?v=1&target=level:70,level:71', '?v=1&target=armour:abc', '?v=1&target=constructor:1',
+    '?v=1&combat=pack_formation:diamond', '?v=1&combat=shock_uptime:2', '?v=1&combat=pierce_followthrough:yes', '?v=1&combat=pack_targets:0', '?v=1&combat=constructor:1',
+    '?v=1&groups={"ghost":{}}', '?v=1&groups={"sniper":{"summoned":true}}', '?v=1&groups={"warrior":{"effective_level":3}}', '?v=1&groups=[1]', '?v=1&groups={"sniper":', '?v=1&groups={"sniper":{"support_sockets":7}}', '?v=1&groups={"__proto__":{}}', '?v=1&groups={"constructor":{}}',
+    '?v=1&groups={"sniper":{"presence":{"present":0.5,"acting":0.9}}}', '?v=1&groups={"sniper":{"presence":{"x;y":1}}}',
+    '?v=1&custom={"id":"a"}', '?v=1&custom=[]', '?v=1&custom=[{"id":"a","name":"A","percent":"5","scope":"minion"}]', '?v=1&custom=[{"id":"a","name":"A","percent":5,"scope":"everything"}]', '?v=1&custom=[{"id":"a;b","name":"A","percent":5,"scope":"minion","extra;field":1}]', '?v=1&custom=[{"id":"a","name":"A","percent":5,"scope":"minion","constructor":1}]',
+  ]
+  for (const search of invalid) {
+    const result = decodeShareUrl(search, research)
+    assert.equal(result.hasParams, true, search)
+    assert.equal(result.state, undefined, `${search} has no state`)
+    assert.equal(typeof result.error, 'string', `${search} explains the failure`)
+    assert.match(result.error, /^[A-Z].*\.$/, `${search} gives a sentence: ${result.error}`)
+    assert.doesNotMatch(result.error, /;/, `${search} notice has no semicolons`)
+  }
+  assert.equal(decodeShareUrl('?v=2', research).error, 'Shared link version is not supported.')
+  assert.equal(decodeShareUrl('?spirit=150', research).error, 'Shared link is missing its version.')
+  const negZero = decodeShareUrl('?v=1&ullr=-0&target=armour:-0', research)
+  assert.equal(negZero.error, undefined)
+  assert.ok(Object.is(negZero.state.overrides.bones_of_ullr_efficiency_percent, 0), '-0 normalizes to +0')
+  assert.ok(Object.is(negZero.state.overrides.target.armour, 0), '-0 target armour normalizes to +0')
+})
