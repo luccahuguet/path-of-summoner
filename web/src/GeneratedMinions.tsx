@@ -8,6 +8,7 @@ import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSuppor
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
+import { buildWrongNumberIssueUrl, formatBrowserContext, readConfiguredIssuesUrl, resolveIssuesUrl } from './issue-link'
 import type { ComparisonRequest, ComparisonResponse } from './minion-comparison.worker'
 
 type Comparison = ReturnType<typeof compareMinionOptions>
@@ -73,6 +74,7 @@ function replaceShareUrl(query: string) {
   }
 }
 const shareLink = (query: string) => `${globalThis.location.origin}${globalThis.location.pathname}${query}${globalThis.location.hash}`
+const activeShareLink = (query: string) => globalThis.location ? `${globalThis.location.origin}${globalThis.location.pathname}${query}` : (query || '/')
 const inputKey = (inputs: PlanningOverrides) => JSON.stringify(inputs, (_key, value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))) : value)
 const currentOverrides = ({ attributes, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
@@ -751,6 +753,7 @@ export default function GeneratedMinions(props: {
   forceStepsOpen?: boolean
   share?: ShareDecodeResult
   compareFeedbackMinMs?: number
+  issuesUrl?: string | null
 }) {
   const shared = untrack(() => props.share?.state)
   const objective = () => props.objective ?? defaultRankingObjective
@@ -1246,6 +1249,28 @@ export default function GeneratedMinions(props: {
     }
   })
   const appliedShare = (): ShareState => ({ overrides: overrides(), metric: props.metric, objective: objective(), case: props.case, includeSupportVariants: includeSupportVariants() })
+  const configuredIssuesUrl = createMemo(() => resolveIssuesUrl(props.issuesUrl === undefined ? readConfiguredIssuesUrl() : props.issuesUrl))
+  const readViewport = () => ({
+    width: typeof globalThis.innerWidth === 'number' ? globalThis.innerWidth : undefined,
+    height: typeof globalThis.innerHeight === 'number' ? globalThis.innerHeight : undefined,
+  })
+  const [viewport, setViewport] = createSignal(readViewport())
+  onMount(() => {
+    if (typeof globalThis.addEventListener !== 'function') return
+    const onResize = () => setViewport(readViewport())
+    globalThis.addEventListener('resize', onResize)
+    onCleanup(() => globalThis.removeEventListener('resize', onResize))
+  })
+  const wrongNumberIssueUrl = createMemo(() => {
+    const base = configuredIssuesUrl()
+    if (!base) return null
+    const query = encodeShareUrl(appliedShare())
+    return buildWrongNumberIssueUrl(base, {
+      shareLink: activeShareLink(query),
+      gamePatch: minions.planning_catalog.source.game_patch,
+      browser: formatBrowserContext(globalThis.navigator, viewport()),
+    })
+  })
   // Initial render leaves the arriving URL alone. Later applied changes (never unapplied drafts) replace it.
   createEffect((initial: boolean) => {
     const query = encodeShareUrl(appliedShare())
@@ -1760,6 +1785,7 @@ export default function GeneratedMinions(props: {
           <label class="army-ranking support-variants-toggle"><input name="support-variants" type="checkbox" role="switch" checked={includeSupportVariants()} onChange={event => setIncludeSupportVariants(event.currentTarget.checked)} />Show support variants</label>
           <div class="share-link-actions">
             <button type="button" name="copy-share-link" class="journal-button" onClick={copyShareLink}><StatIcon path="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />Copy share link</button>
+            <Show when={wrongNumberIssueUrl()}>{href => <a class="issue-report-link" href={href()} target="_blank" rel="noopener noreferrer">Number looks wrong</a>}</Show>
             <span class="share-link-status" role="status" aria-live="polite">{shareStatus()}</span>
           </div>
         </div>
@@ -1869,6 +1895,11 @@ export default function GeneratedMinions(props: {
             </>
           }}</Show>
         </section>
+        <Show when={wrongNumberIssueUrl()}>{href =>
+          <div class="setup-sidebar-footer">
+            <a class="setup-sidebar-issue-link" href={href()} target="_blank" rel="noopener noreferrer">Number looks wrong</a>
+          </div>
+        }</Show>
       </aside>
     </div>
     <Show when={showFloatingActions()}>

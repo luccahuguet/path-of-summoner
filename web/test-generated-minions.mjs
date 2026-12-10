@@ -18,6 +18,7 @@ import { rankingObjectives } from './src/minion-budget.ts'
 import { defaultPublicJournal, formatSpiritBreakpoints, nextSpiritBreakpoints, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
 import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, rhoaCoverageWarning } from './src/minion-delivery.ts'
 import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
+import { buildWrongNumberIssueUrl, formatBrowserContext, resolveIssuesUrl, WRONG_NUMBER_ISSUE_TEMPLATE } from './src/issue-link.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
 const researchPath = new URL('../data/minions.yml', import.meta.url)
@@ -5398,6 +5399,137 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   assert.equal(badge('frost-mage'), '30–35 Spirit · max 2')
   submit()
   assert.deepEqual(requests.at(-1).options.overrides.groups['frost-mage'], { base_spirit: [30, 35] })
+})
+
+test('issue-link helpers validate GitHub issue URLs and format prefilled query parameters safely', () => {
+  assert.equal(resolveIssuesUrl(undefined), null)
+  assert.equal(resolveIssuesUrl(null), null)
+  assert.equal(resolveIssuesUrl(''), null)
+  assert.equal(resolveIssuesUrl('   '), null)
+  assert.equal(resolveIssuesUrl('javascript:alert(1)'), null)
+  assert.equal(resolveIssuesUrl('http://github.com/example/path-of-summoner/issues/new'), null)
+  assert.equal(resolveIssuesUrl('https://evil.example/example/path-of-summoner/issues/new'), null)
+  assert.equal(resolveIssuesUrl('https://github.com/example/path-of-summoner/issues'), null)
+  assert.equal(resolveIssuesUrl('https://github.com/example/../issues/new'), null)
+  assert.equal(resolveIssuesUrl('https://github.com/example/repo/issues/new?foo=bar'), null)
+  assert.equal(resolveIssuesUrl('https://github.com/example/repo/issues/new#frag'), null)
+  assert.equal(
+    resolveIssuesUrl('  https://github.com/example/path-of-summoner/issues/new/  '),
+    'https://github.com/example/path-of-summoner/issues/new',
+  )
+
+  assert.equal(formatBrowserContext({ userAgent: 'TestBrowser/1.0' }, { width: 1280, height: 900 }), 'TestBrowser/1.0 (1280x900)')
+  assert.equal(formatBrowserContext({ userAgent: 'TestBrowser/1.0' }, null), 'TestBrowser/1.0')
+  assert.equal(formatBrowserContext(null, { width: 390, height: 844 }), '390x844')
+  assert.equal(formatBrowserContext(null, null), 'unknown')
+
+  assert.equal(
+    buildWrongNumberIssueUrl('javascript:alert(1)', { shareLink: 'https://example.com/', gamePatch: '1.0.0', browser: 'Test' }),
+    null,
+  )
+  const built = buildWrongNumberIssueUrl('https://github.com/example/path-of-summoner/issues/new', {
+    shareLink: 'https://pathofsummoner.example/?v=1&spirit=150',
+    gamePatch: '1.0.0 notes (0.5.5 base tables)',
+    browser: 'TestBrowser/1.0 (1280x900)',
+  })
+  assert.ok(typeof built === 'string')
+  const parsed = new URL(built)
+  assert.equal(parsed.origin + parsed.pathname, 'https://github.com/example/path-of-summoner/issues/new')
+  assert.equal(parsed.searchParams.get('template'), WRONG_NUMBER_ISSUE_TEMPLATE)
+  assert.equal(parsed.searchParams.get('share-link'), 'https://pathofsummoner.example/?v=1&spirit=150')
+  assert.equal(parsed.searchParams.get('game-patch'), '1.0.0 notes (0.5.5 base tables)')
+  assert.equal(parsed.searchParams.get('browser'), 'TestBrowser/1.0 (1280x900)')
+})
+
+test('Number looks wrong link is hidden by default and renders in Step 3 and right-gutter sidebar with live prefilled params when issuesUrl is configured', async t => {
+  const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const originalInnerWidth = Object.getOwnPropertyDescriptor(globalThis, 'innerWidth')
+  const originalInnerHeight = Object.getOwnPropertyDescriptor(globalThis, 'innerHeight')
+  const restoreProp = (key, descriptor) => {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+    else delete globalThis[key]
+  }
+  t.after(() => {
+    restoreProp('location', originalLocation)
+    restoreProp('navigator', originalNavigator)
+    restoreProp('innerWidth', originalInnerWidth)
+    restoreProp('innerHeight', originalInnerHeight)
+  })
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true,
+    value: { origin: 'https://pathofsummoner.example', pathname: '/', search: '', hash: '' },
+  })
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { userAgent: 'MockChrome/130' },
+  })
+  Object.defineProperty(globalThis, 'innerWidth', { configurable: true, value: 1607 })
+  Object.defineProperty(globalThis, 'innerHeight', { configurable: true, value: 900 })
+
+  class IdleWorker {
+    postMessage() {}
+    terminate() {}
+  }
+
+  // Default public mode (issuesUrl unset): hidden everywhere, zero account/email strings.
+  const defaultView = await clientView(t, IdleWorker, 'default')
+  assertAbsent(defaultView.nodes().find(n => n.type === 'a' && n.props?.class === 'issue-report-link'), 'Step 3 issue link hidden when issuesUrl is unset')
+  assertAbsent(defaultView.nodes().find(n => n.type === 'a' && n.props?.class === 'setup-sidebar-issue-link'), 'Sidebar issue link hidden when issuesUrl is unset')
+  const defaultPageText = text(defaultView.nodes()[0])
+  assert.equal(defaultPageText.includes('Number looks wrong'), false)
+  assert.equal(defaultPageText.includes('@'), false, 'Default page contains no email address')
+  defaultView.dispose()
+
+  // Non-https / unsafe issuesUrl is rejected safely.
+  for (const unsafeUrl of ['javascript:alert(1)', 'http://github.com/example/path-of-summoner/issues/new', 'https://evil.example/a/b/issues/new']) {
+    const unsafeView = await clientView(t, IdleWorker, 'default', { issuesUrl: unsafeUrl })
+    assertAbsent(unsafeView.nodes().find(n => n.type === 'a' && n.props?.class === 'issue-report-link'), `Rejects unsafe issuesUrl: ${unsafeUrl}`)
+    assertAbsent(unsafeView.nodes().find(n => n.type === 'a' && n.props?.class === 'setup-sidebar-issue-link'), `Sidebar rejects unsafe issuesUrl: ${unsafeUrl}`)
+    unsafeView.dispose()
+  }
+
+  // Valid GitHub issuesUrl: rendered in BOTH Step 3 results and right-gutter sidebar with dynamic prefilled params.
+  const configuredUrl = 'https://github.com/example/path-of-summoner/issues/new'
+  const view = await clientView(t, IdleWorker, 'default', { issuesUrl: configuredUrl })
+  const descendants = root => root ? [root, ...(root.children ?? []).flatMap(descendants)] : []
+  const step3Section = view.nodes().find(n => n.type === 'section' && n.props?.class === 'planner-step planner-results')
+  const sidebarSection = view.nodes().find(n => n.type === 'aside' && n.props?.class === 'setup-sidebar')
+  const step3Link = () => descendants(step3Section).find(n => n.type === 'a' && n.props?.class === 'issue-report-link')
+  const sidebarLink = () => descendants(sidebarSection).find(n => n.type === 'a' && n.props?.class === 'setup-sidebar-issue-link')
+
+  assert.equal(text(step3Link()), 'Number looks wrong')
+  assert.equal(text(sidebarLink()), 'Number looks wrong')
+  assert.equal(step3Link().props.target, '_blank')
+  assert.equal(step3Link().props.rel, 'noopener noreferrer')
+  assert.equal(sidebarLink().props.target, '_blank')
+  assert.equal(sidebarLink().props.rel, 'noopener noreferrer')
+  assert.equal(text(view.nodes()[0]).includes('@'), false, 'Visible page text contains no email address')
+  assert.equal(text(view.nodes()[0]).includes('github.com'), false, 'Visible page text does not print repository URL or account name')
+
+  const initialHref = step3Link().props.href
+  assert.equal(sidebarLink().props.href, initialHref, 'Step 3 and sidebar links share the exact same prefilled href')
+  const initialParsed = new URL(initialHref)
+  assert.equal(initialParsed.origin + initialParsed.pathname, configuredUrl)
+  assert.equal(initialParsed.searchParams.get('template'), 'wrong-number.yml')
+  assert.equal(initialParsed.searchParams.get('share-link'), 'https://pathofsummoner.example/')
+  assert.equal(initialParsed.searchParams.get('game-patch'), research.planning_catalog.source.game_patch)
+  assert.equal(initialParsed.searchParams.get('browser'), 'MockChrome/130 (1607x900)')
+
+  // Updating applied inputs (Spirit=150 via Compare + toggling support variants) dynamically updates both links.
+  const spiritControl = view.control('spirit')
+  spiritControl.props.onInput(inputEvent('150'))
+  const form = view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning')
+  form.props.onSubmit({ preventDefault() {}, submitter: null })
+  view.control('support-variants').props.onChange({ currentTarget: { checked: true } })
+
+  const updatedHref = step3Link().props.href
+  assert.equal(sidebarLink().props.href, updatedHref, 'Sidebar link stays synchronized with Step 3 link after input changes')
+  const updatedParsed = new URL(updatedHref)
+  assert.equal(updatedParsed.searchParams.get('template'), 'wrong-number.yml')
+  assert.equal(updatedParsed.searchParams.get('share-link'), 'https://pathofsummoner.example/?v=1&spirit=150&variants=1')
+  assert.equal(updatedParsed.searchParams.get('game-patch'), research.planning_catalog.source.game_patch)
+  assert.equal(updatedParsed.searchParams.get('browser'), 'MockChrome/130 (1607x900)')
 })
 
 test('static guard: no strict assert in web/test-*.mjs receives a mock renderer DOM node', () => {

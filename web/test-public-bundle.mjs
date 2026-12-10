@@ -292,3 +292,44 @@ test('built web/dist keeps yaml runtime out of the initial entry chunk and unpre
   assert.ok(!scriptSrcs.some(src => src.includes(lazyYamlChunk)), `dist/index.html must not load lazy yaml chunk ${lazyYamlChunk} via <script>`)
   assert.ok(!preloadHrefs.some(href => href.includes(lazyYamlChunk)), `dist/index.html must not preload lazy yaml chunk ${lazyYamlChunk} via modulepreload`)
 })
+
+test('GitHub wrong-number issue template is valid YAML with matching prefill IDs and zero account or email leaks', () => {
+  const templatePath = join(repoRoot, '.github', 'ISSUE_TEMPLATE', 'wrong-number.yml')
+  assert.ok(existsSync(templatePath), 'Expected .github/ISSUE_TEMPLATE/wrong-number.yml to exist')
+  const raw = readFileSync(templatePath, 'utf8')
+  assert.ok(!raw.includes(';'), 'wrong-number.yml must not contain semicolons')
+  assert.ok(!raw.includes('@'), 'wrong-number.yml must not contain email addresses or @mentions')
+  assert.ok(!raw.toLowerCase().includes('mailto:'), 'wrong-number.yml must not contain mailto links')
+
+  const lowerRaw = raw.toLowerCase()
+  for (const pattern of ['github.com/', '/home/']) {
+    assert.ok(!lowerRaw.includes(pattern), `wrong-number.yml must not contain the static forbidden pattern "${pattern}"`)
+  }
+  const envForbidden = (process.env.PUBLIC_BUNDLE_FORBIDDEN_TERMS ?? '')
+    .split(',')
+    .map(term => term.trim())
+    .filter(Boolean)
+  envForbidden.forEach((term, index) => {
+    assert.ok(!lowerRaw.includes(term.toLowerCase()), `wrong-number.yml must not contain PUBLIC_BUNDLE_FORBIDDEN_TERMS entry #${index + 1}`)
+  })
+
+  const parsed = parse(raw)
+  assert.equal(parsed.name, 'Number looks wrong')
+  assert.equal(typeof parsed.description, 'string')
+  assert.ok(parsed.description.trim().length > 0)
+  assert.equal(parsed.title, '[Wrong number]: ')
+  assert.deepEqual(parsed.labels, ['data'])
+  assert.ok(Array.isArray(parsed.body) && parsed.body.length >= 4)
+
+  const fieldsById = new Map(parsed.body.filter(item => item?.id).map(item => [item.id, item]))
+  assert.deepEqual(
+    [...fieldsById.keys()],
+    ['share-link', 'game-patch', 'browser', 'expected'],
+    'wrong-number.yml field IDs must match the prefilled query parameter names',
+  )
+  assert.equal(fieldsById.get('share-link').type, 'input')
+  assert.equal(fieldsById.get('game-patch').type, 'input')
+  assert.equal(fieldsById.get('browser').type, 'input')
+  assert.equal(fieldsById.get('expected').type, 'textarea')
+  assert.equal(fieldsById.get('expected').validations?.required, true)
+})

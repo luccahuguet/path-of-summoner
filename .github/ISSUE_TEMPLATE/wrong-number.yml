@@ -1,0 +1,42 @@
+name: Number looks wrong
+description: Report a minion stat, Spirit cost, or ranking mismatch
+title: "[Wrong number]: "
+labels: ["data"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form to report a minion stat, Spirit cost, support interaction, or ranking mismatch in Path of Summoner.
+        Fields prefilled from the calculator link can be left as-is or edited before submitting.
+  - type: input
+    id: share-link
+    attributes:
+      label: Share link to setup
+      description: Full URL of the setup showing the unexpected number
+      placeholder: https://example.com/?v=1&spirit=150
+    validations:
+      required: false
+  - type: input
+    id: game-patch
+    attributes:
+      label: Active patch label
+      description: Active patch label shown in Path of Summoner
+      placeholder: 1.0.0 notes (0.5.5 base tables)
+    validations:
+      required: false
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and viewport
+      description: Browser and viewport size when you saw the issue
+      placeholder: Chrome 1280x900
+    validations:
+      required: false
+  - type: textarea
+    id: expected
+    attributes:
+      label: What looks wrong
+      description: What looks wrong and what the in-game gem or source shows
+      placeholder: Describe the number shown in Path of Summoner and the value you see in-game or in the patch notes.
+    validations:
+      required: true

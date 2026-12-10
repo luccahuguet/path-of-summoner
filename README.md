@@ -61,6 +61,7 @@ Run all commands from `web/`:
 | --- | --- |
 | `npm run dev` | Start the local Vite development server |
 | `npm test` | Run unit, exact-search, copy, public-bundle hygiene, and native Chrome/Chromium tests |
+| `npm run smoke -- --url <URL>` | Run the desktop and phone deployed-URL smoke check in native Chrome/Chromium |
 | `npm run build` | Validate [data/minions.yml](data/minions.yml), run TypeScript typechecking, and build static assets to `web/dist` |
 | `npm run preview` | Preview the built static site from `web/dist` |
 | `npm run estimate` | Run the exact-search CLI estimator |

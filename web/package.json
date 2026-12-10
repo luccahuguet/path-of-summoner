@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "test": "node run-tests.mjs",
+    "smoke": "node test-browser.mjs",
     "estimate": "node minion-estimates.mjs",
     "diff-pob": "node diff-pob-data.mjs",
     "build": "node check-data.mjs && tsc --noEmit && vite build",

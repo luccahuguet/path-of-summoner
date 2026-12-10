@@ -214,6 +214,8 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .share-link-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; min-width: 0; }
 .share-link-status { color: #aed6b3; font-size: 0.76rem; }
 .share-link-status:empty { display: none; }
+.issue-report-link { color: #b8a782; font-size: 0.78rem; text-decoration: underline; text-decoration-color: rgba(184, 167, 130, 0.45); text-underline-offset: 0.2em; white-space: nowrap; }
+.issue-report-link:hover, .issue-report-link:focus-visible { color: #ead099; text-decoration-color: #ead099; }
 .spirit-budget-bar { padding: 0.7rem 1.8rem 0.8rem; border-top: 1px solid #2b2a26; background: #0e1012; }
 .spirit-budget-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.75rem; margin-bottom: 0.45rem; font-size: 0.76rem; font-variant-numeric: tabular-nums; }
 .spirit-budget-used { color: #e6dac0; font-weight: 600; }
@@ -464,6 +466,9 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
   .setup-sidebar-jump:hover { border-color: #8b734b; background: #211e19; }
   .setup-sidebar-empty { margin: 0; color: #a8aba4; font-size: 0.78rem; line-height: 1.4; }
   .setup-sidebar-empty.is-error { color: #e9b59b; }
+  .setup-sidebar-footer { padding-top: 0.65rem; border-top: 1px solid #393630; text-align: center; }
+  .setup-sidebar-issue-link { color: #b8a782; font-size: 0.74rem; text-decoration: underline; text-decoration-color: rgba(184, 167, 130, 0.45); text-underline-offset: 0.2em; overflow-wrap: anywhere; }
+  .setup-sidebar-issue-link:hover, .setup-sidebar-issue-link:focus-visible { color: #ead099; text-decoration-color: #ead099; }
 }
 
 @media (max-width: 940px) {

@@ -10,6 +10,24 @@ import { parse } from 'yaml'
 
 const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
 const chrome = [process.env.CHROME_BIN, 'google-chrome', 'chromium', 'chromium-browser'].filter(Boolean).find(command => spawnSync(command, ['--version']).status === 0)
+const hasSmokeUrlFlag = process.argv.slice(2).some(arg => arg === '--url' || arg.startsWith('--url='))
+
+export function parseSmokeUrlArg(argv = process.argv.slice(2)) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '--url') {
+      const value = argv[i + 1]
+      if (!value || value.startsWith('--')) throw new Error('Missing URL after --url')
+      return value
+    }
+    if (arg.startsWith('--url=')) {
+      const value = arg.slice('--url='.length)
+      if (!value) throw new Error('Missing URL after --url=')
+      return value
+    }
+  }
+  return null
+}
 
 async function checkPage() {
   const report = { html: document.body.outerHTML }
@@ -1110,7 +1128,7 @@ async function checkPage() {
   fetch('/__browser-check', { method: 'POST', body: JSON.stringify(report) })
 }
 
-test('the native browser checker reports missing forms or inputs without waiting for a timeout', async () => {
+if (!hasSmokeUrlFlag) test('the native browser checker reports missing forms or inputs without waiting for a timeout', async () => {
   for (const form of [null, { addEventListener() {}, elements: { namedItem: () => null } }]) {
     let report
     await runInNewContext(`(${checkPage})()`, {
@@ -1122,7 +1140,7 @@ test('the native browser checker reports missing forms or inputs without waiting
   }
 })
 
-for (const width of [1280, 1607, 390]) test(`the public root page renders Path of Summoner and reveals invalid planning inputs in a native Chrome ${width}px viewport`, { timeout: 60000 }, async t => {
+if (!hasSmokeUrlFlag) for (const width of [1280, 1607, 390]) test(`the public root page renders Path of Summoner and reveals invalid planning inputs in a native Chrome ${width}px viewport`, { timeout: 60000 }, async t => {
   if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
   const directory = mkdtempSync(join(tmpdir(), 'poe2-browser-'))
   const rendered = Promise.withResolvers()
@@ -1794,7 +1812,7 @@ async function checkShareFlow() {
   fetch('/__browser-check', { method: 'POST', body: JSON.stringify(report) })
 }
 
-test('a copied share link restores the same inputs, results and open cards in native Chrome without touching saved browser state', { timeout: 60000 }, async t => {
+if (!hasSmokeUrlFlag) test('a copied share link restores the same inputs, results and open cards in native Chrome without touching saved browser state', { timeout: 60000 }, async t => {
   if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
   const directory = mkdtempSync(join(tmpdir(), 'poe2-share-'))
   const rendered = Promise.withResolvers()
@@ -1976,7 +1994,7 @@ async function checkFastLineupFlow() {
   fetch('/__browser-check', { method: 'POST', body: JSON.stringify(report) })
 }
 
-for (const [width, height] of [[1607, 900], [1280, 900], [390, 844]]) {
+if (!hasSmokeUrlFlag) for (const [width, height] of [[1607, 900], [1280, 900], [390, 844]]) {
   test(`fresh visit auto-collapses Step 2, shows #1 shortcut below 1500px, and keeps card #1 within one screen at ${width}px`, { timeout: 60000 }, async t => {
     if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
     const directory = mkdtempSync(join(tmpdir(), 'poe2-fast-lineup-'))
@@ -2052,4 +2070,387 @@ for (const [width, height] of [[1607, 900], [1280, 900], [390, 844]]) {
     assert.equal(preset.badgeText, 'Preset: Level 7 Spectres · no Shock')
     assert.equal(preset.pageOverflow, 0, 'Zero horizontal overflow after opening Advanced assumptions and switching preset')
   })
+}
+
+const EXPECTED_PATCH_BADGE = 'Updated for 1.0 patch notes. Some values are estimates.'
+const SMOKE_VIEWPORTS = [
+  { label: 'desktop', width: 1280, height: 900, mobile: false },
+  { label: 'phone', width: 390, height: 844, mobile: true },
+]
+
+function normalizeSmokeUrl(rawUrl) {
+  let parsed
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new Error(`Invalid smoke test URL: ${rawUrl}`)
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Smoke test URL must use http:// or https:// (got ${parsed.protocol})`)
+  }
+  return parsed.toString()
+}
+
+function formatConsoleArgs(args = []) {
+  return args.map(arg => {
+    if (arg?.value !== undefined) return String(arg.value)
+    if (arg?.description) return arg.description
+    return arg?.type ?? ''
+  }).filter(Boolean).join(' ')
+}
+
+export async function runDeployedSmoke(rawUrl, options = {}) {
+  const targetUrl = normalizeSmokeUrl(rawUrl)
+  const chromeBin = options.chromeBin ?? chrome
+  if (!chromeBin) throw new Error('Chrome/Chromium unavailable; set CHROME_BIN to run deployed smoke check')
+  const timeoutMs = options.timeoutMs ?? 30000
+  const directory = mkdtempSync(join(tmpdir(), 'poe2-smoke-'))
+  let browser, exited, ws
+  const cleanup = async () => {
+    try { ws?.close() } catch {}
+    try { browser?.kill() } catch {}
+    if (exited) {
+      let killTimer
+      const settled = await Promise.race([
+        exited.then(() => true, () => true),
+        new Promise(resolve => { killTimer = setTimeout(() => resolve(false), 3000) }),
+      ])
+      clearTimeout(killTimer)
+      if (!settled) {
+        try { browser.kill('SIGKILL') } catch {}
+        await exited.catch(() => {})
+      }
+    }
+    try { rmSync(directory, { recursive: true, force: true, maxRetries: 3 }) } catch {}
+  }
+  try {
+    browser = spawn(chromeBin, [
+      '--headless',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${directory}`,
+      'about:blank',
+    ], { stdio: ['ignore', 'ignore', 'pipe'] })
+    exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
+
+    const wsUrl = await new Promise((resolve, reject) => {
+      let stderr = ''
+      const timer = setTimeout(() => reject(new Error(`Timed out waiting for Chrome DevTools websocket. stderr:\n${stderr}`)), 15000)
+      const onData = chunk => {
+        stderr += chunk.toString()
+        const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/)
+        if (match) finish(resolve, match[1])
+      }
+      const finish = (fn, value) => {
+        clearTimeout(timer)
+        browser.stderr.off('data', onData)
+        browser.stderr.resume()
+        fn(value)
+      }
+      browser.stderr.on('data', onData)
+      browser.once('error', err => finish(reject, err))
+      browser.once('exit', code => finish(reject, new Error(`Chrome exited before DevTools opened (${code}). stderr:\n${stderr}`)))
+    })
+
+    ws = new WebSocket(wsUrl)
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true })
+      ws.addEventListener('error', () => reject(new Error('Failed to connect to Chrome DevTools websocket')), { once: true })
+    })
+
+    let nextId = 1
+    const pending = new Map()
+    const sessionEvents = new Map()
+    ws.addEventListener('message', event => {
+      const message = JSON.parse(String(event.data))
+      if (message.id && pending.has(message.id)) {
+        const { resolve, reject, timer } = pending.get(message.id)
+        pending.delete(message.id)
+        clearTimeout(timer)
+        if (message.error) reject(new Error(`CDP ${message.error.message}`))
+        else resolve(message.result)
+        return
+      }
+      if (message.sessionId && sessionEvents.has(message.sessionId)) {
+        sessionEvents.get(message.sessionId)(message.method, message.params)
+      }
+    })
+    ws.addEventListener('close', () => {
+      for (const { reject, timer } of pending.values()) {
+        clearTimeout(timer)
+        reject(new Error('Chrome DevTools websocket closed unexpectedly'))
+      }
+      pending.clear()
+    })
+
+    const send = (method, params = {}, sessionId = undefined) => {
+      if (ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error(`CDP WebSocket is not open (state=${ws.readyState}) for ${method}`))
+      return new Promise((resolve, reject) => {
+        const id = nextId++
+        const timer = setTimeout(() => {
+          pending.delete(id)
+          reject(new Error(`Timed out waiting for CDP ${method}`))
+        }, timeoutMs)
+        pending.set(id, { resolve, reject, timer })
+        try {
+          ws.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }))
+        } catch (error) {
+          clearTimeout(timer)
+          pending.delete(id)
+          reject(error)
+        }
+      })
+    }
+
+    const evalValue = async (sessionId, expression) => {
+      const response = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId)
+      if (response.exceptionDetails) {
+        const detail = response.exceptionDetails.exception?.description ?? response.exceptionDetails.text ?? 'Evaluation failed'
+        throw new Error(detail)
+      }
+      return response.result?.value
+    }
+
+    const waitUntil = async (sessionId, expression, label, telemetry) => {
+      const deadline = Date.now() + timeoutMs
+      while (Date.now() < deadline) {
+        if (telemetry?.failedDocuments.length > 0) {
+          throw new Error(`Document load failed while waiting for ${label}: ${telemetry.failedDocuments.join(', ')}`)
+        }
+        if (await evalValue(sessionId, expression)) return
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      throw new Error(`Timed out waiting for ${label}`)
+    }
+
+    const openIsolatedPage = async (url, viewport) => {
+      const { browserContextId } = await send('Target.createBrowserContext')
+      let targetId, sessionId
+      const telemetry = {
+        consoleErrors: [],
+        exceptions: [],
+        logErrors: [],
+        forbiddenRequests: [],
+        failedDocuments: [],
+      }
+      const close = async () => {
+        if (sessionId) sessionEvents.delete(sessionId)
+        if (targetId) await send('Target.closeTarget', { targetId }).catch(() => {})
+        await send('Target.disposeBrowserContext', { browserContextId }).catch(() => {})
+      }
+      try {
+        ;({ targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId }))
+        ;({ sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }))
+        sessionEvents.set(sessionId, (method, params) => {
+          if (method === 'Runtime.consoleAPICalled' && params?.type === 'error') {
+            telemetry.consoleErrors.push(formatConsoleArgs(params.args))
+          } else if (method === 'Runtime.exceptionThrown') {
+            telemetry.exceptions.push(params?.exceptionDetails?.exception?.description ?? params?.exceptionDetails?.text ?? 'Uncaught exception')
+          } else if (method === 'Log.entryAdded' && params?.entry?.level === 'error') {
+            const entry = params.entry
+            telemetry.logErrors.push(`${entry.source ?? 'log'}: ${entry.text ?? ''}${entry.url ? ` (${entry.url})` : ''}`)
+          } else if (method === 'Network.requestWillBeSent') {
+            const reqUrl = params?.request?.url ?? ''
+            if (/\/api\/build(?:[/?#]|$)/i.test(reqUrl)) telemetry.forbiddenRequests.push(reqUrl)
+          } else if (method === 'Network.responseReceived' && params?.type === 'Document') {
+            if ((params?.response?.status ?? 0) >= 400) {
+              telemetry.failedDocuments.push(`${params.response.status} ${params.response.url}`)
+            }
+          }
+        })
+        await send('Page.enable', {}, sessionId)
+        await send('Runtime.enable', {}, sessionId)
+        await send('Log.enable', {}, sessionId)
+        await send('Network.enable', {}, sessionId)
+        await send('Emulation.setDeviceMetricsOverride', {
+          width: viewport.width,
+          height: viewport.height,
+          deviceScaleFactor: 1,
+          mobile: viewport.mobile,
+        }, sessionId)
+        const nav = await send('Page.navigate', { url }, sessionId)
+        if (nav?.errorText) throw new Error(`Navigation to ${url} failed: ${nav.errorText}`)
+        await waitUntil(sessionId, `document.readyState === 'complete' && Boolean(document.querySelector('#minion-planning'))`, `${viewport.label} page load (${url})`, telemetry)
+        return { sessionId, telemetry, close }
+      } catch (error) {
+        await close()
+        throw error
+      }
+    }
+
+    const assertCleanTelemetry = (telemetry, phase) => {
+      assert.deepEqual(telemetry.failedDocuments, [], `${phase}: document load returned HTTP error`)
+      assert.deepEqual(telemetry.forbiddenRequests, [], `${phase}: unexpected /api/build network request`)
+      assert.deepEqual(telemetry.consoleErrors, [], `${phase}: unexpected console.error output`)
+      assert.deepEqual(telemetry.exceptions, [], `${phase}: unexpected uncaught page exception`)
+      assert.deepEqual(telemetry.logErrors, [], `${phase}: unexpected browser log error`)
+    }
+
+    const viewportReports = []
+    for (const viewport of SMOKE_VIEWPORTS) {
+      const initialPage = await openIsolatedPage(targetUrl, viewport)
+      let shareUrl
+      let initialSummary
+      try {
+        await waitUntil(
+          initialPage.sessionId,
+          `document.querySelector('.search-progress-heading strong')?.textContent === 'Search complete' && document.querySelectorAll('#generated-minion-options .army-card').length >= 1`,
+          `${viewport.label} default Compare results`,
+          initialPage.telemetry,
+        )
+        initialSummary = await evalValue(initialPage.sessionId, `(() => {
+          const badge = document.querySelector('.patch-badge')
+          const cards = [...document.querySelectorAll('#generated-minion-options .army-card')]
+          const topRank = cards[0]?.querySelector('.army-rank')?.innerText?.trim() ?? ''
+          return {
+            innerWidth: window.innerWidth,
+            patchBadgeVisible: Boolean(badge?.checkVisibility()),
+            patchBadgeText: badge?.innerText?.trim() ?? '',
+            cardCount: cards.length,
+            topRank,
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(initialSummary.innerWidth, viewport.width, `${viewport.label}: expected innerWidth ${viewport.width} (got ${initialSummary.innerWidth})`)
+        assert.equal(initialSummary.patchBadgeVisible, true, `${viewport.label}: hero patch badge must be visible`)
+        assert.equal(initialSummary.patchBadgeText, EXPECTED_PATCH_BADGE, `${viewport.label}: hero patch badge text mismatch`)
+        assert.ok(initialSummary.cardCount >= 1, `${viewport.label}: default Compare must render at least one lineup card`)
+        assert.match(initialSummary.topRank, /#0?1/, `${viewport.label}: first lineup card must be ranked #1`)
+        assert.equal(initialSummary.overflow, 0, `${viewport.label}: default view must have zero horizontal overflow`)
+
+        const spiritSet = await evalValue(initialPage.sessionId, `(() => {
+          const form = document.querySelector('#minion-planning')
+          const input = form?.elements?.namedItem('spirit')
+          const compareBtn = document.querySelector('.planner-actions-bar button[type="submit"]:not([name])')
+          if (!input || !input.checkVisibility() || !compareBtn) return null
+          input.value = '150'
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+          compareBtn.click()
+          return true
+        })()`)
+        assert.equal(spiritSet, true, `${viewport.label}: Total Spirit input and Compare button must be interactive`)
+
+        await waitUntil(
+          initialPage.sessionId,
+          `(() => {
+            const compareBtn = document.querySelector('.planner-actions-bar button[type="submit"]:not([name])')
+            const searchDone = document.querySelector('.search-progress-heading strong')?.textContent === 'Search complete'
+            const spiritTotal = document.querySelector('#generated-minion-options .army-card .spirit-budget-bar')?.getAttribute('data-spirit-total')
+            return new URL(location.href).searchParams.get('spirit') === '150' && Boolean(compareBtn && !compareBtn.disabled) && searchDone && spiritTotal === '150'
+          })()`,
+          `${viewport.label} Compare after setting Spirit=150`,
+          initialPage.telemetry,
+        )
+        const afterEdit = await evalValue(initialPage.sessionId, `({
+          href: location.href,
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        })`)
+        shareUrl = afterEdit.href
+        assert.equal(new URL(shareUrl).searchParams.get('spirit'), '150', `${viewport.label}: Compare must encode spirit=150 into the page URL`)
+        assert.equal(afterEdit.overflow, 0, `${viewport.label}: post-Compare view must have zero horizontal overflow`)
+        assertCleanTelemetry(initialPage.telemetry, `${viewport.label} initial + Compare`)
+      } finally {
+        await initialPage.close()
+      }
+
+      const sharedPage = await openIsolatedPage(shareUrl, viewport)
+      let restoredSummary
+      try {
+        const storedBefore = await evalValue(sharedPage.sessionId, `localStorage.getItem('path-of-summoner:inputs:v1')`)
+        assert.equal(storedBefore, null, `${viewport.label}: fresh share-link context must start with empty localStorage`)
+        await waitUntil(
+          sharedPage.sessionId,
+          `document.querySelector('.search-progress-heading strong')?.textContent === 'Search complete' && document.querySelectorAll('#generated-minion-options .army-card').length >= 1`,
+          `${viewport.label} restored share-link results`,
+          sharedPage.telemetry,
+        )
+        restoredSummary = await evalValue(sharedPage.sessionId, `(() => {
+          const form = document.querySelector('#minion-planning')
+          const cards = [...document.querySelectorAll('#generated-minion-options .army-card')]
+          return {
+            innerWidth: window.innerWidth,
+            spirit: form?.elements?.namedItem('spirit')?.value ?? '',
+            shareError: Boolean(document.querySelector('.share-link-error')),
+            cardCount: cards.length,
+            topRank: cards[0]?.querySelector('.army-rank')?.innerText?.trim() ?? '',
+            topSpiritTotal: cards[0]?.querySelector('.spirit-budget-bar')?.getAttribute('data-spirit-total') ?? '',
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(restoredSummary.innerWidth, viewport.width, `${viewport.label} (share): expected innerWidth ${viewport.width} (got ${restoredSummary.innerWidth})`)
+        assert.equal(restoredSummary.spirit, '150', `${viewport.label} (share): restored Spirit input must be 150`)
+        assert.equal(restoredSummary.shareError, false, `${viewport.label} (share): share link must load without error alert`)
+        assert.ok(restoredSummary.cardCount >= 1, `${viewport.label} (share): restored view must render at least one lineup card`)
+        assert.match(restoredSummary.topRank, /#0?1/, `${viewport.label} (share): restored first card must be ranked #1`)
+        assert.equal(restoredSummary.topSpiritTotal, '150', `${viewport.label} (share): restored #1 card must use 150 Spirit budget`)
+        assert.equal(restoredSummary.overflow, 0, `${viewport.label} (share): restored view must have zero horizontal overflow`)
+        assertCleanTelemetry(sharedPage.telemetry, `${viewport.label} share round-trip`)
+      } finally {
+        await sharedPage.close()
+      }
+
+      viewportReports.push({
+        label: viewport.label,
+        width: viewport.width,
+        height: viewport.height,
+        cardCount: initialSummary.cardCount,
+        shareUrl,
+        restoredSpirit: restoredSummary.spirit,
+        restoredCardCount: restoredSummary.cardCount,
+      })
+    }
+
+    return { url: targetUrl, viewports: viewportReports }
+  } finally {
+    await cleanup()
+  }
+}
+
+if (!hasSmokeUrlFlag) {
+  test('parseSmokeUrlArg parses --url and --url= arguments and rejects missing values', () => {
+    assert.equal(parseSmokeUrlArg([]), null)
+    assert.equal(parseSmokeUrlArg(['--url', 'https://example.com']), 'https://example.com')
+    assert.equal(parseSmokeUrlArg(['--url=http://127.0.0.1:4173/']), 'http://127.0.0.1:4173/')
+    assert.throws(() => parseSmokeUrlArg(['--url']), /Missing URL after --url/)
+    assert.throws(() => parseSmokeUrlArg(['--url=']), /Missing URL after --url=/)
+  })
+
+  test('runDeployedSmoke verifies desktop and phone checks against a local Vite server', { timeout: 60000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-smoke-local-'))
+    let server
+    t.after(async () => { await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+    server = await createServer({
+      cacheDir: join(directory, 'vite'),
+      server: { host: '127.0.0.1', port: 0, hmr: false },
+      logLevel: 'silent',
+    })
+    await server.listen()
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}/`
+    const report = await runDeployedSmoke(origin)
+    assert.equal(report.url, origin)
+    assert.deepEqual(report.viewports.map(v => v.width), [1280, 390])
+    for (const vp of report.viewports) {
+      assert.ok(vp.cardCount >= 1)
+      assert.equal(vp.restoredSpirit, '150')
+      assert.ok(vp.restoredCardCount >= 1)
+      assert.equal(new URL(vp.shareUrl).searchParams.get('spirit'), '150')
+    }
+  })
+} else {
+  try {
+    const url = parseSmokeUrlArg()
+    const report = await runDeployedSmoke(url)
+    console.log(`Deployed smoke passed for ${report.url}`)
+    for (const vp of report.viewports) {
+      const shareQuery = new URL(vp.shareUrl).search
+      console.log(`  PASS [${vp.label} ${vp.width}x${vp.height}] zero console/page errors, zero /api/build requests, patch badge visible, default Compare rendered ${vp.cardCount} cards (0 overflow), share round-trip (${shareQuery}) restored Spirit=${vp.restoredSpirit} with ${vp.restoredCardCount} cards`)
+    }
+    process.exit(0)
+  } catch (error) {
+    console.error(`Deployed smoke FAILED: ${error instanceof Error ? error.message : String(error)}`)
+    process.exit(1)
+  }
 }
