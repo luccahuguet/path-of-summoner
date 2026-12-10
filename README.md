@@ -68,6 +68,8 @@ Run all commands from `web/`:
 
 For the native browser test inside `npm test`, set `CHROME_BIN` to a Chrome or Chromium executable path if needed. When no supported browser is installed, the browser check skips explicitly.
 
+For protected Vercel preview URLs, set `VERCEL_PROTECTION_BYPASS` (or `VERCEL_AUTOMATION_BYPASS_SECRET`) before running `npm run smoke -- --url <URL>` so Chrome sends the deployment protection bypass headers.
+
 ### CLI estimator
 
 `npm run estimate` runs `node minion-estimates.mjs` using the same exact search as the website:

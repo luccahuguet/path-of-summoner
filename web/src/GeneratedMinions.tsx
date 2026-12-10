@@ -257,6 +257,12 @@ const actorCountNote = (unit: MinionUnit) =>
   unit.actors_per_count ? ` (${minionActorCount(unit)} ${unit.damage_profile === 'wolf_pack' ? 'wolves' : unit.damage_profile === 'hound' ? 'hounds' : 'minions'})` : ''
 // Pre-1.0 table and Spectre costs are used by default. Players enter the base Spirit on their gem before efficiency.
 const baseSpiritCaption = 'Pre-1.0 table and Spectre costs are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.'
+const defaultBaseSpiritCaption = (skill: PlanningSnapshot['groups'][number]['skill']) =>
+  skill.species !== null
+    ? 'Blank uses Spectre catalog cost'
+    : skill.reservation.constant
+      ? 'Blank uses fixed Spirit cost'
+      : 'Blank uses pre-1.0 table cost'
 const catalogBaseSpirit = (skill: PlanningSnapshot['groups'][number]['skill'], level: number) => {
   if (skill.reservation.constant) return range(...skill.reservation.constant)
   const { levels, costs } = skill.reservation
@@ -1681,7 +1687,7 @@ export default function GeneratedMinions(props: {
                     const baseSpiritPlaceholder = () => { const imported = importedBaseRange(); return imported ? range(...imported) : catalogBaseSpirit(skill, effectiveLevel()) }
                     return <label>{skill.name}
                       <NumberInput name={`${skill.id}-base-spirit`} form="minion-planning" waitOnClear min="0" step="1" inputmode="numeric" aria-label={`${skill.name} base Spirit`} placeholder={baseSpiritPlaceholder()} value={singleBaseSpirit()} onValue={value => setGroupValue(skill.id, 'base_spirit', value === undefined ? undefined : [value, value])} />
-                      <small>{importedBaseRange() ? 'Imported range · type a single cost to replace' : 'Blank uses pre-1.0 table cost'}</small>
+                      <small>{importedBaseRange() ? 'Imported range · type a single cost to replace' : defaultBaseSpiritCaption(skill)}</small>
                     </label>
                   }}</For>
                 </div>

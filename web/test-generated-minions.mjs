@@ -5286,6 +5286,7 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   const panel = () => view.nodes().find(n => n.type === 'details' && n.props?.class === 'calibration-inputs custom-base-spirit')
   const summary = () => text(panel().children.find(n => n.type === 'summary'))
   const resetCosts = () => view.control('reset-base-spirit')
+  const baseSpiritFieldCaption = id => text(view.control(`${id}-base-spirit`).parent.children.find(n => n.type === 'small'))
   const group = id => normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === id)
 
   // Every modeled skill (all 13 minions, companions, and Spectres) appears in catalog order with level-scaled placeholders.
@@ -5301,6 +5302,20 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   assert.equal(view.control('hound-base-spirit').props.placeholder, '0', 'Infernal Hound placeholder shows constant 0')
   assert.equal(view.control('wolf-pack-base-spirit').props.placeholder, '60', 'Wolf Pack placeholder shows constant 60')
   assert.equal(view.control('rhoa-companion-base-spirit').props.placeholder, '100', 'Rhoa Companion placeholder shows constant 100')
+  for (const skill of allSkills) {
+    const expectedCaption = skill.species !== null
+      ? 'Blank uses Spectre catalog cost'
+      : skill.reservation.constant
+        ? 'Blank uses fixed Spirit cost'
+        : 'Blank uses pre-1.0 table cost'
+    assert.equal(baseSpiritFieldCaption(skill.id), expectedCaption, `${skill.name} default base Spirit caption matches its cost source`)
+  }
+  assert.equal(baseSpiritFieldCaption('frost-mage'), 'Blank uses pre-1.0 table cost')
+  assert.equal(baseSpiritFieldCaption('frost-wraith'), 'Blank uses Spectre catalog cost')
+  assert.equal(baseSpiritFieldCaption('lightning-wraith'), 'Blank uses Spectre catalog cost')
+  assert.equal(baseSpiritFieldCaption('hound'), 'Blank uses fixed Spirit cost')
+  assert.equal(baseSpiritFieldCaption('wolf-pack'), 'Blank uses fixed Spirit cost')
+  assert.equal(baseSpiritFieldCaption('rhoa-companion'), 'Blank uses fixed Spirit cost')
 
   // Placeholders react to common gem level, per-skill effective level, and manual Warrior level.
   edit('effective-level', '10')
@@ -5395,10 +5410,16 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   view = await reloadSavedInputs(t, view, items, nonSpectreRanged, WorkerClass)
   assert.equal(valueOf(view.control('frost-mage-base-spirit')), '')
   assert.equal(view.control('frost-mage-base-spirit').props.placeholder, '30–35')
+  assert.equal(baseSpiritFieldCaption('frost-mage'), 'Imported range · type a single cost to replace')
+  assert.equal(baseSpiritFieldCaption('frost-wraith'), 'Blank uses Spectre catalog cost')
+  assert.equal(baseSpiritFieldCaption('hound'), 'Blank uses fixed Spirit cost')
+  assert.equal(baseSpiritFieldCaption('warrior'), 'Blank uses pre-1.0 table cost')
   assert.equal(summary(), 'Custom base Spirit on your gems · 1 custom')
   assert.equal(badge('frost-mage'), '30–35 Spirit · max 2')
   submit()
   assert.deepEqual(requests.at(-1).options.overrides.groups['frost-mage'], { base_spirit: [30, 35] })
+  edit('frost-mage-base-spirit', '32')
+  assert.equal(baseSpiritFieldCaption('frost-mage'), 'Blank uses pre-1.0 table cost')
 })
 
 test('issue-link helpers validate GitHub issue URLs and format prefilled query parameters safely', () => {

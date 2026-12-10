@@ -30,17 +30,35 @@ export function parseSmokeUrlArg(argv = process.argv.slice(2)) {
   return null
 }
 
+export function resolveSmokeBypassHeaders(env = process.env) {
+  const token = (typeof env?.VERCEL_PROTECTION_BYPASS === 'string' && env.VERCEL_PROTECTION_BYPASS.trim())
+    || (typeof env?.VERCEL_AUTOMATION_BYPASS_SECRET === 'string' && env.VERCEL_AUTOMATION_BYPASS_SECRET.trim())
+    || ''
+  if (!token) return null
+  return {
+    'x-vercel-protection-bypass': token,
+    'x-vercel-set-bypass-cookie': 'true',
+  }
+}
+
 const distDir = fileURLToPath(new URL('./dist/', import.meta.url))
 const contentTypes = { '.css': 'text/css', '.html': 'text/html', '.ico': 'image/x-icon', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' }
 
 // Serve the production build that run-tests.mjs makes before this file, with one checker injected into
 // index.html. A plain node:http server per Chrome run replaces a Vite dev server and its native Rolldown
 // thread pool, which held ~0.7 GB of RSS in this test worker (pos-648s).
-async function serveDist({ check, phone, onReport, onApiBuild } = {}) {
+async function serveDist({ check, phone, onReport, onApiBuild, requireBypassToken, onRequest } = {}) {
   assert.ok(existsSync(join(distDir, 'index.html')), 'web/dist/index.html is missing. Run npm test, which builds web/dist first, or npm run build.')
   const rawIndex = readFileSync(join(distDir, 'index.html'), 'utf8')
   const index = check ? rawIndex.replace('</head>', `<script>addEventListener('load', ${check})</script></head>`) : rawIndex
   const server = createServer((request, response) => {
+    onRequest?.(request)
+    if (requireBypassToken && request.headers['x-vercel-protection-bypass'] !== requireBypassToken) {
+      response.statusCode = 401
+      response.setHeader('Content-Type', 'text/plain')
+      response.end('Unauthorized')
+      return
+    }
     const { pathname } = new URL(request.url, 'http://127.0.0.1')
     if (pathname === '/__browser-check') {
       let body = ''
@@ -2098,6 +2116,7 @@ export async function runDeployedSmoke(rawUrl, options = {}) {
   const chromeBin = options.chromeBin ?? chrome
   if (!chromeBin) throw new Error('Chrome/Chromium unavailable; set CHROME_BIN to run deployed smoke check')
   const timeoutMs = options.timeoutMs ?? 30000
+  const bypassHeaders = resolveSmokeBypassHeaders(options.env ?? process.env)
   const directory = mkdtempSync(join(tmpdir(), 'poe2-smoke-'))
   let browser, exited, ws
   const cleanup = async () => {
@@ -2258,6 +2277,13 @@ export async function runDeployedSmoke(rawUrl, options = {}) {
         await send('Runtime.enable', {}, sessionId)
         await send('Log.enable', {}, sessionId)
         await send('Network.enable', {}, sessionId)
+        if (bypassHeaders) {
+          try {
+            await send('Network.setExtraHTTPHeaders', { headers: bypassHeaders }, sessionId)
+          } catch {
+            throw new Error('Failed to configure deployment protection bypass headers in Chrome')
+          }
+        }
         await send('Emulation.setDeviceMetricsOverride', {
           width: viewport.width,
           height: viewport.height,
@@ -2411,13 +2437,34 @@ if (!hasSmokeUrlFlag) {
     assert.throws(() => parseSmokeUrlArg(['--url=']), /Missing URL after --url=/)
   })
 
+  test('resolveSmokeBypassHeaders reads Vercel protection bypass env vars with fallback and precedence', () => {
+    assert.equal(resolveSmokeBypassHeaders({}), null)
+    assert.equal(resolveSmokeBypassHeaders({ VERCEL_PROTECTION_BYPASS: '', VERCEL_AUTOMATION_BYPASS_SECRET: '   ' }), null)
+    assert.deepEqual(
+      resolveSmokeBypassHeaders({ VERCEL_PROTECTION_BYPASS: '  token-primary  ' }),
+      { 'x-vercel-protection-bypass': 'token-primary', 'x-vercel-set-bypass-cookie': 'true' },
+    )
+    assert.deepEqual(
+      resolveSmokeBypassHeaders({ VERCEL_AUTOMATION_BYPASS_SECRET: 'token-fallback' }),
+      { 'x-vercel-protection-bypass': 'token-fallback', 'x-vercel-set-bypass-cookie': 'true' },
+    )
+    assert.deepEqual(
+      resolveSmokeBypassHeaders({ VERCEL_PROTECTION_BYPASS: '   ', VERCEL_AUTOMATION_BYPASS_SECRET: 'token-fallback' }),
+      { 'x-vercel-protection-bypass': 'token-fallback', 'x-vercel-set-bypass-cookie': 'true' },
+    )
+    assert.deepEqual(
+      resolveSmokeBypassHeaders({ VERCEL_PROTECTION_BYPASS: 'token-primary', VERCEL_AUTOMATION_BYPASS_SECRET: 'token-fallback' }),
+      { 'x-vercel-protection-bypass': 'token-primary', 'x-vercel-set-bypass-cookie': 'true' },
+    )
+  })
+
   test('runDeployedSmoke verifies desktop and phone checks against the built dist server', { timeout: 60000 }, async t => {
     if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
     let server
     t.after(async () => { await server?.close() })
     server = await serveDist()
     const origin = `${server.origin}/`
-    const report = await runDeployedSmoke(origin)
+    const report = await runDeployedSmoke(origin, { env: {} })
     assert.equal(report.url, origin)
     assert.deepEqual(report.viewports.map(v => v.width), [1280, 390])
     for (const vp of report.viewports) {
@@ -2426,6 +2473,61 @@ if (!hasSmokeUrlFlag) {
       assert.ok(vp.restoredCardCount >= 1)
       assert.equal(new URL(vp.shareUrl).searchParams.get('spirit'), '150')
     }
+  })
+
+  test('runDeployedSmoke sends Vercel bypass headers on all pages and fails cleanly without leaking tokens', { timeout: 90000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const expectedToken = 'test-bypass-secret-9f2a7c4e'
+    const wrongToken = 'wrong-bypass-secret-0b1c2d3e'
+    const seenRequests = []
+    let server
+    t.after(async () => { await server?.close() })
+    server = await serveDist({
+      requireBypassToken: expectedToken,
+      onRequest: request => {
+        seenRequests.push({
+          url: request.url,
+          bypass: request.headers['x-vercel-protection-bypass'],
+          setCookie: request.headers['x-vercel-set-bypass-cookie'],
+        })
+      },
+    })
+    const origin = `${server.origin}/`
+
+    const report = await runDeployedSmoke(origin, { env: { VERCEL_PROTECTION_BYPASS: expectedToken } })
+    assert.equal(report.url, origin)
+    assert.deepEqual(report.viewports.map(v => v.width), [1280, 390])
+    for (const vp of report.viewports) {
+      assert.ok(vp.cardCount >= 1)
+      assert.equal(vp.restoredSpirit, '150')
+      assert.ok(vp.restoredCardCount >= 1)
+      assert.equal(new URL(vp.shareUrl).searchParams.get('spirit'), '150')
+    }
+    assert.ok(seenRequests.length >= 4, 'Expected requests across initial loads and share-link round-trips')
+    assert.ok(seenRequests.some(req => req.url.includes('spirit=150')), 'Share-link context navigated with encoded spirit=150')
+    for (const req of seenRequests) {
+      assert.equal(req.bypass, expectedToken, `Every request (${req.url}) must send x-vercel-protection-bypass`)
+      assert.equal(req.setCookie, 'true', `Every request (${req.url}) must send x-vercel-set-bypass-cookie: true`)
+    }
+
+    await assert.rejects(
+      () => runDeployedSmoke(origin, { env: {}, timeoutMs: 10000 }),
+      error => {
+        assert.match(error.message, /401/)
+        assert.ok(!error.message.includes(expectedToken), 'Missing-token error must not leak expected token')
+        return true
+      },
+    )
+
+    await assert.rejects(
+      () => runDeployedSmoke(origin, { env: { VERCEL_AUTOMATION_BYPASS_SECRET: wrongToken }, timeoutMs: 10000 }),
+      error => {
+        assert.match(error.message, /401/)
+        assert.ok(!error.message.includes(expectedToken), 'Wrong-token error must not leak expected token')
+        assert.ok(!error.message.includes(wrongToken), 'Wrong-token error must not leak supplied token')
+        return true
+      },
+    )
   })
 } else {
   try {
