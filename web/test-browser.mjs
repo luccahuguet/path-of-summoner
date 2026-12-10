@@ -316,9 +316,55 @@ async function checkPage() {
         const rect = block.getBoundingClientRect()
         return { visible: block.checkVisibility(), inSummary: Boolean(block.closest('summary')), inDetail: Boolean(block.closest('.generated-detail')), overflow: block.scrollWidth - block.clientWidth, insideCard: rect.left >= cardRect.left - 1 && rect.right <= cardRect.right + 1, text: block.innerText }
       })
+      const fitLabelEl = card.querySelector('.army-score .army-score-label')
+      const statChips = [...card.querySelectorAll('.generated-stats > div')].map(chip => {
+        const r = chip.getBoundingClientRect()
+        const unit = chip.querySelector('.army-stat-unit')
+        return {
+          visible: Boolean(chip.checkVisibility()) && Boolean(unit?.checkVisibility()),
+          text: (chip.querySelector('dd')?.innerText ?? '').replace(/\s+/g, ' ').trim(),
+          overflow: chip.scrollWidth - chip.clientWidth,
+          insideCard: r.left >= cardRect.left - 1 && r.right <= cardRect.right + 1,
+        }
+      })
+      const tc = card.querySelector('.theorycrafter-details')
+      const tcSummary = tc?.querySelector(':scope > summary')
+      const tcSummaryText = tcSummary?.innerText.trim() ?? ''
+      const tcBody = tc?.querySelector('.theorycrafter-body')
+      const tcInitiallyClosed = Boolean(tc && !tc.open)
+      const tcBodyHiddenInitially = Boolean(tcBody && !tcBody.checkVisibility())
+      const lineupText = card.querySelector('.generated-lineup')?.innerText ?? ''
+      tcSummary?.click()
+      const tcOpenAfterClick = Boolean(tc?.open)
+      const tcBodyVisibleAfterClick = Boolean(tcBody?.checkVisibility())
+      const tcBodyText = tcBody?.innerText ?? ''
+      const tcOverflow = tc ? tc.scrollWidth - tc.clientWidth : -1
+      const tcPageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+      const fullCardText = card.innerText
+      tcSummary?.click()
+      const tcClosedAfterSecondClick = Boolean(tc && !tc.open)
       const pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
       details.open = false
-      return { hiddenWhileCollapsed, summaryText: card.querySelector('summary').innerText, blocks, breakpoints, formulas, pageOverflow }
+      return {
+        hiddenWhileCollapsed, summaryText: card.querySelector('summary').innerText, blocks, breakpoints, formulas, pageOverflow,
+        hasArmyCode: Boolean(card.querySelector('.army-code')),
+        fitLabel: { visible: Boolean(fitLabelEl?.checkVisibility()), text: fitLabelEl?.innerText.trim() ?? '', ariaLabel: card.querySelector('.army-score')?.getAttribute('aria-label') ?? '' },
+        statChips,
+        lineupText,
+        fullCardText,
+        theorycrafter: {
+          exists: Boolean(tc),
+          summaryText: tcSummaryText,
+          initiallyClosed: tcInitiallyClosed,
+          bodyHiddenInitially: tcBodyHiddenInitially,
+          openAfterClick: tcOpenAfterClick,
+          bodyVisibleAfterClick: tcBodyVisibleAfterClick,
+          bodyText: tcBodyText,
+          overflow: tcOverflow,
+          pageOverflow: tcPageOverflow,
+          closedAfterSecondClick: tcClosedAfterSecondClick,
+        },
+      }
     })
     // Priority sits beside Rank for in the Step 3 toolbar and never widens the page.
     {
@@ -345,6 +391,16 @@ async function checkPage() {
       const load = cards[0]?.querySelector('button[name="load-into-sandbox"]')
       const loadRect = load?.getBoundingClientRect(), firstCardRect = cards[0]?.getBoundingClientRect()
       const loadButton = { visible: Boolean(load?.checkVisibility()), inSummary: Boolean(load?.closest('summary')), insideCard: Boolean(loadRect && loadRect.left >= firstCardRect.left - 1 && loadRect.right <= firstCardRect.right + 1) }
+      const card1Details = cards[0]?.querySelector(':scope > details')
+      if (card1Details) card1Details.open = true
+      const card1LineupRows = [...(cards[0]?.querySelectorAll('.generated-lineup > li') ?? [])].map(li => ({
+        group: li.querySelector('.minion-attribution')?.getAttribute('data-group') ?? '',
+        supports: [...li.querySelectorAll('.generated-supports > li')].map(slot => {
+          const t = slot.innerText.trim()
+          return t === 'Empty slot' ? '' : t
+        }),
+      }))
+      if (card1Details) card1Details.open = false
       load?.click()
       await new Promise(resolve => setTimeout(resolve, 50))
       const measure = () => {
@@ -352,6 +408,20 @@ async function checkPage() {
         return {
           open: sandbox.open,
           rows: sandbox.querySelectorAll('.sandbox-row').length,
+          rowOrder: [...sandbox.querySelectorAll('.sandbox-row')].map(row => ({
+            group: row.querySelector('select[name^="sandbox-group-"]')?.value ?? '',
+            supports: [...row.querySelectorAll('select[name^="sandbox-support-"]')].map(sel => sel.value),
+            supportLabels: [...row.querySelectorAll('.sandbox-support-field')].map(field => {
+              const span = field.querySelector('span')
+              const r = field.getBoundingClientRect()
+              return {
+                text: span?.innerText.trim() ?? '',
+                visible: Boolean(span?.checkVisibility()),
+                overflow: field.scrollWidth - field.clientWidth,
+                inside: r.left >= rect.left - 1 && r.right <= rect.right + 1,
+              }
+            }),
+          })),
           badge: sandbox.querySelector('.sandbox-badge')?.innerText ?? '',
           result: sandbox.querySelector('.sandbox-result')?.innerText ?? '',
           overflow: sandbox.scrollWidth - sandbox.clientWidth,
@@ -372,7 +442,7 @@ async function checkPage() {
       sandbox.open = false
       await new Promise(resolve => setTimeout(resolve, 20))
       window.scrollTo(...scroll)
-      report.sandbox = { initiallyClosed, aboveCards, loadButton, loaded, infeasible, cleared }
+      report.sandbox = { initiallyClosed, aboveCards, loadButton, card1LineupRows, loaded, infeasible, cleared }
     }
     report.duplicateSummary = Boolean(document.querySelector('[aria-label="Saved values"]'))
     // Measure every .planning-toggle (Step 2, Advanced options, reservation passives, Pierce follow-up) for clean hint line breaks.
@@ -1055,6 +1125,35 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   for (const card of attribution) {
     assert.equal(card.formulas.length, 1, 'Every expanded card shows one Fit formula line')
     assert.doesNotMatch(card.summaryText, /Fit [\d.]+ = /, 'The Fit formula never enters collapsed headers')
+    assert.equal(card.hasArmyCode, false, 'Card face omits internal 3-letter army code')
+    assert.equal(card.fitLabel.visible, true, 'Fit label is visible on .army-score')
+    assert.match(card.fitLabel.text, /^Fit$/i)
+    assert.match(card.fitLabel.ariaLabel, /^Fit [\d.]+ out of 100$/)
+    assert.equal(card.statChips.length, 5, 'Every card face shows all 5 labeled stat chips')
+    for (const chip of card.statChips) {
+      assert.deepEqual([chip.visible, chip.overflow, chip.insideCard], [true, 0, true], `Stat chip "${chip.text}" renders visibly without overflow`)
+      assert.doesNotMatch(chip.text, /Safety|Protection|;/)
+    }
+    assert.match(card.statChips[0].text, /^[\d,]+ Avg DPS$/)
+    const [, formulaDurability] = card.formulas[0].text.match(/Durability ([\d.]+) ×/) ?? []
+    assert.equal(card.statChips[1].text, `${formulaDurability} /100 Durability`, 'Durability chip matches Fit formula Durability 1-to-1')
+    assert.match(card.statChips[2].text, /^\d+ minions?$/)
+    assert.match(card.statChips[3].text, /^\d+ skill gems$/)
+    assert.match(card.statChips[4].text, /^\d+ support gems$/)
+    assert.doesNotMatch(card.lineupText, /applicable efficiency|present \d+%|able to act \d+%/, 'Per-minion reservation efficiency and presence lines move into theorycrafter details')
+    assert.equal(card.theorycrafter.exists, true)
+    assert.equal(card.theorycrafter.summaryText, 'Details for theorycrafters')
+    assert.equal(card.theorycrafter.initiallyClosed, true, 'Details for theorycrafters starts collapsed inside expanded cards')
+    assert.equal(card.theorycrafter.bodyHiddenInitially, true, 'Theorycrafter tables stay hidden until opened')
+    assert.equal(card.theorycrafter.openAfterClick, true, 'Details for theorycrafters opens cleanly on click')
+    assert.equal(card.theorycrafter.bodyVisibleAfterClick, true, 'Theorycrafter tables appear when opened')
+    assert.equal(card.theorycrafter.overflow, 0, 'Expanded theorycrafter details have zero internal overflow')
+    assert.equal(card.theorycrafter.pageOverflow, 0, 'Page has zero horizontal overflow when theorycrafter details open')
+    assert.equal(card.theorycrafter.closedAfterSecondClick, true, 'Details for theorycrafters closes cleanly on second click')
+    assert.match(card.theorycrafter.bodyText, /Raw minion HP pool/)
+    assert.match(card.theorycrafter.bodyText, /Available minion HP pool/)
+    assert.match(card.theorycrafter.bodyText, /DPS \/ Durability scores/)
+    assert.doesNotMatch(card.fullCardText, /\{"present":|"acting":|frost-mage\.presence:|warrior\.presence:|lightning-wraith\.presence:|DPS \/ Protection|Safety|;/, 'Card UI omits raw JSON assumptions, mixed Safety/Protection labels, and semicolons')
     for (const block of card.formulas) {
       assert.deepEqual([block.visible, block.inSummary, block.inDetail, block.insideCard, block.overflow], [true, false, true, true, 0], 'The Fit formula renders inside the expanded card body without overflow')
       assert.match(block.text, /^Fit [\d.]+ = DPS [\d.]+ × 60% \+ Durability [\d.]+ × 20% \+ Control [\d.]+ × 20%$/)
@@ -1071,8 +1170,24 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.deepEqual(sandbox.loadButton, { visible: true, inSummary: false, insideCard: true }, 'Load into sandbox sits in the card action bar, outside the collapsed header')
   assert.equal(sandbox.loaded.open, true, 'Load into sandbox opens the sandbox')
   assert.ok(sandbox.loaded.rows > 0)
+  assert.deepEqual(
+    sandbox.loaded.rowOrder.map(({ group, supports }) => ({ group, supports })),
+    sandbox.card1LineupRows,
+    'Load into sandbox matches card #1 arrangedLineup minion row order and support slot order 1-for-1',
+  )
+  if (sandbox.card1LineupRows[0]?.supports[0] === 'Muster') {
+    assert.equal(sandbox.loaded.rowOrder[0].supports[0], 'Muster', 'Muster lands in Support 1 when card #1 shows Muster in slot 1')
+  }
+  for (const row of sandbox.loaded.rowOrder) {
+    assert.ok(row.supportLabels.length > 0)
+    row.supportLabels.forEach((label, idx) => {
+      assert.deepEqual(label, { text: `Support ${idx + 1}`, visible: true, overflow: 0, inside: true }, `Sandbox support label Support ${idx + 1} renders visibly without overflow`)
+    })
+  }
   assert.match(sandbox.loaded.badge, /^Matches #1 · Fit [\d.]+$/)
   assert.match(sandbox.loaded.result, /Matches #1/)
+  assert.match(sandbox.loaded.result, /Available minion HP pool/)
+  assert.doesNotMatch(sandbox.loaded.result, /Available capacity|Safety|Protection/)
   assert.match(sandbox.infeasible.result, /^Not feasible under current inputs/)
   assert.match(sandbox.infeasible.result, /Spirit budget/)
   assert.doesNotMatch(sandbox.infeasible.result, /vs #1|Matches/, 'Infeasible armies never show a comparable Fit')
@@ -1352,7 +1467,7 @@ async function checkShareFlow() {
   const form = () => document.querySelector('#minion-planning')
   const field = name => form().elements.namedItem(name)
   const settled = () => until(() => document.querySelector('.search-progress-heading strong')?.textContent === 'Search complete' && document.querySelector('#generated-minion-options .army-card'), 'search results')
-  const results = () => [...document.querySelectorAll('#generated-minion-options .army-card')].map(card => `${card.querySelector('.army-code').innerText}@${card.dataset.score}`)
+  const results = () => [...document.querySelectorAll('#generated-minion-options .army-card')].map(card => `${card.dataset.candidateId}@${card.dataset.score}`)
   const setValue = (element, value, type) => { element.value = value; element.dispatchEvent(new Event(type, { bubbles: true })) }
   const go = (phase, href) => { sessionStorage.setItem('share-check', JSON.stringify({ phase, report })); location.href = href }
   const inputs = () => ({

@@ -15,6 +15,7 @@ type GroupOverride = NonNullable<PlanningOverrides['groups']>[string]
 const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 const range = (min: number, max: number) => min === max ? number.format(min) : `${number.format(min)}–${number.format(max)}`
 const encounterLabels = { averageDps: 'Average DPS', singleTarget: 'Boss DPS', multipleMobs: 'Pack DPS' }
+const encounterShortLabels = { averageDps: 'Avg DPS', singleTarget: 'Boss DPS', multipleMobs: 'Pack DPS' }
 const decimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const percent = (uptime: number) => Number((100 * uptime).toPrecision(15))
 const optionalPercent = (uptime: number | undefined) => uptime === undefined ? '' : percent(uptime)
@@ -418,14 +419,14 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
             <label class="sandbox-field sandbox-count"><span>Count</span>
               <input type="number" name={`sandbox-count-${index}`} inputmode="numeric" min={Math.max(1, group()?.freeCount ?? 0)} max={group()?.skill.max_count} step="1" value={Number.isFinite(row().count) ? row().count : ''} onInput={event => update(index, { ...row(), count: event.currentTarget.valueAsNumber })} />
             </label>
-            <div class="sandbox-supports" role="group" aria-label={`${name()} supports`}><Index each={slots()}>{slot => <select name={`sandbox-support-${index}-${slot()}`} aria-label={`${name()} support ${slot() + 1}`} value={row().supports[slot()] ?? ''} onChange={event => {
+            <div class="sandbox-supports" role="group" aria-label={`${name()} supports`}><Index each={slots()}>{slot => <label class="sandbox-field sandbox-support-field"><span>Support {slot() + 1}</span><select name={`sandbox-support-${index}-${slot()}`} aria-label={`${name()} support ${slot() + 1}`} value={row().supports[slot()] ?? ''} onChange={event => {
               const supports = [...row().supports]
               supports[slot()] = event.currentTarget.value
               update(index, { ...row(), supports })
             }}>
               <option value="" selected={!row().supports[slot()]}>Empty</option>
               <For each={supportChoices(row(), slot())}>{s => <option value={s.name} selected={s.name === row().supports[slot()]}>{snapshot().resources.excludedSupports.includes(s.name) ? `${s.name} (excluded)` : s.name}</option>}</For>
-            </select>}</Index></div>
+            </select></label>}</Index></div>
             <button type="button" name={`sandbox-remove-${index}`} class="journal-button sandbox-remove" aria-label={`Remove ${name()}`} onClick={() => props.onRows(props.rows.filter((_, i) => i !== index))}>Remove</button>
           </fieldset>
         }}</Index></div>
@@ -444,7 +445,7 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
             <Show when={props.result.metric === 'averageDps'}><div><dt>Average DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.averageDps)}</strong><small>{percentVsTop(c().vsTop?.averageDpsPercent)}</small></dd></div></Show>
             <div><dt>Spirit</dt><dd><strong>{range(c().candidate.resources.spirit.min, c().candidate.resources.spirit.max)} / {number.format(snapshot().resources.spirit.value ?? 0)}</strong><small>{number.format(c().candidate.resources.spirit.remaining)} spare{c().vsTop ? ` · ${signed(c().vsTop!.spareSpiritDelta)} vs #1` : ''}</small></dd></div>
             <div><dt>First Freeze</dt><dd><strong>{c().firstFreeze ? freezeTime(c().firstFreeze!.seconds) : 'Threshold unknown'}</strong><small>{freezeVsTop(c().vsTop ? c().vsTop!.firstFreezeDelta : undefined)}</small></dd></div>
-            <div><dt>Available capacity</dt><dd><strong>{number.format(c().capacity.available)}</strong><small>{c().vsTop ? `${signed(c().vsTop!.capacityDelta)} vs #1` : 'No ranked #1'}</small></dd></div>
+            <div><dt>Available minion HP pool</dt><dd><strong>{number.format(c().capacity.available)}</strong><small>{c().vsTop ? `${signed(c().vsTop!.capacityDelta)} vs #1` : 'No ranked #1'}</small></dd></div>
             <div><dt>Muster</dt><dd><strong>{c().candidate.scenario.supportedGroups.length ? `+${Math.round((c().candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</strong><small>{c().candidate.scenario.supportedGroups.length ? `${c().candidate.scenario.revivingTypes.length} Undead ${c().candidate.scenario.revivingTypes.length === 1 ? 'type' : 'types'}` : 'No Muster bonus'}</small></dd></div>
           </dl>
           <p class="army-score-note">Feasible under current inputs. Fit uses the ranked list's reference and the {rankingObjectives[props.result.objective ?? defaultRankingObjective].label} priority, so it compares directly with the cards below.</p>
@@ -459,7 +460,7 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
               <div><dt>Spirit</dt><dd><strong>{range(preview().spirit.min, preview().spirit.max)} / {preview().spirit.budget === null ? 'unknown' : number.format(preview().spirit.budget!)}</strong><small>{preview().spirit.remaining === null ? 'Budget unknown' : preview().spirit.remaining! < 0 ? `${number.format(-preview().spirit.remaining!)} over budget` : `${number.format(preview().spirit.remaining!)} spare`}</small></dd></div>
               <div><dt>Boss DPS</dt><dd><strong>{number.format(preview().damage.singleTarget)}</strong><small>Unranked</small></dd></div>
               <div><dt>Pack DPS</dt><dd><strong>{number.format(preview().damage.multipleMobs)}</strong><small>Unranked</small></dd></div>
-              <div><dt>Available capacity</dt><dd><strong>{number.format(preview().capacity.available)}</strong><small>Unranked</small></dd></div>
+              <div><dt>Available minion HP pool</dt><dd><strong>{number.format(preview().capacity.available)}</strong><small>Unranked</small></dd></div>
             </dl>
           </>}</Show>
         </div>}</Show>
@@ -495,10 +496,13 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
   const [sandboxOpen, setSandboxOpen] = createSignal(false)
   let sandbox: HTMLDetailsElement | undefined
   const loadSandbox = (allocations: readonly MinionAllocation[]) => {
-    setSandboxRows(allocations.filter(a => a.count > 0).map(a => {
-      const slots = groupFor(a.group)?.inputs.supportSockets.value ?? result().snapshot.resources.supportSockets
-      return { group: a.group, count: a.count, supports: [...a.supports, ...Array<string>(Math.max(0, slots - a.supports.length)).fill('')] }
-    }))
+    const active = allocations.filter(a => a.count > 0)
+    const lineup = arrangedLineup(active.map(a => ({ supports: a.supports, sockets: groupFor(a.group)?.inputs.supportSockets.value ?? result().snapshot.resources.supportSockets })))
+    setSandboxRows(lineup.map(({ index, supports }) => ({
+      group: active[index].group,
+      count: active[index].count,
+      supports: supports.map(name => name ?? ''),
+    })))
     setSandboxOpen(true)
     sandbox?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
   }
@@ -524,7 +528,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
       <div class="generated-detail">
         {props.completedProgress}
         <p class="army-score-note">{socketRulesNote()}</p>
-        <p class="army-score-note">Target-adjusted hits. Fit and Safety describe modeled damage, minion pools and timely first Freeze. Player protection and Freeze uptime remain unmeasured.</p>
+        <p class="army-score-note">Target-adjusted hits. Fit combines modeled DPS, Durability (minion HP pools) and timely first Freeze. Player survival and Freeze uptime remain unmeasured.</p>
         <p class="army-score-note">{result().snapshot.resources.requireFullSupports ? `Every selected skill has ${sockets().mixed ? `${sockets().min}–${sockets().max}` : sockets().max} supports. Utility effects remain unscored.` : 'Numeric supports determine ranking. Utility fills spare slots afterward. Its benefits are unscored.'}</p>
         <Show when={searchConstraintSummary(result().snapshot)}>{summary => <p class="army-score-note search-constraints">{summary()}.</p>}</Show>
         <p class="army-score-note">{supportGemBudgetSummary(result().snapshot)}</p>
@@ -536,7 +540,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         <For each={result().diagnostics.filter(d => d.code === 'assumed-enemy-level' || d.code === 'muster-excluded')}>{d => <p class="generated-limit">{d.message}</p>}</For>
         <Show when={lockedSkills().length}><p class="generated-limit">Requires higher engraving level: {lockedSkills().map(g => `${g.skill.name} (${g.skill.min_cut_level})`).join(', ')}.</p></Show>
         <Show when={result().snapshot.groups.some(g => g.missing.includes('ordinary attack/pool model'))}>
-          <p class="generated-limit">Outside the modeled roster: {result().snapshot.groups.filter(g => g.missing.includes('ordinary attack/pool model')).map(g => g.skill.name).join(', ')}. Their damage, protection and Muster types receive no assumed credit.</p>
+          <p class="generated-limit">Outside the modeled roster: {result().snapshot.groups.filter(g => g.missing.includes('ordinary attack/pool model')).map(g => g.skill.name).join(', ')}. Their damage, Durability and Muster types receive no assumed credit.</p>
         </Show>
         <p><strong>Active case:</strong> {comparisonCaseLabels[result().case]} · {encounterLabels[result().metric]} · Priority {rankingObjectiveLabel(result().objective)} · {combatSummary()}.</p>
         <p>Presets rerun the full search. Damage and capacity use each case's own maxima, so compare compositions and raw DPS across cases, not Fit numbers.</p>
@@ -575,7 +579,9 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
       <For each={result().rows}>{(row, index) => {
         const candidate = row.candidate
         const fitScore = Math.round(row.fitScore * 10) / 10
+        const durabilityScore = Math.round(row.durabilityScore * 10) / 10
         const controlScore = Math.round(row.controlScore)
+        const minionCount = candidate.units.reduce((n, unit) => n + minionActorCount(unit), 0)
         const lineup = arrangedLineup(candidate.allocations.map(a => ({ supports: a.supports, sockets: groupFor(a.group)?.inputs.supportSockets.value ?? result().snapshot.resources.supportSockets })))
         const skillGems = candidate.allocations.filter(a => !groupFor(a.group)!.skill.grant).length
         const supportGems = candidate.allocations.reduce((total, a) => total + a.supports.length, 0)
@@ -630,9 +636,9 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         return <article class="army-card generated-card" classList={{ 'top-scored': index() === 0 }} data-candidate-id={candidate.id} data-score={row.fitScore}>
           <details>
             <summary class="list-heading army-heading">
-              <div class="army-position"><span class="army-rank">#{String(index() + 1).padStart(2, '0')}<span class="sr-only"> generated option</span></span><div class="army-score" aria-label={`Fit ${fitScore} out of 100`}><strong>{fitScore}</strong></div></div>
+              <div class="army-position"><span class="army-rank">#{String(index() + 1).padStart(2, '0')}<span class="sr-only"> generated option</span></span><div class="army-score" aria-label={`Fit ${fitScore} out of 100`}><span class="army-score-label">Fit</span><strong>{fitScore}</strong></div></div>
               <div class="army-overview">
-                <div class="army-identity"><span class="army-code">{armyCode(candidate.units)}</span><span class="generated-mechanic">{candidate.scenario.supportedGroups.length ? `Muster +${Math.round((candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</span></div>
+                <div class="army-identity"><span class="generated-mechanic">{candidate.scenario.supportedGroups.length ? `Muster +${Math.round((candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</span></div>
                 <h4 class="army-mix"><For each={lineup}>{entry => {
                   const unit = candidate.units[entry.index]
                   return <span class="minion-type" data-minion={unit.name}><GameIcon name={unit.name} tint /><strong>{unit.count}</strong><span>{unit.name}{actorCountNote(unit)}</span></span>
@@ -647,8 +653,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                 const allocation = candidate.allocations[entry.index]
                 const group = groupFor(allocation.group)!
                 return <li data-minion={group.skill.name}>
-                  <strong><GameIcon name={group.skill.name} tint />{allocation.count} × {group.skill.name}{actorCountNote(candidate.units[entry.index])}</strong><small>Level {group.inputs.effectiveLevel.value} · quality {group.inputs.quality.value ?? 'unreported'} · {group.inputs.supportSockets.value} planned sockets · present {percent(group.inputs.presence.value!.present)}% · able to act {percent(group.inputs.presence.value!.acting)}%</small>
-                  <small>{reservationGroupSummary(result().snapshot, group)}</small>
+                  <strong><GameIcon name={group.skill.name} tint />{allocation.count} × {group.skill.name}{actorCountNote(candidate.units[entry.index])}</strong><small>Level {group.inputs.effectiveLevel.value} · quality {group.inputs.quality.value ?? 'unreported'} · {group.inputs.supportSockets.value} planned sockets</small>
                   <div class="minion-attribution" data-group={allocation.group}>
                     <p><span>{attributionSummary(row, entry.index, result().metric)}</span><For each={attributionTags(row.unitBreakdowns[entry.index])}>{tag => <span class="attribution-tag">{tag}</span>}</For></p>
                     <div class="attribution-track" aria-hidden="true" title={`${encounterLabels[result().metric]} share`}><div class="attribution-fill" style={{ width: `${Math.round(row.unitBreakdowns[entry.index].damageShare[result().metric] * 1000) / 10}%` }} /></div>
@@ -661,22 +666,29 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                 <Show when={breakpoints.passives}>{line => <p>{line()}</p>}</Show>
               </div></Show>
               <Show when={row.utilitySupports.length}><p><strong>Utility suggestions (unscored):</strong> {row.utilitySupports.map(s => `${groupName(s.group)}: ${s.name} (${s.effects.join(', ')})`).join(' · ')}.</p></Show>
-              <dl class="generated-raw">
-                <div><dt>Boss DPS before defenses & Shock</dt><dd>{number.format(row.rawDamage.singleTarget)}</dd></div><div><dt>Boss DPS</dt><dd>{number.format(candidate.metrics.damage.singleTarget)}</dd></div><div><dt>Pack DPS ({result().assumptions.pack_targets} targets)</dt><dd>{number.format(candidate.metrics.damage.multipleMobs)}</dd></div><div><dt>Average DPS</dt><dd>{number.format(candidate.metrics.damage.averageDps)}</dd></div><div><dt>Full-count raw capacity</dt><dd>{number.format(row.capacity.raw)}</dd></div><div><dt>Available capacity</dt><dd>{number.format(row.capacity.available)}</dd></div><div><dt>Freeze pressure</dt><dd>{number.format(candidate.metrics.freezePressure[result().metric])}</dd></div><div><dt>Timely control</dt><dd>{controlScore} / 100</dd></div><div><dt>DPS / Protection scores</dt><dd>{number.format(row.dpsScore)} / {number.format(row.protectionScore)}</dd></div>
-              </dl>
-              <p class="army-score-note">Capacity is a native pool and support proxy, weighted by presence for scoring. It is not current HP, death probability or measured player survival.</p>
-              <p class="army-score-note">Scores are rounded for display. Ranking uses full precision.</p>
-              <Show when={row.firstFreeze}><dl class="generated-raw"><div><dt>First Freeze · one target</dt><dd>{freezeTime(row.firstFreeze!.seconds)}</dd></div><div><dt>Average buildup / second</dt><dd>{decimal.format(row.firstFreeze!.buildupPerSecond)}%</dd></div><div><dt>First Freeze · average pack target</dt><dd>{freezeTime(row.freezeControl.multipleMobs.firstFreeze!.seconds)}</dd></div><div><dt>Useful window · boss / pack</dt><dd>{decimal.format(row.freezeControl.singleTarget.window)}s / {decimal.format(row.freezeControl.multipleMobs.window)}s</dd></div></dl><p class="army-score-note">Provisional constant-rate projection and timing preference. Not sustained Freeze uptime.</p></Show>
-              <details><summary>Assumptions & evidence</summary>
-                <p>Action rates describe each minion while acting, before uptime. Hit components share one action. First-hit windup and travel remain unknown. Reach records are under Inputs and model coverage.</p>
-                <p>Pierce I scores aligned Mage or Sniper direct follow-ups at 20% less damage. No extra explosions or Arsonist pierce benefit are assumed. Magnified Area I increases area by 35%, with rounded radius. Unknown Frost Wraith radius grants no area-support benefit.</p>
-                <ul class="generated-inputs">
-                <For each={row.hitComponents}>{hit => <li><strong>{hit.unit} · {hit.component}:</strong> {decimal.format(hit.packTargets)} expected pack targets{hit.impactRadiusMetres === undefined ? '' : ` · ${hit.impactRadiusMetres} m impact radius`}{hit.packOnly ? ' · pack only, 20% less damage' : ''}.</li>}</For>
-                <For each={candidate.allocations}>{a => { const skill = groupFor(a.group)!.skill
-                  return <li><strong>{skill.name} action timing:</strong> {minionActionSummary(skill, a.supports)}</li>
-                }}</For>
-                <For each={candidate.assumptions}>{a => <li><strong>{a.scope}:</strong> {JSON.stringify(a.value)}<br /><small>{a.source.startsWith('https://') ? <a href={a.source} target="_blank" rel="noopener noreferrer">Source ↗</a> : a.source} · Patch {a.patch} · {a.confidence} confidence. {a.note}</small></li>}</For>
-              </ul></details>
+              <details class="theorycrafter-details"><summary>Details for theorycrafters</summary>
+                <div class="theorycrafter-body">
+                  <ul class="generated-inputs"><For each={lineup}>{entry => {
+                    const allocation = candidate.allocations[entry.index]
+                    const group = groupFor(allocation.group)!
+                    return <li>{reservationGroupSummary(result().snapshot, group)} · present {percent(group.inputs.presence.value!.present)}% · able to act {percent(group.inputs.presence.value!.acting)}%</li>
+                  }}</For></ul>
+                  <dl class="generated-raw">
+                    <div><dt>Boss DPS before defenses & Shock</dt><dd>{number.format(row.rawDamage.singleTarget)}</dd></div><div><dt>Boss DPS</dt><dd>{number.format(candidate.metrics.damage.singleTarget)}</dd></div><div><dt>Pack DPS ({result().assumptions.pack_targets} targets)</dt><dd>{number.format(candidate.metrics.damage.multipleMobs)}</dd></div><div><dt>Average DPS</dt><dd>{number.format(candidate.metrics.damage.averageDps)}</dd></div><div><dt>Raw minion HP pool</dt><dd>{number.format(row.capacity.raw)}</dd></div><div><dt>Available minion HP pool</dt><dd>{number.format(row.capacity.available)}</dd></div><div><dt>Freeze pressure</dt><dd>{number.format(candidate.metrics.freezePressure[result().metric])}</dd></div><div><dt>Timely control</dt><dd>{controlScore} / 100</dd></div><div><dt>DPS / Durability scores</dt><dd>{number.format(row.dpsScore)} / {number.format(row.durabilityScore)}</dd></div>
+                  </dl>
+                  <p class="army-score-note">Minion HP pool is a native pool and support proxy, weighted by presence for Durability scoring. It is not current HP, death probability or measured player survival.</p>
+                  <p class="army-score-note">Scores are rounded for display. Ranking uses full precision.</p>
+                  <Show when={row.firstFreeze}><dl class="generated-raw"><div><dt>First Freeze · one target</dt><dd>{freezeTime(row.firstFreeze!.seconds)}</dd></div><div><dt>Average buildup / second</dt><dd>{decimal.format(row.firstFreeze!.buildupPerSecond)}%</dd></div><div><dt>First Freeze · average pack target</dt><dd>{freezeTime(row.freezeControl.multipleMobs.firstFreeze!.seconds)}</dd></div><div><dt>Useful window · boss / pack</dt><dd>{decimal.format(row.freezeControl.singleTarget.window)}s / {decimal.format(row.freezeControl.multipleMobs.window)}s</dd></div></dl><p class="army-score-note">Provisional constant-rate projection and timing preference. Not sustained Freeze uptime.</p></Show>
+                  <p>Action rates describe each minion while acting, before uptime. Hit components share one action. First-hit windup and travel remain unknown. Reach records are under Inputs and model coverage.</p>
+                  <p>Pierce I scores aligned Mage or Sniper direct follow-ups at 20% less damage. No extra explosions or Arsonist pierce benefit are assumed. Magnified Area I increases area by 35%, with rounded radius. Unknown Frost Wraith radius grants no area-support benefit.</p>
+                  <ul class="generated-inputs">
+                    <For each={row.hitComponents}>{hit => <li><strong>{hit.unit} · {hit.component}:</strong> {decimal.format(hit.packTargets)} expected pack targets{hit.impactRadiusMetres === undefined ? '' : ` · ${hit.impactRadiusMetres} m impact radius`}{hit.packOnly ? ' · pack only, 20% less damage' : ''}.</li>}</For>
+                    <For each={candidate.allocations}>{a => { const skill = groupFor(a.group)!.skill
+                      return <li><strong>{skill.name} action timing:</strong> {minionActionSummary(skill, a.supports)}</li>
+                    }}</For>
+                  </ul>
+                </div>
+              </details>
             </div>
           </details>
           <div class="spirit-budget-bar" data-spirit-used={spiritUsed} data-spirit-total={totalSpirit} data-spirit-remaining={spiritRemaining}>
@@ -690,9 +702,9 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
           </div>
           <div class="combination-bar">
             <dl class="generated-stats">
-              <div title={damageExplanation()}><dt class="sr-only">{encounterLabels[result().metric]}</dt><dd><StatIcon path="M13 2 3 14h8l-1 8 11-12h-8l1-8Z" /><strong>{number.format(candidate.metrics.damage[result().metric])}</strong></dd></div>
-              <div title="Safety score: Combines damage, available minion capacity and timely first Freeze. Higher is better within this comparison. This score does not predict survival probability."><dt class="sr-only">Safety</dt><dd><StatIcon path="M12 2 20 5v6c0 5-3 8-8 11-5-3-8-6-8-11V5l8-3Z" /><strong>{Math.round(row.safetyScore * 10) / 10}</strong><span class="army-stat-unit">/100</span></dd></div>
-              <div title="Minions: Total selected minions in this combination, including free summons. Presence is modeled separately."><dt class="sr-only">Minions</dt><dd><StatIcon path="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /><strong>{candidate.units.reduce((n, unit) => n + minionActorCount(unit), 0)}</strong></dd></div>
+              <div title={damageExplanation()}><dt class="sr-only">{encounterLabels[result().metric]}</dt><dd><StatIcon path="M13 2 3 14h8l-1 8 11-12h-8l1-8Z" /><strong>{number.format(candidate.metrics.damage[result().metric])}</strong><span class="army-stat-unit">{encounterShortLabels[result().metric]}</span></dd></div>
+              <div title="Durability score: Available minion HP pool compared to the highest minion HP pool found in this search, weighted by presence. Higher is better within this comparison. This score does not predict survival probability."><dt class="sr-only">Durability</dt><dd><StatIcon path="M12 2 20 5v6c0 5-3 8-8 11-5-3-8-6-8-11V5l8-3Z" /><strong>{durabilityScore}</strong><span class="army-stat-unit">/100 Durability</span></dd></div>
+              <div title="Minions: Total selected minions in this combination, including free summons. Presence is modeled separately."><dt class="sr-only">Minions</dt><dd><StatIcon path="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /><strong>{minionCount}</strong><span class="army-stat-unit">{minionCount === 1 ? 'minion' : 'minions'}</span></dd></div>
               <div title="Skill gems: One gem per selected skill or bound Spectre species. Sceptre- and ascendancy-granted skills need no gem. Total for this setup. Owned gems are not deducted."><dt class="sr-only">Skill gems</dt><dd><strong>{skillGems}</strong><span class="army-stat-unit">skill gems</span></dd></div>
               <div title="Support gems: One copy per filled support slot, including repeated supports on different skills and granted skills. Empty slots need no gem. Copies of the same minion share one set. Owned gems are not deducted."><dt class="sr-only">Support gems</dt><dd><strong>{supportGems}</strong><span class="army-stat-unit">support gems</span></dd></div>
             </dl>

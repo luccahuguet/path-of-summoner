@@ -1587,8 +1587,12 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
       assert.equal(readFileSync(new URL(`./public${path}`, import.meta.url)).toString('ascii', 8, 12), 'WEBP', 'Icons are bundled locally')
     }
     assert.match(html, /exact support search/)
-    assert.match(html, /Full-count raw capacity/)
-    assert.match(html, /Available capacity/)
+    assert.match(html, /Raw minion HP pool/)
+    assert.match(html, /Available minion HP pool/)
+    assert.match(html, /DPS \/ Durability scores/)
+    assert.doesNotMatch(html, /class="army-code"/)
+    assert.match(html, /<span class="army-score-label">Fit<\/span>/)
+    assert.doesNotMatch(html, /"present":\s*[\d.]+|"acting":\s*[\d.]+|frost-mage\.presence:|warrior\.presence:/)
     assert.match(html, /Omitted presence assumes 100%\. Omitted ability follows presence/)
     assert.match(html, selectedCase === 'default' ? /present 0%, able to act 0%/ : /present 80%, able to act 60%/)
     assert.match(html, /Configured reviving types retain Muster credit while dead/)
@@ -1608,7 +1612,8 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
     assert.match(html, /Patch 1\.0\.0 notes \(0\.5\.5 base tables\)/)
     assert.match(html, /low confidence/)
     assert.match(html, /high confidence/)
-    assert.match(html, /Assumptions &(?:amp;)? evidence/)
+    assert.match(html, /Details for theorycrafters/)
+    assert.doesNotMatch(html, /Assumptions &(?:amp;)? evidence/)
     assert.match(html, /Source ↗/)
     assert.match(html, /Utility effects remain unscored/)
     if (result.rows.some(row => row.utilitySupports.length)) assert.match(html, /Utility suggestions \(unscored\)/)
@@ -3931,26 +3936,46 @@ test('Compare my current army sandbox loads ranked armies, compares locally and 
   loads[0].props.onClick()
   assert.equal(sandbox().props.open, true, 'Loading opens the sandbox')
   const top = result.rows[0]
-  top.candidate.allocations.forEach((a, i) => {
-    assert.equal(view.control(`sandbox-group-${i}`).props.value, a.group)
-    assert.equal(view.control(`sandbox-count-${i}`).props.value, a.count)
-    a.supports.forEach((name, j) => assert.equal(view.control(`sandbox-support-${i}-${j}`).props.value, name))
+  const card1 = view.nodes().find(node => node.type === 'article' && node.props?.class === 'army-card generated-card')
+  const card1Lineup = card1.children.find(n => n.type === 'details').children.find(n => n.props?.class === 'generated-detail').children.find(n => n.props?.class === 'generated-lineup')
+  const card1Rows = card1Lineup.children.filter(n => n.type === 'li').map(li => {
+    const group = li.children.find(n => n.props?.class === 'minion-attribution').props['data-group']
+    const supports = li.children.find(n => n.props?.class === 'generated-supports').children.filter(n => n.type === 'li').map(slot => {
+      const label = text(slot)
+      return label === 'Empty slot' ? '' : label
+    })
+    return { group, count: top.candidate.allocations.find(a => a.group === group).count, supports }
   })
+  assert.equal(card1Rows.length, top.candidate.allocations.length)
+  card1Rows.forEach((row, i) => {
+    assert.equal(view.control(`sandbox-group-${i}`).props.value, row.group, `Sandbox row ${i} matches card #1 minion order`)
+    assert.equal(view.control(`sandbox-count-${i}`).props.value, row.count)
+    row.supports.forEach((name, j) => {
+      const select = view.control(`sandbox-support-${i}-${j}`)
+      assert.equal(select.props.value, name, `Sandbox row ${i} slot ${j} matches card #1 arrangedLineup order`)
+      assert.equal(select.parent.type, 'label')
+      assert.equal(select.parent.props.class, 'sandbox-field sandbox-support-field')
+      assert.equal(text(select.parent.children.find(n => n.type === 'span')), `Support ${j + 1}`)
+    })
+  })
+  if (card1Rows[0].supports[0] === 'Muster') {
+    assert.equal(view.control('sandbox-support-0-0').props.value, 'Muster', 'Muster lands in Support 1 when card #1 shows Muster in slot 1')
+  }
   const fit = score => Math.round(score * 10) / 10
   assert.equal(badge(), `Compare my current armyMatches #1 · Fit ${fit(top.fitScore)}`)
   const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
   assert.ok(panel().includes(`Fit${fit(top.fitScore)}Matches #1`), panel())
   assert.ok(panel().includes(`Boss DPS${whole.format(top.candidate.metrics.damage.singleTarget)}0% vs #1`), panel())
   assert.ok(panel().includes(`Pack DPS${whole.format(top.candidate.metrics.damage.multipleMobs)}0% vs #1`), panel())
-  assert.ok(panel().includes(`Available capacity${whole.format(top.capacity.available)}0 vs #1`), panel())
+  assert.ok(panel().includes(`Available minion HP pool${whole.format(top.capacity.available)}0 vs #1`), panel())
   assert.match(panel(), new RegExp(`${top.candidate.resources.spirit.remaining} spare · 0 vs #1`))
   assert.match(panel(), /Muster\+14%2 Undead types/)
 
   // Tweak a count, then swap a support. Each edit recomputes synchronously against #1.
   const formatted = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
   const percentText = value => { const magnitude = formatted.format(Math.abs(value)); return magnitude === '0' ? '0% vs #1' : `${value > 0 ? '+' : '−'}${magnitude}% vs #1` }
-  const warriorIndex = top.candidate.allocations.findIndex(a => a.group === 'warrior')
-  const edited = top.candidate.allocations.map(a => ({ ...a, supports: [...a.supports] }))
+  const warriorIndex = card1Rows.findIndex(r => r.group === 'warrior')
+  const edited = card1Rows.map(r => ({ group: r.group, count: r.count, supports: [...r.supports] }))
   const expectPanel = () => {
     const expected = compareCustomArmy(result, edited)
     assert.equal(expected.status, 'feasible')
@@ -4746,4 +4771,80 @@ test('mobile #1 shortcut, decluttered Step 3 header, collapsed Inputs and model 
   assert.ok(pinWarning && !hasAncestor(pinWarning, emptyDrawer), 'Unmet-pin blocking warning stays visible outside the drawer')
   assert.ok(domainWarning && !hasAncestor(domainWarning, emptyDrawer), 'Empty-domain blocking diagnostic stays visible outside the drawer')
   assert.match(text(node(n => n.props?.class === 'generated-status')), /^No feasible lineups for these inputs$/)
+})
+
+test('lineup cards label Fit and chips with Durability, collapse theorycrafter details without raw JSON, and keep sandbox order synced', async t => {
+  const view = await views(t)
+  for (const [metric, shortLabel] of [['averageDps', 'Avg DPS'], ['singleTarget', 'Boss DPS'], ['multipleMobs', 'Pack DPS']]) {
+    const result = compareMinionOptions(defaultPublicJournal, research, { metric, overrides: publicDefaultInputs })
+    const html = render(() => view.GeneratedResults({ result }))
+    assert.doesNotMatch(html, /class="army-code"/, `${metric} cards omit 3-letter army codes`)
+    assert.equal((html.match(/<span class="army-score-label">Fit<\/span>/g) ?? []).length, result.rows.length, `${metric} every card labels Fit`)
+    const statLists = [...html.matchAll(/<dl class="generated-stats">([\s\S]*?)<\/dl>/g)].map(m => m[1])
+    assert.equal(statLists.length, result.rows.length)
+    result.rows.forEach((row, i) => {
+      const stats = statLists[i]
+      const durability = Math.round(row.durabilityScore * 10) / 10
+      const minionCount = row.candidate.units.reduce((n, unit) => n + unit.count * (unit.actors_per_count ?? 1), 0)
+      assert.ok(stats.includes(`<span class="army-stat-unit">${shortLabel}</span>`), `${metric} card ${i + 1} labels DPS chip`)
+      assert.ok(stats.includes(`<strong>${durability}</strong><span class="army-stat-unit">/100 Durability</span>`), `${metric} card ${i + 1} shows Durability chip matching Fit formula`)
+      assert.ok(stats.includes(`<strong>${minionCount}</strong><span class="army-stat-unit">${minionCount === 1 ? 'minion' : 'minions'}</span>`), `${metric} card ${i + 1} labels minion count chip`)
+      assert.ok(stats.includes('skill gems') && stats.includes('support gems'))
+      assert.doesNotMatch(stats, /Safety|Protection/)
+    })
+    const theorycrafterBlocks = [...html.matchAll(/<details class="theorycrafter-details"([^>]*)><summary>Details for theorycrafters<\/summary>([\s\S]*?)<\/details>/g)]
+    assert.equal(theorycrafterBlocks.length, result.rows.length, `${metric} every card has a theorycrafter disclosure`)
+    for (const [, attrs, body] of theorycrafterBlocks) {
+      assert.ok(!/\bopen\b/.test(attrs), 'Details for theorycrafters is collapsed by default')
+      assert.match(body, /Raw minion HP pool/)
+      assert.match(body, /Available minion HP pool/)
+      assert.match(body, /DPS \/ Durability scores/)
+      assert.doesNotMatch(body, /DPS \/ Protection scores|Full-count raw capacity|Available capacity/)
+    }
+    assert.doesNotMatch(html, /\{"present":|"acting":|frost-mage\.presence:|warrior\.presence:|lightning-wraith\.presence:/, 'No raw JSON assumption dumps in rendered UI')
+    // Expanded lineup keeps only compact level/quality/sockets summary outside theorycrafter details.
+    const lineups = [...html.matchAll(/<ul class="generated-lineup">([\s\S]*?)<\/ul>/g)].map(m => m[1])
+    for (const lineupHtml of lineups) {
+      assert.doesNotMatch(lineupHtml, /applicable efficiency|present \d+%|able to act \d+%/)
+    }
+  }
+
+  // Verify singular "1 minion" chip label with a single-minion budget.
+  const singleResult = compareMinionOptions(defaultPublicJournal, research, {
+    overrides: {
+      spirit: 35,
+      free_warriors_from_sceptre: 0,
+      effective_level: 7,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'sniper' }])),
+    },
+  })
+  const singleRowIndex = singleResult.rows.findIndex(r => r.candidate.units.reduce((n, u) => n + u.count * (u.actors_per_count ?? 1), 0) === 1)
+  assert.ok(singleRowIndex >= 0, 'Single-minion test budget includes a 1-minion row')
+  const singleHtml = render(() => view.GeneratedResults({ result: singleResult }))
+  const singleStats = [...singleHtml.matchAll(/<dl class="generated-stats">([\s\S]*?)<\/dl>/g)][singleRowIndex][1]
+  assert.ok(singleStats.includes('<strong>1</strong><span class="army-stat-unit">minion</span>'), 'Single-minion chip uses singular "minion"')
+
+  // Verify Copy still keeps the 3-letter army code and Safety score unchanged, and Load #1 matches arrangedLineup order.
+  const { copied } = browserAddress(t)
+  const workers = []
+  const client = await clientView(t, class { constructor() { workers.push(this) } postMessage() {} terminate() {} })
+  const multiResult = compareMinionOptions(defaultPublicJournal, research, { overrides: { ...publicDefaultInputs, spirit: 200, effective_level: 10 } })
+  workers.at(-1).onmessage({ data: { result: multiResult } })
+  await client.nodes().find(n => n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied[0], /^PoE2 minion combination #1 \([A-Z]{3}\) · default\n/, 'Copy preserves the 3-letter army code')
+  assert.ok(copied[0].includes(`Safety: ${Math.round(multiResult.rows[0].safetyScore * 10) / 10}/100`), 'Copy preserves composite Safety')
+  client.control('sandbox-load-top').props.onClick()
+  const topCard = client.nodes().find(n => n.type === 'article' && n.props?.class === 'army-card generated-card')
+  const topCardLineup = topCard.children.find(n => n.type === 'details').children.find(n => n.props?.class === 'generated-detail').children.find(n => n.props?.class === 'generated-lineup')
+  const expectedRows = topCardLineup.children.filter(n => n.type === 'li').map(li => ({
+    group: li.children.find(n => n.props?.class === 'minion-attribution').props['data-group'],
+    supports: li.children.find(n => n.props?.class === 'generated-supports').children.filter(n => n.type === 'li').map(slot => {
+      const label = text(slot)
+      return label === 'Empty slot' ? '' : label
+    }),
+  }))
+  expectedRows.forEach((row, i) => {
+    assert.equal(client.control(`sandbox-group-${i}`).props.value, row.group, `Load #1 row ${i} matches card #1 arrangedLineup order`)
+    row.supports.forEach((name, j) => assert.equal(client.control(`sandbox-support-${i}-${j}`).props.value, name, `Load #1 row ${i} slot ${j} matches card #1 support order`))
+  })
 })
