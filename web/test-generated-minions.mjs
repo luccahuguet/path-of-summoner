@@ -15,6 +15,7 @@ import { yamlJsonPlugin } from './vite.config.ts'
 import { attributionLine, attributionSummary, attributionTags, compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
 import { defaultPublicJournal, formatSpiritBreakpoints, nextSpiritBreakpoints, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
 import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, rhoaCoverageWarning } from './src/minion-delivery.ts'
+import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
 const researchPath = new URL('../data/minions.yml', import.meta.url)
@@ -90,7 +91,7 @@ async function clientView(t, WorkerClass = class { postMessage() {} terminate() 
   const dispose = target.render(() => component(view), root)
   t.after(dispose)
   const nodes = () => target.nodes.filter(node => { while (node.parent) node = node.parent; return node === root })
-  return { data, dispose, nodes, savedInputsKey: view.savedInputsKey, stepsOpenKey: view.stepsOpenKey, autoCompareDelayMs: view.autoCompareDelayMs, control: name => nodes().find(node => node.props?.name === name) }
+  return { data, dispose, nodes, savedInputsKey: view.savedInputsKey, stepsOpenKey: view.stepsOpenKey, autoCompareDelayMs: view.autoCompareDelayMs, downloadRevokeDelayMs: view.downloadRevokeDelayMs, control: name => nodes().find(node => node.props?.name === name) }
 }
 const text = node => node.text ?? (node.children ?? []).map(text).join('')
 const valueOf = node => node.props.type === 'number' ? node.value === '' ? '' : Number(node.value) : node.props.value
@@ -3651,4 +3652,218 @@ test('auto-compare handles cleared optional fields immediately and releases clea
   ui.view.control('search-control').props.onClick()
   t.mock.timers.tick(2000)
   assert.equal(ui.allRequests.length, afterBonus + 2, 'Cancel search cancels a pending auto-compare timer')
+})
+
+test('planning exports keep blob URLs alive briefly after the click, revoke them later and flush them on close', async t => {
+  const view = await clientView(t)
+  let created = 0
+  const revoked = [], clicked = []
+  t.mock.method(URL, 'createObjectURL', () => `blob:export-${++created}`)
+  t.mock.method(URL, 'revokeObjectURL', url => revoked.push(url))
+  const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  let failClick = false
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => {
+    const link = { click() {
+      assert.ok(!revoked.includes(link.href), 'The blob URL is still valid while the download starts')
+      if (failClick) throw new Error('Download blocked')
+      clicked.push([link.href, link.download])
+    } }
+    return link
+  } } })
+  t.after(() => { if (documentDescriptor) Object.defineProperty(globalThis, 'document', documentDescriptor); else delete globalThis.document })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  await view.control('export-planning-json').props.onClick()
+  assert.deepEqual(clicked, [['blob:export-1', 'minion-planning.json']])
+  assert.deepEqual(revoked, [], 'Revocation never happens during the click')
+  t.mock.timers.tick(view.downloadRevokeDelayMs - 1)
+  assert.deepEqual(revoked, [])
+  t.mock.timers.tick(1)
+  assert.deepEqual(revoked, ['blob:export-1'], 'The URL is revoked after the delay')
+  await view.control('export-planning-yaml').props.onClick()
+  await view.control('export-planning-json').props.onClick()
+  assert.deepEqual(clicked.slice(1), [['blob:export-2', 'minion-planning.yaml'], ['blob:export-3', 'minion-planning.json']])
+  assert.deepEqual(revoked, ['blob:export-1'])
+  failClick = true
+  await view.control('export-planning-json').props.onClick()
+  assert.deepEqual(revoked, ['blob:export-1', 'blob:export-4'], 'A failed click revokes its URL at once')
+  assert.match(text(view.nodes().find(node => node.props?.role === 'alert')), /Download blocked/)
+  view.dispose()
+  assert.deepEqual(revoked.slice(2).sort(), ['blob:export-2', 'blob:export-3'], 'Closing the planner revokes pending URLs')
+  t.mock.timers.tick(view.downloadRevokeDelayMs * 2)
+  assert.equal(revoked.length, 4, 'Flushed timers never revoke twice')
+})
+
+test('unreadable saved inputs offer a one-click clear that handles denied storage', async t => {
+  const requests = []
+  const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
+  const { items, storage } = browserStorage(t, { [savedInputsKey]: '{' })
+  let view = await clientView(t, WorkerClass)
+  const clear = () => view.control('clear-saved-inputs')
+  const alert = () => view.nodes().find(node => node.props?.role === 'alert')
+  assert.match(text(alert()), /Saved inputs could not be restored/)
+  assert.equal(text(clear()), 'Clear saved inputs')
+  assert.equal(clear().props.type, 'button')
+  assert.equal(items.get(savedInputsKey), '{', 'Mount never deletes unreadable saved data')
+  assert.deepEqual(requests.at(-1).options.overrides, defaultInputs)
+  const removeItem = storage.removeItem
+  storage.removeItem = () => { throw new Error('Storage denied') }
+  clear().props.onClick()
+  assert.match(text(alert()), /Saved inputs could not be cleared/)
+  assert.ok(clear(), 'A denied clear keeps the action available')
+  assert.equal(items.get(savedInputsKey), '{')
+  storage.removeItem = removeItem
+  const applied = requests.length
+  clear().props.onClick()
+  assert.equal(items.has(savedInputsKey), false)
+  assert.equal(alert(), undefined)
+  assert.equal(clear(), undefined)
+  assert.equal(requests.length, applied, 'Clearing saved data keeps the applied defaults')
+  assert.equal(valueOf(view.control('effective-level')), 7)
+  view.dispose()
+  view = await clientView(t, WorkerClass)
+  assert.equal(alert(), undefined, 'The next visit starts cleanly')
+  assert.equal(clear(), undefined)
+
+  // Save and Reset replace or remove the bad entry, so the clear action goes away.
+  for (const action of ['save', 'reset']) {
+    view.dispose()
+    items.set(savedInputsKey, 'null')
+    view = await clientView(t, WorkerClass)
+    assert.ok(clear(), action)
+    if (action === 'save') view.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: 'save-inputs' } })
+    else view.nodes().find(node => node.type === 'button' && text(node) === 'Reset default assumptions').props.onClick()
+    assert.equal(clear(), undefined, action)
+    assert.equal(alert(), undefined, action)
+    if (action === 'save') assert.equal(JSON.parse(items.get(savedInputsKey)).effective_level, 7)
+    else assert.equal(items.has(savedInputsKey), false)
+  }
+
+  // A shared link or blocked storage never offers the clear action.
+  view.dispose()
+  items.set(savedInputsKey, '{')
+  const query = encodeShareUrl({ overrides: { ...publicDefaultInputs, spirit: 50 }, metric: 'averageDps', case: 'default', includeSupportVariants: false })
+  view = await clientView(t, WorkerClass, 'default', { share: decodeShareUrl(query, research) })
+  assert.equal(clear(), undefined, 'Shared links leave saved data alone')
+  view.dispose()
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Storage denied') } })
+  view = await clientView(t, WorkerClass)
+  assert.match(text(alert()), /Saved inputs could not be restored/)
+  assert.equal(clear(), undefined, 'Blocked storage has nothing to clear')
+})
+
+test('worker errors show their detail and Search again restarts in a fresh worker', async t => {
+  const workers = []
+  const view = await clientView(t, class {
+    constructor() { this.terminated = false; workers.push(this) }
+    postMessage(request) { this.request = request }
+    terminate() { this.terminated = true }
+  })
+  const alert = () => view.nodes().find(node => node.props?.role === 'alert')
+  const control = () => view.control('search-control')
+  const first = workers.at(-1)
+  first.onerror({ message: 'Uncaught SyntaxError: Unexpected token.' })
+  assert.equal(first.terminated, true)
+  assert.equal(text(alert()), 'The comparison worker failed: Uncaught SyntaxError: Unexpected token. Try Search again or reload the page.')
+  assert.equal(text(control()), 'Search again', 'Errors offer a retry')
+  control().props.onClick()
+  const second = workers.at(-1)
+  assert.notEqual(second, first, 'Retry spawns a fresh worker')
+  assert.deepEqual(second.request.options, first.request.options, 'Retry reruns the same applied inputs')
+  assert.equal(alert(), undefined)
+  assert.equal(text(control()), 'Cancel search')
+  second.onerror({ message: '' })
+  assert.equal(text(alert()), 'The comparison worker failed. Try Search again or reload the page.')
+  control().props.onClick()
+  const third = workers.at(-1)
+  third.onmessageerror()
+  assert.equal(text(alert()), 'The comparison result could not be read. Try Search again or reload the page.')
+  control().props.onClick()
+  const fourth = workers.at(-1)
+  assert.notEqual(fourth, third)
+  fourth.onmessage({ data: { result: compareMinionOptions(fourth.request.journal, fourth.request.research, fourth.request.options), requestId: fourth.request.requestId } })
+  assert.equal(alert(), undefined)
+  assert.equal(control(), undefined, 'A completed retry removes the control')
+  assert.ok(view.nodes().some(node => node.props?.['data-candidate-id']))
+})
+
+test('minion tints fail quietly when the browser blocks canvas reads', async t => {
+  let worker
+  const view = await clientView(t, class {
+    constructor() { worker = this }
+    postMessage() {}
+    terminate() {}
+  })
+  worker.onmessage({ data: { result: compareMinionOptions(journal, research, { overrides }) } })
+  const sample = view.nodes().find(node => node.type === 'img' && node.props.onLoad)
+  const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  t.after(() => { if (documentDescriptor) Object.defineProperty(globalThis, 'document', documentDescriptor); else delete globalThis.document })
+  const securityError = () => Object.assign(new Error('The operation is insecure.'), { name: 'SecurityError' })
+  const blocked = [
+    () => ({ getContext: () => ({ drawImage() {}, getImageData() { throw securityError() } }) }),
+    () => ({ getContext: () => ({ drawImage() { throw securityError() }, getImageData: () => ({ data: new Uint8ClampedArray([255, 0, 0, 255]) }) }) }),
+    () => ({ getContext() { throw securityError() } }),
+    () => { throw securityError() },
+  ]
+  for (const [index, createElement] of blocked.entries()) {
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement } })
+    const tints = []
+    const image = { src: `/blocked-canvas-${index}.webp`, closest: () => ({ style: { setProperty: (key, value) => tints.push([key, value]) } }) }
+    assert.doesNotThrow(() => sample.props.onLoad({ currentTarget: image }))
+    assert.deepEqual(tints, [], 'Blocked canvas reads leave the default card styling')
+  }
+})
+
+test('fallback-backed number fields stay blank while cleared and resume on new input or blur', async t => {
+  const ui = await autoCompareView(t)
+  ui.compare()
+  const shownPercent = uptime => Number((100 * uptime).toPrecision(15))
+  const assumptions = research.damage_assumptions
+  const fields = [
+    ['quality', 0, '7', o => o.quality, 7],
+    ['pack-targets', assumptions.pack_targets, '5', o => o.combat?.pack_targets, 5],
+    ['melee-uptime', shownPercent(assumptions.warrior_attack_uptime), '40', o => o.combat?.warrior_attack_uptime, 0.4],
+    ['ranged-uptime', shownPercent(assumptions.ranged_firing_uptime ?? 1), '60', o => o.combat?.ranged_firing_uptime, 0.6],
+    ['shock-uptime', shownPercent(assumptions.shock_uptime), '20', o => o.combat?.shock_uptime, 0.2],
+  ]
+  for (const [index, [name, fallback, typed, read, applied]] of fields.entries()) {
+    const input = ui.view.control(name)
+    assert.equal(valueOf(input), fallback, `${name} shows its default`)
+    assert.equal(input.props.placeholder, String(fallback), `${name} names its default when blank`)
+    // A fresh Spirit keeps the cleared state out of the result cache, so each apply starts a search.
+    ui.spirit(String(200 + index))
+    input.props.onInput(inputEvent(typed))
+    t.mock.timers.tick(ui.view.autoCompareDelayMs)
+    assert.equal(read(ui.allRequests.at(-1).options.overrides), applied, `${name} auto-compares a typed value`)
+    const before = ui.allRequests.length
+    input.props.onInput(inputEvent(''))
+    assert.equal(valueOf(input), '', `${name} does not snap back while cleared`)
+    t.mock.timers.tick(2000)
+    assert.equal(ui.allRequests.length, before, `${name} waits while cleared and focused`)
+    assert.equal(valueOf(input), '')
+    input.props.onBlur({})
+    assert.equal(valueOf(input), fallback, `${name} shows its default again on blur`)
+    t.mock.timers.tick(ui.view.autoCompareDelayMs)
+    assert.equal(ui.allRequests.length, before + 1, `${name} resumes auto-compare on blur`)
+    assert.equal(read(ui.allRequests.at(-1).options.overrides), undefined, `${name} applies its default`)
+    assert.equal(ui.view.control(name), input, `${name} keeps its identity`)
+  }
+  // Typing a new value after clearing resumes without blur. The paired slider also refills the box.
+  const quality = ui.view.control('quality')
+  quality.props.onInput(inputEvent(''))
+  quality.props.onInput(inputEvent('9'))
+  assert.equal(valueOf(quality), 9)
+  t.mock.timers.tick(ui.view.autoCompareDelayMs)
+  assert.equal(ui.allRequests.at(-1).options.overrides.quality, 9)
+  quality.props.onInput(inputEvent(''))
+  assert.equal(valueOf(ui.view.control('gem-quality-slider')), 0, 'The slider shows the fallback while the box is blank')
+  ui.view.control('gem-quality-slider').props.onInput(inputEvent('12'))
+  assert.equal(valueOf(quality), 12)
+  t.mock.timers.tick(ui.view.autoCompareDelayMs)
+  assert.equal(ui.allRequests.at(-1).options.overrides.quality, 12)
+  // Compare while blank applies and shows the fallback.
+  ui.spirit('300')
+  quality.props.onInput(inputEvent(''))
+  ui.compare()
+  assert.equal(valueOf(quality), 0)
+  assert.equal(ui.allRequests.at(-1).options.overrides.quality, undefined)
 })

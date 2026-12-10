@@ -16,11 +16,13 @@ const range = (min: number, max: number) => min === max ? number.format(min) : `
 const encounterLabels = { averageDps: 'Average DPS', singleTarget: 'Boss DPS', multipleMobs: 'Pack DPS' }
 const decimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const percent = (uptime: number) => Number((100 * uptime).toPrecision(15))
+const optionalPercent = (uptime: number | undefined) => uptime === undefined ? '' : percent(uptime)
 const freezeTime = (seconds: number | null) => seconds === null ? 'No modeled buildup' : `~${decimal.format(seconds)}s`
 export const savedInputsKey = 'path-of-summoner:inputs:v1'
 export const stepsOpenKey = 'path-of-summoner:steps-open:v1'
 // Quiet period after the last draft edit before valid, changed inputs apply automatically.
 export const autoCompareDelayMs = 500
+export const downloadRevokeDelayMs = 1000
 export const spectreEstimateChipLabel = 'Spectre · 1.0 estimate'
 export const spectreEstimateDetail = "Spell damage derived from GGG's stated 1.0 fix. Spirit cost is still pre-1.0."
 export const spectreEstimateCopyNote = `Note: ${spectreEstimateChipLabel}. ${spectreEstimateDetail}`
@@ -126,31 +128,34 @@ function PlanningValues(props: { title: string; inputs: PlanningOverrides; empty
 }
 const searchLabels = { preparing: 'Preparing search', searching: 'Checking options', ranking: 'Ranking options', complete: 'Search complete' }
 // Planning number fields report when the user clears them, so auto-compare waits instead of applying a fallback mid-edit.
-const ClearedFields = createContext<(field: object, cleared: boolean) => void>()
+const ClearedFields = createContext<{ report: (field: object, cleared: boolean) => void; has: (field: object) => boolean }>()
+// A fallback is shown while the draft value is unset. Clearing a waitOnClear field keeps it blank until blur or apply.
 function NumberInput(props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, 'value' | 'type' | 'onInput'> & {
   value: number | ''
+  fallback?: number
   onValue: (value: number | undefined) => void
   waitOnClear?: boolean
 }) {
-  const [local, attributes] = splitProps(props, ['value', 'onValue', 'waitOnClear', 'onBlur'])
-  const initialValue = untrack(() => local.value)
-  const reportCleared = untrack(() => local.waitOnClear) ? useContext(ClearedFields) : undefined
+  const [local, attributes] = splitProps(props, ['value', 'fallback', 'onValue', 'waitOnClear', 'onBlur'])
+  const shown = (held = false) => local.value !== '' ? local.value : held ? '' : local.fallback ?? ''
+  const initialValue = untrack(() => shown())
+  const cleared = untrack(() => local.waitOnClear) ? useContext(ClearedFields) : undefined
   const field = {}
-  onCleanup(() => reportCleared?.(field, false))
-  return <input {...attributes} type="number" value={initialValue} ref={input => createEffect(() => {
+  onCleanup(() => cleared?.report(field, false))
+  return <input {...attributes} type="number" placeholder={attributes.placeholder ?? (local.fallback === undefined ? undefined : String(local.fallback))} value={initialValue} ref={input => createEffect(() => {
+    if (Number.isFinite(local.value)) cleared?.report(field, false)
     // Rewriting an equivalent number erases the browser's in-progress sign or decimal.
-    const value = local.value === '' ? NaN : local.value
-    if (Number.isFinite(value)) reportCleared?.(field, false)
-    if (!Object.is(input.valueAsNumber, value) || local.value === '' && input.validity.badInput) input.value = Number.isFinite(value) ? String(value) : ''
+    const value = shown(cleared?.has(field))
+    const number = value === '' ? NaN : value
+    if (!Object.is(input.valueAsNumber, number) || value === '' && input.validity.badInput) input.value = Number.isFinite(number) ? String(number) : ''
   })} onBlur={event => {
-    reportCleared?.(field, false)
+    cleared?.report(field, false)
     if (typeof local.onBlur === 'function') local.onBlur(event)
   }} onInput={event => {
     const input = event.currentTarget
     batch(() => {
       local.onValue(input.value === '' && !input.validity.badInput ? undefined : input.valueAsNumber)
-      // A field that falls back to a shown default number is not left blank.
-      reportCleared?.(field, input.value === '' && !Number.isFinite(untrack(() => local.value)))
+      cleared?.report(field, input.value === '' && !Number.isFinite(untrack(() => local.value)))
     })
   }} />
 }
@@ -195,12 +200,16 @@ function tintMinion(image: HTMLImageElement) {
   if (!card) return
   let tint = iconTints.get(image.src)
   if (!tint) {
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = 16
-    const context = canvas.getContext('2d')
-    if (!context) return
-    context.drawImage(image, 0, 0, 16, 16)
-    const pixels = context.getImageData(0, 0, 16, 16).data
+    let pixels: Uint8ClampedArray
+    // Privacy-hardened browsers can block canvas reads. Cards then keep their default styling.
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 16
+      const context = canvas.getContext('2d')
+      if (!context) return
+      context.drawImage(image, 0, 0, 16, 16)
+      pixels = context.getImageData(0, 0, 16, 16).data
+    } catch { return }
     const rgb = [0, 0, 0]
     let total = 0
     for (let i = 0; i < pixels.length; i += 4) {
@@ -549,6 +558,8 @@ export default function GeneratedMinions(props: {
   const [error, setError] = createSignal('')
   const [inputError, setInputError] = createSignal('')
   const [savedInputs, setSavedInputs] = createSignal<string>()
+  // True only while this browser holds saved inputs that could be read but not restored.
+  const [corruptSavedInputs, setCorruptSavedInputs] = createSignal(false)
   const savedValues = createMemo(() => JSON.parse(savedInputs() ?? '{}') as PlanningOverrides)
   const withSavedDefaults = (inputs: PlanningOverrides) => {
     let next = inputs
@@ -698,6 +709,7 @@ export default function GeneratedMinions(props: {
       batch(() => {
         if (save) {
           setSavedInputs(serialized)
+          setCorruptSavedInputs(false)
           setDraft(next)
         }
         if (clearedFields().size) setClearedFields(new Set<object>())
@@ -706,6 +718,15 @@ export default function GeneratedMinions(props: {
       })
     } catch (e) { setInputError(e instanceof Error ? e.message : 'Invalid planning inputs.') }
   }
+  // Some browsers cancel a download whose blob URL is revoked during the click, so revocation waits briefly.
+  const pendingDownloads = new Map<ReturnType<typeof setTimeout>, string>()
+  onCleanup(() => {
+    for (const [timer, url] of pendingDownloads) {
+      clearTimeout(timer)
+      URL.revokeObjectURL(url)
+    }
+    pendingDownloads.clear()
+  })
   const downloadPlanning = (format: 'json' | 'yaml', contents: string) => {
     const url = URL.createObjectURL(new Blob([contents], { type: format === 'json' ? 'application/json' : 'application/yaml' }))
     try {
@@ -713,7 +734,15 @@ export default function GeneratedMinions(props: {
       link.href = url
       link.download = `minion-planning.${format}`
       link.click()
-    } finally { URL.revokeObjectURL(url) }
+    } catch (e) {
+      URL.revokeObjectURL(url)
+      throw e
+    }
+    const timer = setTimeout(() => {
+      pendingDownloads.delete(timer)
+      URL.revokeObjectURL(url)
+    }, downloadRevokeDelayMs)
+    pendingDownloads.set(timer, url)
     setInputError('')
   }
   const exportPlanning = (format: 'json' | 'yaml') => {
@@ -744,14 +773,24 @@ export default function GeneratedMinions(props: {
     catch { setInputError('Saved inputs could not be cleared in this browser.'); return }
     batch(() => {
       setSavedInputs(undefined)
+      setCorruptSavedInputs(false)
       setSpiritHelper({})
       setDraft({ ...defaultLevels })
       apply({ ...defaultLevels })
     })
   }
+  const clearSavedInputs = () => {
+    try { globalThis.localStorage?.removeItem(savedInputsKey) }
+    catch { setInputError('Saved inputs could not be cleared in this browser.'); return }
+    batch(() => {
+      setCorruptSavedInputs(false)
+      setInputError('')
+    })
+  }
   onMount(() => {
+    let stored: string | null | undefined
     try {
-      const stored = globalThis.localStorage?.getItem(savedInputsKey)
+      stored = globalThis.localStorage?.getItem(savedInputsKey)
       if (stored == null) return
       const restored = JSON.parse(stored)
       prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, case: 'default', overrides: restored })
@@ -762,7 +801,12 @@ export default function GeneratedMinions(props: {
         setDraft(next)
         setOverrides(structuredClone(next))
       })
-    } catch (e) { if (!shared) setInputError(`Saved inputs could not be restored: ${e instanceof Error ? e.message : 'Invalid saved inputs.'}`) }
+    } catch (e) {
+      if (shared) return
+      setInputError(`Saved inputs could not be restored: ${e instanceof Error ? e.message : 'Invalid saved inputs.'}`)
+      // Denied storage has nothing to clear. Unreadable saved data can be removed with one click.
+      if (stored != null) setCorruptSavedInputs(true)
+    }
   })
   const appliedShare = (): ShareState => ({ overrides: overrides(), metric: props.metric, case: props.case, includeSupportVariants: includeSupportVariants() })
   // Initial render leaves the arriving URL alone. Later applied changes (never unapplied drafts) replace it.
@@ -879,8 +923,11 @@ export default function GeneratedMinions(props: {
       if (!warmWorker) warmWorker = new Worker(new URL('./minion-comparison.worker.ts', import.meta.url), { type: 'module' })
       workerBusy = true
       warmWorker.onmessage = ({ data }: MessageEvent<ComparisonResponse>) => receive(data)
-      warmWorker.onerror = () => receive({ error: 'The comparison worker failed. Reload the page to try again.', requestId })
-      warmWorker.onmessageerror = () => receive({ error: 'The comparison result could not be read. Reload the page to try again.', requestId })
+      warmWorker.onerror = (event?: ErrorEvent) => {
+        const detail = event?.message?.trim().replace(/\.$/, '')
+        receive({ error: detail ? `The comparison worker failed: ${detail}. Try Search again or reload the page.` : 'The comparison worker failed. Try Search again or reload the page.', requestId })
+      }
+      warmWorker.onmessageerror = () => receive({ error: 'The comparison result could not be read. Try Search again or reload the page.', requestId })
       warmWorker.postMessage(request)
     } catch (e) { receive({ error: e instanceof Error ? e.message : 'The comparison worker could not start.', requestId }) }
     onCleanup(() => {
@@ -889,7 +936,7 @@ export default function GeneratedMinions(props: {
       if (workerBusy) abortWorker()
     })
   })
-  return <ClearedFields.Provider value={reportCleared}><div class="generated-comparison" classList={{ 'has-floating-bar': showFloatingActions() }}>
+  return <ClearedFields.Provider value={{ report: reportCleared, has: field => clearedFields().has(field) }}><div class="generated-comparison" classList={{ 'has-floating-bar': showFloatingActions() }}>
     <Show when={shareError()}>{message => <p class="generated-limit share-link-error" role="alert">Shared link could not be loaded. {message()} Showing {savedInputs() === undefined ? 'the default setup' : 'your saved inputs'} instead.</p>}</Show>
     <form id="minion-planning" on:invalid={{ capture: true, handleEvent(event) {
       for (let details = (event.target as HTMLElement).closest('details'); details; details = details.parentElement?.closest('details') ?? null) {
@@ -1014,7 +1061,7 @@ export default function GeneratedMinions(props: {
             <label><span class="gem-slider-label">Common gem quality %<Show when={gemQuality() > 20 && gemQuality() <= 23 && Number.isInteger(gemQuality())}><span class="gem-corruption-label">Corrupt / bonus</span></Show></span>
               <span class="planning-slider-control" classList={{ 'is-corrupted': gemQuality() > 20 }}>
                 <Show when={gemQuality() >= 0 && gemQuality() <= 23 && Number.isInteger(gemQuality())}><input name="gem-quality-slider" type="range" min="0" max="23" step="1" aria-label="Common gem quality slider" value={gemQuality()} onInput={event => setDraft(previous => ({ ...previous, quality: Number(event.currentTarget.value) }))} /></Show>
-                <NumberInput name="quality" min="0" step="1" aria-label="Common gem quality" value={gemQuality()} onValue={value => setDraft(previous => ({ ...previous, quality: value }))} />
+                <NumberInput name="quality" waitOnClear min="0" step="1" aria-label="Common gem quality" value={draft().quality ?? ''} fallback={defaultGemQuality} onValue={value => setDraft(previous => ({ ...previous, quality: value }))} />
               </span>
               <small>Applied to all minions. Values over 20% reflect corruption or bonuses.</small>
             </label>
@@ -1095,7 +1142,7 @@ export default function GeneratedMinions(props: {
                 <summary>Pack coverage</summary>
                 <p>Spacing cases are assumptions. Other targets fill a disk around impact. Unknown Wraith reach and wide Arc chain layouts use a declared bound. These inputs do not change firing uptime.</p>
                 <div class="planning-fields">
-                  <label>Pack targets<NumberInput name="pack-targets" min="1" step="1" value={draft().combat?.pack_targets ?? minions.damage_assumptions.pack_targets} onValue={value => setCombat({ pack_targets: value })} /><small>Combined damage across this many enemies</small></label>
+                  <label>Pack targets<NumberInput name="pack-targets" waitOnClear min="1" step="1" value={draft().combat?.pack_targets ?? ''} fallback={minions.damage_assumptions.pack_targets} onValue={value => setCombat({ pack_targets: value })} /><small>Combined damage across this many enemies</small></label>
                   <label>Pack formation<select name="pack-formation" value={draft().combat?.pack_formation ?? minions.damage_assumptions.pack_formation ?? 'ideal'} onChange={event => setCombat({ pack_formation: event.currentTarget.value as 'ideal' | 'compact' | 'spread' })}><For each={Object.entries(packFormationLabels)}>{([value, label]) => <option value={value}>{label}</option>}</For></select><small>Ideal preserves full area coverage</small></label>
                   <label>Custom pack radius · metres<NumberInput name="pack-radius" min="0" step="any" placeholder="Use formation" value={draft().combat?.pack_radius_metres ?? ''} onValue={value => setCombat({ pack_radius_metres: value })} /><small>Optional positive radius overrides formation</small></label>
                   <label>Wraith / uncertain chain coverage<select name="unknown-pack-coverage" value={draft().combat?.unknown_pack_coverage ?? ''} onChange={event => setCombat({ unknown_pack_coverage: (event.currentTarget.value || undefined) as 'primary' | 'all' | undefined })}><option value="">Formation default</option><option value="primary">First target only</option><option value="all">All targets within reach</option></select><small>Wide layouts default to first target. Storm Mage caps at 3, Lightning Wraith at 11</small></label>
@@ -1107,9 +1154,9 @@ export default function GeneratedMinions(props: {
                 <p>These are unmeasured assumptions. Choose Default / custom inputs to use your saved uptime values. Sensitivity presets override them.</p>
                 <div class="planning-fields">
                   <label>Firing basis<select name="uptime-basis" value={draft().combat?.uptime_basis ?? 'conditional'} onChange={event => setCombat({ uptime_basis: event.currentTarget.value as 'conditional' | 'encounter' })}><option value="conditional">While able to act</option><option value="encounter">Whole encounter</option></select><small>Use whole encounter for aggregate firing measurements. Availability is already included.</small></label>
-                  <label>Melee uptime %<NumberInput name="melee-uptime" min="0" max="100" step="any" value={percent(draft().combat?.warrior_attack_uptime ?? minions.damage_assumptions.warrior_attack_uptime)} onValue={value => setCombat({ warrior_attack_uptime: value === undefined ? undefined : value / 100 })} /><small>Warriors, Reavers, Brutes, Hound and Wolf Pack</small></label>
-                  <label>Ranged uptime %<NumberInput name="ranged-uptime" min="0" max="100" step="any" value={percent(draft().combat?.ranged_firing_uptime ?? minions.damage_assumptions.ranged_firing_uptime ?? 1)} onValue={value => setCombat({ ranged_firing_uptime: value === undefined ? undefined : value / 100, lightning_firing_uptime: value === undefined ? undefined : value / 100 })} /><small>Editing sets every ranged minion</small></label>
-                  <label>Shock uptime %<NumberInput name="shock-uptime" min="0" max="100" step="any" value={percent(draft().combat?.shock_uptime ?? minions.damage_assumptions.shock_uptime)} onValue={value => setCombat({ shock_uptime: value === undefined ? undefined : value / 100 })} /><small>Requires a firing Lightning Wraith or Storm Mage</small></label>
+                  <label>Melee uptime %<NumberInput name="melee-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.warrior_attack_uptime)} fallback={percent(minions.damage_assumptions.warrior_attack_uptime)} onValue={value => setCombat({ warrior_attack_uptime: value === undefined ? undefined : value / 100 })} /><small>Warriors, Reavers, Brutes, Hound and Wolf Pack</small></label>
+                  <label>Ranged uptime %<NumberInput name="ranged-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.ranged_firing_uptime)} fallback={percent(minions.damage_assumptions.ranged_firing_uptime ?? 1)} onValue={value => setCombat({ ranged_firing_uptime: value === undefined ? undefined : value / 100, lightning_firing_uptime: value === undefined ? undefined : value / 100 })} /><small>Editing sets every ranged minion</small></label>
+                  <label>Shock uptime %<NumberInput name="shock-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.shock_uptime)} fallback={percent(minions.damage_assumptions.shock_uptime)} onValue={value => setCombat({ shock_uptime: value === undefined ? undefined : value / 100 })} /><small>Requires a firing Lightning Wraith or Storm Mage</small></label>
                   <label>Freeze usefulness window · seconds<NumberInput name="freeze-window" min="0" step="any" placeholder={String(minions.damage_assumptions.freeze_window ?? defaultFreezeWindow)} value={draft().combat?.freeze_window ?? ''} onValue={value => setCombat({ freeze_window: value })} /><small>Full credit in the first half. Zero at the end.</small></label>
                 </div>
                 <div class="planning-fields" style={{ 'margin-top': '0.8rem' }}>
@@ -1123,8 +1170,8 @@ export default function GeneratedMinions(props: {
                 <summary>Minion presence & ability</summary>
                 <p>Optional encounter fractions for each selected minion. Blank presence assumes 100%. Blank ability follows presence. Ability must be no greater than presence. These inputs do not refund Spirit or estimate deaths.</p>
                 <div class="presence-fields"><For each={minions.planning_catalog.skills.filter(s => s.model_levels !== null)}>{skill => <fieldset><legend>{skill.name}</legend><div class="planning-fields">
-                  <label>Present %<NumberInput name={`${skill.id}-present`} min="0" max="100" step="any" placeholder="100" value={draft().groups?.[skill.id]?.presence?.present === undefined ? '' : percent(draft().groups![skill.id].presence!.present!)} onValue={value => setPresence(skill.id, 'present', value)} /><small>Exists, including idle time</small></label>
-                  <label>Able to act %<NumberInput name={`${skill.id}-acting`} min="0" max="100" step="any" placeholder={String(percent(draft().groups?.[skill.id]?.presence?.present ?? 1))} value={draft().groups?.[skill.id]?.presence?.acting === undefined ? '' : percent(draft().groups![skill.id].presence!.acting!)} onValue={value => setPresence(skill.id, 'acting', value)} /><small>Whole encounter. Blank follows presence</small></label>
+                  <label>Present %<NumberInput name={`${skill.id}-present`} min="0" max="100" step="any" placeholder="100" value={optionalPercent(draft().groups?.[skill.id]?.presence?.present)} onValue={value => setPresence(skill.id, 'present', value)} /><small>Exists, including idle time</small></label>
+                  <label>Able to act %<NumberInput name={`${skill.id}-acting`} min="0" max="100" step="any" placeholder={String(percent(draft().groups?.[skill.id]?.presence?.present ?? 1))} value={optionalPercent(draft().groups?.[skill.id]?.presence?.acting)} onValue={value => setPresence(skill.id, 'acting', value)} /><small>Whole encounter. Blank follows presence</small></label>
                 </div></fieldset>}</For></div>
               </details>
               <div class="planning-actions"><button type="button" name="export-planning-json" class="journal-button" onClick={() => exportPlanning('json')}>Export JSON</button><button type="button" name="export-planning-yaml" class="journal-button" onClick={() => exportPlanning('yaml')}>Export YAML</button></div>
@@ -1137,6 +1184,7 @@ export default function GeneratedMinions(props: {
 
       <div class="planner-actions-bar">
         <Show when={inputError()}><p class="generated-limit" role="alert">{inputError()} Previous applied inputs remain active.</p></Show>
+        <Show when={corruptSavedInputs()}><div class="planning-actions"><button type="button" name="clear-saved-inputs" class="journal-button" onClick={clearSavedInputs}>Clear saved inputs</button></div></Show>
         <div class="planning-actions"><button type="submit" form="minion-planning" class="journal-button">Compare</button><button type="submit" form="minion-planning" name="save-inputs" class="journal-button">Save inputs</button><button type="button" class="journal-button" onClick={reset}>Reset default assumptions</button></div>
         <Show when={savedInputs() !== undefined}><p class="army-score-note" role="status" aria-live="polite">{inputKey(currentInputs()) === inputKey(savedValues()) ? 'Inputs saved in this browser.' : 'Unsaved changes. Save inputs to keep them for future visits.'}</p></Show>
       </div>
@@ -1181,7 +1229,11 @@ export default function GeneratedMinions(props: {
                 <div><dt>Remaining</dt><dd>{progress()?.estimatedTotalMs == null ? 'Estimating…' : elapsedMs() >= progress()!.estimatedTotalMs! ? 'Updating…' : `~${duration(progress()!.estimatedTotalMs! - elapsedMs())}`}</dd></div>
               </Show>
             </dl>
-            <Show when={loading() || cancelled()}><div class="planning-actions"><button type="button" name="search-control" class="journal-button" onClick={() => loading() ? cancelSearch() : setSearchRun(previous => previous + 1)}>{loading() ? 'Cancel search' : 'Search again'}</button></div></Show>
+            <Show when={loading() || cancelled() || Boolean(error())}><div class="planning-actions"><button type="button" name="search-control" class="journal-button" onClick={() => {
+              if (loading()) return cancelSearch()
+              setError('')
+              setSearchRun(previous => previous + 1)
+            }}>{loading() ? 'Cancel search' : 'Search again'}</button></div></Show>
             <Show when={cancelled()}><p class="army-score-note">Search again starts from the beginning.</p></Show>
             <Show when={loading()}><p class="army-score-note">{progress()?.completedCandidates ? `${number.format(progress()!.completedCandidates)}${progress()?.totalCandidates == null ? '' : ` / ${number.format(progress()!.totalCandidates!)}`} options ${progress()?.stage === 'ranking' ? 'ranked' : 'checked'}. ` : ''}Progress and time estimates are approximate. You can keep using the page.</p></Show>
           </div>
