@@ -270,7 +270,7 @@ test('Physical support combinations match independent exhaustive metrics, maxima
         const controlScore = timelyControl(candidate.metrics, assumptions, metric)
         const protectionScore = (durabilityScore + controlScore) / 2
         return { candidate, dpsScore, durabilityScore, controlScore, protectionScore, safetyScore: (2 * protectionScore + dpsScore) / 3, fitScore: (6 * dpsScore + 4 * protectionScore) / 10 }
-      }).sort((a, b) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || a.candidate.id.localeCompare(b.candidate.id))
+      }).sort((a, b) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || (a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0))
       for (const includeSupportVariants of [false, true]) {
         const seen = new Set()
         const expected = scored.filter(row => {
@@ -747,7 +747,7 @@ test('global top ten matches independently enumerated counts, supports, metrics 
         const dpsScore = score(row.metrics.damage[metric], reference.damage), durabilityScore = score(row.metrics.durability, reference.durability), controlScore = timelyControl(row.metrics, assumptions, metric)
         const protectionScore = (durabilityScore + controlScore) / 2, safetyScore = (2 * protectionScore + dpsScore) / 3
         return { ...row, dpsScore, durabilityScore, controlScore, protectionScore, safetyScore, fitScore: (6 * dpsScore + 4 * protectionScore) / 10 }
-      }).sort((a, b) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || a.candidate.id.localeCompare(b.candidate.id))
+      }).sort((a, b) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || (a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0))
       for (const includeSupportVariants of [false, true]) {
         const result = compareMinionOptions(b, r, { ...options, metric, includeSupportVariants })
         for (const field of Object.keys(reference)) near(result.reference[field], reference[field])

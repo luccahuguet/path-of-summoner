@@ -579,6 +579,34 @@ test('saved Spirit takes priority without changing fixed default hints, includin
   assert.deepEqual(requests.at(-1).options.overrides, defaultInputs)
 })
 
+test('a calm hint appears only above 1,000 Total Spirit and never blocks the search', async t => {
+  browserStorage(t)
+  const requests = []
+  const view = await clientView(t, class { postMessage(request) { requests.push(request) } terminate() {} })
+  const hint = () => view.nodes().find(node => node.props?.class === 'spirit-high-hint')
+  const edit = value => view.control('spirit').props.onInput(inputEvent(value))
+  assert.equal(hint(), undefined, 'Default Spirit shows no hint')
+  for (const value of ['1000', '999', '0', '']) {
+    edit(value)
+    assert.equal(hint(), undefined, `Spirit ${value || 'blank'} shows no hint`)
+  }
+  for (const value of ['1001', '1500', '2000']) {
+    edit(value)
+    const node = hint()
+    assert.ok(node, `Spirit ${value} shows the hint`)
+    assert.equal(node.type, 'small')
+    assert.equal(node.parent, view.control('spirit').parent, 'The hint sits inside the Total Spirit field')
+    assert.equal(node.props.role, undefined, 'The hint is not an alert')
+    assert.equal(text(node), 'High Spirit budgets above 1,000 can take longer to search. Narrowing the minion pool or pinning key minions keeps searches fast.')
+    assert.ok(!text(node).includes(';'))
+  }
+  assert.equal(view.nodes().some(node => node.props?.role === 'alert'), false, 'High Spirit raises no error alert')
+  view.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+  assert.equal(requests.at(-1).options.overrides.spirit, 2000, 'High Spirit stays searchable')
+  edit('1000')
+  assert.equal(hint(), undefined, 'Returning to 1,000 hides the hint')
+})
+
 test('optional Bones of Ullr efficiency applies, saves, restores and resets with readable values', async t => {
   const { items } = browserStorage(t)
   const requests = []

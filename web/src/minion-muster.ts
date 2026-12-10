@@ -58,29 +58,48 @@ export function evaluateMusterCandidate(snapshot: PlanningSnapshot, assumptions:
 }
 
 export function prepareMusterScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumptions): MusterScenario[] {
-  return prepareScenarios(snapshot, assumptions)
+  return prepareScenarios(snapshot, assumptions).scenarios
 }
 
+type Group = PlanningSnapshot['groups'][number]
 // The shared validator checks minimum coverage, Spirit and slots for either loadout.
-function minimumFeasible(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, g: PlanningSnapshot['groups'][number], muster: boolean) {
-  if (muster && !isUndeadMinion(g.skill)) return false
+function minimumCandidate(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, g: Group, muster: boolean) {
+  if (muster && !isUndeadMinion(g.skill)) return null
   const supports = muster ? ['Muster'] : []
   const policy = muster ? placementPolicy([g.id], musterDamageMultiplier([g.revivingType])) : {}
-  return evaluateMinionCandidate(snapshot, assumptions, [{ group: g.id, count: Math.max(1, g.freeCount), supports }], policy).candidate !== null
+  return evaluateMinionCandidate(snapshot, assumptions, [{ group: g.id, count: Math.max(1, g.freeCount), supports }], policy).candidate
+}
+const minimumFeasible = (...args: Parameters<typeof minimumCandidate>) => minimumCandidate(...args) !== null
+
+// Exact lower bound on what a scenario's pins, Muster placements and reviving types must
+// spend. Each group supplies one type, so distinct uncovered types need distinct groups
+// outside the required set and their cheapest suppliers add up.
+function reservation(required: Group[], revivingTypes: string[], undeadGroups: Group[], weight: (g: Group) => number) {
+  let total = required.reduce((sum, g) => sum + weight(g), 0)
+  for (const type of revivingTypes) if (!required.some(g => isUndeadMinion(g.skill) && g.revivingType === type)) {
+    total += Math.min(...undeadGroups.filter(g => g.revivingType === type).map(weight))
+  }
+  return total
 }
 
-function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, mode: 'exhaustive' | 'bounded' | 'contexts' = 'exhaustive', allowedSupports?: string[]): MusterScenario[] {
+// Considered counts scenarios before resource reservation, so placement diagnostics match exhaustive replays.
+function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, mode: 'exhaustive' | 'bounded' | 'contexts' = 'exhaustive', allowedSupports?: string[], fullSupportSets = false): { scenarios: MusterScenario[]; considered: number } {
   calculateArmyMetrics([], 1, assumptions, {})
   const constraints = searchConstraints(snapshot, allowedSupports)
   const constrained = (policy: MinionSearchPolicy): MinionSearchPolicy => ({ ...policy, ...constraints.policy })
   const regular: MusterScenario = { id: 'regular', revivingTypes: null, supportedGroups: [], multiplier: 1, policy: constrained({}) }
-  if (!constraints.musterAvailable) return [regular]
+  if (!constraints.musterAvailable) return { scenarios: [regular], considered: 1 }
   const pruneCompanions = mode !== 'exhaustive'
-  const groups = snapshot.groups.filter(g => minimumFeasible(snapshot, assumptions, g, false)).sort((a, b) => a.id.localeCompare(b.id))
+  const minimumSpirit = new Map<Group, number>()
+  const groups = snapshot.groups.filter(g => {
+    const candidate = minimumCandidate(snapshot, assumptions, g, false)
+    if (candidate) minimumSpirit.set(g, candidate.resources.spirit.max)
+    return candidate !== null
+  }).sort((a, b) => a.id.localeCompare(b.id))
   const groupMap = new Map(groups.map(g => [g.id, g]))
   // An unavailable pin or a second pinned Companion leaves every scenario empty. Planning diagnostics explain why.
   const pinned = constraints.requiredGroups.map(id => groupMap.get(id))
-  if (pinned.some(g => g === undefined) || !companionsFit(pinned.map(g => ({ group: g!.id, count: 1, supports: [] })), groupMap)) return [regular]
+  if (pinned.some(g => g === undefined) || !companionsFit(pinned.map(g => ({ group: g!.id, count: 1, supports: [] })), groupMap)) return { scenarios: [regular], considered: 1 }
   // Every Muster context must count each pinned Undead group's reviving type.
   const pinnedTypes = [...new Set(pinned.filter(g => isUndeadMinion(g!.skill)).map(g => g!.revivingType))]
   const undeadGroups = groups.filter(g => isUndeadMinion(g.skill))
@@ -92,6 +111,14 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
     return suppliers.every(g => g.skill.tags.includes('companion')) ? [[type, suppliers[0]] as const] : []
   }))
   const scenarios = [regular]
+  let considered = 1
+  // Bounded and context replays skip scenarios whose required groups cannot fit the
+  // Spirit or support gem budget. Such scenarios have no legal army to search.
+  const spirit = snapshot.resources.spirit.value, maxSupportGems = snapshot.resources.maxSupportGems
+  const fits = (required: Group[], revivingTypes: string[], supportedGroups: string[]) => mode === 'exhaustive' || spirit === null
+    || reservation(required, revivingTypes, undeadGroups, g => minimumSpirit.get(g)!) <= spirit
+    && (maxSupportGems === null || reservation(required, revivingTypes, undeadGroups, g => fullSupportSets ? g.inputs.supportSockets.value! : Number(supportedGroups.includes(g.id))) <= maxSupportGems)
+  const required = pinned as Group[]
   for (const revivingTypes of nonemptySubsets(types)) {
     if (pinnedTypes.some(type => !revivingTypes.includes(type))) continue
     if (pruneCompanions && !companionsFit(revivingTypes.flatMap(type => {
@@ -101,6 +128,8 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
     const multiplier = musterDamageMultiplier(revivingTypes)
     const allowed = groups.filter(g => !isUndeadMinion(g.skill) || revivingTypes.includes(g.revivingType))
     if (mode === 'contexts') {
+      considered++
+      if (!fits(required, revivingTypes, [])) continue
       scenarios.push({ id: JSON.stringify(['context', revivingTypes]), revivingTypes: [...revivingTypes], supportedGroups: [], multiplier,
         policy: constrained({ allowedGroups: allowed.map(g => g.id), requiredTypes: [...revivingTypes] }),
       })
@@ -108,26 +137,28 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
     }
     for (const supported of nonemptySubsets(placements.filter(g => allowed.includes(g)))) {
       const supportedGroups = supported.map(g => g.id)
+      considered++
+      if (!fits([...new Set([...required, ...supported])], revivingTypes, supportedGroups)) continue
       scenarios.push({
         id: JSON.stringify(['muster', revivingTypes, supportedGroups]), revivingTypes: [...revivingTypes], supportedGroups, multiplier,
         policy: constrained({ allowedGroups: allowed.map(g => g.id), requiredTypes: [...revivingTypes], ...placementPolicy(supportedGroups, multiplier) }),
       })
     }
   }
-  return scenarios
+  return { scenarios, considered }
 }
 
 export function searchMusterMinions(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, onCandidate?: (candidate: MusterCandidate) => void, onProgress?: (fraction: number) => void, allowedSupports?: string[]) {
   return createMusterRankingSearch(snapshot, assumptions, allowedSupports)(onCandidate, onProgress)
 }
 
-export function createMusterRankingSearch(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allowedSupports?: string[], boundMetric?: DamageMetric, shareEquivalentLoadouts = false, fullSupportSets = false) {
+export function createMusterRankingSearch(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allowedSupports?: string[], boundMetric?: DamageMetric, shareEquivalentLoadouts = false, fullSupportSets = false, variantLimit?: number) {
   if (allowedSupports !== undefined && !Array.isArray(allowedSupports)) throw new Error('Allowed supports must be an array')
-  const regular = createMinionRankingSearch(snapshot, assumptions, boundMetric, shareEquivalentLoadouts, fullSupportSets)
+  const regular = createMinionRankingSearch(snapshot, assumptions, boundMetric, shareEquivalentLoadouts, fullSupportSets, variantLimit)
   const replay = (run: typeof regular.batch, contexts = false) => (onCandidate?: (candidate: MusterCandidate) => void, onProgress?: (fraction: number) => void, canImprove?: (upper: ArmyMetricBound) => boolean, referenceMetric?: DamageMetric, scoreReference?: ArmyScoreReference) => {
     if (onCandidate !== undefined && typeof onCandidate !== 'function') throw new Error('Candidate consumer must be a function')
     if (onProgress !== undefined && typeof onProgress !== 'function') throw new Error('Progress consumer must be a function')
-    const prepared = prepareScenarios(snapshot, assumptions, contexts ? 'contexts' : canImprove !== undefined ? 'bounded' : 'exhaustive', allowedSupports)
+    const { scenarios: prepared, considered } = prepareScenarios(snapshot, assumptions, contexts ? 'contexts' : canImprove !== undefined ? 'bounded' : 'exhaustive', allowedSupports, fullSupportSets)
     const groupById = new Map(snapshot.groups.map(g => [g.id, g]))
     const started = performance.now(), candidates: MusterCandidate[] = []
     let countVectors = 0, loadouts = 0, prunedBranches = 0
@@ -149,7 +180,7 @@ export function createMusterRankingSearch(snapshot: PlanningSnapshot, assumption
     })
     const diagnostics = [...snapshot.diagnostics]
     if (!searchConstraints(snapshot, allowedSupports).musterAvailable && snapshot.catalog.supports.some(s => s.name === 'Muster' && s.context === 'muster')) diagnostics.push({ scope: 'muster', code: 'muster-excluded', message: 'Muster is excluded from the support pool. Only the regular branch was searched.' })
-    else if (scenarios.length === 1 || contexts && !snapshot.groups.some(g => minimumFeasible(snapshot, assumptions, g, true))) diagnostics.push({ scope: 'muster', code: 'no-legal-placement', message: 'Muster placement is unavailable under the declared catalog, inputs and resources. Only the regular branch was searched.' })
+    else if (considered === 1 || contexts && !snapshot.groups.some(g => minimumFeasible(snapshot, assumptions, g, true))) diagnostics.push({ scope: 'muster', code: 'no-legal-placement', message: 'Muster placement is unavailable under the declared catalog, inputs and resources. Only the regular branch was searched.' })
     if (!loadouts) diagnostics.push({ scope: 'search', code: 'empty-domain', message: 'No feasible regular or Muster candidates under the declared inputs and resources.' })
     return {
       candidates, scenarios, diagnostics,

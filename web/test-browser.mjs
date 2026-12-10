@@ -133,6 +133,19 @@ async function checkPage() {
     }
     for (const input of helperInputs) { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })) }
     const spiritField = form.elements.namedItem('spirit')
+    // A high draft shows the calm hint. Clearing it again before the quiet pause keeps the default search.
+    spiritField.value = '1500'
+    spiritField.dispatchEvent(new Event('input', { bubbles: true }))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const highHint = form.querySelector('.spirit-high-hint'), spiritLabel = spiritField.closest('label')
+    const hintRect = highHint?.getBoundingClientRect(), labelRect = spiritLabel.getBoundingClientRect()
+    report.spiritHighHint = {
+      visible: Boolean(highHint?.checkVisibility()), text: highHint?.innerText ?? '', role: highHint?.getAttribute('role') ?? null,
+      overflow: highHint ? highHint.scrollWidth - highHint.clientWidth : -1, labelOverflow: spiritLabel.scrollWidth - spiritLabel.clientWidth,
+      stepOverflow: step1.scrollWidth - step1.clientWidth, pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      insideLabel: Boolean(hintRect && hintRect.left >= labelRect.left - 1 && hintRect.right <= labelRect.right + 1),
+      alerts: [...document.querySelectorAll('[role="alert"]')].filter(node => node.checkVisibility()).length,
+    }
     spiritField.value = ''
     spiritField.dispatchEvent(new Event('input', { bubbles: true }))
     spiritHelper.open = false
@@ -652,7 +665,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting its rendered page (${code})`)))
-  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spectreTags, budgetBars, attribution, duplicateSummary, validation, level20, constraints, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
+  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, duplicateSummary, validation, level20, constraints, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
   assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
@@ -717,6 +730,12 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.equal(spiritHelper.appliedSpirit, '297', 'Use this total fills Total Spirit directly')
   assert.match(spiritHelper.overridesText, /Total Spirit\s*297/, 'Use this total updates Current overrides immediately')
   assert.equal(spiritHelper.overflow, 0, 'Expanded Spirit helper fits the viewport')
+  assert.equal(spiritHighHint.visible, true, 'Total Spirit above 1,000 shows the calm hint')
+  assert.equal(spiritHighHint.text, 'High Spirit budgets above 1,000 can take longer to search. Narrowing the minion pool or pinning key minions keeps searches fast.')
+  assert.equal(spiritHighHint.role, null, 'The high-Spirit hint is not an alert')
+  assert.equal(spiritHighHint.alerts, 0, 'High Spirit raises no visible alert')
+  assert.equal(spiritHighHint.insideLabel, true, 'The hint stays inside the Total Spirit field')
+  for (const key of ['overflow', 'labelOverflow', 'stepOverflow', 'pageOverflow']) assert.equal(spiritHighHint[key], 0, `High-Spirit hint ${key} is zero`)
   assert.ok(budgetBars.cardCount > 0, 'Ranked lineup cards render in the browser')
   assert.equal(spectreTags.length, budgetBars.cardCount)
   const chipLabel = 'Spectre · 1.0 estimate'

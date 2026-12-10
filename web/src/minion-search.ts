@@ -7,6 +7,10 @@ type Group = PlanningSnapshot['groups'][number]
 type Support = PlanningSnapshot['catalog']['supports'][number]
 type Metrics = ArmyMetricBound
 export interface MinionAllocation { group: string; count: number; supports: string[] }
+// Deterministic, locale-independent UTF-16 code-unit order for opaque JSON IDs.
+// Single-level and context-free, so prefix-free JSON array keys factor cleanly across class products in every locale.
+export const compareCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
+
 export interface MinionSearchPolicy {
   allowedGroups?: string[]
   allowedSupports?: string[]
@@ -214,6 +218,12 @@ function metricsFor(contributions: Metrics[], counts: number[], shock: number) {
   return metrics
 }
 
+// Exact count tables hold at most this many Spirit units per suffix group.
+const integerBoundUnits = 1024
+const gcd = (a: number, b: number): number => b === 0 ? a : gcd(b, a % b)
+// Greatest common divisor of whole costs, or 1 when a cost is fractional or every cost is free.
+const integerCostScale = (costs: number[]) => costs.every(Number.isSafeInteger) ? costs.reduce(gcd, 0) || 1 : 1
+
 // Each metric may spend Spirit differently and choose different unresolved supports.
 // The relaxation overestimates every completion, including free and zero-cost minions.
 function prepareCountUpper(contributions: Metrics[], costs: number[], free: number[], spirit: number, shock: number, metric?: DamageMetric, reference?: ArmyScoreReference, supportUpper?: number[], calibration: FreezeCalibration = {}) {
@@ -226,6 +236,10 @@ function prepareCountUpper(contributions: Metrics[], costs: number[], free: numb
   const durability = prepare(contributions.map(c => c.durability))
   const fit = reference && metric ? prepare(supportUpper ?? contributions.map(c => damageCapacityFit(c, metric, reference, shock))) : null
   const optimisticCalibration = { ...calibration, enemy_life: undefined }
+  // Integer counts spend whole multiples of the cost GCD, so the exact table may
+  // index Spirit in GCD units. Scale 1 keeps the unscaled table.
+  const scale = integerCostScale(costs)
+  const units = Number.isSafeInteger(spirit) ? Math.floor(spirit / scale) : Infinity
   let initialMinimums: number[] | undefined, initialMaxima: number[], initialCounts: number[]
   const tables = new Map<ReturnType<typeof prepare>, Float64Array[]>()
   return (minimums: number[], maxima: number[], fractional?: Metrics) => {
@@ -242,7 +256,7 @@ function prepareCountUpper(contributions: Metrics[], costs: number[], free: numb
     // keep the fractional bound rather than allocating budget-sized storage.
     // Support prefixes still include selected groups' unresolved counts; the
     // initial domain covers those groups as well as every possible suffix group.
-    if (integral && Number.isSafeInteger(spirit) && spirit <= 1024 && costs.every(Number.isSafeInteger)) {
+    if (integral && units <= integerBoundUnits && costs.every(Number.isSafeInteger)) {
       if (!initialMinimums) {
         initialMinimums = [...minimums]; initialMaxima = [...maxima]; initialCounts = [...counts]
       }
@@ -256,17 +270,18 @@ function prepareCountUpper(contributions: Metrics[], costs: number[], free: numb
       if (!suffix) { suffix = []; tables.set(prepared, suffix) }
       const maximum = (index: number, budget: number): number => {
         if (index === counts.length) return 0
-        const capacity = initialMaxima[index] - initialCounts[index], cost = costs[index]
+        const capacity = initialMaxima[index] - initialCounts[index], cost = costs[index] / scale
         if (capacity === 0) return maximum(index + 1, budget)
         if (index === counts.length - 1) return Math.min(capacity, cost === 0 ? capacity : Math.floor(budget / cost)) * prepared.values[index]
         if (cost === 0) return capacity * prepared.values[index] + maximum(index + 1, budget)
-        const memo = suffix[index] ??= new Float64Array(spirit + 1).fill(NaN)
+        const memo = suffix[index] ??= new Float64Array(units + 1).fill(NaN)
         if (!Number.isNaN(memo[budget])) return memo[budget]
         let best = 0
         for (let count = 0; count <= Math.min(capacity, Math.floor(budget / cost)); count++) best = Math.max(best, count * prepared.values[index] + maximum(index + 1, budget - count * cost))
         return memo[budget] = best
       }
-      return maximum(prefix, remaining)
+      // Paid minimums are whole multiples of the scale, so flooring loses no completion.
+      return maximum(prefix, Math.floor(remaining / scale))
     }
     const fractionalExtra = ({ values, order }: ReturnType<typeof prepare>) => {
       let budget = remaining, extra = 0
@@ -355,7 +370,10 @@ export function searchRegularMinions(snapshot: PlanningSnapshot, assumptions: Da
 // The ordinary public enumerator above never prunes callback emissions.
 type PreparedVariants = Map<string, ReturnType<typeof prepareLoadouts>>
 
-export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, boundMetric?: DamageMetric, shareEquivalentLoadouts = false, fullSupportSets = false) {
+// variantLimit (support-variant ranking only): the ranked row count. Equal-score
+// support variants beyond the first that many IDs of a class product cannot be retained.
+export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, boundMetric?: DamageMetric, shareEquivalentLoadouts = false, fullSupportSets = false, variantLimit?: number) {
+  ensure(variantLimit === undefined || integer(variantLimit, 1), 'Variant limit must be a positive whole number')
   const cache = new Map<string, Metrics>()
   const prepared = new Map<string, PreparedVariants>()
   let previousContext: string
@@ -365,7 +383,7 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
     if (currentContext !== previousContext) { prepared.clear(); previousContext = currentContext }
   }
   const replay = (groups?: Map<Group, PreparedVariants>, musterContext = false) => (policy: MinionSearchPolicy, onCandidate: (candidate: MinionCandidate) => void, onProgress?: (fraction: number) => void, canImprove?: (upper: Metrics) => boolean, referenceMetric?: DamageMetric, scoreReference?: ArmyScoreReference) =>
-    search(snapshot, assumptions, policy, onCandidate, onProgress, cache, canImprove, referenceMetric, boundMetric, scoreReference, shareEquivalentLoadouts, prepared, groups, musterContext, fullSupportSets)
+    search(snapshot, assumptions, policy, onCandidate, onProgress, cache, canImprove, referenceMetric, boundMetric, scoreReference, shareEquivalentLoadouts, prepared, groups, musterContext, fullSupportSets, variantLimit)
   const visit = replay()
   const batch = (calls: Parameters<typeof visit>[], musterContext = false) => {
     ensure(Array.isArray(calls), 'Search scenario batch must be an array')
@@ -383,7 +401,7 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
   })
 }
 
-function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, onCandidate: ((candidate: MinionCandidate) => void) | undefined, onProgress: ((fraction: number) => void) | undefined, cache: Map<string, Metrics>, canImprove?: (upper: Metrics) => boolean, referenceMetric?: DamageMetric, boundMetric?: DamageMetric, scoreReference?: ArmyScoreReference, shareEquivalentLoadouts = false, prepared = new Map<string, PreparedVariants>(), batchGroups?: Map<Group, PreparedVariants>, musterContext = false, fullSupportSets = false) {
+function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, onCandidate: ((candidate: MinionCandidate) => void) | undefined, onProgress: ((fraction: number) => void) | undefined, cache: Map<string, Metrics>, canImprove?: (upper: Metrics) => boolean, referenceMetric?: DamageMetric, boundMetric?: DamageMetric, scoreReference?: ArmyScoreReference, shareEquivalentLoadouts = false, prepared = new Map<string, PreparedVariants>(), batchGroups?: Map<Group, PreparedVariants>, musterContext = false, fullSupportSets = false, variantLimit?: number) {
   calculateArmyMetrics([], 1, assumptions, {})
   ensure(onCandidate === undefined || typeof onCandidate === 'function', 'Candidate consumer must be a function')
   ensure(onProgress === undefined || typeof onProgress === 'function', 'Progress consumer must be a function')
@@ -406,10 +424,12 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   }
   report(0, true)
   const loadoutSets: string[][][] = []
-  const integralBounds = snapshot.resources.spirit.value !== null && snapshot.resources.spirit.value <= 1024
   const potentialShock = groups.some(g => g.skill.profiles.some(hasNativeLightningHit)) ? 1 + 0.2 * assumptions.shock_uptime : 1
   const objective = scoreReference && boundMetric ? (c: Metrics) => damageCapacityFit(c, boundMetric, scoreReference, potentialShock) : undefined
-  const alternatives = shareEquivalentLoadouts && scoreReference ? new Map<string[], string[][]>() : null
+  // Ranking collapses each equivalent-loadout class to one traversal representative.
+  // Shared mode emits each class product's smallest ID. Variant mode emits only the
+  // smallest IDs that can still fill the ranked rows.
+  const alternatives = scoreReference && (shareEquivalentLoadouts || variantLimit !== undefined) ? new Map<string[], string[][]>() : null
   const orderKey = JSON.stringify([scoreReference, boundMetric, potentialShock, Boolean(canImprove && objective), Boolean(alternatives)])
   const perGroup = groups.map(g => {
     let variants = batchGroups?.get(g)
@@ -432,7 +452,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     let ordering = group.orderings.get(orderKey)
     if (!ordering) {
       let sets = [...loadouts.keys()]
-      if (canImprove && objective) sets.sort((a, b) => objective(contribution(b)) - objective(contribution(a)) || loadouts.get(a)!.identity.localeCompare(loadouts.get(b)!.identity))
+      if (canImprove && objective) sets.sort((a, b) => objective(contribution(b)) - objective(contribution(a)) || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
       const fitUpper = new Map([1, 1 + 0.2 * assumptions.shock_uptime].map(shock => [shock, scoreReference && boundMetric ? Math.max(0, ...[...loadouts.values()].map(c => damageCapacityFit(c.contribution, boundMetric, scoreReference, shock))) : 0]))
       const equivalents = new Map<string[], string[][]>()
       if (alternatives) {
@@ -446,7 +466,13 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           else states.set(state, [supports])
         }
         sets = [...states.values()].map(members => {
-          if (members.length > 1) equivalents.set(members[0], members)
+          // Candidate IDs differ only in these JSON-encoded support arrays, which are
+          // prefix-free. Under UTF-16 code-unit order (single-level and context-free),
+          // ID order across a class product is unconditionally the lexicographic order
+          // of each group's cached identity in every locale.
+          if (members.length > 1) {
+            equivalents.set(members[0], [...members].sort((a, b) => compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity)))
+          }
           return members[0]
         })
       }
@@ -459,6 +485,9 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   })
 
   const preparedGroups = new Map(groups.map((g, i) => [g.id, perGroup[i]]))
+  // Any subset's cost GCD is a multiple of the full pool's GCD, so its table fits as well.
+  const spiritValue = snapshot.resources.spirit.value
+  const integralBounds = spiritValue !== null && (spiritValue <= integerBoundUnits || Number.isSafeInteger(spiritValue) && Math.floor(spiritValue / integerCostScale(perGroup.map(g => g.cost.max))) <= integerBoundUnits)
   for (let i = 0; i < groups.length; i++) if (!loadoutSets[i].length) {
     const g = groups[i]
     const supports = context.fixed.get(g.id) ?? []
@@ -473,30 +502,30 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       fixedSupports: Object.fromEntries(supported.map(a => [a.group, ['Muster']])),
       damageMultipliers: Object.fromEntries(supported.map(a => [a.group, musterMultiplier])),
     }
-    const candidate = measure(snapshot, assumptions, vector, resolved, resources, cache, metrics)
-    const identities = alternatives?.size ? vector.map(a => alternatives.get(a.supports) ?? [a.supports]) : null
-    if (identities?.some(choices => choices.length > 1)) {
-      // ponytail: contender IDs still form a Cartesian product; replace it
-      // with proven ID ordering only if profiling identifies this cost.
-      // Full localeCompare need not factor by group.
-      const identity = JSON.parse(candidate.id)
+    const publish = (allocations: MinionAllocation[]) => {
+      // Members of a class share metrics, costs and Muster status, so only supports and the ID change.
+      const candidate = measure(snapshot, assumptions, allocations, resolved, resources, cache, metrics)
+      if (onCandidate) onCandidate(candidate)
+      else candidates.push(candidate)
+    }
+    // Each group's class is sorted in ID order, so products need no Cartesian expansion.
+    const classes = alternatives?.size ? vector.map(a => alternatives.get(a.supports) ?? [a.supports]) : null
+    if (!classes) publish(vector)
+    else if (shareEquivalentLoadouts) publish(vector.map((a, i) => ({ ...a, supports: classes[i][0] })))
+    else {
+      // Equal scores rank by ID, so only a product's first rows-many IDs can be retained.
+      const chosen = vector.map(a => ({ ...a }))
+      let remaining = variantLimit!
       const choose = (index: number) => {
-        if (index === identities.length) {
-          const id = JSON.stringify(identity)
-          if (id.localeCompare(candidate.id) < 0) candidate.id = id
-          return
-        }
-        for (const supports of identities[index]) {
-          identity[1][index][2] = supports
+        if (index === chosen.length) { publish(chosen); remaining--; return }
+        for (const supports of classes[index]) {
+          chosen[index].supports = supports
           choose(index + 1)
+          if (!remaining) return
         }
       }
       choose(0)
-      const allocations = JSON.parse(candidate.id)[1]
-      candidate.allocations.forEach((a, i) => { a.supports = [...allocations[i][2]]; candidate.units[i].supports = a.supports })
     }
-    if (onCandidate) onCandidate(candidate)
-    else candidates.push(candidate)
     report(start + share)
   }
   let referenceObjective: ((c: Metrics) => number) | undefined
@@ -563,6 +592,34 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   const searchPerGroup = searchIndices.map(i => perGroup[i])
   const searchLoadoutSets = searchIndices.map(i => loadoutSets[i])
   const searchPotentialShock = searchGroups.some(g => g.skill.profiles.some(hasNativeLightningHit)) ? 1 + 0.2 * assumptions.shock_uptime : 1
+  // Exact lower bound on what unsatisfied pins and required types still cost from
+  // groups at or after index. Each group supplies one reviving type, so distinct
+  // uncovered types need distinct groups that are not suffix pins, and minimums add.
+  // Every completion that reaches a leaf spends at least this much.
+  const reserve = (index: number, covered: (type: string) => boolean, weight: (i: number) => number) => {
+    let total = 0
+    const types = new Set((policy.requiredTypes ?? []).filter(type => !covered(type)))
+    for (let i = index; i < searchGroups.length; i++) if (context.required.has(searchGroups[i].id)) {
+      total += weight(i)
+      if (suppliesType(searchGroups[i], searchGroups[i].revivingType, musterScoped)) types.delete(searchGroups[i].revivingType)
+    }
+    for (const type of types) {
+      let best = Infinity
+      for (let i = index; i < searchGroups.length; i++) if (suppliesType(searchGroups[i], type, musterScoped)) best = Math.min(best, weight(i))
+      total += best
+    }
+    return total
+  }
+  // Minimum count is max(1, free), so only a group without free units pays for one.
+  const minimumSpirit = searchGroups.map((g, i) => g.freeCount >= 1 ? 0 : searchPerGroup[i].cost.max)
+  // Pass 2 reaches a composition only when every active group's minimum support count fits.
+  const minimumSupportGems = searchGroups.map(g => fullSupportSets ? groupSockets(g) : context.fixed.get(g.id)?.length ?? 0)
+  const fewestSupports = new WeakMap<string[][], number>()
+  const fewest = (sets: string[][]) => {
+    let value = fewestSupports.get(sets)
+    if (value === undefined) { value = Math.min(...sets.map(supports => supports.length)); fewestSupports.set(sets, value) }
+    return value
+  }
   // Raw damage, capacity and pressure references remain additive. Timeliness is
   // absolute, has no domain maximum, and is never optimized by this shortcut.
   const referenceObjectives = referenceMetric === undefined ? null : [
@@ -573,6 +630,12 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   const selectGroups = (index: number, selected: MinionAllocation[], start: number, share: number, sets = searchLoadoutSets) => {
     const remaining = searchGroups.slice(index)
     if ([...context.required].some(id => !selected.some(a => a.group === id) && !remaining.some(g => g.id === id)) || (policy.requiredTypes ?? []).some(type => !selected.some(a => suppliesType(context.groups.get(a.group)!, type, musterScoped)) && !remaining.some(g => suppliesType(g, type, musterScoped)))) {
+      prunedBranches++; report(start + share); return
+    }
+    const covered = (type: string) => selected.some(a => suppliesType(context.groups.get(a.group)!, type, musterScoped))
+    const spent = selected.reduce((sum, a) => sum + (a.count - context.groups.get(a.group)!.freeCount) * preparedGroups.get(a.group)!.cost.max, 0)
+    const supportGems = selected.reduce((n, a) => n + a.supports.length, 0)
+    if (spent + reserve(index, covered, i => sets[i].length ? minimumSpirit[i] : Infinity) > snapshot.resources.spirit.value! || snapshot.resources.maxSupportGems !== null && supportGems + reserve(index, covered, i => fewest(sets[i])) > snapshot.resources.maxSupportGems) {
       prunedBranches++; report(start + share); return
     }
     if (index === searchGroups.length) { enumerateCounts(selected, start, share); return }
@@ -619,8 +682,11 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const fixedCounts = vector.map(a => a.count)
       const contributions = active.map(i => searchPerGroup[i].upper)
       const order = active.map((_, i) => i).sort((a, b) => fixedCounts[b] * searchPerGroup[active[b]].fitUpper.get(searchPotentialShock)! - fixedCounts[a] * searchPerGroup[active[a]].fitUpper.get(searchPotentialShock)!)
+      // Unresolved groups still fill at least their smallest legal support set.
+      const unresolvedGems = new Array<number>(order.length + 1).fill(0)
+      for (let k = order.length - 1; k >= 0; k--) unresolvedGems[k] = unresolvedGems[k + 1] + fewest(searchLoadoutSets[active[order[k]]])
       const visit = (index: number, start: number, share: number, supportGems = 0) => {
-        if (snapshot.resources.maxSupportGems !== null && supportGems > snapshot.resources.maxSupportGems) { prunedBranches++; report(start + share); return }
+        if (snapshot.resources.maxSupportGems !== null && supportGems + unresolvedGems[index] > snapshot.resources.maxSupportGems) { prunedBranches++; report(start + share); return }
         const shock = vector.some((a, i) => searchPerGroup[active[i]].shock(a.supports) > 1) ? searchPotentialShock : 1
         // Unresolved Lightning supports may still supply the shared buff.
         const upperShock = shock > 1 || order.slice(index).some(i => searchGroups[active[i]].skill.profiles.some(hasNativeLightningHit)) ? searchPotentialShock : 1
@@ -659,6 +725,10 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       if (searchGroups.reduce((n, g, i) => n + (i < index && g.skill.tags.includes('companion') ? counts[i] : 0), 0) > 1) { prunedBranches++; report(start + share); return }
       const remaining = searchGroups.slice(index).filter((_, i) => searchLoadoutSets[index + i].length)
       if ([...context.required].some(id => !active.some(g => g.id === id) && !remaining.some(g => g.id === id)) || (policy.requiredTypes ?? []).some(type => !active.some(g => suppliesType(g, type, musterScoped)) && !remaining.some(g => suppliesType(g, type, musterScoped)))) { prunedBranches++; report(start + share); return }
+      // Reserve Spirit and support gems for unsatisfied pins and required types. Weights
+      // match the leaf checks, so no composition that would reach supports is skipped.
+      const covered = (type: string) => active.some(g => suppliesType(g, type, musterScoped))
+      if (spent + reserve(index, covered, i => searchLoadoutSets[i].length ? minimumSpirit[i] : Infinity) > snapshot.resources.spirit.value! || snapshot.resources.maxSupportGems !== null && active.reduce((n, g) => n + minimumSupportGems[searchGroups.indexOf(g)], 0) + reserve(index, covered, i => searchLoadoutSets[i].length ? minimumSupportGems[i] : Infinity) > snapshot.resources.maxSupportGems) { prunedBranches++; report(start + share); return }
       // Establish feasibility before a score cutoff can reject the whole scenario.
       if (loadouts > 0) {
         const upper = bound(minimums, maxima)

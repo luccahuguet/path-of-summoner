@@ -4,6 +4,7 @@ import { createMusterRankingSearch, evaluateMusterCandidate } from './minion-mus
 import type { MusterCandidate } from './minion-muster.ts'
 import { defaultGemLevel, defaultGemQuality, isUndeadMinion, normalizeMinionPlanning } from './minion-planning.ts'
 import type { PlanningJournal, PlanningOverrides, PlanningResearch, PlanningSnapshot } from './minion-planning.ts'
+import { compareCodeUnits } from './minion-search.ts'
 
 export const comparisonCaseLabels = { default: 'Default / custom inputs', conservative: 'Level 7 Spectres · no Shock', reducedUptime: 'Lightning Wraith uptime 75%', rangedDowntime: 'All ranged uptime 75%', equalUptime: 'Melee and ranged uptime 75%' }
 export type MinionComparisonCase = keyof typeof comparisonCaseLabels
@@ -29,7 +30,9 @@ export interface ComparisonProgress {
   estimatedTotalMs: number | null
 }
 type RankedCandidate = { candidate: MusterCandidate } & ReturnType<typeof scoreArmyMetrics>
-const compare = (a: RankedCandidate, b: RankedCandidate) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || a.candidate.id.localeCompare(b.candidate.id)
+// Ranked rows retained per comparison. Support-variant search relies on this limit.
+export const rankedRowLimit = 10
+const compare = (a: RankedCandidate, b: RankedCandidate) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || compareCodeUnits(a.candidate.id, b.candidate.id)
 
 // The optional bound rejects only branches that cannot change this pass's answer.
 // Producers ignoring it still replay the full exhaustive domain.
@@ -62,22 +65,22 @@ export function rankMinionCandidates(visit: (consume: (candidate: MusterCandidat
       const identity = key(candidate)
       const duplicate = retained.get(identity)
       if (duplicate && compare(row, duplicate) >= 0) {
-        if (candidate.id === duplicate.candidate.id && candidate.scenario.id.localeCompare(duplicate.candidate.scenario.id) < 0) duplicate.candidate = candidate
+        if (candidate.id === duplicate.candidate.id && compareCodeUnits(candidate.scenario.id, duplicate.candidate.scenario.id) < 0) duplicate.candidate = candidate
         return
       }
       if (duplicate) rows.splice(rows.indexOf(duplicate), 1)
-      if (rows.length === 10 && compare(row, rows[9]) >= 0) return
+      if (rows.length === rankedRowLimit && compare(row, rows[rankedRowLimit - 1]) >= 0) return
       rows.push(row)
       retained.set(identity, row)
       rows.sort(compare)
-      if (rows.length > 10) retained.delete(key(rows.pop()!.candidate))
+      if (rows.length > rankedRowLimit) retained.delete(key(rows.pop()!.candidate))
     }, upper => {
       // At most ten retained compositions: compare count vectors without a key allocation.
       // A differently ordered producer gets the weaker global cutoff; actual candidates
       // still use canonical keys, so arbitrary allocation order cannot change the answer.
       const duplicate = !includeSupportVariants && upper.composition ? rows.find(({ candidate }) => candidate.allocations.length === upper.composition!.length && candidate.allocations.every((a, i) => a.group === upper.composition![i].group && a.count === upper.composition![i].count)) : undefined
-      if (!duplicate && rows.length < 10) return true
-      const cutoff = duplicate ?? rows[9]
+      if (!duplicate && rows.length < rankedRowLimit) return true
+      const cutoff = duplicate ?? rows[rankedRowLimit - 1]
       if (upper.fitScoreUpper !== undefined && upper.fitScoreUpper < cutoff.fitScore) return false
       const score = scoreArmyMetrics(upper, reference, metric, optimisticCalibration)
       // Equal-score branches may contain an earlier ID or canonical duplicate origin.
@@ -247,7 +250,7 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
   const utility = snapshot.catalog.supports.filter(s => !numericSupports.includes(s.name) && !snapshot.resources.excludedSupports.includes(s.name)).sort((a, b) => a.name.localeCompare(b.name))
   const fullSupportSets = snapshot.resources.requireFullSupports
   // Full sets include utility before ranking. Partial sets rank numeric supports first.
-  const visitSearch = createMusterRankingSearch(snapshot, assumptions, fullSupportSets ? undefined : numericSupports, metric, !context.includeSupportVariants, fullSupportSets).batch
+  const visitSearch = createMusterRankingSearch(snapshot, assumptions, fullSupportSets ? undefined : numericSupports, metric, !context.includeSupportVariants, fullSupportSets, context.includeSupportVariants ? rankedRowLimit : undefined).batch
   let search!: ReturnType<typeof visitSearch>
   let pass = 0
   let prunedBranches = 0

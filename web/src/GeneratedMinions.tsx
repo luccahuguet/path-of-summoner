@@ -962,6 +962,7 @@ export default function GeneratedMinions(props: {
             <label>Total Spirit
               <NumberInput name="spirit" waitOnClear min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
               <small>Your character's total Spirit available for minions.</small>
+              <Show when={Number.isFinite(draft().spirit) && draft().spirit! > 1000}><small class="spirit-high-hint" id="spirit-high-hint">High Spirit budgets above 1,000 can take longer to search. Narrowing the minion pool or pinning key minions keeps searches fast.</small></Show>
             </label>
             <label>Free Warriors from sceptre
               <NumberInput name="free-warriors-from-sceptre" waitOnClear min="0" max="255" step="1" placeholder={String(defaultBudget.free_warriors_from_sceptre)} value={draft().free_warriors_from_sceptre ?? ''} onValue={value => setDraft(previous => ({ ...previous, free_warriors_from_sceptre: value }))} />
