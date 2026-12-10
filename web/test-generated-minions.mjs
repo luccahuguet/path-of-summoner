@@ -12,7 +12,7 @@ import { createServer } from 'vite'
 import solid from 'vite-plugin-solid'
 import { parse } from 'yaml'
 import { yamlJsonPlugin } from './vite.config.ts'
-import { compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
+import { attributionLine, attributionSummary, attributionTags, compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
 import { defaultPublicJournal, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
 import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, rhoaCoverageWarning } from './src/minion-delivery.ts'
 import { createTestJournal } from './test-fixtures.mjs'
@@ -1718,7 +1718,8 @@ test('each combination copies only essential lineup information with independent
   assert.doesNotMatch(writes[0], /Full details|planningInputs|diagnostics|statistics|https?:|\{|\}/)
   assert.doesNotMatch(writes[0], /;/)
   for (const a of row.candidate.allocations) assert.ok(writes[0].includes(minionActionSummary(result.snapshot.groups.find(g => g.id === a.group).skill, a.supports)))
-  assert.ok(writes[0].length < 2000, 'A summary must not include the catalog or generated IDs')
+  // Per-minion share lines add about 110 characters each. Catalog or ID dumps would run to many thousands.
+  assert.ok(writes[0].length < 2500, `A summary must not include the catalog or generated IDs (${writes[0].length})`)
   for (const unit of result.rows[0].candidate.units) {
     assert.ok(writes[0].includes(`${unit.count} × ${unit.name} · level ${unit.effective_level} · quality ${unit.quality}%`))
     for (const support of unit.supports) assert.ok(writes[0].includes(support))
@@ -1738,6 +1739,67 @@ test('each combination copies only essential lineup information with independent
   await buttons[1].props.onClick()
   assert.equal(buttons[1].props.disabled, false, 'Unavailable clipboard stays retryable')
   assert.deepEqual(result, before, 'Copying does not change the proposal or planning inputs')
+})
+
+test('per-minion attribution stays inside expanded lineup cards and agrees across worker, Copy and CLI', async t => {
+  const planning = { spirit: 90, effective_level: 14, bones_of_ullr_efficiency_percent: 0, attributes: { strength: 50, dexterity: 50, intelligence: 80 }, combat: { shock_uptime: .5 },
+    groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ['frost-mage', 'lightning-wraith', 'warrior', 'cleric', 'hound'].includes(s.id) }])) }
+  const options = { overrides: planning }
+  const response = await runWorker({ journal: defaultPublicJournal, research, options })
+  assert.ok(response.result, response.error)
+  const result = response.result
+  assert.deepEqual(stable(result), stable(compareMinionOptions(defaultPublicJournal, research, options)))
+  const line = (row, i) => attributionLine(row, i, result.metric)
+  const all = result.rows.flatMap(row => row.unitBreakdowns)
+  assert.ok(all.some(b => b.group === 'lightning-wraith' && b.enablesShock), 'A firing Lightning Wraith enables assumed Shock')
+  assert.ok(all.some(b => b.group === 'cleric' && b.suppliesMusterType && b.damage.averageDps === 0), 'A zero-hit Cleric supplies a Muster type')
+  assert.ok(all.filter(b => b.group === 'hound').every(b => !b.suppliesMusterType && !b.enablesShock), 'Infernal Hound never earns either tag')
+  const workers = []
+  const view = await clientView(t, class { constructor() { workers.push(this) } postMessage() {} terminate() {} })
+  workers.at(-1).onmessage({ data: response })
+  const ancestors = node => { const list = []; for (let parent = node.parent; parent; parent = parent.parent) list.push(parent); return list }
+  const blocks = view.nodes().filter(node => node.props?.class === 'minion-attribution')
+  assert.equal(blocks.length, result.rows.reduce((n, row) => n + row.candidate.allocations.length, 0), 'Every lineup minion gets one attribution block')
+  for (const block of blocks) {
+    const chain = ancestors(block)
+    assert.ok(chain.some(node => node.props?.class === 'generated-lineup'), 'Attribution sits in the expanded lineup')
+    assert.ok(chain.some(node => node.type === 'details'), 'Attribution sits inside the card disclosure')
+    assert.ok(!chain.some(node => node.type === 'summary'), 'Attribution never enters the collapsed header')
+  }
+  for (const summary of view.nodes().filter(node => node.type === 'summary' && node.props?.class?.includes('army-heading'))) {
+    assert.doesNotMatch(text(summary), /Boss DPS|Pack DPS|Enables assumed Shock|Muster type|capacity/, 'Collapsed headers stay scannable')
+  }
+  const cards = view.nodes().filter(node => node.type === 'article' && node.props?.class?.includes('generated-card'))
+  assert.equal(cards.length, result.rows.length)
+  for (const [r, row] of result.rows.entries()) {
+    const cardBlocks = blocks.filter(block => ancestors(block).includes(cards[r]))
+    assert.deepEqual(cardBlocks.map(block => block.props['data-group']).sort(), row.candidate.allocations.map(a => a.group).sort())
+    for (const block of cardBlocks) {
+      const i = row.candidate.allocations.findIndex(a => a.group === block.props['data-group'])
+      const tags = attributionTags(row.unitBreakdowns[i])
+      assert.equal(text(block), attributionSummary(row, i, result.metric) + tags.join(''))
+      assert.deepEqual(view.nodes().filter(node => node.props?.class === 'attribution-tag' && ancestors(node).includes(block)).map(text), tags)
+      const fill = view.nodes().find(node => node.props?.class === 'attribution-fill' && ancestors(node).includes(block))
+      assert.equal(fill.props.style.width, `${Math.round(row.unitBreakdowns[i].damageShare[result.metric] * 1000) / 10}%`)
+      assert.doesNotMatch(text(block), /;/)
+    }
+  }
+  const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
+  const buttons = view.nodes().filter(node => node.props?.name === 'copy-combination')
+  for (const [r, row] of result.rows.entries()) {
+    await buttons[r].props.onClick()
+    const shares = [...writes.at(-1).matchAll(/^Share: (.*)$/gm)].map(([, share]) => share)
+    assert.deepEqual([...shares].sort(), row.candidate.allocations.map((_, i) => line(row, i)).sort(), 'Copy carries one share line per minion')
+    assert.doesNotMatch(writes.at(-1), /;/)
+  }
+  const directory = mkdtempSync(join(tmpdir(), 'poe2-attribution-planning-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const path = join(directory, 'planning.json')
+  writeFileSync(path, JSON.stringify(planning))
+  const cli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
+  for (const [r, row] of result.rows.entries()) for (const [i, a] of row.candidate.allocations.entries()) assert.ok(cli.includes(`#${r + 1} ${a.group} share: ${line(row, i)}\n`), `CLI share for #${r + 1} ${a.group}`)
 })
 
 test('bonus-only planning files keep the same effective levels through worker, rendering and CLI arguments', async t => {

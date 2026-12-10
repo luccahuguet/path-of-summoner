@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
-import { compareMinionOptions, comparisonCaseLabels } from './src/minion-comparison.ts'
+import { attributionLine, compareMinionOptions, comparisonCaseLabels } from './src/minion-comparison.ts'
 import { defaultFreezeWindow, minionActorCount, packCoverageSummary } from './src/minion-budget.ts'
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { createDefaultPlanningJournal, reservationGroupSummary, reservationSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
@@ -64,6 +64,7 @@ for (const [index, row] of generated.rows.entries()) {
   const { candidate } = row
   for (const hit of row.hitComponents) console.log(`${hit.unit} ${hit.component}: ${hit.packTargets} expected pack targets${hit.impactRadiusMetres === undefined ? '' : `, ${hit.impactRadiusMetres} m impact radius`}${hit.packOnly ? ', pack only, 20% less damage' : ''}.`)
   console.log(`#${index + 1} supports: ${candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`)
+  for (const [i, a] of candidate.allocations.entries()) console.log(`#${index + 1} ${a.group} share: ${attributionLine(row, i, generated.metric)}`)
   for (const a of candidate.allocations) console.log(`${a.group} action timing: ${minionActionSummary(generated.snapshot.groups.find(g => g.id === a.group).skill, a.supports)}`)
   console.log(`Presence / able to act (whole-encounter fractions): ${candidate.allocations.map((a, i) => `${a.group} ${candidate.units[i].presence.present} / ${candidate.units[i].presence.acting}`).join('; ') || 'none'}. Counts reserve full Spirit. Capacity is not current HP or death probability.`)
   if (row.utilitySupports.length) console.log(`Utility suggestions (unscored): ${row.utilitySupports.map(s => `${s.group}: ${s.name} (${s.effects.join(', ')})`).join('; ')}.`)

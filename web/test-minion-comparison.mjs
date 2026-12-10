@@ -104,7 +104,7 @@ test('higher-level regular and Muster bounds preserve exhaustive references and 
         if (muster) {
           const publicResult = compareMinionOptions(f.b, f.r, { overrides: f.overrides, metric, includeSupportVariants: variants })
           assert.deepEqual(publicResult.reference, expected.reference)
-          assert.deepEqual(publicResult.rows.map(({ utilitySupports, firstFreeze, freezeControl, hitComponents, rawDamage, capacity, ...row }) => row), expected.rows)
+          assert.deepEqual(publicResult.rows.map(({ utilitySupports, firstFreeze, freezeControl, hitComponents, unitBreakdowns, rawDamage, capacity, ...row }) => row), expected.rows)
         }
       }
     }
@@ -356,7 +356,7 @@ test('equivalent loadouts share numeric traversal without losing full ID ties, s
       const actual = compareMinionOptions(f.b, f.r, { ...options, metric, includeSupportVariants })
       const label = `${f === tied ? 'tied' : 'paired'}/${quality}/${selectedCase}/${metric}/${includeSupportVariants}`
       assert.deepEqual(actual.reference, expected.reference, label)
-      assert.deepEqual(actual.rows.map(({ utilitySupports, firstFreeze, freezeControl, hitComponents, rawDamage, capacity, ...row }) => row), expected.rows, label)
+      assert.deepEqual(actual.rows.map(({ utilitySupports, firstFreeze, freezeControl, hitComponents, unitBreakdowns, rawDamage, capacity, ...row }) => row), expected.rows, label)
       assert.deepEqual(reversed.rows, expected.rows, label)
       if (f === tied && !includeSupportVariants) assert.ok(actual.statistics.countVectors < exhaustive.length, 'Equivalent count work is shared')
     }
@@ -496,7 +496,7 @@ test('safe bounds preserve exhaustive rows, maxima, origins and full-precision t
       const actual = compareMinionOptions(f.b, f.r, { ...options, metric, includeSupportVariants })
       const label = `${index}/${selectedCase}/${metric}/${includeSupportVariants}`
       assert.deepEqual(actual.reference, expected.reference, label)
-      assert.deepEqual(actual.rows.map(({ utilitySupports, firstFreeze, freezeControl, hitComponents, rawDamage, capacity, ...row }) => row), expected.rows, label)
+      assert.deepEqual(actual.rows.map(({ utilitySupports, firstFreeze, freezeControl, hitComponents, unitBreakdowns, rawDamage, capacity, ...row }) => row), expected.rows, label)
       const feasibleContexts = new Set(exhaustive.candidates.map(c => JSON.stringify(c.scenario.revivingTypes))).size
       assert.equal(actual.statistics.feasibleScenarios, feasibleContexts, label)
       assert.deepEqual(actual.diagnostics, [...new Map([...exhaustive.diagnostics, ...exhaustive.scenarios[0].diagnostics].map(d => [JSON.stringify(d), d])).values()], label)

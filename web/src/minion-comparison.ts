@@ -1,9 +1,9 @@
-import { calculateArmyCapacity, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, scoreArmyMetrics, summarizeArmyHits, validateFreezeCalibration } from './minion-budget.ts'
-import type { ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration } from './minion-budget.ts'
+import { calculateArmyCapacity, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesShock, validateFreezeCalibration } from './minion-budget.ts'
+import type { ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
-import { defaultGemLevel, defaultGemQuality, normalizeMinionPlanning } from './minion-planning.ts'
-import type { PlanningJournal, PlanningOverrides, PlanningResearch } from './minion-planning.ts'
+import { defaultGemLevel, defaultGemQuality, isUndeadMinion, normalizeMinionPlanning } from './minion-planning.ts'
+import type { PlanningJournal, PlanningOverrides, PlanningResearch, PlanningSnapshot } from './minion-planning.ts'
 
 export const comparisonCaseLabels = { default: 'Default / custom inputs', conservative: 'Level 7 Spectres · no Shock', reducedUptime: 'Lightning Wraith uptime 75%', rangedDowntime: 'All ranged uptime 75%', equalUptime: 'Melee and ranged uptime 75%' }
 export type MinionComparisonCase = keyof typeof comparisonCaseLabels
@@ -86,6 +86,61 @@ export function rankMinionCandidates(visit: (consume: (candidate: MusterCandidat
   }
   return { rows, reference, statistics: { passes, evaluatedCandidates, referenceCandidates, rankedCandidates: evaluatedCandidates - referenceCandidates } }
 }
+
+type MetricValues = Record<DamageMetric, number>
+export interface MinionAttribution {
+  group: string
+  name: string
+  damage: MetricValues
+  damageShare: MetricValues
+  freezePressure: MetricValues
+  freezeShare: MetricValues
+  capacity: { raw: number; available: number }
+  capacityShare: number
+  enablesShock: boolean
+  suppliesMusterType: boolean
+}
+const metricKeys = ['singleTarget', 'multipleMobs', 'averageDps'] as const
+const shares = (values: MetricValues[]) => values.map(value => Object.fromEntries(metricKeys.map(key => {
+  const total = values.reduce((sum, v) => sum + v[key], 0)
+  return [key, total > 0 ? value[key] / total : 0]
+})) as MetricValues)
+
+// Additive per-minion split of already computed army totals, aligned with candidate.allocations.
+// Shock multiplies every hit, so each minion keeps its Shocked share and the enabling minion is only tagged.
+export function attributeMinions(snapshot: Pick<PlanningSnapshot, 'groups'>, candidate: Pick<MusterCandidate, 'allocations' | 'units' | 'scenario'>, assumptions: DamageAssumptions, hits: HitComponent[]): MinionAttribution[] {
+  const damage = summarizeHitsByUnit(hits, candidate.units), freeze = summarizeHitsByUnit(hits, candidate.units, 'mitigated', true)
+  const capacity = calculateArmyCapacityByUnit(candidate.units, 1, assumptions, {})
+  const damageShare = shares(damage), freezeShare = shares(freeze)
+  // Dead-only armies fall back to full-count raw capacity so shares stay honest.
+  const available = capacity.reduce((sum, c) => sum + c.available, 0), raw = capacity.reduce((sum, c) => sum + c.raw, 0)
+  const muster = candidate.scenario.supportedGroups.length > 0
+  return candidate.allocations.map((a, i) => {
+    const group = snapshot.groups.find(g => g.id === a.group)
+    if (!group) throw new Error(`Unknown minion group: ${a.group}`)
+    return { group: a.group, name: candidate.units[i].name, damage: damage[i], damageShare: damageShare[i], freezePressure: freeze[i], freezeShare: freezeShare[i], capacity: capacity[i],
+      capacityShare: available > 0 ? capacity[i].available / available : raw > 0 ? capacity[i].raw / raw : 0,
+      enablesShock: unitEnablesShock(candidate.units[i], assumptions),
+      suppliesMusterType: muster && isUndeadMinion(group.skill) && candidate.scenario.revivingTypes.includes(group.revivingType),
+    }
+  })
+}
+
+const wholeNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const sharePercent = (share: number) => share > 0 && share < .005 ? '<1%' : `${Math.round(share * 100)}%`
+type AttributedRow = { unitBreakdowns: MinionAttribution[]; capacity: { available: number }; candidate: { metrics: { freezePressure: MetricValues } } }
+// One shared line for cards, Copy and CLI. Freeze is omitted when the army has none for the selected metric.
+export function attributionSummary(row: AttributedRow, index: number, metric: DamageMetric) {
+  const attribution = row.unitBreakdowns[index], capacityKey = row.capacity.available > 0 ? 'available' : 'raw'
+  return [
+    `Boss DPS ${wholeNumber.format(attribution.damage.singleTarget)} (${sharePercent(attribution.damageShare.singleTarget)})`,
+    `Pack DPS ${wholeNumber.format(attribution.damage.multipleMobs)} (${sharePercent(attribution.damageShare.multipleMobs)})`,
+    ...(row.candidate.metrics.freezePressure[metric] > 0 ? [`Freeze ${sharePercent(attribution.freezeShare[metric])}`] : []),
+    `${capacityKey === 'available' ? 'Available' : 'Raw'} capacity ${wholeNumber.format(attribution.capacity[capacityKey])} (${sharePercent(attribution.capacityShare)})`,
+  ].join(' · ')
+}
+export const attributionTags = (attribution: MinionAttribution) => [...(attribution.enablesShock ? ['Enables assumed Shock'] : []), ...(attribution.suppliesMusterType ? ['Muster type'] : [])]
+export const attributionLine = (row: AttributedRow, index: number, metric: DamageMetric) => [attributionSummary(row, index, metric), ...attributionTags(row.unitBreakdowns[index])].join(' · ')
 
 export function prepareMinionComparison(journal: PlanningJournal, research: MinionComparisonResearch, options: MinionComparisonOptions = {}) {
   if (!options || typeof options !== 'object' || Array.isArray(options)) throw new Error('Comparison options must be an object')
@@ -227,7 +282,8 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
     const utilitySupports = candidate.allocations.flatMap(a => utility.filter(s => a.supports.includes(s.name)).map(s => ({ group: a.group, name: s.name, effects: [...s.unscored_effects] })))
     const hitComponents = calculateArmyHits(candidate.units, 1, assumptions, {})
     const freezeControl = calculateFreezeControl(candidate.metrics, assumptions)
-    return { ...row, candidate, utilitySupports, hitComponents, rawDamage: summarizeArmyHits(hitComponents, 'raw'), capacity: calculateArmyCapacity(candidate.units, 1, assumptions, {}), freezeControl, firstFreeze: freezeControl.singleTarget.firstFreeze }
+    const unitBreakdowns = attributeMinions(snapshot, candidate, assumptions, hitComponents)
+    return { ...row, candidate, utilitySupports, hitComponents, unitBreakdowns, rawDamage: summarizeArmyHits(hitComponents, 'raw'), capacity: calculateArmyCapacity(candidate.units, 1, assumptions, {}), freezeControl, firstFreeze: freezeControl.singleTarget.firstFreeze }
   })
   const diagnostics = [...new Map([...search.diagnostics, ...search.scenarios[0].diagnostics].map(d => [JSON.stringify(d), d])).values()]
   report(1, 'complete', true)

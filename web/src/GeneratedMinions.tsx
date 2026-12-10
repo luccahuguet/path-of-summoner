@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, Index, onCleanup, onMount, Show, splitProps, untrack, type JSX } from 'solid-js'
 import { minions } from './data'
 import { minionActorCount, armyCode, defaultFreezeWindow, packCoverageSummary, packFormationLabels, type DamageMetric, type MinionUnit } from './minion-budget'
-import { comparisonCaseLabels, prepareMinionComparison, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
+import { attributionLine, attributionSummary, attributionTags, comparisonCaseLabels, prepareMinionComparison, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
 import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
@@ -368,7 +368,7 @@ export function GeneratedResults(props: { result: Comparison }) {
               ...lineup.map(({ index, supports }) => {
                 const unit = candidate.units[index]
                 const skill = groupFor(candidate.allocations[index].group)!.skill
-                return `${unit.count} × ${unit.name}${actorCountNote(unit)} · level ${unit.effective_level} · quality ${unit.quality}%${result().snapshot.resources.reservationModifiers.length > 1 ? ` · ${reservationEfficiency(skill, result().snapshot.resources.reservationModifiers)}% efficiency` : ''} · present ${percent(unit.presence!.present!)}% · able to act ${percent(unit.presence!.acting!)}%\nSupports: ${supports.map(name => name ?? 'Empty slot').join(' | ')}\n${minionActionSummary(skill, candidate.allocations[index].supports)}`
+                return `${unit.count} × ${unit.name}${actorCountNote(unit)} · level ${unit.effective_level} · quality ${unit.quality}%${result().snapshot.resources.reservationModifiers.length > 1 ? ` · ${reservationEfficiency(skill, result().snapshot.resources.reservationModifiers)}% efficiency` : ''} · present ${percent(unit.presence!.present!)}% · able to act ${percent(unit.presence!.acting!)}%\nSupports: ${supports.map(name => name ?? 'Empty slot').join(' | ')}\nShare: ${attributionLine(row, index, result().metric)}\n${minionActionSummary(skill, candidate.allocations[index].supports)}`
               }),
             ].join('\n')
             await navigator.clipboard.writeText(contents)
@@ -396,6 +396,10 @@ export function GeneratedResults(props: { result: Comparison }) {
                 return <li data-minion={group.skill.name}>
                   <strong><GameIcon name={group.skill.name} tint />{allocation.count} × {group.skill.name}{actorCountNote(candidate.units[entry.index])}</strong><small>Level {group.inputs.effectiveLevel.value} · quality {group.inputs.quality.value ?? 'unreported'} · {group.inputs.supportSockets.value} planned sockets · present {percent(group.inputs.presence.value!.present)}% · able to act {percent(group.inputs.presence.value!.acting)}%</small>
                   <small>{reservationGroupSummary(result().snapshot, group)}</small>
+                  <div class="minion-attribution" data-group={allocation.group}>
+                    <p><span>{attributionSummary(row, entry.index, result().metric)}</span><For each={attributionTags(row.unitBreakdowns[entry.index])}>{tag => <span class="attribution-tag">{tag}</span>}</For></p>
+                    <div class="attribution-track" aria-hidden="true" title={`${encounterLabels[result().metric]} share`}><div class="attribution-fill" style={{ width: `${Math.round(row.unitBreakdowns[entry.index].damageShare[result().metric] * 1000) / 10}%` }} /></div>
+                  </div>
                   <ul class="generated-supports" aria-label={`${group.skill.name} proposed supports`} data-slots={entry.supports.length}><For each={entry.supports}>{name => <li data-attribute={supportAttribute(name)} classList={{ 'empty-support': !name }}><GameIcon name={name} />{name ?? 'Empty slot'}</li>}</For></ul>
                 </li>
               }}</For></ul>

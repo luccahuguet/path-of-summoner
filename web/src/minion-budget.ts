@@ -396,56 +396,80 @@ export function summarizeArmyHits(hits: HitComponent[], basis: 'raw' | 'mitigate
   return { singleTarget, multipleMobs, averageDps: (singleTarget + multipleMobs) / 2 }
 }
 
+// Aligned with units, so zero-hit minions still get zero entries. Hits carry only the unit name.
+export function summarizeHitsByUnit(hits: HitComponent[], units: MinionUnit[], basis: 'raw' | 'mitigated' = 'mitigated', freezeOnly = false) {
+  const names = units.filter(unit => unit.count > 0).map(unit => unit.name)
+  if (new Set(names).size !== names.length) throw new Error('Per-minion attribution requires distinct minion names')
+  if (hits.some(hit => !names.includes(hit.unit))) throw new Error('Hit component belongs to no selected minion')
+  return units.map(unit => summarizeArmyHits(unit.count > 0 ? hits.filter(hit => hit.unit === unit.name) : [], basis, freezeOnly))
+}
+
 export function calculateArmyDamage(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles) {
   return summarizeArmyHits(calculateArmyHits(units, mageLevel, assumptions, supportProfiles))
 }
 
 export function hasNativeLightningHit(profile: string) { return profile === 'lightning_wraith' || profile === 'storm_mage' }
 
+function firesNativeLightning(unit: MinionUnit, assumptions: DamageAssumptions) {
+  const profile = unit.damage_profile ?? ''
+  return unit.count > 0 && hasNativeLightningHit(profile) && minionFiringUptime(profile, assumptions, unit.presence) > 0
+}
+
 export function armyShockMultiplier(units: MinionUnit[], assumptions: DamageAssumptions, _supportProfiles: SupportProfiles = {}) {
-  return units.some(unit => {
-    const profile = unit.damage_profile ?? ''
-    return unit.count > 0 && hasNativeLightningHit(profile) && minionFiringUptime(profile, assumptions, unit.presence) > 0
-  }) ? 1 + 0.2 * assumptions.shock_uptime : 1
+  return units.some(unit => firesNativeLightning(unit, assumptions)) ? 1 + 0.2 * assumptions.shock_uptime : 1
+}
+
+// True when this unit alone would apply the army's assumed Shock multiplier.
+export function unitEnablesShock(unit: MinionUnit, assumptions: DamageAssumptions) {
+  return assumptions.shock_uptime > 0 && firesNativeLightning(unit, assumptions)
+}
+
+function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield: number) {
+  const { present } = normalizeMinionPresence(unit.presence)
+  const actors = minionActorCount(unit)
+  if (unit.count === 0) return { raw: 0, available: 0 }
+  const profile = unit.damage_profile ?? ''
+  const mage = ['mage_current', 'mage_boss', 'mage_clear'].includes(profile)
+  const nativeEs = profile === 'storm_mage' || profile === 'cleric'
+  const lifeMultiplier = mage || nativeEs ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
+  if (typeof lifeMultiplier !== 'number') throw new Error(`Missing durability profile for ${unit.name}`)
+  const level = unit.effective_level ?? (mage ? mageLevel : profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : ['frost_wraith', 'lightning_wraith'].includes(profile) ? assumptions.spectre_effective_level : NaN)
+  // Native ES converts part of this base pool; adding ES again would double-count it.
+  const basePool = Math.floor(allyLife[actorLevel(level)] * lifeMultiplier)
+  const supports = unit.supports ?? supportProfiles[profile]
+  if (!Array.isArray(supports) || supports.some(name => !modeledSupports.has(name))) throw new Error(`Missing or unsupported capacity support profile for ${unit.name}`)
+  if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
+  if (unit.quality !== undefined && (!Number.isFinite(unit.quality) || unit.quality < 0)) throw new Error('Minion quality must be a nonnegative percentage')
+  let pool = basePool
+  if (nativeEs) {
+    // Storm Mage quality adds ES from final Life. Cleric quality has no pool effect.
+    const life = Math.round(basePool * .85)
+    pool = life + (Math.round(basePool * .15) + (profile === 'storm_mage' ? Math.round(life * (unit.quality ?? 0) / 100) : 0))
+  } else if (profile === 'hound') {
+    pool = Math.max(1, Math.round(basePool * (1 + (unit.quality ?? 0) / 100)))
+  } else if (profile === 'wolf_pack' && supports.includes('Loyalty')) {
+    pool = Math.max(1, Math.round(basePool * .7))
+  } else if (profile === 'rhoa_companion') {
+    // Quality (+1% per point) and Loyalty (-30%) are both Life MORE mods. PoB ModDB rounds their product
+    // to two decimals before it applies (REFERENCES.md, Rhoa Companion).
+    const more = (1 + (unit.quality ?? 0) / 100) * (supports.includes('Loyalty') ? 1 + -30 / 100 : 1)
+    pool = Math.max(1, Math.round(basePool * (Math.floor(more * 100 + .5) / 100)))
+  }
+  const damageTaken = supports.includes('Meat Shield I') ? 0.65 : 1
+  const capacity = actors * (pool + extraShield) / damageTaken
+  return { raw: capacity, available: capacity * present }
+}
+
+// Aligned with units. Each entry sums to calculateArmyCapacity in the same order.
+export function calculateArmyCapacityByUnit(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0) {
+  return units.map(unit => unitCapacity(unit, mageLevel, assumptions, supportProfiles, extraShield))
 }
 
 export function calculateArmyCapacity(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0) {
   const total = { raw: 0, available: 0 }
-  for (const unit of units) {
-    const { present } = normalizeMinionPresence(unit.presence)
-    const actors = minionActorCount(unit)
-    if (unit.count === 0) continue
-    const profile = unit.damage_profile ?? ''
-    const mage = ['mage_current', 'mage_boss', 'mage_clear'].includes(profile)
-    const nativeEs = profile === 'storm_mage' || profile === 'cleric'
-    const lifeMultiplier = mage || nativeEs ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
-    if (typeof lifeMultiplier !== 'number') throw new Error(`Missing durability profile for ${unit.name}`)
-    const level = unit.effective_level ?? (mage ? mageLevel : profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : ['frost_wraith', 'lightning_wraith'].includes(profile) ? assumptions.spectre_effective_level : NaN)
-    // Native ES converts part of this base pool; adding ES again would double-count it.
-    const basePool = Math.floor(allyLife[actorLevel(level)] * lifeMultiplier)
-    const supports = unit.supports ?? supportProfiles[profile]
-    if (!Array.isArray(supports) || supports.some(name => !modeledSupports.has(name))) throw new Error(`Missing or unsupported capacity support profile for ${unit.name}`)
-    if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
-    if (unit.quality !== undefined && (!Number.isFinite(unit.quality) || unit.quality < 0)) throw new Error('Minion quality must be a nonnegative percentage')
-    let pool = basePool
-    if (nativeEs) {
-      // Storm Mage quality adds ES from final Life. Cleric quality has no pool effect.
-      const life = Math.round(basePool * .85)
-      pool = life + (Math.round(basePool * .15) + (profile === 'storm_mage' ? Math.round(life * (unit.quality ?? 0) / 100) : 0))
-    } else if (profile === 'hound') {
-      pool = Math.max(1, Math.round(basePool * (1 + (unit.quality ?? 0) / 100)))
-    } else if (profile === 'wolf_pack' && supports.includes('Loyalty')) {
-      pool = Math.max(1, Math.round(basePool * .7))
-    } else if (profile === 'rhoa_companion') {
-      // Quality (+1% per point) and Loyalty (-30%) are both Life MORE mods. PoB ModDB rounds their product
-      // to two decimals before it applies (REFERENCES.md, Rhoa Companion).
-      const more = (1 + (unit.quality ?? 0) / 100) * (supports.includes('Loyalty') ? 1 + -30 / 100 : 1)
-      pool = Math.max(1, Math.round(basePool * (Math.floor(more * 100 + .5) / 100)))
-    }
-    const damageTaken = supports.includes('Meat Shield I') ? 0.65 : 1
-    const capacity = actors * (pool + extraShield) / damageTaken
-    total.raw += capacity
-    total.available += capacity * present
+  for (const capacity of calculateArmyCapacityByUnit(units, mageLevel, assumptions, supportProfiles, extraShield)) {
+    total.raw += capacity.raw
+    total.available += capacity.available
   }
   return total
 }

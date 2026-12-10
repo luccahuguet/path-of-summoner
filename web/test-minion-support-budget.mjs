@@ -161,7 +161,7 @@ test('full sets are the default and match independent complete-set references an
       assert.deepEqual(actual.reference, expected.reference, label)
       assert.deepEqual(actual.rows.map(row => row.candidate.id), expected.rows.map(row => row.candidate.id), label)
       assert.deepEqual(result.reference, expected.reference, label)
-      assert.deepEqual(result.rows.map(({ utilitySupports, firstFreeze, freezeControl, hitComponents, rawDamage, capacity, ...row }) => row), actual.rows, label)
+      assert.deepEqual(result.rows.map(({ utilitySupports, firstFreeze, freezeControl, hitComponents, unitBreakdowns, rawDamage, capacity, ...row }) => row), actual.rows, label)
       for (const row of result.rows) {
         assert.ok(row.candidate.allocations.every(a => a.supports.length === 4))
         assert.ok(cap === null || cost(row.candidate) <= cap)

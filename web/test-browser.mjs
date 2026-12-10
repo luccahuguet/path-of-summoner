@@ -228,6 +228,23 @@ async function checkPage() {
         }
       }),
     }
+    report.attribution = cards.map(card => {
+      const details = card.querySelector(':scope > details')
+      const hiddenWhileCollapsed = [...card.querySelectorAll('.minion-attribution')].every(block => !block.checkVisibility())
+      details.open = true
+      const cardRect = card.getBoundingClientRect()
+      const blocks = [...card.querySelectorAll('.minion-attribution')].map(block => {
+        const rect = block.getBoundingClientRect(), fill = block.querySelector('.attribution-fill')
+        return {
+          visible: block.checkVisibility(), inSummary: Boolean(block.closest('summary')), inLineup: Boolean(block.closest('.generated-lineup')),
+          overflow: block.scrollWidth - block.clientWidth, insideCard: rect.left >= cardRect.left - 1 && rect.right <= cardRect.right + 1,
+          text: block.innerText, fillWidth: fill?.style.width ?? '', tagsOverflow: [...block.querySelectorAll('.attribution-tag')].map(tag => tag.getBoundingClientRect().right - cardRect.right),
+        }
+      })
+      const pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+      details.open = false
+      return { hiddenWhileCollapsed, summaryText: card.querySelector('summary').innerText, blocks, pageOverflow }
+    })
     report.duplicateSummary = Boolean(document.querySelector('[aria-label="Saved values"]'))
     // Measure every .planning-toggle (Step 2, Advanced options, reservation passives, Pierce follow-up) for clean hint line breaks.
     report.toggleLineBreaks = [...form.querySelectorAll('.planning-toggle')].map(label => {
@@ -603,7 +620,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting its rendered page (${code})`)))
-  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spectreTags, budgetBars, duplicateSummary, validation, level20, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
+  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spectreTags, budgetBars, attribution, duplicateSummary, validation, level20, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
   assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
@@ -702,6 +719,21 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     assert.doesNotMatch(card.copied, /;/, 'Copied summary contains no semicolons')
   }
   assert.equal(budgetBars.pageOverflowWithCards, 0, 'Page with rendered lineup cards and budget bars fits with zero horizontal overflow')
+  assert.equal(attribution.length, budgetBars.cardCount)
+  for (const card of attribution) {
+    assert.ok(card.blocks.length > 0, 'Every expanded card shows per-minion attribution')
+    assert.equal(card.hiddenWhileCollapsed, true, 'Attribution stays hidden while the card is collapsed')
+    assert.doesNotMatch(card.summaryText, /Boss DPS|Pack DPS|Enables assumed Shock|Muster type|capacity/, 'Collapsed headers stay scannable')
+    assert.equal(card.pageOverflow, 0, 'An expanded card with attribution fits with zero horizontal overflow')
+    for (const block of card.blocks) {
+      assert.deepEqual([block.visible, block.inSummary, block.inLineup, block.insideCard], [true, false, true, true], 'Attribution is visible inside the expanded lineup and card')
+      assert.equal(block.overflow, 0, 'Attribution text wraps without horizontal overflow')
+      assert.ok(block.tagsOverflow.every(right => right <= 1), 'Attribution tags stay inside the card')
+      assert.match(block.text, /^Boss DPS [\d,]+ \((<1|\d+)%\) · Pack DPS [\d,]+ \((<1|\d+)%\)/)
+      assert.match(block.fillWidth, /^\d+(?:\.\d+)?%$/)
+      assert.doesNotMatch(block.text, /;/)
+    }
+  }
   for (const bar of budgetBars.bars) {
     assert.equal(bar.visible, true, 'Spirit budget bar is visible on every lineup card')
     assert.equal(bar.total, 100)
