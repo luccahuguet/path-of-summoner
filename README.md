@@ -1,0 +1,97 @@
+# Path of Summoner
+
+Minion setup optimizer for Path of Exile 2
+
+Path of Summoner runs an exact Spirit-budget search across modeled minions, companions, Spectres, and support gems to rank the strongest automatic setups for your Spirit pool, gem levels, gem quality, unlocked pool, and reservation modifiers.
+
+## What it does
+
+- **Exact Spirit-budget search**: Evaluates feasible minion counts and support loadouts across 11 modeled minion, companion, and Spectre profiles (effective levels 1–20) and 19 support gems without heuristic shortlists.
+- **Three-step web workflow**: Set your Spirit pool (with an optional gear, campaign, and Beidat's Will Spirit helper), configure your unlocked minions, levels, quality, support limits, and assumptions, then inspect your top ten lineups with per-lineup Spirit budget bars and one-click text summaries.
+- **Level-scaled costs and scoped reservation**: Applies level-scaled base Spirit costs with per-allocation rounding for Bones of Ullr (Undead skills only), passive presets (Lord of Horrors, The Soul Meridian, Easy Going), and custom reservation efficiency modifiers.
+- **Flexible ranking and sensitivity cases**: Switch between `averageDps`, `singleTarget`, and `multipleMobs` metrics, compare five uptime and Shock sensitivity presets, cap total filled support gems, or toggle full vs. partial support sets.
+- **Honest model assumptions**: Surfaces active data provenance, partial-profile warnings (such as Skeletal Brute basic attacks, Storm Mage base Arc, and Wolf Pack basic attacks), and explicit exclusions (commands, aggro, actual survival, and unrecorded passives or gear) beside every result.
+- **Shareable setup links**: Keeps the applied setup, ranking metric, sensitivity preset, and support-variants toggle in the page URL. `Copy share link` copies it, and opening a link restores that setup without replacing the visitor's saved browser inputs.
+- **Shared browser and CLI engine**: Runs the same TypeScript calculator in a browser web worker and from the command line, with browser-local `Save inputs` and JSON or YAML export for CLI runs.
+
+## Patch and data provenance
+
+Active catalog patch: **`1.0.0 notes (0.5.5 base tables)`** (checked **`2026-12-09`** in [data/minions.yml](data/minions.yml)). Full evidence, direct patch-note citations, confidence labels, and open mechanics questions live in [REFERENCES.md](REFERENCES.md).
+
+Confirmed Content Update 1.0.0 updates applied in the calculator:
+
+- **Skeletal Brute**: +20% general damage on modeled basic attacks.
+- **Infernal Hound and Loyal Pack**: Infernal Hound is a non-Companion minion (coexists with Wolf Pack and rejects Loyalty), with an optional Loyal Pack toggle for 3 total Infernal Hounds sharing one skill setup at 0 Spirit.
+- **Beidat's Will (noted in Spirit helper)**: Reserves 33% of maximum Life in 1.0.0 (Spirit helper notes the confirmed 33% Life reservation alongside the pre-1.0 1-per-25 conversion rate).
+- **Controlled Destruction**: 30% more Spell hit damage.
+- **Brutality I**: Gains 25% of damage as extra Physical damage and deals 50% less Elemental damage, preserving Cold Freeze buildup and native Lightning Shock.
+- **Muster**: Supports Undead minions only and counts Undead reviving minion types only (excludes Infernal Hound and Wolf Pack).
+
+Estimated from the 1.0.0 patch notes (a modeling assumption recorded in [REFERENCES.md](REFERENCES.md#content-update-100--bind-spectre-spell-damage-derivation-checked-2026-12-10)):
+
+- **Bind Spectre spell damage**: Frost Wraith and Lightning Wraith spells drop the pre-1.0 attack-damage scaling and keep the 1.25 modifier. This matches GGG's stated reductions of about 25% at gem level 10 and 55% at gem level 20. Lineups with a Spectre carry a `Spectre · 1.0 estimate` label.
+
+Base tables not exported in the 1.0.0 patch notes stay explicitly labeled as pre-1.0 (`0.5.5` snapshot) until official 1.0.0 datamined and passive-tree exports publish:
+
+- Per-level minion attack, Life, and base reservation tables.
+- Bind Spectre Spirit costs (up to 35% lower in 1.0.0 depending on monster species).
+- Passive-tree reservation node values and Beidat's Will Spirit-per-Life conversion rate.
+
+## Quick start
+
+Requires **Node 22.18+ or 24+** (`^22.18.0 || >=24.0.0`). The CLI, validator, and test suite import the shared TypeScript calculator directly using Node's built-in type stripping.
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+Open the local address printed by Vite (default `http://localhost:5173/`).
+
+### Commands
+
+Run all commands from `web/`:
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the local Vite development server |
+| `npm test` | Run unit, exact-search, copy, public-bundle hygiene, and native Chrome/Chromium tests |
+| `npm run build` | Validate [data/minions.yml](data/minions.yml), run TypeScript typechecking, and build static assets to `web/dist` |
+| `npm run preview` | Preview the built static site from `web/dist` |
+| `npm run estimate` | Run the exact-search CLI estimator |
+
+For the native browser test inside `npm test`, set `CHROME_BIN` to a Chrome or Chromium executable path if needed. When no supported browser is installed, the browser check skips explicitly.
+
+### CLI estimator
+
+`npm run estimate` runs `node minion-estimates.mjs` using the same exact search as the website:
+
+```bash
+cd web
+npm run estimate
+npm run estimate -- 10 0.5 singleTarget
+npm run estimate -- 10 0.5 averageDps reducedUptime
+npm run estimate -- --planning path/to/planning.yml
+npm run estimate -- --planning path/to/planning.yml --support-variants
+```
+
+Positional arguments (all optional, in order):
+
+1. `spectreLevel` — Spectre effective level (for example `10`)
+2. `shockUptime` — Assumed Shock uptime from `0` to `1` (for example `0.5`)
+3. `metric` — `averageDps` (default), `singleTarget`, or `multipleMobs`
+4. `case` — `default`, `conservative`, `reducedUptime`, `rangedDowntime`, or `equalUptime`
+
+Options:
+
+- `--planning PATH` — Load a JSON or YAML planning overrides file (such as one exported from the website's Advanced assumptions panel).
+- `--support-variants` — Rank alternative support loadouts for the same minion composition instead of keeping only the best support set per composition.
+
+Diagnostic scripts in `web/` include `node benchmark-minions.mjs --help` for opt-in performance benchmarks and `node minion-responsiveness.mjs` for theoretical equal-DPS action-timing checks.
+
+## Documentation
+
+- [docs/minion-options.md](docs/minion-options.md) — Calculation formulas, exact-search contracts, support compatibility, planning overrides schema, and modeled limits.
+- [REFERENCES.md](REFERENCES.md) — Official patch notes, imported game-data snapshots, confidence levels, and open mechanics questions.
+- [AGENTS.md](AGENTS.md) — Repository contribution workflow and mandatory references gate.
