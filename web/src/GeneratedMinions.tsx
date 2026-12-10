@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, Index, onCleanup, onMount, Show, splitProps, untrack, type JSX } from 'solid-js'
+import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
 import { minionActorCount, armyCode, defaultFreezeWindow, packCoverageSummary, packFormationLabels, type DamageMetric, type MinionUnit } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, comparisonCaseLabels, prepareMinionComparison, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
@@ -19,6 +19,8 @@ const percent = (uptime: number) => Number((100 * uptime).toPrecision(15))
 const freezeTime = (seconds: number | null) => seconds === null ? 'No modeled buildup' : `~${decimal.format(seconds)}s`
 export const savedInputsKey = 'path-of-summoner:inputs:v1'
 export const stepsOpenKey = 'path-of-summoner:steps-open:v1'
+// Quiet period after the last draft edit before valid, changed inputs apply automatically.
+export const autoCompareDelayMs = 500
 export const spectreEstimateChipLabel = 'Spectre · 1.0 estimate'
 export const spectreEstimateDetail = "Spell damage derived from GGG's stated 1.0 fix. Spirit cost is still pre-1.0."
 export const spectreEstimateCopyNote = `Note: ${spectreEstimateChipLabel}. ${spectreEstimateDetail}`
@@ -123,19 +125,33 @@ function PlanningValues(props: { title: string; inputs: PlanningOverrides; empty
   </details>
 }
 const searchLabels = { preparing: 'Preparing search', searching: 'Checking options', ranking: 'Ranking options', complete: 'Search complete' }
+// Planning number fields report when the user clears them, so auto-compare waits instead of applying a fallback mid-edit.
+const ClearedFields = createContext<(field: object, cleared: boolean) => void>()
 function NumberInput(props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, 'value' | 'type' | 'onInput'> & {
   value: number | ''
   onValue: (value: number | undefined) => void
+  waitOnClear?: boolean
 }) {
-  const [local, attributes] = splitProps(props, ['value', 'onValue'])
+  const [local, attributes] = splitProps(props, ['value', 'onValue', 'waitOnClear', 'onBlur'])
   const initialValue = untrack(() => local.value)
+  const reportCleared = untrack(() => local.waitOnClear) ? useContext(ClearedFields) : undefined
+  const field = {}
+  onCleanup(() => reportCleared?.(field, false))
   return <input {...attributes} type="number" value={initialValue} ref={input => createEffect(() => {
     // Rewriting an equivalent number erases the browser's in-progress sign or decimal.
     const value = local.value === '' ? NaN : local.value
+    if (Number.isFinite(value)) reportCleared?.(field, false)
     if (!Object.is(input.valueAsNumber, value) || local.value === '' && input.validity.badInput) input.value = Number.isFinite(value) ? String(value) : ''
-  })} onInput={event => {
+  })} onBlur={event => {
+    reportCleared?.(field, false)
+    if (typeof local.onBlur === 'function') local.onBlur(event)
+  }} onInput={event => {
     const input = event.currentTarget
-    local.onValue(input.value === '' && !input.validity.badInput ? undefined : input.valueAsNumber)
+    batch(() => {
+      local.onValue(input.value === '' && !input.validity.badInput ? undefined : input.valueAsNumber)
+      // A field that falls back to a shown default number is not left blank.
+      reportCleared?.(field, input.value === '' && !Number.isFinite(untrack(() => local.value)))
+    })
   }} />
 }
 // Artwork provenance: public/icons/sources.json. Lightning Wraith uses the Bind Spectre skill icon.
@@ -209,7 +225,7 @@ function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pi
   return <details class="minion-pool army-guidance" aria-labelledby="minion-pool-title" open>
     <summary id="minion-pool-title">Minion pool</summary>
     <label class="army-ranking"><input name="show-unavailable-minions" type="checkbox" checked={showUnavailable()} onChange={event => setShowUnavailable(event.currentTarget.checked)} />Show unavailable</label>
-    <p class="army-score-note">Choose what the search may use. Pin a minion to require it in every ranked lineup. Compare or Save inputs to apply.</p>
+    <p class="army-score-note">Choose what the search may use. Pin a minion to require it in every ranked lineup. Lineups update once you pause editing.</p>
     <Show when={props.snapshot} fallback={<p class="army-score-note">Enter valid planning inputs to see the pool.</p>}>{snapshot => <div class="minion-pool-columns">
       <For each={[false, true]}>{spectres => {
         const groups = () => snapshot().groups.filter(group => (group.species !== null) === spectres)
@@ -548,6 +564,22 @@ export default function GeneratedMinions(props: {
       : inputKey(currentInputs()) !== inputKey(initialDefaultInputs),
   )
   const showFloatingActions = createMemo(() => hasUnapplied() || hasUnsaved())
+  const [clearedFields, setClearedFields] = createSignal<ReadonlySet<object>>(new Set())
+  const reportCleared = (field: object, cleared: boolean) => {
+    if (untrack(clearedFields).has(field) === cleared) return
+    setClearedFields(previous => {
+      const next = new Set(previous)
+      if (cleared) next.add(field); else next.delete(field)
+      return next
+    })
+  }
+  let autoCompareTimer: ReturnType<typeof setTimeout> | undefined
+  const clearAutoCompare = () => {
+    if (autoCompareTimer === undefined) return
+    clearTimeout(autoCompareTimer)
+    autoCompareTimer = undefined
+  }
+  onCleanup(clearAutoCompare)
   const gemLevel = () => draft().effective_level ?? defaultGemLevel
   const gemQuality = () => draft().quality ?? defaultGemQuality
   const supportSockets = () => draft().support_sockets ?? defaultSupportSockets
@@ -595,6 +627,18 @@ export default function GeneratedMinions(props: {
     return prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, case: props.case, overrides: inputs })
   }
   const draftComparison = createMemo(() => { try { return prepareDraft(currentInputs()) } catch { return undefined } })
+  // Only valid, changed drafts without cleared fields auto-apply. Invalid drafts keep the last results and stay quiet until Compare.
+  const hasClearedFields = createMemo(() => clearedFields().size > 0)
+  const autoComparable = () => hasUnapplied() && !hasClearedFields() && draftComparison() !== undefined
+  // User edits restart the quiet period. Mount, restore, Save and Reset never arm it because they leave nothing unapplied.
+  createEffect(on([draft, hasClearedFields], () => {
+    clearAutoCompare()
+    if (!untrack(autoComparable)) return
+    autoCompareTimer = setTimeout(() => {
+      autoCompareTimer = undefined
+      if (autoComparable()) apply(draft())
+    }, autoCompareDelayMs)
+  }, { defer: true }))
   const draftTarget = () => draftComparison()?.assumptions
   const enabledMinionCount = createMemo(() => {
     const snapshot = draftComparison()?.snapshot
@@ -640,6 +684,7 @@ export default function GeneratedMinions(props: {
     })) } : {}),
   }))
   const apply = (next: PlanningOverrides, save = false) => {
+    clearAutoCompare()
     try {
       next = withSavedDefaults(next)
       prepareDraft(next)
@@ -648,11 +693,17 @@ export default function GeneratedMinions(props: {
       if (save) {
         try { localStorage.setItem(savedInputsKey, serialized) }
         catch { setInputError('This browser could not save your inputs. Compare still works without saving.'); return }
-        setSavedInputs(serialized)
-        setDraft(next)
       }
-      setInputError('')
-      if (!save || inputKey(overrides()) !== inputKey(next)) setOverrides(applied)
+      // One batch keeps the draft, cleared fields and applied inputs consistent before auto-compare reacts.
+      batch(() => {
+        if (save) {
+          setSavedInputs(serialized)
+          setDraft(next)
+        }
+        if (clearedFields().size) setClearedFields(new Set<object>())
+        setInputError('')
+        if (!save || inputKey(overrides()) !== inputKey(next)) setOverrides(applied)
+      })
     } catch (e) { setInputError(e instanceof Error ? e.message : 'Invalid planning inputs.') }
   }
   const downloadPlanning = (format: 'json' | 'yaml', contents: string) => {
@@ -691,10 +742,12 @@ export default function GeneratedMinions(props: {
   const reset = () => {
     try { globalThis.localStorage?.removeItem(savedInputsKey) }
     catch { setInputError('Saved inputs could not be cleared in this browser.'); return }
-    setSavedInputs(undefined)
-    setSpiritHelper({})
-    setDraft({ ...defaultLevels })
-    apply({ ...defaultLevels })
+    batch(() => {
+      setSavedInputs(undefined)
+      setSpiritHelper({})
+      setDraft({ ...defaultLevels })
+      apply({ ...defaultLevels })
+    })
   }
   onMount(() => {
     try {
@@ -703,10 +756,12 @@ export default function GeneratedMinions(props: {
       const restored = JSON.parse(stored)
       prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, case: 'default', overrides: restored })
       const next = withSavedDefaults({ effective_level: defaultGemLevel, ...currentOverrides(restored) })
-      setSavedInputs(JSON.stringify(next))
-      if (shared) return
-      setDraft(next)
-      setOverrides(structuredClone(next))
+      batch(() => {
+        setSavedInputs(JSON.stringify(next))
+        if (shared) return
+        setDraft(next)
+        setOverrides(structuredClone(next))
+      })
     } catch (e) { if (!shared) setInputError(`Saved inputs could not be restored: ${e instanceof Error ? e.message : 'Invalid saved inputs.'}`) }
   })
   const appliedShare = (): ShareState => ({ overrides: overrides(), metric: props.metric, case: props.case, includeSupportVariants: includeSupportVariants() })
@@ -811,6 +866,7 @@ export default function GeneratedMinions(props: {
       setLoading(false)
     }
     cancelSearch = () => {
+      clearAutoCompare()
       if (requestId !== activeRequestId) return
       activeRequestId = 0
       clearTimer()
@@ -833,7 +889,7 @@ export default function GeneratedMinions(props: {
       if (workerBusy) abortWorker()
     })
   })
-  return <div class="generated-comparison" classList={{ 'has-floating-bar': showFloatingActions() }}>
+  return <ClearedFields.Provider value={reportCleared}><div class="generated-comparison" classList={{ 'has-floating-bar': showFloatingActions() }}>
     <Show when={shareError()}>{message => <p class="generated-limit share-link-error" role="alert">Shared link could not be loaded. {message()} Showing {savedInputs() === undefined ? 'the default setup' : 'your saved inputs'} instead.</p>}</Show>
     <form id="minion-planning" on:invalid={{ capture: true, handleEvent(event) {
       for (let details = (event.target as HTMLElement).closest('details'); details; details = details.parentElement?.closest('details') ?? null) {
@@ -857,17 +913,17 @@ export default function GeneratedMinions(props: {
           <p class="step-lede">Set your Spirit pool, free sceptre Warriors and Bones of Ullr efficiency, or sum Spirit from gear below.</p>
           <div class="planning-fields planning-basics">
             <label>Total Spirit
-              <NumberInput name="spirit" min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
+              <NumberInput name="spirit" waitOnClear min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
               <small>Your character's total Spirit available for minions.</small>
             </label>
             <label>Free Warriors from sceptre
-              <NumberInput name="free-warriors-from-sceptre" min="0" max="255" step="1" placeholder={String(defaultBudget.free_warriors_from_sceptre)} value={draft().free_warriors_from_sceptre ?? ''} onValue={value => setDraft(previous => ({ ...previous, free_warriors_from_sceptre: value }))} />
+              <NumberInput name="free-warriors-from-sceptre" waitOnClear min="0" max="255" step="1" placeholder={String(defaultBudget.free_warriors_from_sceptre)} value={draft().free_warriors_from_sceptre ?? ''} onValue={value => setDraft(previous => ({ ...previous, free_warriors_from_sceptre: value }))} />
               <small>Defaults to 2 from Rattling Sceptre while Warriors are enabled.</small>
             </label>
             <label>Bones of Ullr efficiency %
               <span class="planning-slider-control">
                 <Show when={ullrEfficiency() >= 0 && ullrEfficiency() <= 30 && Number.isInteger(ullrEfficiency() * 10)}><input name="bones-of-ullr-slider" type="range" min="0" max="30" step="0.1" aria-label="Bones of Ullr efficiency slider" value={ullrEfficiency()} onInput={event => setDraft(previous => ({ ...previous, bones_of_ullr_efficiency_percent: Number(event.currentTarget.value) }))} /></Show>
-                <NumberInput name="bones-of-ullr-efficiency" min="0" step="any" aria-label="Bones of Ullr efficiency" placeholder={String(defaultBudget.bones_of_ullr_efficiency_percent)} value={draft().bones_of_ullr_efficiency_percent ?? ''} onValue={value => setDraft(previous => ({ ...previous, bones_of_ullr_efficiency_percent: value }))} />
+                <NumberInput name="bones-of-ullr-efficiency" waitOnClear min="0" step="any" aria-label="Bones of Ullr efficiency" placeholder={String(defaultBudget.bones_of_ullr_efficiency_percent)} value={draft().bones_of_ullr_efficiency_percent ?? ''} onValue={value => setDraft(previous => ({ ...previous, bones_of_ullr_efficiency_percent: value }))} />
               </span>
               <small>Optional Undead Spirit reservation efficiency. Leave at 0% if unequipped.</small>
             </label>
@@ -939,7 +995,7 @@ export default function GeneratedMinions(props: {
           </div>
         </summary>
         <div class="step-body">
-          <p class="step-lede">Set gem levels, support sockets and available minions. Compare applies inputs. Save inputs keeps them in this browser.</p>
+          <p class="step-lede">Set gem levels, support sockets and available minions. Lineups update once you pause editing or press Compare. Save inputs keeps them in this browser.</p>
           <div class="planning-fields planning-options-grid">
             <label>Common gem level
               <span class="planning-slider-control">
@@ -951,7 +1007,7 @@ export default function GeneratedMinions(props: {
             <label>Gem level bonus
               <span class="planning-slider-control">
                 <Show when={gemLevelBonus() >= 0 && gemLevelBonus() <= 10 && Number.isInteger(gemLevelBonus())}><input name="gem-level-bonus-slider" type="range" min="0" max="10" step="1" aria-label="Gem level bonus slider" value={gemLevelBonus()} onInput={event => setLevels({ gem_level_bonus: Number(event.currentTarget.value) })} /></Show>
-                <NumberInput name="gem-level-bonus" min="0" step="1" aria-label="Gem level bonus" placeholder="0" value={draft().gem_level_bonus ?? ''} onValue={value => setLevels({ gem_level_bonus: value })} />
+                <NumberInput name="gem-level-bonus" waitOnClear min="0" step="1" aria-label="Gem level bonus" placeholder="0" value={draft().gem_level_bonus ?? ''} onValue={value => setLevels({ gem_level_bonus: value })} />
               </span>
               <small>Extra gem levels from gear or passives. Added to common level.</small>
             </label>
@@ -1003,7 +1059,7 @@ export default function GeneratedMinions(props: {
                   <label class="warrior-level-field">Warrior effective level
                     <span class="planning-slider-control">
                       <Show when={warriorLevel() >= 1 && warriorLevel() <= 20 && Number.isInteger(warriorLevel())}><input name="warrior-level-slider" type="range" min="1" max="20" step="1" aria-label="Warrior effective level slider" disabled={draft().warrior_follows_common_level} value={warriorLevel()} onInput={event => setGroup('warrior', { effective_level: Number(event.currentTarget.value) })} /></Show>
-                      <NumberInput name="warrior-level" min="1" step="1" aria-label="Warrior effective level" placeholder={String(defaultGemLevel)} disabled={draft().warrior_follows_common_level} value={draft().warrior_follows_common_level ? warriorLevel() : draft().groups?.warrior?.effective_level ?? ''} onValue={value => setGroup('warrior', { effective_level: value })} />
+                      <NumberInput name="warrior-level" waitOnClear min="1" step="1" aria-label="Warrior effective level" placeholder={String(defaultGemLevel)} disabled={draft().warrior_follows_common_level} value={draft().warrior_follows_common_level ? warriorLevel() : draft().groups?.warrior?.effective_level ?? ''} onValue={value => setGroup('warrior', { effective_level: value })} />
                     </span>
                     <small>Final level shown in your skill panel (1–20). Applies to free and paid Warriors.</small>
                   </label>
@@ -1151,5 +1207,5 @@ export default function GeneratedMinions(props: {
         </div>
       </div>
     </Show>
-  </div>
+  </div></ClearedFields.Provider>
 }

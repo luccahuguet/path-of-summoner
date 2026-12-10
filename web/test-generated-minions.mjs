@@ -90,7 +90,7 @@ async function clientView(t, WorkerClass = class { postMessage() {} terminate() 
   const dispose = target.render(() => component(view), root)
   t.after(dispose)
   const nodes = () => target.nodes.filter(node => { while (node.parent) node = node.parent; return node === root })
-  return { data, dispose, nodes, savedInputsKey: view.savedInputsKey, stepsOpenKey: view.stepsOpenKey, control: name => nodes().find(node => node.props?.name === name) }
+  return { data, dispose, nodes, savedInputsKey: view.savedInputsKey, stepsOpenKey: view.stepsOpenKey, autoCompareDelayMs: view.autoCompareDelayMs, control: name => nodes().find(node => node.props?.name === name) }
 }
 const text = node => node.text ?? (node.children ?? []).map(text).join('')
 const valueOf = node => node.props.type === 'number' ? node.value === '' ? '' : Number(node.value) : node.props.value
@@ -293,6 +293,8 @@ test('support variants toggle reruns the worker while preserving applied and sav
     postMessage(request) { this.request = request; this.requests.push(request) }
     terminate() { this.terminated = true }
   })
+  // A frozen clock keeps the Spirit edit below an unapplied draft while real worker runs take time.
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const toggle = view.control('support-variants')
   const composition = row => JSON.stringify(row.candidate.allocations.map(a => [a.group, a.count]).sort())
   const initial = workers.at(-1)
@@ -3454,4 +3456,199 @@ test('MinionPool cost badges update live in the draft and breakpoints stay insid
   assert.equal(badge('frost-mage'), '32 Spirit · max 6', 'Level 10 base 43, round(43 / 1.34)')
   assert.equal(badge('warrior'), '2 free + 16 Spirit · max 14', 'Warrior follows the common level, round(22 / 1.34)')
   assert.equal(requests(), posted, 'Badges are draft readouts and never start a search')
+})
+
+// Shared harness for auto-compare: mocked setTimeout, recorded worker requests and URL replacements.
+async function autoCompareView(t) {
+  const { items } = browserStorage(t)
+  const { location, replaced } = browserAddress(t)
+  const workers = [], allRequests = []
+  const view = await clientView(t, class {
+    constructor() { this.terminated = false; this.requests = []; workers.push(this) }
+    postMessage(request) { this.request = request; this.requests.push(request); allRequests.push(request) }
+    terminate() { this.terminated = true }
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const form = () => view.nodes().find(node => node.type === 'form')
+  return {
+    view, items, location, replaced, workers, allRequests,
+    spirit: value => view.control('spirit').props.onInput(inputEvent(value)),
+    compare: () => form().props.onSubmit({ preventDefault() {}, submitter: { name: '' } }),
+    save: () => form().props.onSubmit({ preventDefault() {}, submitter: { name: 'save-inputs' } }),
+    complete() {
+      const { request } = workers.at(-1)
+      workers.at(-1).onmessage({ data: { result: compareMinionOptions(request.journal, request.research, request.options), requestId: request.requestId } })
+    },
+    cards: () => view.nodes().filter(node => node.props?.['data-candidate-id']).length,
+    alerts: () => view.nodes().filter(node => node.props?.role === 'alert').map(text),
+    pending: () => view.nodes().some(node => node.props?.class === 'floating-action-bar'),
+  }
+}
+
+test('auto-compare coalesces rapid edits into one search after the quiet period and updates the URL once', async t => {
+  const ui = await autoCompareView(t)
+  assert.equal(ui.view.autoCompareDelayMs, 500)
+  // Start from a fast, completed search at 0 Spirit.
+  ui.compare(); ui.spirit('0'); ui.compare(); ui.complete()
+  const warm = ui.workers.at(-1), requests = ui.allRequests.length, urls = ui.replaced.length
+  assert.ok(ui.cards() > 0)
+  for (const value of ['5', '10', '15']) { ui.spirit(value); t.mock.timers.tick(200) }
+  t.mock.timers.tick(ui.view.autoCompareDelayMs - 201)
+  assert.equal(ui.allRequests.length, requests, 'No search starts while edits keep arriving')
+  assert.equal(ui.replaced.length, urls, 'Draft keystrokes never touch the address bar')
+  assert.ok(ui.cards() > 0, 'Earlier results stay visible during the quiet period')
+  assert.equal(ui.pending(), true)
+  t.mock.timers.tick(1)
+  assert.equal(ui.allRequests.length, requests + 1, 'Exactly one search runs after the pause')
+  assert.equal(ui.allRequests.at(-1).options.overrides.spirit, 15, 'The search uses the final draft')
+  assert.equal(ui.workers.at(-1), warm, 'The idle warm worker is reused')
+  assert.equal(warm.terminated, false)
+  assert.deepEqual(ui.replaced.slice(urls), ['/?v=1&spirit=15'], 'The address bar updates once for the settled inputs')
+  t.mock.timers.tick(5000)
+  assert.equal(ui.allRequests.length, requests + 1, 'No polling follows the applied search')
+  assert.equal(ui.replaced.length, urls + 1)
+  assert.equal(ui.items.has(savedInputsKey), false, 'Auto-compare never saves inputs')
+})
+
+test('auto-compare ignores edits that return to the applied inputs', async t => {
+  const ui = await autoCompareView(t)
+  ui.spirit('0'); ui.compare(); ui.complete()
+  const requests = ui.allRequests.length, urls = ui.replaced.length
+  ui.spirit('200'); t.mock.timers.tick(200); ui.spirit('0')
+  t.mock.timers.tick(2000)
+  const allow = ui.view.control('support-maim')
+  allow.props.onChange({ currentTarget: { checked: false } })
+  t.mock.timers.tick(100)
+  ui.view.control('support-maim').props.onChange({ currentTarget: { checked: true } })
+  t.mock.timers.tick(2000)
+  assert.equal(ui.allRequests.length, requests, 'Reverted edits start no search')
+  assert.equal(ui.replaced.length, urls, 'Reverted edits leave the address bar alone')
+  assert.equal(ui.items.has(savedInputsKey), false)
+})
+
+test('auto-compare cancels an in-flight search, ignores its stale reply and serves repeated inputs from the cache', async t => {
+  const ui = await autoCompareView(t)
+  ui.spirit('0'); ui.compare(); ui.complete()
+  const warm = ui.workers.at(-1)
+  // Search A stays in flight while the user edits again.
+  ui.spirit('5'); t.mock.timers.tick(ui.view.autoCompareDelayMs)
+  assert.equal(ui.workers.at(-1), warm)
+  const staleRequest = warm.request, staleReply = warm.onmessage
+  ui.spirit('10'); t.mock.timers.tick(ui.view.autoCompareDelayMs - 1)
+  assert.equal(warm.terminated, false, 'Search A keeps running until the edit settles')
+  t.mock.timers.tick(1)
+  assert.equal(warm.terminated, true, 'The busy worker for search A is terminated before search B')
+  const fresh = ui.workers.at(-1)
+  assert.notEqual(fresh, warm)
+  assert.equal(fresh.request.options.overrides.spirit, 10)
+  staleReply({ data: { result: compareMinionOptions(staleRequest.journal, staleRequest.research, staleRequest.options), requestId: staleRequest.requestId } })
+  assert.equal(ui.cards(), 0, 'The stale reply from search A is ignored')
+  ui.complete()
+  assert.ok(ui.cards() > 0)
+  // An idle warm worker is reused, and returning to completed inputs hits the cache.
+  ui.spirit('15'); t.mock.timers.tick(ui.view.autoCompareDelayMs)
+  assert.equal(ui.workers.at(-1), fresh)
+  assert.equal(fresh.terminated, false)
+  assert.equal(fresh.requests.length, 2)
+  ui.complete()
+  ui.spirit('10'); t.mock.timers.tick(ui.view.autoCompareDelayMs)
+  assert.equal(fresh.requests.length, 2, 'Cached inputs post no worker message')
+  assert.ok(ui.cards() > 0)
+  assert.equal(ui.location.search, '?v=1&spirit=10')
+})
+
+test('auto-compare waits through cleared or invalid fields without clearing results or alerting', async t => {
+  const ui = await autoCompareView(t)
+  ui.spirit('0'); ui.compare(); ui.complete()
+  const requests = ui.allRequests.length, urls = ui.replaced.length, cards = ui.cards()
+  ui.spirit('')
+  t.mock.timers.tick(2000)
+  assert.equal(ui.allRequests.length, requests, 'A cleared Spirit field does not apply the fallback mid-edit')
+  assert.equal(ui.cards(), cards, 'The last valid results stay visible')
+  assert.deepEqual(ui.alerts(), [], 'Partial edits never raise an alert')
+  assert.equal(ui.replaced.length, urls)
+  ui.view.control('effective-level').props.onInput(inputEvent(''))
+  ui.spirit('5')
+  t.mock.timers.tick(2000)
+  assert.equal(ui.allRequests.length, requests, 'An invalid draft never auto-applies')
+  assert.deepEqual(ui.alerts(), [])
+  assert.equal(ui.cards(), cards)
+  // Explicit Compare still validates and explains the problem.
+  ui.compare()
+  assert.equal(ui.alerts().length, 1)
+  assert.match(ui.alerts()[0], /Common gem level is required\. Previous applied inputs remain active\./)
+  ui.view.control('effective-level').props.onInput(inputEvent('7'))
+  t.mock.timers.tick(ui.view.autoCompareDelayMs)
+  assert.equal(ui.allRequests.length, requests + 1, 'Finishing the edit auto-compares the valid draft')
+  assert.equal(ui.allRequests.at(-1).options.overrides.spirit, 5)
+  assert.deepEqual(ui.alerts(), [], 'A successful auto-compare clears the earlier input error')
+  assert.equal(ui.items.has(savedInputsKey), false)
+})
+
+test('Compare flushes a pending auto-compare, Save stays manual and unmounting clears the timer', async t => {
+  const ui = await autoCompareView(t)
+  ui.spirit('0'); ui.compare(); ui.complete()
+  const requests = ui.allRequests.length
+  ui.spirit('5')
+  ui.compare()
+  assert.equal(ui.allRequests.length, requests + 1, 'Compare runs immediately')
+  t.mock.timers.tick(2000)
+  assert.equal(ui.allRequests.length, requests + 1, 'The flushed timer never fires a duplicate search')
+  ui.complete()
+  ui.spirit('10'); t.mock.timers.tick(ui.view.autoCompareDelayMs)
+  assert.equal(ui.allRequests.length, requests + 2)
+  assert.equal(ui.items.has(savedInputsKey), false, 'Auto-compare leaves saved inputs alone')
+  assert.equal(ui.pending(), true, 'Applied but unsaved inputs keep Save available')
+  ui.save()
+  assert.equal(JSON.parse(ui.items.get(savedInputsKey)).spirit, 10, 'Save inputs persists only when pressed')
+  assert.equal(ui.allRequests.length, requests + 2, 'Saving applied inputs starts no search')
+  assert.equal(ui.pending(), false)
+  ui.spirit('15')
+  ui.view.dispose()
+  t.mock.timers.tick(2000)
+  assert.equal(ui.allRequests.length, requests + 2, 'Unmounting cancels the pending auto-compare')
+})
+
+test('auto-compare handles cleared optional fields immediately and releases cleared fallback fields on blur', async t => {
+  const ui = await autoCompareView(t)
+  ui.spirit('0'); ui.compare(); ui.complete()
+  const limit = ui.view.control('max-support-gems')
+  const bonus = ui.view.control('gem-level-bonus')
+  // Optional override (max-support-gems): setting with fresh Spirit then clearing auto-compares back to unlimited without needing blur.
+  ui.spirit('5')
+  limit.props.onInput(inputEvent('8'))
+  t.mock.timers.tick(ui.view.autoCompareDelayMs)
+  assert.equal(ui.allRequests.at(-1).options.overrides.max_support_gems, 8)
+  ui.complete()
+  const afterSet = ui.allRequests.length
+  limit.props.onInput(inputEvent(''))
+  t.mock.timers.tick(ui.view.autoCompareDelayMs)
+  assert.equal(ui.allRequests.length, afterSet + 1, 'Clearing an optional override auto-compares back to unlimited')
+  assert.equal(ui.allRequests.at(-1).options.overrides.max_support_gems, undefined)
+  ui.complete()
+  // Fallback-backed field (gem-level-bonus): waits while focused, releases on blur, never wedges other edits.
+  ui.spirit('10')
+  bonus.props.onInput(inputEvent('2'))
+  t.mock.timers.tick(ui.view.autoCompareDelayMs)
+  assert.equal(ui.allRequests.at(-1).options.overrides.gem_level_bonus, 2)
+  ui.complete()
+  const afterBonus = ui.allRequests.length
+  bonus.props.onInput(inputEvent(''))
+  t.mock.timers.tick(2000)
+  assert.equal(ui.allRequests.length, afterBonus, 'Cleared fallback field waits quietly while focused')
+  bonus.props.onBlur({})
+  t.mock.timers.tick(ui.view.autoCompareDelayMs)
+  assert.equal(ui.allRequests.length, afterBonus + 1, 'Blurring a cleared fallback field resumes auto-compare')
+  assert.equal(ui.allRequests.at(-1).options.overrides.gem_level_bonus, 0)
+  ui.complete()
+  // Subsequent edits to other fields continue auto-comparing cleanly.
+  ui.spirit('15')
+  t.mock.timers.tick(ui.view.autoCompareDelayMs)
+  assert.equal(ui.allRequests.length, afterBonus + 2)
+  assert.equal(ui.allRequests.at(-1).options.overrides.spirit, 15)
+  // Cancelling an in-flight search also cancels any armed pending debounce timer.
+  ui.spirit('20')
+  ui.view.control('search-control').props.onClick()
+  t.mock.timers.tick(2000)
+  assert.equal(ui.allRequests.length, afterBonus + 2, 'Cancel search cancels a pending auto-compare timer')
 })

@@ -974,6 +974,20 @@ async function checkShareFlow() {
   try {
     if (state.phase === 'start') {
       await settled()
+      // Typing alone applies valid inputs after a quiet pause, without Compare or saving.
+      const before = results()
+      const submits = { count: 0 }
+      form().addEventListener('submit', () => { submits.count++ })
+      const typedAt = performance.now()
+      setValue(field('spirit'), '12', 'input')
+      setValue(field('spirit'), '120', 'input')
+      const typingSearch = location.search
+      await wait(250)
+      const midPauseSearch = location.search
+      await until(() => location.search !== '', 'auto-compare URL')
+      const appliedAfterMs = performance.now() - typedAt
+      await settled()
+      report.auto = { typingSearch, midPauseSearch, search: location.search, appliedAfterMs, submits: submits.count, changed: JSON.stringify(results()) !== JSON.stringify(before), saved: localStorage.getItem('path-of-summoner:inputs:v1') }
       setValue(field('spirit'), '150', 'input')
       setValue(field('effective-level'), '12', 'input')
       setValue(field('quality'), '5', 'input')
@@ -1054,10 +1068,17 @@ test('a copied share link restores the same inputs, results and open cards in na
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting the share flow (${code})`)))
-  const { start, shared, malformed, reset, savedInputs, savedSteps, error } = await rendered.promise
+  const { auto, start, shared, malformed, reset, savedInputs, savedSteps, error } = await rendered.promise
   assert.ifError(error)
+  assert.equal(auto.typingSearch, '', 'Keystrokes leave the address bar alone')
+  assert.equal(auto.midPauseSearch, '', 'The address bar waits for the quiet period')
+  assert.equal(auto.search, '?v=1&spirit=120', 'Auto-compare syncs the settled inputs into the address bar')
+  assert.ok(auto.appliedAfterMs >= 450, `Auto-compare waits for the quiet period (${auto.appliedAfterMs}ms)`)
+  assert.equal(auto.submits, 0, 'Auto-compare needs no Compare click')
+  assert.equal(auto.changed, true, 'Auto-compare refreshes the ranked lineups')
+  assert.equal(auto.saved, null, 'Auto-compare never saves inputs')
   const search = '?v=1&spirit=150&lvl=12&qual=5&sock=3&on=hound&metric=singleTarget&case=reducedUptime&variants=1'
-  assert.equal(start.typedSearch, '', 'Typing drafts leaves the address bar alone')
+  assert.equal(start.typedSearch, auto.search, 'Typing drafts leaves the address bar on the last applied inputs')
   assert.equal(start.search, search, 'Compare and view changes sync the address bar')
   assert.equal(start.copied, `${origin}/${search}`)
   assert.equal(start.copied, start.href, 'Copy share link copies the synchronized address bar')
