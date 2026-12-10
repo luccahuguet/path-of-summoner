@@ -1,15 +1,17 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
-import type { DamageMetric } from './minion-budget.ts'
+import { defaultRankingObjective, isRankingObjective, type DamageMetric, type RankingObjective } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
 import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, reservationPassives, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides } from './minion-planning.ts'
 
 export interface ShareState {
   overrides: PlanningOverrides
   metric: DamageMetric
+  // Optional for encoders. Omitted means Balanced.
+  objective?: RankingObjective
   case: MinionComparisonCase
   includeSupportVariants: boolean
 }
-export interface ShareDecodeResult { hasParams: boolean; state?: ShareState; error?: string }
+export interface ShareDecodeResult { hasParams: boolean; state?: ShareState & { objective: RankingObjective }; error?: string }
 
 export const shareVersion = '1'
 // Public calculator defaults. A link omits any field equal to these values.
@@ -20,7 +22,7 @@ const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'lvl', 'bonus', 'qual', 'sock', 'maxsup', 'full', 'loyal', 'ullr', 'wfollow', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'case', 'variants'] as const
+const params = ['v', 'spirit', 'fw', 'lvl', 'bonus', 'qual', 'sock', 'maxsup', 'full', 'loyal', 'ullr', 'wfollow', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
 type Param = typeof params[number]
 const targetKeys = ['armour', 'cold_resistance', 'fire_resistance', 'freeze_threshold', 'level', 'life', 'lightning_resistance'] as const
 const combatEnums: Record<string, readonly string[]> = { uptime_basis: ['conditional', 'encounter'], pack_formation: ['ideal', 'compact', 'spread'], unknown_pack_coverage: ['primary', 'all'] }
@@ -123,6 +125,9 @@ export function encodeShareUrl(state: ShareState) {
   const settings = Object.fromEntries(Object.entries(groups).map(([id, { summoned: _summoned, ...rest }]) => [id, rest]).filter(([, rest]) => Object.keys(rest as object).length))
   if (Object.keys(settings).length) values.groups = stableJson(settings)
   if (state.metric !== defaultState.metric) values.metric = state.metric
+  const objective = state.objective === undefined ? defaultRankingObjective : state.objective
+  if (!isRankingObjective(objective)) throw new Error('Priority is not a known option.')
+  if (objective !== defaultRankingObjective) values.obj = objective
   if (state.case !== defaultState.case) values.case = state.case
   if (state.includeSupportVariants) values.variants = '1'
   if (!Object.keys(values).length) return ''
@@ -253,14 +258,16 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
 
     const metric = raw('metric') ?? defaultState.metric
     if (!metrics.includes(metric as DamageMetric)) fail('Rank for is not a known option.')
+    const objective = raw('obj') ?? defaultRankingObjective
+    if (!isRankingObjective(objective)) fail('Priority is not a known option.')
     const selectedCase = raw('case') ?? defaultState.case
     if (!Object.hasOwn(comparisonCaseLabels, selectedCase)) fail('Sensitivity preset is not a known option.')
     const includeSupportVariants = raw('variants') === undefined ? false : parseFlag(raw('variants')!, 'Support variants')
 
     const canonical = canonicalShareOverrides(defined(overrides))
-    try { prepareMinionComparison(journal, research, { metric: metric as DamageMetric, case: selectedCase as MinionComparisonCase, overrides: canonical }) }
+    try { prepareMinionComparison(journal, research, { metric: metric as DamageMetric, objective: objective as RankingObjective, case: selectedCase as MinionComparisonCase, overrides: canonical }) }
     catch (e) { fail(`${(e instanceof Error ? e.message : 'Invalid inputs').replace(/[.\s]+$/, '')}.`) }
-    return { hasParams: true, state: { overrides: canonical, metric: metric as DamageMetric, case: selectedCase as MinionComparisonCase, includeSupportVariants } }
+    return { hasParams: true, state: { overrides: canonical, metric: metric as DamageMetric, objective: objective as RankingObjective, case: selectedCase as MinionComparisonCase, includeSupportVariants } }
   } catch (e) {
     const message = e instanceof ShareError ? e.message : 'Shared link settings are invalid.'
     return { hasParams: true, error: message.replace(/;/g, ',') }

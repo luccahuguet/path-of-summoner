@@ -514,10 +514,27 @@ export function calculateFreezeControl(metrics: Pick<ReturnType<typeof calculate
 
 export interface ArmyScoreReference { damage: number; durability: number; freezePressure: number }
 export type ArmyMetricBound = ReturnType<typeof calculateArmyMetrics> & { fitScoreUpper?: number; composition?: { group: string; count: number }[] }
-// Provisional balanced default shared across scoring and search bounds (not Hardcore-only or measured survival).
-export const defaultFitWeights = Object.freeze({ damage: 0.6, durability: 0.2, timelyControl: 0.2 })
+// One shared weight contract for scoring, exact search bounds, Copy, CLI and URL state.
+// Weights are explicit user ranking preferences, never measured survival probabilities.
+// Every objective has nonnegative weights summing to 1, so search bounds stay admissible.
+export const rankingObjectives = Object.freeze({
+  balanced: Object.freeze({ label: 'Balanced', description: '60% DPS · 20% durability · 20% Freeze', damage: 0.6, durability: 0.2, timelyControl: 0.2 }),
+  dps: Object.freeze({ label: 'Pure DPS', description: '100% DPS', damage: 1, durability: 0, timelyControl: 0 }),
+  dpsControl: Object.freeze({ label: 'DPS + Freeze control', description: '75% DPS · 25% Freeze', damage: 0.75, durability: 0, timelyControl: 0.25 }),
+  defensive: Object.freeze({ label: 'Defensive', description: '40% DPS · 35% durability · 25% Freeze', damage: 0.4, durability: 0.35, timelyControl: 0.25 }),
+})
+export type RankingObjective = keyof typeof rankingObjectives
+export const defaultRankingObjective: RankingObjective = 'balanced'
+export const isRankingObjective = (value: unknown): value is RankingObjective => typeof value === 'string' && Object.hasOwn(rankingObjectives, value)
+export function rankingObjectiveWeights(objective: RankingObjective = defaultRankingObjective) {
+  if (!isRankingObjective(objective)) throw new Error(`Ranking objective must be ${Object.keys(rankingObjectives).join(', ')}`)
+  return rankingObjectives[objective]
+}
+// Provisional balanced default (not Hardcore-only or measured survival), kept for existing callers.
+export const defaultFitWeights = Object.freeze({ damage: rankingObjectives.balanced.damage, durability: rankingObjectives.balanced.durability, timelyControl: rankingObjectives.balanced.timelyControl })
 
-export function scoreArmyMetrics(metrics: ReturnType<typeof calculateArmyMetrics>, reference: ArmyScoreReference, metric: DamageMetric, calibration: FreezeCalibration = {}) {
+export function scoreArmyMetrics(metrics: ReturnType<typeof calculateArmyMetrics>, reference: ArmyScoreReference, metric: DamageMetric, calibration: FreezeCalibration = {}, objective: RankingObjective = defaultRankingObjective) {
+  const weights = rankingObjectiveWeights(objective)
   // Round only for display so small improvements cannot lose to a support ID.
   const score = (value: number, maximum: number) => maximum > 0 ? Math.min(100, 100 * value / maximum) : 0
   const dpsScore = score(metrics.damage[metric], reference.damage)
@@ -527,6 +544,6 @@ export function scoreArmyMetrics(metrics: ReturnType<typeof calculateArmyMetrics
   // ponytail: capacity and timely first Freeze proxy potential; measured survival/control can replace them.
   const protectionScore = (durabilityScore + controlScore) / 2
   const safetyScore = (2 * protectionScore + dpsScore) / 3
-  const fitScore = defaultFitWeights.damage * dpsScore + defaultFitWeights.durability * durabilityScore + defaultFitWeights.timelyControl * controlScore
+  const fitScore = weights.damage * dpsScore + weights.durability * durabilityScore + weights.timelyControl * controlScore
   return { dpsScore, durabilityScore, controlScore, protectionScore, safetyScore, fitScore }
 }

@@ -1,5 +1,5 @@
-import { calculateArmy, calculateArmyCapacity, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesShock, validateFreezeCalibration } from './minion-budget.ts'
-import type { ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent } from './minion-budget.ts'
+import { calculateArmy, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesShock, validateFreezeCalibration } from './minion-budget.ts'
+import type { ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
 import { defaultGemLevel, defaultGemQuality, isUndeadMinion, nextSpiritBreakpoints, normalizeMinionPlanning, reservationEfficiency } from './minion-planning.ts'
@@ -18,6 +18,7 @@ export interface MinionComparisonResearch extends PlanningResearch {
 }
 export interface MinionComparisonOptions {
   metric?: DamageMetric
+  objective?: RankingObjective
   case?: MinionComparisonCase
   includeSupportVariants?: boolean
   overrides?: PlanningOverrides
@@ -38,11 +39,14 @@ const compare = (a: RankedCandidate, b: RankedCandidate) => b.fitScore - a.fitSc
 
 // The optional bound rejects only branches that cannot change this pass's answer.
 // Producers ignoring it still replay the full exhaustive domain.
-export function rankMinionCandidates(visit: (consume: (candidate: MusterCandidate) => void, canImprove: (upper: ArmyMetricBound) => boolean, reference?: ArmyScoreReference) => void, metric: DamageMetric = 'averageDps', includeSupportVariants = false, calibration: FreezeCalibration = {}) {
+export function rankMinionCandidates(visit: (consume: (candidate: MusterCandidate) => void, canImprove: (upper: ArmyMetricBound) => boolean, reference?: ArmyScoreReference) => void, metric: DamageMetric = 'averageDps', includeSupportVariants = false, calibration: FreezeCalibration = {}, objective: RankingObjective = defaultRankingObjective) {
   if (typeof visit !== 'function') throw new Error('Candidate producer must be a function')
+  rankingObjectiveWeights(objective)
   if (!['averageDps', 'singleTarget', 'multipleMobs'].includes(metric)) throw new Error('Ranking metric must be averageDps, singleTarget, or multipleMobs')
   if (typeof includeSupportVariants !== 'boolean') throw new Error('Include support variants must be a boolean')
   validateFreezeCalibration(calibration)
+  // Pass 1 keeps every raw maximum for every objective, so protection and Safety scores
+  // and custom armies share one reference. Zero-weight parts still break exact Fit ties.
   // Maximum DPS can shorten lifetime and reduce control. Ignore Life in bounds;
   // maximum Cold then bounds timeliness independently without pruning slower winners.
   const optimisticCalibration = { ...calibration, enemy_life: undefined }
@@ -63,7 +67,7 @@ export function rankMinionCandidates(visit: (consume: (candidate: MusterCandidat
     passes++
     visit(candidate => {
       evaluatedCandidates++
-      const row = { candidate, ...scoreArmyMetrics(candidate.metrics, reference, metric, calibration) }
+      const row = { candidate, ...scoreArmyMetrics(candidate.metrics, reference, metric, calibration, objective) }
       const identity = key(candidate)
       const duplicate = retained.get(identity)
       if (duplicate && compare(row, duplicate) >= 0) {
@@ -84,7 +88,7 @@ export function rankMinionCandidates(visit: (consume: (candidate: MusterCandidat
       if (!duplicate && rows.length < rankedRowLimit) return true
       const cutoff = duplicate ?? rows[rankedRowLimit - 1]
       if (upper.fitScoreUpper !== undefined && upper.fitScoreUpper < cutoff.fitScore) return false
-      const score = scoreArmyMetrics(upper, reference, metric, optimisticCalibration)
+      const score = scoreArmyMetrics(upper, reference, metric, optimisticCalibration, objective)
       // Equal-score branches may contain an earlier ID or canonical duplicate origin.
       return score.fitScore > cutoff.fitScore || score.fitScore === cutoff.fitScore && score.protectionScore >= cutoff.protectionScore
     }, reference)
@@ -147,9 +151,25 @@ export function attributionSummary(row: AttributedRow, index: number, metric: Da
 export const attributionTags = (attribution: MinionAttribution) => [...(attribution.enablesShock ? ['Enables assumed Shock'] : []), ...(attribution.suppliesMusterType ? ['Muster type'] : [])]
 export const attributionLine = (row: AttributedRow, index: number, metric: DamageMetric) => [attributionSummary(row, index, metric), ...attributionTags(row.unitBreakdowns[index])].join(' · ')
 
+const fitNumber = (value: number) => String(Math.round(value * 10) / 10)
+// One plain formula line for cards and Copy. Zero-weight parts are omitted so each Priority reads cleanly.
+export function fitBreakdownLine(row: Pick<ReturnType<typeof scoreArmyMetrics>, 'fitScore' | 'dpsScore' | 'durabilityScore' | 'controlScore'>, objective: RankingObjective = defaultRankingObjective) {
+  const weights = rankingObjectiveWeights(objective)
+  const parts = ([['DPS', row.dpsScore, weights.damage], ['Durability', row.durabilityScore, weights.durability], ['Control', row.controlScore, weights.timelyControl]] as const)
+    .filter(([, , weight]) => weight > 0)
+    .map(([label, score, weight]) => `${label} ${fitNumber(score)} × ${Math.round(weight * 100)}%`)
+  return `Fit ${fitNumber(row.fitScore)} = ${parts.join(' + ')}`
+}
+export function rankingObjectiveLabel(objective: RankingObjective = defaultRankingObjective) {
+  const { label, description } = rankingObjectiveWeights(objective)
+  return `${label} (${description})`
+}
+
 export function prepareMinionComparison(journal: PlanningJournal, research: MinionComparisonResearch, options: MinionComparisonOptions = {}) {
   if (!options || typeof options !== 'object' || Array.isArray(options)) throw new Error('Comparison options must be an object')
-  for (const key of Object.keys(options)) if (!['metric', 'case', 'includeSupportVariants', 'overrides', 'damageOverrides'].includes(key)) throw new Error(`Unsupported comparison option: ${key}`)
+  for (const key of Object.keys(options)) if (!['metric', 'objective', 'case', 'includeSupportVariants', 'overrides', 'damageOverrides'].includes(key)) throw new Error(`Unsupported comparison option: ${key}`)
+  const objective = options.objective === undefined ? defaultRankingObjective : options.objective
+  rankingObjectiveWeights(objective)
   const includeSupportVariants = options.includeSupportVariants ?? false
   if (options.includeSupportVariants !== undefined && typeof options.includeSupportVariants !== 'boolean') throw new Error('Include support variants must be a boolean')
   const metric = options.metric === undefined ? 'averageDps' : options.metric, selectedCase = options.case === undefined ? 'default' : options.case
@@ -225,7 +245,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   if (assumptions.freeze_threshold === undefined) diagnostics.push({ scope: 'control', code: 'unknown-freeze-threshold', message: 'Freeze threshold is unknown. Timely control earns zero credit until calibrated.' })
   snapshot = { ...snapshot, assumptionEvidence, diagnostics }
   const target = { name: legacyTarget ? 'Legacy target assumptions' : 'Generic campaign boss (assumption)', level: legacyTarget ? null : level, levelSource: legacyTarget ? 'unknown' : suppliedLevel !== undefined ? 'supplied' : assumedLevel ? 'assumed default' : 'inferred from common gem level' }
-  return { snapshot, assumptions, target, commonGemLevel: gem, gemLevelBonus: overrides.gem_level_bonus ?? 0, metric, case: selectedCase, includeSupportVariants }
+  return { snapshot, assumptions, target, commonGemLevel: gem, gemLevelBonus: overrides.gem_level_bonus ?? 0, metric, objective, case: selectedCase, includeSupportVariants }
 }
 
 export function compareMinionOptions(journal: PlanningJournal, research: MinionComparisonResearch, options: MinionComparisonOptions = {}, onProgress?: (progress: ComparisonProgress) => void) {
@@ -246,13 +266,13 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
   report(0, 'preparing', true)
   // Callbacks cannot change a running comparison through caller-owned catalog/input aliases.
   const context = structuredClone(prepareMinionComparison(journal, research, options))
-  const { snapshot, assumptions, metric } = context
+  const { snapshot, assumptions, metric, objective } = context
   const numericSupports = snapshot.catalog.supports.filter(s => Object.values(s.coverage).includes('scored')).map(s => s.name)
   // Excluded supports never fill spare slots. The search layer applies the same exclusions to ranking.
   const utility = snapshot.catalog.supports.filter(s => !numericSupports.includes(s.name) && !snapshot.resources.excludedSupports.includes(s.name)).sort((a, b) => a.name.localeCompare(b.name))
   const fullSupportSets = snapshot.resources.requireFullSupports
   // Full sets include utility before ranking. Partial sets rank numeric supports first.
-  const visitSearch = createMusterRankingSearch(snapshot, assumptions, fullSupportSets ? undefined : numericSupports, metric, !context.includeSupportVariants, fullSupportSets, context.includeSupportVariants ? rankedRowLimit : undefined).batch
+  const visitSearch = createMusterRankingSearch(snapshot, assumptions, fullSupportSets ? undefined : numericSupports, metric, !context.includeSupportVariants, fullSupportSets, context.includeSupportVariants ? rankedRowLimit : undefined, objective).batch
   let search!: ReturnType<typeof visitSearch>
   let pass = 0
   let prunedBranches = 0
@@ -266,7 +286,7 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
     }, onProgress ? value => report((pass - 1 + value) / 2, stage) : undefined, canImprove, pass === 1 ? metric : undefined, reference)
     prunedBranches += search.statistics.prunedBranches
     report(pass / 2, stage, true)
-  }, metric, context.includeSupportVariants, assumptions)
+  }, metric, context.includeSupportVariants, assumptions, objective)
   const rows = ranked.rows.map(row => {
     let candidate = row.candidate
     const numericMetrics = JSON.stringify(candidate.metrics)
@@ -280,7 +300,7 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
     for (const { group, support } of choices) {
       const slots = snapshot.groups.find(g => g.id === group)!.inputs.supportSockets.value!
       if (candidate.allocations.find(a => a.group === group)!.supports.length >= slots) continue
-      const proposal = evaluateMusterCandidate(snapshot, assumptions, candidate.allocations.map(a => a.group === group ? { ...a, supports: [...a.supports, support.name] } : a))
+      const proposal = evaluateMusterCandidate(snapshot, assumptions, candidate.allocations.map(a => a.group === group ? { ...a, supports: [...a.supports, support.name] } : a), objective)
       if (proposal.candidate && JSON.stringify(proposal.candidate.metrics) === numericMetrics) {
         candidate = proposal.candidate
       }
@@ -374,7 +394,7 @@ function previewArmy(snapshot: PlanningSnapshot, assumptions: DamageAssumptions,
 
 // Scores a player-entered army against the active comparison without searching.
 // Feasible armies share the ranked rows' reference and scoring. Infeasible drafts get reasons only, never a Fit score.
-export function compareCustomArmy(result: Pick<Comparison, 'snapshot' | 'assumptions' | 'reference' | 'metric' | 'rows'>, allocations: readonly MinionAllocation[]) {
+export function compareCustomArmy(result: Pick<Comparison, 'snapshot' | 'assumptions' | 'reference' | 'metric' | 'objective' | 'rows'>, allocations: readonly MinionAllocation[]) {
   const { snapshot, assumptions } = result
   const active = (Array.isArray(allocations) ? allocations : []).filter(a => a && a.count !== 0)
   if (!active.length) return { status: 'empty' as const, candidate: null, reasons: [] as string[], messages: [] as string[], preview: null, fitScore: null }
@@ -383,7 +403,7 @@ export function compareCustomArmy(result: Pick<Comparison, 'snapshot' | 'assumpt
   let evaluated: { candidate: MusterCandidate | null; reasons: string[] }
   if (invalid.length) evaluated = { candidate: null, reasons: [...new Set(invalid.map(a => `Invalid allocation: ${a.group}`))] }
   else {
-    try { evaluated = evaluateMusterCandidate(snapshot, assumptions, active.map(a => ({ group: a.group, count: a.count, supports: [...a.supports] }))) }
+    try { evaluated = evaluateMusterCandidate(snapshot, assumptions, active.map(a => ({ group: a.group, count: a.count, supports: [...a.supports] })), result.objective) }
     catch (error) { evaluated = { candidate: null, reasons: [error instanceof Error ? error.message : String(error)] } }
   }
   if (!evaluated.candidate) {
@@ -392,7 +412,7 @@ export function compareCustomArmy(result: Pick<Comparison, 'snapshot' | 'assumpt
     return { status: 'infeasible' as const, candidate: null, reasons, messages: reasons.map(reason => describeReason(snapshot, reason, active)), preview, fitScore: null }
   }
   const candidate = evaluated.candidate
-  const scores = scoreArmyMetrics(candidate.metrics, result.reference, result.metric, assumptions)
+  const scores = scoreArmyMetrics(candidate.metrics, result.reference, result.metric, assumptions, result.objective)
   const hitComponents = calculateArmyHits(candidate.units, 1, assumptions, {})
   const freezeControl = calculateFreezeControl(candidate.metrics, assumptions)
   const capacity = calculateArmyCapacity(candidate.units, 1, assumptions, {})

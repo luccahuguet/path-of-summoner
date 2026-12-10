@@ -12,7 +12,8 @@ import { createServer } from 'vite'
 import solid from 'vite-plugin-solid'
 import { parse } from 'yaml'
 import { yamlJsonPlugin } from './vite.config.ts'
-import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
+import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, compareMinionOptions, fitBreakdownLine, prepareMinionComparison } from './src/minion-comparison.ts'
+import { rankingObjectives } from './src/minion-budget.ts'
 import { defaultPublicJournal, formatSpiritBreakpoints, nextSpiritBreakpoints, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
 import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, rhoaCoverageWarning } from './src/minion-delivery.ts'
 import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
@@ -4007,4 +4008,88 @@ test('Compare my current army sandbox loads ranked armies, compares locally and 
   assert.equal(view.nodes().find(node => node.props?.class === 'floating-action-bar'), undefined, 'Sandbox edits never mark planning inputs as changed')
   await new Promise(resolve => setTimeout(resolve, view.autoCompareDelayMs + 50))
   assert.equal(requests.length, requestCount, 'Sandbox edits never schedule an auto-compare')
+})
+
+test('Priority selector reruns the worker and syncs the Fit formula, Copy text, share URL and sandbox', async t => {
+  browserStorage(t)
+  const { location, copied } = browserAddress(t, '', '#calculator')
+  const workers = [], requests = []
+  const view = await clientView(t, class { constructor() { workers.push(this) } postMessage(request) { requests.push(request) } terminate() {} }, 'default', {}, view => view.MinionOptions())
+  const node = predicate => view.nodes().find(predicate)
+  const select = id => node(n => n.type === 'select' && n.props?.id === id)
+  const priority = select('army-objective')
+  assert.ok(priority, 'Priority renders in the Step 3 toolbar')
+  assert.equal(priority.parent.type, 'label')
+  assert.match(text(priority.parent), /^Priority/)
+  assert.equal(priority.parent.parent, select('army-ranking').parent.parent, 'Priority sits beside Rank for')
+  assert.equal(priority.parent.parent.children.indexOf(priority.parent), priority.parent.parent.children.indexOf(select('army-ranking').parent) + 1)
+  assert.equal(priority.props['aria-label'], 'Priority for Fit score')
+  assert.equal(priority.props.value, 'balanced')
+  assert.deepEqual(priority.children.filter(n => n.type === 'option').map(n => [n.props.value, text(n)]), [['balanced', 'Balanced'], ['dps', 'Pure DPS'], ['dpsControl', 'DPS + Freeze control'], ['defensive', 'Defensive']])
+  assert.equal(requests.at(-1).options.objective, 'balanced', 'The first search uses Balanced')
+
+  const respond = () => {
+    const request = requests.at(-1)
+    const result = compareMinionOptions(request.journal, request.research, request.options)
+    workers.at(-1).onmessage({ data: { result, requestId: request.requestId } })
+    return result
+  }
+  const cards = () => view.nodes().filter(n => n.type === 'article' && n.props?.class === 'army-card generated-card')
+  const formula = card => text(card.children.find(n => n.type === 'details').children.find(n => n.props?.class === 'generated-detail').children.find(n => n.props?.class === 'fit-breakdown'))
+  const sandboxFormula = () => text(node(n => n.props?.class === 'army-score-note fit-breakdown'))
+  const seen = new Map()
+  for (const objective of ['defensive', 'dps', 'dpsControl', 'balanced']) {
+    const before = requests.length
+    select('army-objective').props.onChange({ currentTarget: { value: objective } })
+    assert.equal(requests.length, before + 1, `${objective} reruns the worker`)
+    assert.equal(requests.at(-1).options.objective, objective)
+    assert.equal(select('army-objective').props.value, objective)
+    assert.equal(location.search, objective === 'balanced' ? '' : `?v=1&obj=${objective}`, `${objective} share URL`)
+    const result = respond()
+    assert.equal(result.objective, objective)
+    seen.set(objective, result.rows.map(row => row.candidate.id))
+    // Expanded cards explain the active formula. Collapsed headers stay compact.
+    cards().forEach((card, i) => {
+      assert.equal(formula(card), fitBreakdownLine(result.rows[i], objective), `${objective} card ${i + 1} formula`)
+      assert.doesNotMatch(text(card.children.find(n => n.type === 'details').children.find(n => n.type === 'summary')), /Fit \d.* = /)
+    })
+    assert.equal(/Durability/.test(formula(cards()[0])), rankingObjectives[objective].durability > 0)
+    assert.equal(/Control/.test(formula(cards()[0])), rankingObjectives[objective].timelyControl > 0)
+    assert.match(text(node(n => n.props?.class === 'army-method army-guidance generated-context')), new RegExp(`Priority ${rankingObjectives[objective].label.replace(/[+]/g, '\\+')} \\(`))
+    // Copy carries the Priority and the same formula.
+    await view.nodes().find(n => n.props?.name === 'copy-combination').props.onClick()
+    assert.ok(copied.at(-1).includes(`Priority: ${rankingObjectives[objective].label} (${rankingObjectives[objective].description}) · ${fitBreakdownLine(result.rows[0], objective)}`), `${objective} Copy text`)
+    assert.doesNotMatch(copied.at(-1), /;/)
+    // The sandbox scores #1 under the same objective.
+    view.control('sandbox-load-top').props.onClick()
+    const custom = compareCustomArmy(result, result.rows[0].candidate.allocations)
+    assert.equal(custom.fitScore, result.rows[0].fitScore)
+    assert.equal(sandboxFormula(), fitBreakdownLine(result.rows[0], objective), `${objective} sandbox formula`)
+    assert.match(text(node(n => n.props?.class === 'sandbox-result')), new RegExp(`${rankingObjectives[objective].label.replace(/[+]/g, '\\+')} priority`))
+    assert.match(text(node(n => n.props?.class === 'custom-army-sandbox army-guidance').children.find(n => n.type === 'summary')), /Matches #1/)
+  }
+  assert.notDeepEqual(seen.get('dps'), seen.get('defensive'), 'Priorities change the ranking at public defaults')
+  await view.control('copy-share-link').props.onClick()
+  assert.equal(copied.at(-1), 'https://summoner.example/#calculator', 'Balanced keeps a clean link')
+})
+
+test('a shared Priority link restores the selector and first search, and an unknown Priority shows a plain notice', async t => {
+  browserStorage(t)
+  const { location, replaced } = browserAddress(t, '?v=1&spirit=150&metric=singleTarget&obj=dpsControl', '')
+  const workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request } terminate() {} }
+  let view = await clientView(t, WorkerClass, 'default', {}, view => view.MinionOptions())
+  const node = predicate => view.nodes().find(predicate)
+  const select = id => node(n => n.type === 'select' && n.props?.id === id)
+  assert.equal(select('army-objective').props.value, 'dpsControl')
+  assert.equal(select('army-ranking').props.value, 'singleTarget')
+  assert.equal(workers.at(-1).request.options.objective, 'dpsControl', 'The first search uses the shared Priority')
+  assert.deepEqual(replaced, [], 'The arriving shared URL stays as is')
+  assert.equal(node(n => n.props?.role === 'alert'), undefined)
+  view.dispose()
+  location.search = '?v=1&spirit=150&obj=hardcore'
+  view = await clientView(t, WorkerClass, 'default', {}, view => view.MinionOptions())
+  assert.equal(text(node(n => n.props?.role === 'alert')), 'Shared link could not be loaded. Priority is not a known option. Showing the default setup instead.')
+  assert.equal(select('army-objective').props.value, 'balanced')
+  assert.equal(workers.at(-1).request.options.objective, 'balanced')
 })

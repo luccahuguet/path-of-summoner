@@ -186,7 +186,7 @@ test('Cleric search matches independent exhaustive enumeration in regular and Mu
 })
 
 test('share links round-trip Cleric pool choices and per-skill settings', () => {
-  const base = { metric: 'averageDps', case: 'default', includeSupportVariants: false }
+  const base = { metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }
   for (const [groups, pattern] of [[{ cleric: { summoned: false } }, /off=cleric/], [{ cleric: { summoned: true }, brute: { summoned: false } }, /on=cleric&off=brute/], [{ cleric: { effective_level: 15, support_sockets: 3 } }, /groups=/]]) {
     const state = { ...base, overrides: { ...publicDefaultInputs, effective_level: 13, groups: { ...publicDefaultInputs.groups, ...groups } } }
     const query = encodeShareUrl(state)

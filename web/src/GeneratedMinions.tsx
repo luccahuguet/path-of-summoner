@@ -1,7 +1,7 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
-import { minionActorCount, armyCode, defaultFreezeWindow, packCoverageSummary, packFormationLabels, type DamageMetric, type MinionUnit } from './minion-budget'
-import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, prepareMinionComparison, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
+import { minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, packCoverageSummary, packFormationLabels, rankingObjectives, type DamageMetric, type MinionUnit, type RankingObjective } from './minion-budget'
+import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
 import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, formatGroupSpiritBadge, formatSpiritBreakpoints, isUndeadMinion, nextSpiritBreakpoints, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, searchConstraintSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
@@ -415,7 +415,8 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
             <div><dt>Available capacity</dt><dd><strong>{number.format(c().capacity.available)}</strong><small>{c().vsTop ? `${signed(c().vsTop!.capacityDelta)} vs #1` : 'No ranked #1'}</small></dd></div>
             <div><dt>Muster</dt><dd><strong>{c().candidate.scenario.supportedGroups.length ? `+${Math.round((c().candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</strong><small>{c().candidate.scenario.supportedGroups.length ? `${c().candidate.scenario.revivingTypes.length} Undead ${c().candidate.scenario.revivingTypes.length === 1 ? 'type' : 'types'}` : 'No Muster bonus'}</small></dd></div>
           </dl>
-          <p class="army-score-note">Feasible under current inputs. Fit uses the ranked list's reference, so it compares directly with the cards below.</p>
+          <p class="army-score-note">Feasible under current inputs. Fit uses the ranked list's reference and the {rankingObjectives[props.result.objective ?? defaultRankingObjective].label} priority, so it compares directly with the cards below.</p>
+          <p class="army-score-note fit-breakdown">{fitBreakdownLine(c(), props.result.objective)}</p>
         </>}</Show>
         <Show when={infeasible()}>{c => <div class="sandbox-infeasible">
           <p><strong>Not feasible under current inputs</strong></p>
@@ -479,7 +480,7 @@ export function GeneratedResults(props: { result: Comparison }) {
     <details class="army-method army-guidance generated-context">
       <summary>Inputs & model coverage</summary>
       <div class="generated-detail">
-        <p><strong>Active case:</strong> {comparisonCaseLabels[result().case]} · {encounterLabels[result().metric]} · {combatSummary()}.</p>
+        <p><strong>Active case:</strong> {comparisonCaseLabels[result().case]} · {encounterLabels[result().metric]} · Priority {rankingObjectiveLabel(result().objective)} · {combatSummary()}.</p>
         <p>Presets rerun the full search. Damage and capacity use each case's own maxima, so compare compositions and raw DPS across cases, not Fit numbers.</p>
         <p><strong>Target:</strong> {targetSummary()}. Pack totals assume every target shares these defenses.</p>
         <p><strong>Pack coverage:</strong> {packCoverageSummary(result().assumptions)}. Boss/pack average mixes one-target DPS and combined pack DPS equally.</p>
@@ -544,6 +545,7 @@ export function GeneratedResults(props: { result: Comparison }) {
               ...(searchConstraintSummary(result().snapshot) ? [searchConstraintSummary(result().snapshot)!] : []),
               `Gem levels: engraving ${result().commonGemLevel} + shared bonus ${result().gemLevelBonus}. Per-minion levels below include bonuses and overrides.`,
               `${encounterLabels[result().metric]}: ${number.format(candidate.metrics.damage[result().metric])} · Fit: ${fitScore}/100 · Safety: ${Math.round(row.safetyScore * 10) / 10}/100`,
+              `Priority: ${rankingObjectiveLabel(result().objective)} · ${fitBreakdownLine(row, result().objective)}`,
               `Target: ${targetSummary()}`,
               `Combat: ${combatSummary()}`,
               `Pack coverage: ${packCoverageSummary(result().assumptions)}`,
@@ -582,6 +584,7 @@ export function GeneratedResults(props: { result: Comparison }) {
               <div class="army-budget"><span>Spirit</span><strong>{range(candidate.resources.spirit.min, candidate.resources.spirit.max)}</strong><small>{number.format(candidate.resources.spirit.remaining)} spare</small></div>
             </summary>
             <div class="generated-detail">
+              <p class="fit-breakdown" title={`Priority: ${rankingObjectiveLabel(result().objective)}. Weights are your ranking preference, not measured survival.`}>{fitBreakdownLine(row, result().objective)}</p>
               <Show when={candidate.scenario.supportedGroups.length} fallback={<p>Regular supports. No Muster bonus.</p>}><p><strong>Muster:</strong> {candidate.scenario.revivingTypes.length} distinct Undead reviving types → {Math.round((candidate.scenario.multiplier - 1) * 100)}% more damage on {candidate.scenario.supportedGroups.map(groupName).join(', ')}. Spectre species share one type. Extra copies add no type bonus.</p></Show>
               <ul class="generated-lineup"><For each={lineup}>{entry => {
                 const allocation = candidate.allocations[entry.index]
@@ -652,13 +655,16 @@ export function GeneratedResults(props: { result: Comparison }) {
 
 export default function GeneratedMinions(props: {
   metric: DamageMetric
+  objective?: RankingObjective
   case: MinionComparisonCase
   onMetricChange?: (metric: DamageMetric) => void
+  onObjectiveChange?: (objective: RankingObjective) => void
   onCaseChange?: (scenario: MinionComparisonCase) => void
   forceStepsOpen?: boolean
   share?: ShareDecodeResult
 }) {
   const shared = untrack(() => props.share?.state)
+  const objective = () => props.objective ?? defaultRankingObjective
   const [stepsOpen, setStepsOpen] = createSignal<StepsOpenState>(props.forceStepsOpen ? { step1: true, step2: true } : readStepsOpen())
   createEffect(() => {
     if (props.forceStepsOpen) setStepsOpen({ step1: true, step2: true })
@@ -763,7 +769,7 @@ export default function GeneratedMinions(props: {
   })
   const prepareDraft = (inputs: PlanningOverrides) => {
     if (inputs.effective_level === undefined) throw new Error('Common gem level is required.')
-    return prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, case: props.case, overrides: inputs })
+    return prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, objective: objective(), case: props.case, overrides: inputs })
   }
   const draftComparison = createMemo(() => { try { return prepareDraft(currentInputs()) } catch { return undefined } })
   // Only valid, changed drafts without cleared fields auto-apply. Invalid drafts keep the last results and stay quiet until Compare.
@@ -936,7 +942,7 @@ export default function GeneratedMinions(props: {
       if (stored != null) setCorruptSavedInputs(true)
     }
   })
-  const appliedShare = (): ShareState => ({ overrides: overrides(), metric: props.metric, case: props.case, includeSupportVariants: includeSupportVariants() })
+  const appliedShare = (): ShareState => ({ overrides: overrides(), metric: props.metric, objective: objective(), case: props.case, includeSupportVariants: includeSupportVariants() })
   // Initial render leaves the arriving URL alone. Later applied changes (never unapplied drafts) replace it.
   createEffect((initial: boolean) => {
     const query = encodeShareUrl(appliedShare())
@@ -984,7 +990,7 @@ export default function GeneratedMinions(props: {
     const run = searchRun()
     const bypassCache = run !== lastSearchRun
     lastSearchRun = run
-    const options: MinionComparisonOptions = { metric: props.metric, case: props.case, includeSupportVariants: includeSupportVariants(), overrides: overrides() }
+    const options: MinionComparisonOptions = { metric: props.metric, objective: objective(), case: props.case, includeSupportVariants: includeSupportVariants(), overrides: overrides() }
     const cacheKey = comparisonCacheKey(options, defaultPublicJournal, minions)
     clearTimer()
     if (!bypassCache) {
@@ -1330,6 +1336,11 @@ export default function GeneratedMinions(props: {
                 <option value="averageDps">Boss/pack average</option>
                 <option value="singleTarget">Boss · Single target</option>
                 <option value="multipleMobs">Nearby pack · Multiple mobs</option>
+              </select>
+            </label>
+            <label class="army-ranking" for="army-objective" title="Fit weights are your ranking preference, not measured survival.">Priority
+              <select id="army-objective" aria-label="Priority for Fit score" value={objective()} onChange={event => props.onObjectiveChange?.(event.currentTarget.value as RankingObjective)}>
+                <For each={Object.entries(rankingObjectives)}>{([value, weights]) => <option value={value} title={weights.description}>{weights.label}</option>}</For>
               </select>
             </label>
             <label class="army-ranking" for="army-scenario">Sensitivity preset

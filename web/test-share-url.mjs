@@ -5,7 +5,7 @@ import { parse } from 'yaml'
 import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
 
 const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
-const base = { metric: 'averageDps', case: 'default', includeSupportVariants: false }
+const base = { metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }
 const state = (overrides, extra = {}) => ({ ...base, ...extra, overrides })
 const roundTrip = (shared) => {
   const query = encodeShareUrl(shared)

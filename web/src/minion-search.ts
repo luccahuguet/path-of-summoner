@@ -1,5 +1,5 @@
-import { armyShockMultiplier, defaultFitWeights, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl } from './minion-budget.ts'
-import type { ArmyMetricBound, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit } from './minion-budget.ts'
+import { armyShockMultiplier, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, rankingObjectiveWeights } from './minion-budget.ts'
+import type { ArmyMetricBound, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit } from './minion-budget.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
 import { isUndeadMinion, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, supportSocketRange } from './minion-planning.ts'
 
@@ -42,9 +42,18 @@ const cacheKey = (value: unknown) => JSON.stringify(value, (_key, field) => {
   return field
 })
 const emptyMetrics = (): Metrics => ({ damage: { singleTarget: 0, multipleMobs: 0, averageDps: 0 }, freezePressure: { singleTarget: 0, multipleMobs: 0, averageDps: 0 }, durability: 0 })
-const damageCapacityFit = (metrics: Metrics, metric: DamageMetric, reference: ArmyScoreReference, shock: number) => {
+type FitWeights = ReturnType<typeof rankingObjectiveWeights>
+// Additive Fit part of one objective. Timely control is nonlinear and bounded separately.
+const damageCapacityFit = (metrics: Metrics, metric: DamageMetric, reference: ArmyScoreReference, shock: number, weights: FitWeights) => {
   const ratio = (value: number, maximum: number) => maximum > 0 ? value / maximum : 0
-  return defaultFitWeights.damage * ratio(metrics.damage[metric] * shock, reference.damage) + defaultFitWeights.durability * ratio(metrics.durability, reference.durability)
+  return weights.damage * ratio(metrics.damage[metric] * shock, reference.damage) + weights.durability * ratio(metrics.durability, reference.durability)
+}
+// A zero control weight needs no control bound. Fit then ignores Freeze, while the raw
+// Freeze pressure bound stays in place for the exact protection tie-break.
+const controlFitUpper = (upper: Metrics, metric: DamageMetric, calibration: FreezeCalibration, weights: FitWeights) => {
+  if (weights.timelyControl === 0) return 0
+  const control = calculateFreezeControl(upper, calibration)
+  return weights.timelyControl * (metric === 'averageDps' ? control.averageDps : control[metric].score)
 }
 
 function prepare(snapshot: PlanningSnapshot, policy: MinionSearchPolicy) {
@@ -226,7 +235,7 @@ const integerCostScale = (costs: number[]) => costs.every(Number.isSafeInteger) 
 
 // Each metric may spend Spirit differently and choose different unresolved supports.
 // The relaxation overestimates every completion, including free and zero-cost minions.
-function prepareCountUpper(contributions: Metrics[], costs: number[], free: number[], spirit: number, shock: number, metric?: DamageMetric, reference?: ArmyScoreReference, supportUpper?: number[], calibration: FreezeCalibration = {}) {
+function prepareCountUpper(contributions: Metrics[], costs: number[], free: number[], spirit: number, shock: number, metric?: DamageMetric, reference?: ArmyScoreReference, supportUpper?: number[], calibration: FreezeCalibration = {}, weights: FitWeights = rankingObjectiveWeights()) {
   // Values and fractional ordering stay fixed while count prefixes change.
   // Filtering the full stable order preserves the adjustable subset's order.
   const prepare = (values: number[]) => ({ values, order: values.map((_, i) => i).sort((a, b) => (costs[b] === 0 ? Infinity : values[b] / costs[b]) - (costs[a] === 0 ? Infinity : values[a] / costs[a])) })
@@ -234,7 +243,7 @@ function prepareCountUpper(contributions: Metrics[], costs: number[], free: numb
     damage: prepare(contributions.map(c => c.damage[key])), freezePressure: prepare(contributions.map(c => c.freezePressure[key])),
   }))
   const durability = prepare(contributions.map(c => c.durability))
-  const fit = reference && metric ? prepare(supportUpper ?? contributions.map(c => damageCapacityFit(c, metric, reference, shock))) : null
+  const fit = reference && metric ? prepare(supportUpper ?? contributions.map(c => damageCapacityFit(c, metric, reference, shock, weights))) : null
   const optimisticCalibration = { ...calibration, enemy_life: undefined }
   // Integer counts spend whole multiples of the cost GCD, so the exact table may
   // index Spirit in GCD units. Scale 1 keeps the unscaled table.
@@ -306,15 +315,13 @@ function prepareCountUpper(contributions: Metrics[], costs: number[], free: numb
     if (fit) {
       // Only damage/capacity are additive. Bound nonlinear timely control from
       // maximum Cold independently, ignoring kill time.
-      const control = calculateFreezeControl(upper, optimisticCalibration)
-      const controlUpper = metric === 'averageDps' ? control.averageDps : control[metric!].score
-      upper.fitScoreUpper = (100 * (counts.reduce((sum, count, i) => sum + count * fit.values[i], 0) + (integral ? integerExtra(fit) : fractionalExtra(fit))) + defaultFitWeights.timelyControl * controlUpper) * (1 + 1e-12)
+      upper.fitScoreUpper = (100 * (counts.reduce((sum, count, i) => sum + count * fit.values[i], 0) + (integral ? integerExtra(fit) : fractionalExtra(fit))) + controlFitUpper(upper, metric!, optimisticCalibration, weights)) * (1 + 1e-12)
     }
     return upper
   }
 }
 
-function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allocations: MinionAllocation[], policy: MinionSearchPolicy, use: ResourceUse, cache: Map<string, Metrics>, measured?: Metrics): MinionCandidate {
+function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allocations: MinionAllocation[], policy: MinionSearchPolicy, use: ResourceUse, cache: Map<string, Metrics>, measured?: Metrics, objective: RankingObjective = defaultRankingObjective): MinionCandidate {
   // Returned allocations/resources belong to the candidate, not the traversal.
   allocations = allocations.map(a => ({ ...a, supports: [...a.supports] }))
   const groups = allocations.map(a => snapshot.groups.find(g => g.id === a.group)!)
@@ -336,7 +343,18 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
     const evidence = snapshot.assumptionEvidence[scope]
     assumptionsUsed.push({ scope, ...(evidence && JSON.stringify(evidence.value) === JSON.stringify(value) ? evidence : { source: 'Caller-supplied combat input', patch, confidence: 'low', note: 'Unverified modeling input. The declared evidence does not cover this value.' }), value: cloneValue(value) })
   }
-  for (const [scope, evidence] of Object.entries(snapshot.modelAssumptions)) assumptionsUsed.push({ scope, ...evidence, value: structuredClone(evidence.value) })
+  const activeWeights = rankingObjectiveWeights(objective)
+  for (const [scope, evidence] of Object.entries(snapshot.modelAssumptions)) {
+    if (scope === 'fit_weights') {
+      assumptionsUsed.push({
+        scope, ...evidence,
+        value: { damage: activeWeights.damage, durability: activeWeights.durability, timely_control: activeWeights.timelyControl },
+        note: `Active Priority: ${activeWeights.label} (${activeWeights.description}). ${evidence.note}`,
+      })
+    } else {
+      assumptionsUsed.push({ scope, ...evidence, value: structuredClone(evidence.value) })
+    }
+  }
   for (const [id, multiplier] of Object.entries(policy.damageMultipliers ?? {})) {
     const muster = policy.fixedSupports?.[id]?.includes('Muster') && multiplier === 1 + 0.07 * undeadRevivingTypes.length
     assumptionsUsed.push({ scope: `${id}.damageMultiplier`, value: multiplier, source: muster ? snapshot.catalog.source.files.sup_int : 'Caller-supplied search policy', patch, confidence: muster ? 'medium' : 'low', note: muster ? 'Muster: 7% more damage for Undead minions per distinct configured Undead reviving type, including selected Undead types with zero living presence. Non-Undead minions do not supply credit. Spectre species share one Undead type. The 1.0.0 rule is high confidence. Death persistence has medium-confidence historical evidence, without a controlled 0.5.5 or 1.0.0 trace. See REFERENCES.md#muster.' : 'Fixed policy multiplier. Not an independently verified mechanic.' })
@@ -347,7 +365,8 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
   }
 }
 
-export function evaluateMinionCandidate(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allocations: MinionAllocation[], policy: MinionSearchPolicy = {}) {
+export function evaluateMinionCandidate(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allocations: MinionAllocation[], policy: MinionSearchPolicy = {}, objective: RankingObjective = defaultRankingObjective) {
+  rankingObjectiveWeights(objective)
   calculateArmyMetrics([], 1, assumptions, {}) // Validate shared combat inputs without requiring absent skill levels.
   const context = prepare(snapshot, policy)
   ensure(Array.isArray(allocations), 'Candidate allocations must be an array')
@@ -359,7 +378,7 @@ export function evaluateMinionCandidate(snapshot: PlanningSnapshot, assumptions:
   }).sort((a, b) => a.group.localeCompare(b.group))
   const { reasons, use } = resourcesFor(snapshot, normalized, policy, context)
   if (reasons.length) return { candidate: null, reasons }
-  return { candidate: measure(snapshot, assumptions, normalized.filter(a => a.count > 0), policy, use, new Map()), reasons }
+  return { candidate: measure(snapshot, assumptions, normalized.filter(a => a.count > 0), policy, use, new Map(), undefined, objective), reasons }
 }
 
 export function searchRegularMinions(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy = {}, onCandidate?: (candidate: MinionCandidate) => void, onProgress?: (fraction: number) => void) {
@@ -372,8 +391,9 @@ type PreparedVariants = Map<string, ReturnType<typeof prepareLoadouts>>
 
 // variantLimit (support-variant ranking only): the ranked row count. Equal-score
 // support variants beyond the first that many IDs of a class product cannot be retained.
-export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, boundMetric?: DamageMetric, shareEquivalentLoadouts = false, fullSupportSets = false, variantLimit?: number) {
+export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, boundMetric?: DamageMetric, shareEquivalentLoadouts = false, fullSupportSets = false, variantLimit?: number, objective: RankingObjective = defaultRankingObjective) {
   ensure(variantLimit === undefined || integer(variantLimit, 1), 'Variant limit must be a positive whole number')
+  rankingObjectiveWeights(objective)
   const cache = new Map<string, Metrics>()
   const prepared = new Map<string, PreparedVariants>()
   let previousContext: string
@@ -383,7 +403,7 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
     if (currentContext !== previousContext) { prepared.clear(); previousContext = currentContext }
   }
   const replay = (groups?: Map<Group, PreparedVariants>, musterContext = false) => (policy: MinionSearchPolicy, onCandidate: (candidate: MinionCandidate) => void, onProgress?: (fraction: number) => void, canImprove?: (upper: Metrics) => boolean, referenceMetric?: DamageMetric, scoreReference?: ArmyScoreReference) =>
-    search(snapshot, assumptions, policy, onCandidate, onProgress, cache, canImprove, referenceMetric, boundMetric, scoreReference, shareEquivalentLoadouts, prepared, groups, musterContext, fullSupportSets, variantLimit)
+    search(snapshot, assumptions, policy, onCandidate, onProgress, cache, canImprove, referenceMetric, boundMetric, scoreReference, shareEquivalentLoadouts, prepared, groups, musterContext, fullSupportSets, variantLimit, objective)
   const visit = replay()
   const batch = (calls: Parameters<typeof visit>[], musterContext = false) => {
     ensure(Array.isArray(calls), 'Search scenario batch must be an array')
@@ -401,8 +421,9 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
   })
 }
 
-function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, onCandidate: ((candidate: MinionCandidate) => void) | undefined, onProgress: ((fraction: number) => void) | undefined, cache: Map<string, Metrics>, canImprove?: (upper: Metrics) => boolean, referenceMetric?: DamageMetric, boundMetric?: DamageMetric, scoreReference?: ArmyScoreReference, shareEquivalentLoadouts = false, prepared = new Map<string, PreparedVariants>(), batchGroups?: Map<Group, PreparedVariants>, musterContext = false, fullSupportSets = false, variantLimit?: number) {
+function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, onCandidate: ((candidate: MinionCandidate) => void) | undefined, onProgress: ((fraction: number) => void) | undefined, cache: Map<string, Metrics>, canImprove?: (upper: Metrics) => boolean, referenceMetric?: DamageMetric, boundMetric?: DamageMetric, scoreReference?: ArmyScoreReference, shareEquivalentLoadouts = false, prepared = new Map<string, PreparedVariants>(), batchGroups?: Map<Group, PreparedVariants>, musterContext = false, fullSupportSets = false, variantLimit?: number, objective: RankingObjective = defaultRankingObjective) {
   calculateArmyMetrics([], 1, assumptions, {})
+  const weights = rankingObjectiveWeights(objective)
   ensure(onCandidate === undefined || typeof onCandidate === 'function', 'Candidate consumer must be a function')
   ensure(onProgress === undefined || typeof onProgress === 'function', 'Progress consumer must be a function')
   ensure(canImprove === undefined || typeof canImprove === 'function', 'Search bound must be a function')
@@ -425,12 +446,12 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   report(0, true)
   const loadoutSets: string[][][] = []
   const potentialShock = groups.some(g => g.skill.profiles.some(hasNativeLightningHit)) ? 1 + 0.2 * assumptions.shock_uptime : 1
-  const objective = scoreReference && boundMetric ? (c: Metrics) => damageCapacityFit(c, boundMetric, scoreReference, potentialShock) : undefined
+  const loadoutFit = scoreReference && boundMetric ? (c: Metrics) => damageCapacityFit(c, boundMetric, scoreReference, potentialShock, weights) : undefined
   // Ranking collapses each equivalent-loadout class to one traversal representative.
   // Shared mode emits each class product's smallest ID. Variant mode emits only the
   // smallest IDs that can still fill the ranked rows.
   const alternatives = scoreReference && (shareEquivalentLoadouts || variantLimit !== undefined) ? new Map<string[], string[][]>() : null
-  const orderKey = JSON.stringify([scoreReference, boundMetric, potentialShock, Boolean(canImprove && objective), Boolean(alternatives)])
+  const orderKey = JSON.stringify([scoreReference, boundMetric, potentialShock, Boolean(canImprove && loadoutFit), Boolean(alternatives), objective])
   const perGroup = groups.map(g => {
     let variants = batchGroups?.get(g)
     if (!variants) {
@@ -452,8 +473,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     let ordering = group.orderings.get(orderKey)
     if (!ordering) {
       let sets = [...loadouts.keys()]
-      if (canImprove && objective) sets.sort((a, b) => objective(contribution(b)) - objective(contribution(a)) || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
-      const fitUpper = new Map([1, 1 + 0.2 * assumptions.shock_uptime].map(shock => [shock, scoreReference && boundMetric ? Math.max(0, ...[...loadouts.values()].map(c => damageCapacityFit(c.contribution, boundMetric, scoreReference, shock))) : 0]))
+      if (canImprove && loadoutFit) sets.sort((a, b) => loadoutFit(contribution(b)) - loadoutFit(contribution(a)) || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
+      const fitUpper = new Map([1, 1 + 0.2 * assumptions.shock_uptime].map(shock => [shock, scoreReference && boundMetric ? Math.max(0, ...[...loadouts.values()].map(c => damageCapacityFit(c.contribution, boundMetric, scoreReference, shock, weights))) : 0]))
       const equivalents = new Map<string[], string[][]>()
       if (alternatives) {
         // A class fixes group inputs, costs and Muster status, preserving multiplier/evidence.
@@ -504,7 +525,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     }
     const publish = (allocations: MinionAllocation[]) => {
       // Members of a class share metrics, costs and Muster status, so only supports and the ID change.
-      const candidate = measure(snapshot, assumptions, allocations, resolved, resources, cache, metrics)
+      const candidate = measure(snapshot, assumptions, allocations, resolved, resources, cache, metrics, objective)
       if (onCandidate) onCandidate(candidate)
       else candidates.push(candidate)
     }
@@ -542,7 +563,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     const minimums = selected.map(a => Math.max(1, context.groups.get(a.group)!.freeCount))
     const maxima = selected.map(a => context.groups.get(a.group)!.skill.max_count)
     const descending = rates?.map((rate, i) => !rates.some((next, j) => j > i && costs[j].max > 0 && maxima[j] > minimums[j] && next > rate))
-    const bound = canImprove ? prepareCountUpper(contributions, costs.map(c => c.max), selected.map(a => context.groups.get(a.group)!.freeCount), snapshot.resources.spirit.value!, shock, boundMetric, scoreReference, undefined, assumptions) : null
+    const bound = canImprove ? prepareCountUpper(contributions, costs.map(c => c.max), selected.map(a => context.groups.get(a.group)!.freeCount), snapshot.resources.spirit.value!, shock, boundMetric, scoreReference, undefined, assumptions, weights) : null
     const boundMinimums = [...minimums], boundMaxima = [...maxima]
     const upperFor = (index: number, fractional?: Metrics) => {
       for (let i = 0; i < selected.length; i++) {
@@ -646,8 +667,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const minimums = searchGroups.map((g, i) => active.has(g.id) || i >= index && context.required.has(g.id) ? Math.max(1, g.freeCount) : 0)
       const maxima = searchGroups.map((g, i) => possible[i] ? g.skill.max_count : 0)
       const shock = possible.some((yes, i) => yes && searchGroups[i].skill.profiles.some(hasNativeLightningHit)) ? 1 + .2 * assumptions.shock_uptime : 1
-      const supportUpper = scoreReference && boundMetric ? searchGroups.map((g, i) => active.has(g.id) ? damageCapacityFit(contributions[i], boundMetric, scoreReference, shock) : searchPerGroup[i].fitUpper.get(shock)!) : undefined
-      const bound = prepareCountUpper(contributions, searchPerGroup.map(g => g.cost.max), searchGroups.map(g => g.freeCount), snapshot.resources.spirit.value!, shock, boundMetric, scoreReference, supportUpper, assumptions)
+      const supportUpper = scoreReference && boundMetric ? searchGroups.map((g, i) => active.has(g.id) ? damageCapacityFit(contributions[i], boundMetric, scoreReference, shock, weights) : searchPerGroup[i].fitUpper.get(shock)!) : undefined
+      const bound = prepareCountUpper(contributions, searchPerGroup.map(g => g.cost.max), searchGroups.map(g => g.freeCount), snapshot.resources.spirit.value!, shock, boundMetric, scoreReference, supportUpper, assumptions, weights)
       const upper = bound(minimums, maxima)
       if (upper === null || !canImprove(upper) || integralBounds && !canImprove(bound(minimums, maxima, upper)!)) { prunedBranches++; report(start + share); return }
     }
@@ -672,7 +693,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     const counts = searchGroups.map(() => 0)
     const minimums = searchGroups.map(g => context.required.has(g.id) ? Math.max(1, g.freeCount) : 0)
     const maxima = searchGroups.map((g, i) => searchLoadoutSets[i].length ? g.skill.max_count : 0)
-    const bound = prepareCountUpper(searchPerGroup.map(g => g.upper), searchPerGroup.map(g => g.cost.max), searchGroups.map(g => g.freeCount), snapshot.resources.spirit.value!, searchPotentialShock, boundMetric, scoreReference, searchPerGroup.map(g => g.fitUpper.get(searchPotentialShock)!), assumptions)
+    const bound = prepareCountUpper(searchPerGroup.map(g => g.upper), searchPerGroup.map(g => g.cost.max), searchGroups.map(g => g.freeCount), snapshot.resources.spirit.value!, searchPotentialShock, boundMetric, scoreReference, searchPerGroup.map(g => g.fitUpper.get(searchPotentialShock)!), assumptions, weights)
     const optimisticCalibration = { ...assumptions, enemy_life: undefined }
     const visitSupports = (vector: MinionAllocation[], resources: ResourceUse, start: number, share: number) => {
       loadouts++
@@ -691,10 +712,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         // Unresolved Lightning supports may still supply the shared buff.
         const upperShock = shock > 1 || order.slice(index).some(i => searchGroups[active[i]].skill.profiles.some(hasNativeLightningHit)) ? searchPotentialShock : 1
         const upper = metricsFor(contributions, fixedCounts, upperShock)
-        const fit = contributions.reduce((sum, c, i) => sum + fixedCounts[i] * (order.indexOf(i) < index ? damageCapacityFit(c, boundMetric!, scoreReference!, upperShock) : searchPerGroup[active[i]].fitUpper.get(upperShock)!), 0)
-        const control = calculateFreezeControl(upper, optimisticCalibration)
-        const controlUpper = boundMetric === 'averageDps' ? control.averageDps : control[boundMetric!].score
-        upper.fitScoreUpper = (100 * fit + defaultFitWeights.timelyControl * controlUpper) * (1 + 1e-12)
+        const fit = contributions.reduce((sum, c, i) => sum + fixedCounts[i] * (order.indexOf(i) < index ? damageCapacityFit(c, boundMetric!, scoreReference!, upperShock, weights) : searchPerGroup[active[i]].fitUpper.get(upperShock)!), 0)
+        upper.fitScoreUpper = (100 * fit + controlFitUpper(upper, boundMetric!, optimisticCalibration, weights)) * (1 + 1e-12)
         upper.composition = composition
         for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
           upper.damage[key] *= 1 + 1e-12

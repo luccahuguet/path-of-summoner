@@ -1,6 +1,6 @@
 import { createSignal, For } from 'solid-js'
 import { minions } from './data'
-import type { DamageMetric } from './minion-budget'
+import { defaultRankingObjective, type DamageMetric, type RankingObjective } from './minion-budget'
 import type { MinionComparisonCase } from './minion-comparison'
 import GeneratedMinions from './GeneratedMinions'
 import { decodeShareUrl } from './share-url'
@@ -9,6 +9,7 @@ export default function MinionOptions() {
   // A shared link sets the starting setup before the first search runs.
   const share = decodeShareUrl(globalThis.location?.search ?? '', minions)
   const [metric, setMetric] = createSignal<DamageMetric>(share.state?.metric ?? 'averageDps')
+  const [objective, setObjective] = createSignal<RankingObjective>(share.state?.objective ?? defaultRankingObjective)
   const [scenario, setScenario] = createSignal<MinionComparisonCase>(share.state?.case ?? 'default')
   return (
     <div class="minion-options">
@@ -25,7 +26,7 @@ export default function MinionOptions() {
       </div>
 
       <section class="army-comparison" aria-label="Minion setup calculator">
-        <GeneratedMinions metric={metric()} case={scenario()} onMetricChange={setMetric} onCaseChange={setScenario} share={share} forceStepsOpen={Boolean(share.state)} />
+        <GeneratedMinions metric={metric()} objective={objective()} case={scenario()} onMetricChange={setMetric} onObjectiveChange={setObjective} onCaseChange={setScenario} share={share} forceStepsOpen={Boolean(share.state)} />
       </section>
 
       <section class="assumptions-panel" aria-labelledby="assumptions-title">

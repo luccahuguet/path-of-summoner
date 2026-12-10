@@ -2,20 +2,21 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
-import { attributionLine, compareMinionOptions, comparisonCaseLabels } from './src/minion-comparison.ts'
-import { defaultFreezeWindow, minionActorCount, packCoverageSummary } from './src/minion-budget.ts'
+import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
+import { defaultFreezeWindow, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { createDefaultPlanningJournal, reservationGroupSummary, reservationSummary, searchConstraintSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
 const build = createDefaultPlanningJournal()
 const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
-const { positionals, values } = parseArgs({ allowPositionals: true, options: { planning: { type: 'string' }, 'support-variants': { type: 'boolean', default: false } } })
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { planning: { type: 'string' }, objective: { type: 'string', default: 'balanced' }, 'support-variants': { type: 'boolean', default: false } } })
 assert.ok(positionals.length <= 4, 'Expected at most Spectre level, Shock uptime, metric, and case')
 const overrides = values.planning === undefined ? {} : parse(readFileSync(values.planning, 'utf8'))
 const metric = positionals[2] ?? 'averageDps'
 const selectedCase = positionals[3] ?? 'default'
 assert.ok(Object.hasOwn(comparisonCaseLabels, selectedCase), `Case must be ${Object.keys(comparisonCaseLabels).join(', ')}`)
-const generated = compareMinionOptions(build, research, { metric, case: selectedCase, includeSupportVariants: values['support-variants'], overrides, damageOverrides: {
+assert.ok(isRankingObjective(values.objective), `Objective must be ${Object.keys(rankingObjectives).join(', ')}`)
+const generated = compareMinionOptions(build, research, { metric, objective: values.objective, case: selectedCase, includeSupportVariants: values['support-variants'], overrides, damageOverrides: {
   ...(positionals[0] === undefined ? {} : { spectre_effective_level: Number(positionals[0]) }),
   ...(positionals[1] === undefined ? {} : { shock_uptime: Number(positionals[1]) }),
 } })
@@ -23,6 +24,7 @@ const generated = compareMinionOptions(build, research, { metric, case: selected
 const sockets = supportSocketSummary(generated.snapshot)
 const socketSummary = sockets.mixed ? `${sockets.min}–${sockets.max} support sockets per active group (per-skill overrides)` : `${sockets.max} support sockets per active group`
 console.log(`Generated top ten for ${metric}, ${generated.case}; ${socketSummary}:`)
+console.log(`Priority: ${rankingObjectiveLabel(generated.objective)}. Fit weights are user ranking preferences, not measured survival probabilities.`)
 console.log(`Common engraving level before bonuses: ${generated.commonGemLevel}. Shared gem level bonus: +${generated.gemLevelBonus}. Effective-level overrides do not unlock skills.`)
 console.log(supportGemBudgetSummary(generated.snapshot))
 const constraints = searchConstraintSummary(generated.snapshot)
@@ -66,6 +68,7 @@ for (const [index, row] of generated.rows.entries()) {
   const { candidate } = row
   for (const hit of row.hitComponents) console.log(`${hit.unit} ${hit.component}: ${hit.packTargets} expected pack targets${hit.impactRadiusMetres === undefined ? '' : `, ${hit.impactRadiusMetres} m impact radius`}${hit.packOnly ? ', pack only, 20% less damage' : ''}.`)
   console.log(`#${index + 1} supports: ${candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`)
+  console.log(`#${index + 1} ${fitBreakdownLine(row, generated.objective)}`)
   for (const [i, a] of candidate.allocations.entries()) console.log(`#${index + 1} ${a.group} share: ${attributionLine(row, i, generated.metric)}`)
   for (const a of candidate.allocations) console.log(`${a.group} action timing: ${minionActionSummary(generated.snapshot.groups.find(g => g.id === a.group).skill, a.supports)}`)
   console.log(`Presence / able to act (whole-encounter fractions): ${candidate.allocations.map((a, i) => `${a.group} ${candidate.units[i].presence.present} / ${candidate.units[i].presence.acting}`).join('; ') || 'none'}. Counts reserve full Spirit. Capacity is not current HP or death probability.`)

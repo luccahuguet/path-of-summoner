@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { parse, stringify } from 'yaml'
-import { compareMinionOptions } from './src/minion-comparison.ts'
+import { compareMinionOptions, fitBreakdownLine } from './src/minion-comparison.ts'
+import { rankingObjectives } from './src/minion-budget.ts'
 import { createDefaultPlanningJournal } from './src/minion-planning.ts'
 
 test('estimate CLI reports an empty generated domain and unknown Spirit leaves the search unavailable', t => {
@@ -77,6 +78,18 @@ test('planning files reproduce the shared comparison, validate configurable supp
     writeFileSync(path, stringify(bad))
     assert.throws(() => execFileSync(process.execPath, [cli, '--planning', path], { encoding: 'utf8', stdio: 'pipe' }), error => /planning override|Support sockets|group .* field/.test(error.stderr))
   }
+  // --objective shares the web Priority contract: Balanced by default, validated, printed and applied to every Fit.
+  writeFileSync(path, JSON.stringify(overrides))
+  assert.match(execFileSync(process.execPath, [cli, '--planning', path], { encoding: 'utf8' }), /^Priority: Balanced \(60% DPS · 20% durability · 20% Freeze\)\. Fit weights are user ranking preferences/m)
+  for (const objective of ['dps', 'dpsControl', 'defensive']) {
+    const output = execFileSync(process.execPath, [cli, '10', '0.5', 'singleTarget', '--objective', objective, '--planning', path], { encoding: 'utf8' })
+    const expected = compareMinionOptions(b, r, { overrides, metric: 'singleTarget', objective, damageOverrides: { spectre_effective_level: 10, shock_uptime: .5 } })
+    assert.equal(expected.objective, objective)
+    assert.ok(expected.rows.length > 0)
+    assert.ok(output.includes(`Priority: ${rankingObjectives[objective].label} (${rankingObjectives[objective].description}).`), `${objective} header`)
+    for (const [index, row] of expected.rows.entries()) assert.ok(output.includes(`#${index + 1} ${fitBreakdownLine(row, objective)}`), `${objective} row ${index + 1} formula`)
+  }
+  assert.throws(() => execFileSync(process.execPath, [cli, '--objective', 'hardcore', '--planning', path], { encoding: 'utf8', stdio: 'pipe' }), error => /Objective must be balanced, dps, dpsControl, defensive/.test(error.stderr))
   const twoSocketOverrides = { ...overrides, support_sockets: 2 }
   writeFileSync(path, JSON.stringify(twoSocketOverrides))
   const twoOut = execFileSync(process.execPath, [cli, '--planning', path], { encoding: 'utf8' })

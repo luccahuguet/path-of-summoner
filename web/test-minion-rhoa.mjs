@@ -251,7 +251,7 @@ test('Rhoa is opt-in, locked below engraving 14, and leaves old saves and defaul
 })
 
 test('share links round-trip the opt-in Rhoa choice and per-skill settings', () => {
-  const base = { metric: 'averageDps', case: 'default', includeSupportVariants: false }
+  const base = { metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }
   for (const [groups, pattern] of [[{ 'rhoa-companion': { summoned: true } }, /on=rhoa-companion/], [{ 'rhoa-companion': { summoned: true }, 'wolf-pack': { summoned: true } }, /on=rhoa-companion,wolf-pack/], [{ 'rhoa-companion': { summoned: true, effective_level: 18, support_sockets: 5 } }, /groups=/]]) {
     const state = { ...base, overrides: { ...publicDefaultInputs, effective_level: 14, groups: { ...publicDefaultInputs.groups, ...groups } } }
     const query = encodeShareUrl(state)

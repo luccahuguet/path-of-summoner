@@ -1,3 +1,4 @@
+import { defaultRankingObjective } from './minion-budget.ts'
 import type { MinionComparisonOptions } from './minion-comparison.ts'
 
 export const defaultComparisonCacheSize = 16
@@ -37,6 +38,7 @@ export function comparisonCacheKey(
     journalId: objectId(journal),
     researchId: objectId(research),
     metric: options.metric ?? 'averageDps',
+    objective: options.objective ?? defaultRankingObjective,
     case: options.case ?? 'default',
     includeSupportVariants: options.includeSupportVariants ?? false,
     overrides: canonicalize(options.overrides ?? {}),

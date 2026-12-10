@@ -9,11 +9,11 @@ Path of Summoner runs an exact Spirit-budget search across modeled minions, comp
 - **Exact Spirit-budget search**: Evaluates feasible minion counts and support loadouts across 13 modeled minion, companion, and Spectre profiles (effective levels 1–20) and 19 support gems without heuristic shortlists.
 - **Three-step web workflow**: Set your Spirit pool (with an optional gear, campaign, and Beidat's Will Spirit helper), configure your unlocked minions, levels, quality, support limits, and assumptions, then inspect your top ten lineups with per-lineup Spirit budget bars and one-click text summaries.
 - **Level-scaled costs and scoped reservation**: Applies level-scaled base Spirit costs with per-allocation rounding for Bones of Ullr (Undead skills only), passive presets (Lord of Horrors, The Soul Meridian, Easy Going), and custom reservation efficiency modifiers.
-- **Flexible ranking and sensitivity cases**: Switch between `averageDps`, `singleTarget`, and `multipleMobs` metrics, compare five uptime and Shock sensitivity presets, cap total filled support gems, or toggle full vs. partial support sets.
+- **Flexible ranking and sensitivity cases**: Switch between `averageDps`, `singleTarget`, and `multipleMobs` metrics, pick a Fit priority (Balanced, Pure DPS, DPS + Freeze control, or Defensive) that every ranked card explains as a weighted formula, compare five uptime and Shock sensitivity presets, cap total filled support gems, or toggle full vs. partial support sets.
 - **Honest model assumptions**: Surfaces active data provenance, partial-profile warnings (such as Skeletal Brute basic attacks, Storm Mage base Arc, Skeletal Cleric capacity and Muster credit without healing or revival, Wolf Pack basic attacks, and unmounted Rhoa Companion attacks without riding), and explicit exclusions (commands, aggro, actual survival, and unrecorded passives or gear) beside every result.
 - **Pinned minions and support pool**: Pin minions to require at least one in every ranked lineup, and uncheck supports in the Step 2 support pool to keep them out of ranked lineups and utility fills. Excluding Muster skips every Muster scenario. Unavailable pins, two pinned Companions, or pins that exceed your Spirit return no lineups with an explicit explanation instead of silently unpinning. Planning files use `required_groups` and `excluded_supports`, and share links use `pin` and `nosup`.
 - **Compare my current army**: Enter the minions, counts, and supports you run now, or load any ranked lineup with `Load into sandbox` and tweak it. A feasible army gets the same Fit score as the ranked list with Boss DPS, Pack DPS, Spirit, first Freeze, and capacity differences against #1. An army that breaks the current inputs, such as going over Spirit or adding a second Companion, lists the exact reasons with an unranked preview and no Fit score. Sandbox edits stay on the page and never rerun the search or change saved inputs.
-- **Shareable setup links**: Keeps the applied setup, ranking metric, sensitivity preset, and support-variants toggle in the page URL. `Copy share link` copies it, and opening a link restores that setup without replacing the visitor's saved browser inputs.
+- **Shareable setup links**: Keeps the applied setup, ranking metric, Fit priority, sensitivity preset, and support-variants toggle in the page URL. `Copy share link` copies it, and opening a link restores that setup without replacing the visitor's saved browser inputs.
 - **Shared browser and CLI engine**: Runs the same TypeScript calculator in a browser web worker and from the command line, with browser-local `Save inputs` and JSON or YAML export for CLI runs.
 
 ## Patch and data provenance
@@ -89,6 +89,7 @@ Positional arguments (all optional, in order):
 Options:
 
 - `--planning PATH` — Load a JSON or YAML planning overrides file (such as one exported from the website's Advanced assumptions panel).
+- `--objective MODE` — Select the Fit Priority: `balanced` (default), `dps`, `dpsControl`, or `defensive`.
 - `--support-variants` — Rank alternative support loadouts for the same minion composition instead of keeping only the best support set per composition.
 
 Diagnostic scripts in `web/` include `node benchmark-minions.mjs --help` for opt-in performance benchmarks and `node minion-responsiveness.mjs` for theoretical equal-DPS action-timing checks.

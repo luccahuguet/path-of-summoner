@@ -1,5 +1,5 @@
-import { calculateArmyMetrics } from './minion-budget.ts'
-import type { ArmyMetricBound, ArmyScoreReference, DamageAssumptions, DamageMetric } from './minion-budget.ts'
+import { calculateArmyMetrics, defaultRankingObjective } from './minion-budget.ts'
+import type { ArmyMetricBound, ArmyScoreReference, DamageAssumptions, DamageMetric, RankingObjective } from './minion-budget.ts'
 import { isUndeadMinion } from './minion-planning.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
 import { companionsFit, createMinionRankingSearch, evaluateMinionCandidate } from './minion-search.ts'
@@ -43,13 +43,13 @@ function searchConstraints(snapshot: PlanningSnapshot, allowedSupports?: string[
 }
 
 // Re-evaluate fixed allocations under new inputs; availability never follows from a previous result.
-export function evaluateMusterCandidate(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allocations: MinionAllocation[]) {
+export function evaluateMusterCandidate(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allocations: MinionAllocation[], objective: RankingObjective = defaultRankingObjective) {
   const active = Array.isArray(allocations) ? allocations.filter(a => a?.count > 0) : []
   const muster = snapshot.catalog.supports.find(s => s.name === 'Muster')
   const supportedGroups = active.filter(a => Array.isArray(a.supports) && a.supports.some(name => name === muster?.name || muster?.aliases.includes(name))).map(a => a.group).sort()
   const types = [...new Set(snapshot.groups.filter(g => active.some(a => a.group === g.id) && isUndeadMinion(g.skill)).map(g => g.revivingType))].sort()
   const multiplier = supportedGroups.length ? musterDamageMultiplier(types) : 1
-  const result = evaluateMinionCandidate(snapshot, assumptions, allocations, { ...searchConstraints(snapshot).policy, ...placementPolicy(supportedGroups, multiplier) })
+  const result = evaluateMinionCandidate(snapshot, assumptions, allocations, { ...searchConstraints(snapshot).policy, ...placementPolicy(supportedGroups, multiplier) }, objective)
   if (!result.candidate) return result
   return { ...result, candidate: Object.assign(result.candidate, { scenario: {
     id: supportedGroups.length ? JSON.stringify(['muster', types, supportedGroups]) : 'regular',
@@ -152,9 +152,9 @@ export function searchMusterMinions(snapshot: PlanningSnapshot, assumptions: Dam
   return createMusterRankingSearch(snapshot, assumptions, allowedSupports)(onCandidate, onProgress)
 }
 
-export function createMusterRankingSearch(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allowedSupports?: string[], boundMetric?: DamageMetric, shareEquivalentLoadouts = false, fullSupportSets = false, variantLimit?: number) {
+export function createMusterRankingSearch(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allowedSupports?: string[], boundMetric?: DamageMetric, shareEquivalentLoadouts = false, fullSupportSets = false, variantLimit?: number, objective: RankingObjective = defaultRankingObjective) {
   if (allowedSupports !== undefined && !Array.isArray(allowedSupports)) throw new Error('Allowed supports must be an array')
-  const regular = createMinionRankingSearch(snapshot, assumptions, boundMetric, shareEquivalentLoadouts, fullSupportSets, variantLimit)
+  const regular = createMinionRankingSearch(snapshot, assumptions, boundMetric, shareEquivalentLoadouts, fullSupportSets, variantLimit, objective)
   const replay = (run: typeof regular.batch, contexts = false) => (onCandidate?: (candidate: MusterCandidate) => void, onProgress?: (fraction: number) => void, canImprove?: (upper: ArmyMetricBound) => boolean, referenceMetric?: DamageMetric, scoreReference?: ArmyScoreReference) => {
     if (onCandidate !== undefined && typeof onCandidate !== 'function') throw new Error('Candidate consumer must be a function')
     if (onProgress !== undefined && typeof onProgress !== 'function') throw new Error('Progress consumer must be a function')

@@ -243,7 +243,7 @@ async function checkPage() {
     }
     report.attribution = cards.map(card => {
       const details = card.querySelector(':scope > details')
-      const hiddenWhileCollapsed = [...card.querySelectorAll('.minion-attribution, .spirit-breakpoints')].every(block => !block.checkVisibility())
+      const hiddenWhileCollapsed = [...card.querySelectorAll('.minion-attribution, .spirit-breakpoints, .fit-breakdown')].every(block => !block.checkVisibility())
       details.open = true
       const cardRect = card.getBoundingClientRect()
       const blocks = [...card.querySelectorAll('.minion-attribution')].map(block => {
@@ -258,10 +258,30 @@ async function checkPage() {
         const rect = block.getBoundingClientRect()
         return { visible: block.checkVisibility(), inSummary: Boolean(block.closest('summary')), inDetail: Boolean(block.closest('.generated-detail')), overflow: block.scrollWidth - block.clientWidth, insideCard: rect.left >= cardRect.left - 1 && rect.right <= cardRect.right + 1, text: block.innerText }
       })
+      const formulas = [...card.querySelectorAll('.fit-breakdown')].map(block => {
+        const rect = block.getBoundingClientRect()
+        return { visible: block.checkVisibility(), inSummary: Boolean(block.closest('summary')), inDetail: Boolean(block.closest('.generated-detail')), overflow: block.scrollWidth - block.clientWidth, insideCard: rect.left >= cardRect.left - 1 && rect.right <= cardRect.right + 1, text: block.innerText }
+      })
       const pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
       details.open = false
-      return { hiddenWhileCollapsed, summaryText: card.querySelector('summary').innerText, blocks, breakpoints, pageOverflow }
+      return { hiddenWhileCollapsed, summaryText: card.querySelector('summary').innerText, blocks, breakpoints, formulas, pageOverflow }
     })
+    // Priority sits beside Rank for in the Step 3 toolbar and never widens the page.
+    {
+      const priority = document.querySelector('#army-objective'), ranking = document.querySelector('#army-ranking')
+      const toolbar = document.querySelector('.lineups-toolbar'), toolbarRect = toolbar.getBoundingClientRect()
+      const label = priority?.closest('label'), rect = label?.getBoundingClientRect(), selectRect = priority?.getBoundingClientRect()
+      report.priority = {
+        exists: Boolean(priority), visible: Boolean(priority?.checkVisibility()), value: priority?.value ?? '',
+        labelText: label?.innerText.split('\n')[0].trim() ?? '', accessibleName: priority?.getAttribute('aria-label') ?? '',
+        options: [...priority?.options ?? []].map(option => option.text),
+        sameControls: priority?.closest('.army-controls') === ranking?.closest('.army-controls'),
+        followsRanking: ranking?.closest('label')?.nextElementSibling === label,
+        insideToolbar: Boolean(rect && rect.left >= toolbarRect.left - 1 && rect.right <= toolbarRect.right + 1 && selectRect.right <= toolbarRect.right + 1),
+        overflow: label ? label.scrollWidth - label.clientWidth : -1, toolbarOverflow: toolbar.scrollWidth - toolbar.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+    }
     // Compare my current army: collapsed by default, opened by a card's Load into sandbox button.
     {
       const sandbox = document.querySelector('.custom-army-sandbox')
@@ -703,7 +723,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting its rendered page (${code})`)))
-  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, sandbox, duplicateSummary, validation, level20, constraints, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
+  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, priority, sandbox, duplicateSummary, validation, level20, constraints, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
   assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
@@ -830,6 +850,20 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     }
   }
   assert.ok(attribution.some(card => card.breakpoints.length), 'At least one default lineup shows Spirit breakpoints')
+  for (const card of attribution) {
+    assert.equal(card.formulas.length, 1, 'Every expanded card shows one Fit formula line')
+    assert.doesNotMatch(card.summaryText, /Fit [\d.]+ = /, 'The Fit formula never enters collapsed headers')
+    for (const block of card.formulas) {
+      assert.deepEqual([block.visible, block.inSummary, block.inDetail, block.insideCard, block.overflow], [true, false, true, true, 0], 'The Fit formula renders inside the expanded card body without overflow')
+      assert.match(block.text, /^Fit [\d.]+ = DPS [\d.]+ × 60% \+ Durability [\d.]+ × 20% \+ Control [\d.]+ × 20%$/)
+    }
+  }
+  assert.deepEqual([priority.exists, priority.visible, priority.value, priority.labelText, priority.accessibleName], [true, true, 'balanced', 'Priority', 'Priority for Fit score'], 'Priority renders with a clear label')
+  assert.deepEqual(priority.options, ['Balanced', 'Pure DPS', 'DPS + Freeze control', 'Defensive'])
+  assert.equal(priority.sameControls, true, 'Priority shares the Rank for controls group')
+  assert.equal(priority.followsRanking, true, 'Priority sits right after Rank for')
+  assert.equal(priority.insideToolbar, true, 'Priority stays inside the Step 3 toolbar')
+  assert.deepEqual([priority.overflow, priority.toolbarOverflow, priority.pageOverflow], [0, 0, 0], 'Priority adds zero horizontal overflow')
   assert.equal(sandbox.initiallyClosed, true, 'Compare my current army starts collapsed')
   assert.equal(sandbox.aboveCards, true, 'The sandbox sits above the ranked cards')
   assert.deepEqual(sandbox.loadButton, { visible: true, inSummary: false, insideCard: true }, 'Load into sandbox sits in the card action bar, outside the collapsed header')
