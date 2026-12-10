@@ -14,7 +14,8 @@ const sha256 = value => createHash('sha256').update(value).digest('hex')
 export function benchmarkOptions(name, research) {
   if (!benchmarkCases.includes(name)) throw new Error(`Unknown benchmark case: ${name}`)
   if (name.startsWith('level20-')) {
-    const groups = Object.fromEntries(research.planning_catalog.skills.map(skill => [skill.id, { summoned: (skill.id !== 'hound' || ['level20-wolf-hound', 'level20-hound'].includes(name)) && (skill.id !== 'wolf-pack' || !['level20-no-wolf', 'level20-hound'].includes(name)) }]))
+    // Opt-in Rhoa Companion stays off so these historical level-20 domains remain comparable.
+    const groups = Object.fromEntries(research.planning_catalog.skills.map(skill => [skill.id, { summoned: skill.id !== 'rhoa-companion' && (skill.id !== 'hound' || ['level20-wolf-hound', 'level20-hound'].includes(name)) && (skill.id !== 'wolf-pack' || !['level20-no-wolf', 'level20-hound'].includes(name)) }]))
     groups.warrior.effective_level = name === 'level20-wolf-warrior7' ? 7 : 20
     return { metric: 'averageDps', case: 'default', includeSupportVariants: false,
       overrides: { spirit: 500, effective_level: 20, gem_level_bonus: 0, quality: 20, bones_of_ullr_efficiency_percent: 0, target: { level: 85 }, groups },

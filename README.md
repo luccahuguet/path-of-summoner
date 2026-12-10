@@ -6,11 +6,11 @@ Path of Summoner runs an exact Spirit-budget search across modeled minions, comp
 
 ## What it does
 
-- **Exact Spirit-budget search**: Evaluates feasible minion counts and support loadouts across 12 modeled minion, companion, and Spectre profiles (effective levels 1–20) and 19 support gems without heuristic shortlists.
+- **Exact Spirit-budget search**: Evaluates feasible minion counts and support loadouts across 13 modeled minion, companion, and Spectre profiles (effective levels 1–20) and 19 support gems without heuristic shortlists.
 - **Three-step web workflow**: Set your Spirit pool (with an optional gear, campaign, and Beidat's Will Spirit helper), configure your unlocked minions, levels, quality, support limits, and assumptions, then inspect your top ten lineups with per-lineup Spirit budget bars and one-click text summaries.
 - **Level-scaled costs and scoped reservation**: Applies level-scaled base Spirit costs with per-allocation rounding for Bones of Ullr (Undead skills only), passive presets (Lord of Horrors, The Soul Meridian, Easy Going), and custom reservation efficiency modifiers.
 - **Flexible ranking and sensitivity cases**: Switch between `averageDps`, `singleTarget`, and `multipleMobs` metrics, compare five uptime and Shock sensitivity presets, cap total filled support gems, or toggle full vs. partial support sets.
-- **Honest model assumptions**: Surfaces active data provenance, partial-profile warnings (such as Skeletal Brute basic attacks, Storm Mage base Arc, Skeletal Cleric capacity and Muster credit without healing or revival, and Wolf Pack basic attacks), and explicit exclusions (commands, aggro, actual survival, and unrecorded passives or gear) beside every result.
+- **Honest model assumptions**: Surfaces active data provenance, partial-profile warnings (such as Skeletal Brute basic attacks, Storm Mage base Arc, Skeletal Cleric capacity and Muster credit without healing or revival, Wolf Pack basic attacks, and unmounted Rhoa Companion attacks without riding), and explicit exclusions (commands, aggro, actual survival, and unrecorded passives or gear) beside every result.
 - **Shareable setup links**: Keeps the applied setup, ranking metric, sensitivity preset, and support-variants toggle in the page URL. `Copy share link` copies it, and opening a link restores that setup without replacing the visitor's saved browser inputs.
 - **Shared browser and CLI engine**: Runs the same TypeScript calculator in a browser web worker and from the command line, with browser-local `Save inputs` and JSON or YAML export for CLI runs.
 
@@ -22,10 +22,11 @@ Confirmed Content Update 1.0.0 updates applied in the calculator:
 
 - **Skeletal Brute**: +20% general damage on modeled basic attacks.
 - **Infernal Hound and Loyal Pack**: Infernal Hound is a non-Companion minion (coexists with Wolf Pack and rejects Loyalty), with an optional Loyal Pack toggle for 3 total Infernal Hounds sharing one skill setup at 0 Spirit.
+- **Rhoa Companion**: Opt-in at engraving 14 for 100 Spirit. Scores unmounted beak attacks and native Life with quality and Loyalty. Riding stays unmodeled. Wolf Pack and Rhoa share the default limit of one Companion.
 - **Beidat's Will (noted in Spirit helper)**: Reserves 33% of maximum Life in 1.0.0 (Spirit helper notes the confirmed 33% Life reservation alongside the pre-1.0 1-per-25 conversion rate).
 - **Controlled Destruction**: 30% more Spell hit damage.
 - **Brutality I**: Gains 25% of damage as extra Physical damage and deals 50% less Elemental damage, preserving Cold Freeze buildup and native Lightning Shock.
-- **Muster**: Supports Undead minions only and counts Undead reviving minion types only (excludes Infernal Hound and Wolf Pack).
+- **Muster**: Supports Undead minions only and counts Undead reviving minion types only (excludes Infernal Hound, Wolf Pack and Rhoa Companion).
 
 Estimated from the 1.0.0 patch notes (a modeling assumption recorded in [REFERENCES.md](REFERENCES.md#content-update-100--bind-spectre-spell-damage-derivation-checked-2026-12-10)):
 

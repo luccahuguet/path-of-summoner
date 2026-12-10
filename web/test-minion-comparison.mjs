@@ -48,7 +48,8 @@ test('engraving eligibility governs fixed validation, Muster, exact maxima and b
   const thresholds = { sniper: 1, warrior: 1, hound: 1, arsonist: 3, 'frost-mage': 5, 'frost-wraith': 7, 'lightning-wraith': 7, reaver: 9, 'storm-mage': 11, brute: 13 }
   const f = fixture(Object.keys(thresholds), ['Meat Shield I', 'Muster'])
   f.overrides.spirit = 3
-  f.overrides.effective_level = 13
+  // Engraving 14 unlocks every catalog group, including Rhoa Companion.
+  f.overrides.effective_level = 14
   f.overrides.groups.hound = { effective_level: 1, summoned: true, base_spirit: [0, 0] }
   const all = prepareMinionComparison(f.b, f.r, { overrides: f.overrides }).snapshot
   assert.ok(all.groups.every(g => g.eligible))

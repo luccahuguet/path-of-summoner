@@ -189,6 +189,12 @@
       "layer": 152,
       "art": "Art/2DArt/SkillIcons/DruidSummonWolf.dds",
       "layer_indexing": "one-based DDS array layer"
+    },
+    "Rhoa Companion": {
+      "file": "rhoa-companion.webp",
+      "page": "https://poe2db.tw/us/Rhoa_Mount",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/4k/rhoamountskillicon.webp",
+      "art": "Art/2DArt/SkillIcons/RhoaMountSkillIcon.dds"
     }
   }
 }

@@ -95,7 +95,7 @@ test('1.0.0 Infernal Hound non-Companion status and opt-in Loyal Pack validation
   const base = normalizeMinionPlanning(journal, research, { effective_level: 10, groups: { hound: { summoned: true } } })
   const hound = group(base, 'hound')
   assert.equal(hound.skill.tags.includes('companion'), false, '1.0.0 L736 removes Companion tag from Infernal Hound')
-  assert.deepEqual(research.planning_catalog.supports.find(s => s.name === 'Loyalty').compatible_groups, ['wolf-pack'])
+  assert.deepEqual(research.planning_catalog.supports.find(s => s.name === 'Loyalty').compatible_groups, ['wolf-pack', 'rhoa-companion'])
   assert.equal(base.resources.loyalPack, false)
   assert.equal(hound.actorsPerCount, 1)
   assert.deepEqual(hound.inputs.baseSpirit.value, [0, 0])
@@ -220,7 +220,7 @@ test('Physical supports retain pinned tiers, families and compatibility without 
   const catalog = research.planning_catalog
   validatePlanningCatalog(catalog)
   for (const [name, tier, family, compatible] of [
-    ['Heavy Swing', 4, 'HeavySwing', ['warrior', 'reaver', 'brute', 'hound', 'wolf-pack']],
+    ['Heavy Swing', 4, 'HeavySwing', ['warrior', 'reaver', 'brute', 'hound', 'wolf-pack', 'rhoa-companion']],
     // Skeletal Cleric has no Damage/Attack skill type, so neither support is legal there.
     ['Heft', 5, 'Heft', catalog.skills.map(s => s.id).filter(id => id !== 'cleric')],
     ['Brutality I', 1, 'Brutality', catalog.skills.map(s => s.id).filter(id => id !== 'cleric')],

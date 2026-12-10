@@ -177,7 +177,13 @@ const meleeProfiles: Record<string, { damage: number; attackTime: number; life: 
   hound: { damage: 1.25, attackTime: 0.75, life: 0.88 },
   // shortcut: basic attacks only, model Leap Slam after measured AI/timing evidence.
   wolf_pack: { damage: .7, attackTime: .8, life: 1.1, spread: .2 },
+  // Rhoa Companion (REFERENCES.md, poe2-qdq.9): unmounted MinionMelee beak attacks only. Riding is unmodeled.
+  rhoa_companion: { damage: 2, attackTime: 1.23, life: 2, spread: .2 },
 }
+// Companion profiles accept Loyalty. Infernal Hound lost Companion status in 1.0.0 (L736).
+const companionProfiles = ['wolf_pack', 'rhoa_companion']
+// Non-Undead profiles cannot take Muster in 1.0.0 (L1256).
+const nonUndeadProfiles = ['hound', 'wolf_pack', 'rhoa_companion']
 
 // Skeletal Cleric (REFERENCES.md, poe2-4tr): no damaging skill. Healing and resurrection are unmodeled, so it
 // contributes native capacity and Undead Muster type credit only. Its six legal modeled supports are listed here.
@@ -298,9 +304,9 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     const profile = unit.damage_profile ?? ''
     const supports = unit.supports ?? supportProfiles[profile]
     if (!Array.isArray(supports)) throw new Error(`Missing support profile for ${unit.name}`)
-    if (supports.includes('Loyalty') && profile !== 'wolf_pack') throw new Error('Loyalty requires a companion profile')
+    if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
     if (supports.includes('Heavy Swing') && !Object.hasOwn(meleeProfiles, profile)) throw new Error('Heavy Swing requires a melee attack profile')
-    if (supports.includes('Muster') && ['hound', 'wolf_pack'].includes(profile)) throw new Error('Muster requires an undead minion profile')
+    if (supports.includes('Muster') && nonUndeadProfiles.includes(profile)) throw new Error('Muster requires an undead minion profile')
     if (supports.includes('Muster') && unit.damage_multiplier === undefined) throw new Error('Muster requires a resolved scenario multiplier')
     const multiplier = unit.damage_multiplier ?? 1
     if (!Number.isFinite(multiplier) || multiplier <= 0) throw new Error('Damage multiplier must be positive')
@@ -419,7 +425,7 @@ export function calculateArmyCapacity(units: MinionUnit[], mageLevel: number, as
     const basePool = Math.floor(allyLife[actorLevel(level)] * lifeMultiplier)
     const supports = unit.supports ?? supportProfiles[profile]
     if (!Array.isArray(supports) || supports.some(name => !modeledSupports.has(name))) throw new Error(`Missing or unsupported capacity support profile for ${unit.name}`)
-    if (supports.includes('Loyalty') && profile !== 'wolf_pack') throw new Error('Loyalty requires a companion profile')
+    if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
     if (unit.quality !== undefined && (!Number.isFinite(unit.quality) || unit.quality < 0)) throw new Error('Minion quality must be a nonnegative percentage')
     let pool = basePool
     if (nativeEs) {
@@ -430,6 +436,11 @@ export function calculateArmyCapacity(units: MinionUnit[], mageLevel: number, as
       pool = Math.max(1, Math.round(basePool * (1 + (unit.quality ?? 0) / 100)))
     } else if (profile === 'wolf_pack' && supports.includes('Loyalty')) {
       pool = Math.max(1, Math.round(basePool * .7))
+    } else if (profile === 'rhoa_companion') {
+      // Quality (+1% per point) and Loyalty (-30%) are both Life MORE mods. PoB ModDB rounds their product
+      // to two decimals before it applies (REFERENCES.md, Rhoa Companion).
+      const more = (1 + (unit.quality ?? 0) / 100) * (supports.includes('Loyalty') ? 1 + -30 / 100 : 1)
+      pool = Math.max(1, Math.round(basePool * (Math.floor(more * 100 + .5) / 100)))
     }
     const damageTaken = supports.includes('Meat Shield I') ? 0.65 : 1
     const capacity = actors * (pool + extraShield) / damageTaken

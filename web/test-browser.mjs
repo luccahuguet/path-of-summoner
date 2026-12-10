@@ -722,9 +722,9 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     assert.equal(submitted, 0, 'Invalid inputs cannot apply')
     assert.equal(saved, null, 'Invalid inputs cannot save')
   }
-  assert.equal(level20.pool.length, 12)
+  assert.equal(level20.pool.length, 13)
   assert.equal(level20.viewport, width, 'The browser uses the requested desktop or phone width')
-  assert.ok(level20.pool.every(input => !input.disabled), 'All twelve profiles remain eligible at effective level 20')
+  assert.ok(level20.pool.every(input => !input.disabled), 'All thirteen profiles remain eligible at effective level 20')
   assert.equal(level20.overflow, 0, 'The expanded minion pool fits the viewport')
   assert.equal(level20.planningOverflow, 0, 'Planning inputs fit the viewport')
   assert.equal(reservation.sameControl && reservation.focused && reservation.groupSelector, true, 'Custom rows retain focus and expose scoped skill selection')

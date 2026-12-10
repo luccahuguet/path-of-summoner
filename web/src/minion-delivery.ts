@@ -3,8 +3,9 @@ import type { AssumptionEvidence } from './minion-budget.ts'
 import type { PlanningCatalog } from './minion-planning.ts'
 
 export const bruteCoverageWarning = 'Skeletal Brute estimates cover basic attacks only, a partial automatic gameplay profile. Bonebreaker strike/shockwave, Stun, quality effects and Shattering Roar are unmodeled. Rankings may undervalue Brutes.'
-export const wolfCoverageWarning = 'Wolf Pack estimates cover basic attacks only. Leap Slam, Pounce-generated wolves and alternate attack-speed quality are unmodeled. Default Companion limit is one Wolf Pack. Rankings do not cover full Wolf gameplay.'
+export const wolfCoverageWarning = 'Wolf Pack estimates cover basic attacks only. Leap Slam, Pounce-generated wolves and alternate attack-speed quality are unmodeled. Default Companion limit is one Wolf Pack or one Rhoa. Rankings do not cover full Wolf gameplay.'
 export const clericCoverageWarning = 'Skeletal Cleric scores native capacity and Undead Muster credit only. Healing and skeleton resurrection are unmodeled.'
+export const rhoaCoverageWarning = 'Rhoa Companion estimates cover unmounted automatic beak attacks and its native Life pool only. Riding and mounted benefits are unmodeled, and a mounted Rhoa makes no beak attacks. Base tables are pre-1.0 (0.5.5). Default Companion limit is one Wolf Pack or one Rhoa.'
 export const stormCoverageWarning = 'Storm Mage estimates include base Arc and standard quality. Shocked-target pulses, alternate cast-speed quality and Death Storm are unmodeled.'
 
 // Units belong to the fields, so unknown values retain their meaning and units.

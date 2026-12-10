@@ -40,7 +40,7 @@ assumption_evidence:
     source: https://www.reddit.com/r/pathofexile2builds/comments/1i2uj0z/minion_types_deep_dive_all_minions_compared/
     patch: '0.5.5 assumption. January 2025 reports, patch unspecified'
     confidence: low
-    note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound and Wolf Pack. Ranged uptime by Mages, Frost Wraiths, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
+    note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound, Wolf Pack and the opt-in unmounted Rhoa Companion. No riding fraction is subtracted from it. Ranged uptime by Mages, Frost Wraiths, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
   ranged_firing_uptime: *uptime_evidence
   lightning_firing_uptime: *uptime_evidence
   shock_uptime:
@@ -108,7 +108,7 @@ model_assumptions:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src
     patch: '0.5.5'
     confidence: medium
-    note: Pinned skill, support, minion, Spectre and ally tables drive the shared calculator. No unrecorded passive scaling, Brute Bonebreaker/Stun/quality/command, Cleric healing/resurrection/quality, Reaver Rage/Enrage, Hound aura/command, Wolf Leap Slam/Pounce/alternate quality, player damage redirection or measured aggro/survival is modeled. Check game behavior before treating base DPS as final damage.
+    note: Pinned skill, support, minion, Spectre and ally tables drive the shared calculator. No unrecorded passive scaling, Brute Bonebreaker/Stun/quality/command, Cleric healing/resurrection/quality, Reaver Rage/Enrage, Hound aura/command, Wolf Leap Slam/Pounce/alternate quality, Rhoa riding/mounted benefits/alternate quality, player damage redirection or measured aggro/survival is modeled. Check game behavior before treating base DPS as final damage.
   hit_coverage:
     value: expected distinct targets per component. No repeated explosion overlap
     source: data/minions.yml
@@ -262,6 +262,7 @@ planning_catalog:
       gems: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Gems.lua
       skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/act_int.lua
       strength_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/act_str.lua
+      dexterity_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/act_dex.lua
       granted_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/other.lua
       spectres: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Spectres.lua
       minions: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Minions.lua
@@ -298,18 +299,19 @@ planning_catalog:
       "Unrecorded gear/passive damage, speed, resistance and recovery are not
         scored. Gear and tree remain fixed for each run.",
       "Reaver Enrage/Rage and its quality bonus, Hound burning/ignite aura and
-        Fire-explosion command skill, and player damage redirection are unscored. Warriors, Reavers, Brutes, Hound
-        and Wolf Pack share the assumed melee attack uptime.",
+        Fire-explosion command skill, and player damage redirection are unscored. Warriors, Reavers, Brutes, Hound,
+        Wolf Pack and the unmounted Rhoa Companion share the assumed melee attack uptime.",
       "Planning ignores Strength, Dexterity and Intelligence limits for
         supports. Sourced attribute requirements remain metadata.",
-      "255 per species is the declared bounded search ceiling. In 1.0.0, Infernal Hound is no longer a Companion and can coexist with Wolf Pack, while opt-in Loyal Pack summons 3 Infernal Hounds sharing one skill at 0 Spirit. The default Companion limit is one Wolf Pack. Wolf Pack is opt-in, reserves 60 Spirit per pack and counts wolves separately. Its basic attacks are modeled, while Leap Slam and Pounce-generated wolves remain unmodeled. This does not claim coverage of the whole game.",
+      "255 per species is the declared bounded search ceiling. In 1.0.0, Infernal Hound is no longer a Companion and can coexist with Wolf Pack or Rhoa Companion, while opt-in Loyal Pack summons 3 Infernal Hounds sharing one skill at 0 Spirit. The default limit of one Companion covers Wolf Pack and Rhoa Companion together, so a lineup holds one pack or one Rhoa, never both. Wolf Pack is opt-in, reserves 60 Spirit per pack and counts wolves separately. Its basic attacks are modeled, while Leap Slam and Pounce-generated wolves remain unmodeled. This does not claim coverage of the whole game.",
+      "Rhoa Companion is opt-in and reserves 100 Spirit. It scores unmounted automatic beak attacks and its native Life pool with standard quality, Loyalty and Meat Shield. Riding, the Bow or Spear requirement, mounted movement and Heavy Stun buildup are unmodeled, and a mounted Rhoa makes no beak attacks. It is a Beast, so it cannot use Muster or add a Muster reviving type. Its Spirit, Life and damage tables are pre-1.0 0.5.5 values.",
       The limited evaluator permits one Attunement per group. This model
         restriction is separate from each gem family.,
       "Spectre reservation uses the species constant, not the Bind Spectre
         summon placeholder. Quality is common to every minion. Level inputs
         can differ per skill group.",
       "Common gem level before bonuses determines skill engraving availability:
-        Sniper 1, Arsonist 3, Frost Mage 5, Bind Spectre 7, Wolf Pack 8, Reaver 9, Storm Mage 11, Brute 13 and Cleric 13. Effective-level
+        Sniper 1, Arsonist 3, Frost Mage 5, Bind Spectre 7, Wolf Pack 8, Reaver 9, Storm Mage 11, Brute 13, Cleric 13 and Rhoa Companion 14. Effective-level
         overrides and the shared gem level bonus do not unlock skills. Personal gem inventory, finite cuts and
         support acquisition tiers are not constraints."
     ]
@@ -762,6 +764,44 @@ planning_catalog:
           chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L1472-L1507", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
           detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L1472-L1507", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: strength_skills
+    - id: rhoa-companion
+      name: Rhoa Companion
+      gem: Rhoa Mount
+      species: null
+      reviving_type: rhoa-companion
+      profiles: [ rhoa_companion ]
+      tags: [ minion, persistent, companion, attack, melee, physical ]
+      grant: null
+      default_included: false
+      min_cut_level: 14
+      max_count: 1
+      model_levels: [ 1, 20 ]
+      reservation:
+        scope: none
+        levels: null
+        costs: null
+        constant: [ 100, 100 ]
+        source: dexterity_skills
+      coverage: { damage: scored, freeze: scored, durability: scored }
+      quality_coverage: { damage: none, freeze: none, durability: scored }
+      delivery:
+        version: 1
+        actor: "SummonedRhoa"
+        skill: "MinionMelee"
+        action: "attack"
+        components: ["Automatic attack"]
+        values:
+          base_interval_seconds: {"value": 1.23, "kind": "sourced", "source": "minions#L645-L684", "confidence": "high", "note": "Native attackTime used by the unmounted automatic beak attack model. A mounted Rhoa makes no beak attacks. First-hit windup is unmeasured."}
+          actor_range_units: {"value": 16, "kind": "sourced", "source": "minions#L645-L684", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1514-L1535", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range. Riding is unmodeled."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "This basic attack is melee. A firing distance is not applicable."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L645-L684", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it. Riding is unmodeled."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "This basic attack has no projectile."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "This basic attack has no projectile."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "This basic melee attack has no modeled area hit."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+      source: dexterity_skills
   supports:
     - name: Heavy Swing
       aliases: []
@@ -769,7 +809,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: HeavySwing
-      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack ]
+      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack, rhoa-companion ]
       requires: [ Melee ]
       excludes: []
       model_exclusion_group: null
@@ -783,7 +823,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Heft
-      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack ]
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion ]
       requires: [ Damage, Attack, CrossbowAmmoSkill ]
       excludes: []
       model_exclusion_group: null
@@ -797,7 +837,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Brutality
-      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack ]
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion ]
       requires: [ Damage, Attack, DamageOverTime, CrossbowAmmoSkill ]
       excludes: []
       model_exclusion_group: null
@@ -822,7 +862,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack
+          hound, wolf-pack, rhoa-companion
         ]
       requires: [ Attack, CrossbowAmmoSkill, Damage ]
       excludes: []
@@ -848,7 +888,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack
+          hound, wolf-pack, rhoa-companion
         ]
       requires: [ Attack, CrossbowAmmoSkill, Damage ]
       excludes: []
@@ -874,7 +914,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack
+          hound, wolf-pack, rhoa-companion
         ]
       requires: [ Attack, CrossbowAmmoSkill, Damage ]
       excludes: []
@@ -931,7 +971,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Elemental Armament
-      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack ]
+      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion ]
       requires: [ Attack, CrossbowAmmoSkill ]
       excludes: []
       model_exclusion_group: null
@@ -957,7 +997,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack
+          hound, wolf-pack, rhoa-companion
         ]
       requires: [ CreatesMinion ]
       excludes: [ MinionsAreUndamagable ]
@@ -983,7 +1023,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack
+          hound, wolf-pack, rhoa-companion
         ]
       requires: [ Damage, Attack, CrossbowAmmoSkill ]
       excludes: []
@@ -1024,7 +1064,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack
+          hound, wolf-pack, rhoa-companion
         ]
       requires: [ CreatesMinion ]
       excludes: [ MinionsAreUndamagable ]
@@ -1051,7 +1091,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack
+          hound, wolf-pack, rhoa-companion
         ]
       requires: [ CreatesMinion, Persistent, AND ]
       excludes: [ MinionsAreUndamagable ]
@@ -1066,7 +1106,7 @@ planning_catalog:
       attribute: dexterity
       attribute_cost: 5
       family: Maim
-      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack ]
+      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion ]
       requires: [ Attack, CrossbowAmmoSkill ]
       excludes: []
       model_exclusion_group: null
@@ -1120,7 +1160,7 @@ planning_catalog:
       attribute: intelligence
       attribute_cost: 5
       family: Loyalty
-      compatible_groups: [ wolf-pack ]
+      compatible_groups: [ wolf-pack, rhoa-companion ]
       requires: [ Companion ]
       excludes: [ MinionsAreUndamagable ]
       model_exclusion_group: null

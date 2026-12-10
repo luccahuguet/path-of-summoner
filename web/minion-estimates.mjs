@@ -4,7 +4,7 @@ import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
 import { compareMinionOptions, comparisonCaseLabels } from './src/minion-comparison.ts'
 import { defaultFreezeWindow, minionActorCount, packCoverageSummary } from './src/minion-budget.ts'
-import { bruteCoverageWarning, clericCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
+import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { createDefaultPlanningJournal, reservationGroupSummary, reservationSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
 const build = createDefaultPlanningJournal()
@@ -31,6 +31,7 @@ for (const g of generated.snapshot.groups) console.log(reservationGroupSummary(g
 console.log(`Modeled support pool (${generated.snapshot.catalog.supports.length}): ${generated.snapshot.catalog.supports.map(s => s.name).join(', ')}. Ordinary automatic hits only; commands, Rage and burning/ignite remain unscored.`)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'brute' && g.inputs.summoned.value !== false)) console.log(bruteCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'wolf-pack' && g.inputs.summoned.value === true)) console.log(wolfCoverageWarning)
+if (generated.snapshot.eligibleGroups.some(g => g.id === 'rhoa-companion' && g.inputs.summoned.value === true)) console.log(rhoaCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'storm-mage' && g.inputs.summoned.value !== false)) console.log(stormCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'cleric' && g.inputs.summoned.value !== false)) console.log(clericCoverageWarning)
 console.log(generated.includeSupportVariants ? 'Support variants included.' : 'Best support configuration per minion composition (types and counts).')

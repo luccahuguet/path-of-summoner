@@ -13,7 +13,7 @@ import solid from 'vite-plugin-solid'
 import { parse } from 'yaml'
 import { compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
 import { defaultPublicJournal, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
-import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
+import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, rhoaCoverageWarning } from './src/minion-delivery.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
 const researchPath = new URL('../data/minions.yml', import.meta.url)
@@ -2012,6 +2012,59 @@ test('Skeletal Cleric capacity-only proposals agree across worker, browser, Copy
   writeFileSync(path, JSON.stringify({ ...saved, effective_level: 12 }))
   const lockedCli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
   assert.ok(!lockedCli.split('\n').includes(clericCoverageWarning), 'Locked Cleric below engraving 13 shows no Cleric warning')
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)), saved)
+})
+
+test('opt-in Rhoa Companion proposals agree across worker, browser, Copy and CLI with visible omissions', async t => {
+  const saved = { spirit: 100, effective_level: 14, quality: 20, bones_of_ullr_efficiency_percent: 0, groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'rhoa-companion' }])) }
+  const { items } = browserStorage(t, { [savedInputsKey]: JSON.stringify(saved) })
+  const workers = []
+  const view = await clientView(t, class { constructor() { workers.push(this) } postMessage(request) { this.request = request } terminate() {} })
+  assert.equal(view.control('rhoa-companion-presence').props.checked, true)
+  assert.equal(view.control('rhoa-companion-presence').props.disabled, false)
+  assert.ok(view.nodes().some(n => n.type === 'small' && text(n) === 'Opt-in unmounted attacks · riding unmodeled · pre-1.0'))
+  const request = workers.at(-1).request
+  const response = await runWorker(request)
+  assert.ok(response.result, response.error)
+  const result = response.result
+  assert.deepEqual(stable(result), stable(compareMinionOptions(defaultPublicJournal, research, request.options)))
+  assert.ok(result.rows.length)
+  assert.ok(result.rows.every(row => row.candidate.allocations.every(a => a.group === 'rhoa-companion')))
+  assert.deepEqual(result.rows[0].candidate.allocations.map(a => [a.group, a.count]), [['rhoa-companion', 1]])
+  assert.deepEqual(result.rows[0].candidate.scenario.revivingTypes ?? [], [], 'A Beast Companion supplies no Muster type')
+  workers.at(-1).onmessage({ data: response })
+  const warning = view.nodes().find(n => n.type === 'p' && n.props.class === 'generated-limit' && text(n) === rhoaCoverageWarning)
+  assert.ok(warning)
+  assert.match(text(warning), /unmounted automatic beak attacks.*Riding and mounted benefits are unmodeled.*pre-1\.0 \(0\.5\.5\)/)
+  for (let parent = warning.parent; parent; parent = parent.parent) assert.notEqual(parent.type, 'details')
+  assert.ok(view.nodes().some(n => n.type === 'img' && n.props.src === '/icons/rhoa-companion.webp'))
+  const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
+  await view.control('copy-combination').props.onClick()
+  assert.match(writes[0], /Rhoa Companion · level 14 · quality 20%/)
+  assert.ok(writes[0].split('\n').includes(rhoaCoverageWarning), 'Copy preserves the complete visible coverage warning')
+  assert.doesNotMatch(writes[0], /;/)
+  const directory = mkdtempSync(join(tmpdir(), 'poe2-rhoa-planning-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const path = join(directory, 'planning.json')
+  writeFileSync(path, JSON.stringify(saved))
+  const cli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
+  assert.match(cli, /rhoa-companion\.effectiveLevel=14/)
+  assert.ok(cli.split('\n').includes(rhoaCoverageWarning), 'CLI preserves the complete visible coverage warning')
+  for (const [i, row] of result.rows.entries()) assert.ok(cli.includes(`#${i + 1} supports: ${row.candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`))
+  const ssr = await views(t)
+  const absent = { ...result, rows: [] }
+  assert.ok(render(() => ssr.GeneratedResults({ result: absent })).includes(rhoaCoverageWarning), 'The warning stays visible when no Rhoa ranks')
+  const disabled = structuredClone(absent)
+  disabled.snapshot.eligibleGroups.find(g => g.id === 'rhoa-companion').inputs.summoned.value = false
+  assert.ok(!render(() => ssr.GeneratedResults({ result: disabled })).includes(rhoaCoverageWarning))
+  writeFileSync(path, JSON.stringify({ ...saved, spirit: 0 }))
+  const emptyCli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
+  assert.ok(emptyCli.split('\n').includes(rhoaCoverageWarning), 'CLI retains the limitation even when no Rhoa fits')
+  writeFileSync(path, JSON.stringify({ ...saved, effective_level: 13 }))
+  const lockedCli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
+  assert.ok(!lockedCli.split('\n').includes(rhoaCoverageWarning), 'Locked Rhoa below engraving 14 shows no Rhoa warning')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)), saved)
 })
 

@@ -5,7 +5,7 @@ import { minionActorCount, armyCode, defaultFreezeWindow, packCoverageSummary, p
 import { comparisonCaseLabels, prepareMinionComparison, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
 import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
-import { bruteCoverageWarning, clericCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
+import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
 import type { ComparisonRequest, ComparisonResponse } from './minion-comparison.worker'
@@ -146,6 +146,7 @@ const icons: Record<string, string> = {
   'Skeletal Brute': 'skeletal-brute',
   'Skeletal Cleric': 'skeletal-cleric',
   'Wolf Pack': 'wolf-pack',
+  'Rhoa Companion': 'rhoa-companion',
   'Infernal Hound': 'infernal-hound',
   'Frost Wraith': 'frost-wraith',
   'Lightning Wraith': 'bind-spectre',
@@ -217,7 +218,7 @@ function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; on
               return <>
                 <label class="minion-pool-option" classList={{ 'is-unavailable': !group().eligible }}>
                   <input name={`${id}-presence`} type="checkbox" form="minion-planning" aria-label={`Allow ${group().skill.name}`} aria-describedby={!group().eligible ? `${id}-requirements` : undefined} checked={group().eligible && (group().inputs.summoned.value ?? (group().skill.grant !== 'ascendancy'))} disabled={!group().eligible} onChange={event => props.onInclude(id, event.currentTarget.checked)} />
-                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · 0 Spirit · Infernalist</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves`} · {group().inputs.baseSpirit.value ? range(...group().inputs.baseSpirit.value!) : 'Unknown'} Spirit per pack · Companion · basic attacks only</small></Show><Show when={id === 'brute'}><small>Basic attacks only · stun payoff unmodeled</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show></span>
+                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · 0 Spirit · Infernalist</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves`} · {group().inputs.baseSpirit.value ? range(...group().inputs.baseSpirit.value!) : 'Unknown'} Spirit per pack · Companion · basic attacks only</small></Show><Show when={id === 'brute'}><small>Basic attacks only · stun payoff unmodeled</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled · pre-1.0</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show></span>
                 </label>
                 <Show when={id === 'hound' && group().eligible && group().inputs.summoned.value === true}>
                   <label class="minion-pool-option minion-pool-suboption">
@@ -279,6 +280,7 @@ export function GeneratedResults(props: { result: Comparison }) {
     <p class="army-score-note">{result().snapshot.resources.requireFullSupports ? `Every selected skill has ${sockets().mixed ? `${sockets().min}–${sockets().max}` : sockets().max} supports. Utility effects remain unscored.` : 'Numeric supports determine ranking. Utility fills spare slots afterward. Its benefits are unscored.'}</p>
     <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'brute' && g.inputs.summoned.value !== false)}><p class="generated-limit">{bruteCoverageWarning}</p></Show>
     <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'wolf-pack' && g.inputs.summoned.value === true)}><p class="generated-limit">{wolfCoverageWarning}</p></Show>
+    <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'rhoa-companion' && g.inputs.summoned.value === true)}><p class="generated-limit">{rhoaCoverageWarning}</p></Show>
     <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'storm-mage' && g.inputs.summoned.value !== false)}><p class="generated-limit">{stormCoverageWarning}</p></Show>
     <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'cleric' && g.inputs.summoned.value !== false)}><p class="generated-limit">{clericCoverageWarning}</p></Show>
     <For each={result().diagnostics.filter(d => d.code === 'assumed-enemy-level')}>{d => <p class="generated-limit">{d.message}</p>}</For>
@@ -357,6 +359,7 @@ export function GeneratedResults(props: { result: Comparison }) {
               ...(spectreIncluded ? [spectreEstimateCopyNote] : []),
               ...(candidate.allocations.some(a => a.group === 'brute') ? [bruteCoverageWarning] : []),
               ...(candidate.allocations.some(a => a.group === 'wolf-pack') ? [wolfCoverageWarning] : []),
+              ...(candidate.allocations.some(a => a.group === 'rhoa-companion') ? [rhoaCoverageWarning] : []),
               ...(candidate.allocations.some(a => a.group === 'storm-mage') ? [stormCoverageWarning] : []),
               ...(candidate.allocations.some(a => a.group === 'cleric') ? [clericCoverageWarning] : []),
               `Capacity: ${number.format(row.capacity.raw)} full-count raw / ${number.format(row.capacity.available)} available (not current HP)`,
