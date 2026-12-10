@@ -1,4 +1,4 @@
-import { armyShockMultiplier, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, rankingObjectiveWeights } from './minion-budget.ts'
+import { armyShockMultiplier, cappedPoison, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, rankingObjectiveWeights } from './minion-budget.ts'
 import type { ArmyMetricBound, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit } from './minion-budget.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
 import { isUndeadMinion, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, supportSocketRange } from './minion-planning.ts'
@@ -101,6 +101,7 @@ export function unitFor(g: Group, allocation: MinionAllocation, policy: MinionSe
     damage_multiplier: policy.damageMultipliers?.[g.id] ?? 1,
     presence: { ...g.inputs.presence.value! },
     impact_radius_units: g.skill.delivery.values.impact_radius_units.value,
+    ...(g.skill.poison ? { poison: { chance: g.skill.poison.chance, ...(g.skill.poison.duration_seconds === undefined ? {} : { duration: g.skill.poison.duration_seconds }), ...(g.skill.poison.magnitude === undefined ? {} : { magnitude: g.skill.poison.magnitude }) } } : {}),
   }
 }
 
@@ -211,7 +212,11 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
   return { loadouts, upper, cost, contribution, shock, orderings }
 }
 
+// Linear in counts except Poison, whose sources share each target's cap. A contribution's damage holds its own
+// capped Poison, which is at least its share of any joint capped total (min(a + b, cap) <= min(a, cap) + min(b, cap)).
+// Summing those linear values therefore stays an admissible bound, while metricsFor recombines resolved sources exactly.
 function metricsFor(contributions: Metrics[], counts: number[], shock: number) {
+  if (contributions.some(c => c.poison)) return poisonMetricsFor(contributions, counts, shock)
   const metrics = emptyMetrics()
   for (let i = 0; i < counts.length; i++) {
     for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
@@ -224,6 +229,30 @@ function metricsFor(contributions: Metrics[], counts: number[], shock: number) {
     metrics.damage[key] *= shock
     metrics.freezePressure[key] *= shock
   }
+  return metrics
+}
+
+function poisonMetricsFor(contributions: Metrics[], counts: number[], shock: number) {
+  const metrics = emptyMetrics()
+  const keys = ['singleTarget', 'multipleMobs'] as const
+  const loads = { singleTarget: { damage: 0, stacks: 0 }, multipleMobs: { damage: 0, stacks: 0 } }
+  let capacity: { singleTarget: number; multipleMobs: number } | undefined
+  for (let i = 0; i < counts.length; i++) {
+    const c = contributions[i], poison = c.poison
+    for (const key of keys) {
+      metrics.damage[key] += (poison ? poison.direct[key] : c.damage[key]) * counts[i]
+      if (poison) { loads[key].damage += poison[key].damage * counts[i]; loads[key].stacks += poison[key].stacks * counts[i] }
+    }
+    for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) metrics.freezePressure[key] += c.freezePressure[key] * counts[i]
+    metrics.durability += c.durability * counts[i]
+    if (poison) {
+      ensure(!capacity || capacity.singleTarget === poison.capacity.singleTarget && capacity.multipleMobs === poison.capacity.multipleMobs, 'Poison sources must share one target capacity')
+      capacity = poison.capacity
+    }
+  }
+  for (const key of keys) metrics.damage[key] = (metrics.damage[key] + cappedPoison(loads[key], capacity![key])) * shock
+  metrics.damage.averageDps = (metrics.damage.singleTarget + metrics.damage.multipleMobs) / 2
+  for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) metrics.freezePressure[key] *= shock
   return metrics
 }
 
@@ -794,6 +823,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const sets = searchGroups.map((_, index) => {
         const { contribution, shock } = searchPerGroup[index]
         // A shared cap requires an optimum at each support cost.
+        // Shared-cap Poison is not linear in count, so a per-loadout maximum can lose the army maximum.
+        if (searchLoadoutSets[index].some(supports => contribution(supports).poison)) return searchLoadoutSets[index]
         const bestByCost = new Map<number, string[]>()
         for (const supports of searchLoadoutSets[index]) {
           const cost = snapshot.resources.maxSupportGems === null ? 0 : supports.length

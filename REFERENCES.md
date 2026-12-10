@@ -1095,6 +1095,58 @@ The gate **passes** for Vaal Guard (Explosive Grenade only) and Gargantuan Wasp 
 
 **Calculator behavior:** [data/minions.yml](data/minions.yml) adds opt-in groups `vaal-guard` (profile `vaal_guard`, 50 Spirit) and `gargantuan-wasp` (profile `gargantuan_wasp`, 84 Spirit), both Bind Spectre species at engraving 7 with `scope: undead` reservation and the shared `spectre` reviving type. [minion-budget.ts](web/src/minion-budget.ts) `spectreAttackHit` reproduces the pinned Spectre attack path with a restored 1–40 `monsterDamage` table. Vaal Guard scores one Explosive Grenade per 2s (4.4×, 20% Fire conversion, 18-unit radius, ranged uptime). Gargantuan Wasp scores one 2× hit per 1.755s on melee uptime. Flat `added_attack_cold` is not applied to either. Modeled supports: the attack, minion and Muster supports for both, Magnified Area I for Vaal Guard, Heavy Swing for Gargantuan Wasp. **Support compatibility is a model convention for Vaal Guard projectile supports:** pinned `MMSVaalGuardGrenade` carries `Projectile` and `ProjectileNumber` without `ProjectilesNumberModifiersNotApplied` or `ProjectileNoCollision`, so the game lets Multishot II and Pierce I support it, and players do use Multishot on Vaal Guards. The calculator excludes both because its Multishot model applies 20% less attack speed to a 1.5s attack while the grenade is bound by a 2s cooldown, extra grenade overlap on one target is unmeasured, and Pierce on a bouncing area grenade is unverified. This follows the Rhoa Companion Magnified Area I precedent. Cooldown-aware Multishot is tracked in `pos-t206.4`. Lineups show species coverage notes, and the Spectre chip detail names the attack path. Historical level-20 benchmark domains keep both off. Tests: [test-minion-spectre-attacks.mjs](web/test-minion-spectre-attacks.mjs) uses hand-computed pinned fixtures at gem levels 7, 10 and 20.
 
+## Poison
+
+Mandatory references gate for **pos-udcw**, checked **2026-12-10** against pinned PoB2 commit **2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1** (pre-1.0, patch **0.5.5** base tables) and the verbatim Content Update 1.0.0 notes ([post 683](https://pathofexile2.com/community/post/683), posted 2026-12-07, revised 2026-12-08 NZT). At gate entry the calculator had no Poison model and no Chaos hit type. The authorized scope is shared calculator groundwork. No currently modeled minion receives a Poison chance, and Ravenous Swarm stays in `poe2-qdq.11`.
+
+### Official 1.0.0 statements
+
+| Claim | Source | Confidence and limits |
+| --- | --- | --- |
+| Poison has a base duration of **4 seconds** (previously 2). | 1.0.0 notes `L539` | High. Replaces the pinned 2-second constant. |
+| Necrotic Poison does not count toward "the maximum number of Poisons that can simultaneously affect a target" and otherwise behaves like regular Poison. | 1.0.0 notes `L540` | High that a per-target maximum exists in 1.0.0. The line does not state the default number or whose Poisons share it. Necrotic Poison is unmodeled. |
+| Item and node wording says "Targets can be affected by +1 of **your** Poisons at the same time". | 1.0.0 notes `L1396`, pinned [ModParser.lua#L3258](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/ModParser.lua#L3258) | Medium. Suggests the maximum counts Poisons per inflicting source. Whether each minion is its own source or minions share their owner's limit is **not established**. |
+| Ravenous Swarm no longer expires and summons 3–5 Swarms at gem levels 4–20. | 1.0.0 notes `L954`, `L1033`, `L1875` | High for the wording. Not modeled here. Its Poison chance and damage belong to `poe2-qdq.11`. |
+
+### Imported data (pinned PoB2, high confidence for the 0.5.5 tables)
+
+| Claim | Direct source | Confidence and limits |
+| --- | --- | --- |
+| `PoisonHitDamagePercentPerMinute = 1200`, so one Poison deals **20% of its source hit per second**. `BasePoisonDuration = 2`. | [Misc.lua#L89](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Misc.lua#L89), [Misc.lua#L96](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Misc.lua#L96), [Data.lua#L270-L273](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/Data.lua#L270-L273) | High. The duration is superseded by `L539`. |
+| Poison scales from **Physical and Chaos** hit damage and deals **Chaos** damage. | [Data.lua#L453-L459](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/Data.lua#L453-L459) | High. Elemental hit damage never scales Poison. |
+| The source damage is the **stored hit before enemy mitigation**, min/max for noncrits and crits. Armour and resistances do not reduce it. | [CalcOffence.lua#L5036-L5058](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua#L5036-L5058) | High for PoB behavior. Hit-only multipliers that scale the stored hit (supports, Muster, Meat Shield) scale Poison. No generic damage modifier applies a second time to the Poison. |
+| Crits are weighted by their chance: with equal chance on hit and crit, the base is `(1 - c) × hit + c × crit`. | [CalcOffence.lua#L5111-L5121](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua#L5111-L5121) | High. Controlled Destruction's zero crit chance removes the crit term. |
+| Default maximum is **1 Poison per target**. More requires a `PoisonCanStack` modifier. | [CalcSetup.lua#L57](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcSetup.lua#L57), [CalcOffence.lua#L5228-L5234](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua#L5228-L5234) | High for PoB's default. |
+| Expected stacks = hit chance × Poison chance × duration × hit rate. DPS = `min(stacks, maxStacks)` × base × 20% × magnitude × effect × effective multiplier. | [CalcOffence.lua#L5250-L5270](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua#L5250-L5270), [CalcOffence.lua#L5352-L5400](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua#L5352-L5400) | High for PoB arithmetic. PoB models one skill on one actor. It has no rule for several minions sharing one target. |
+| The effective multiplier is `(1 - enemy Chaos resistance) × increased and more damage taken`, including damage over time taken. | [CalcOffence.lua#L5383-L5389](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua#L5383-L5389) | High for PoB. Shock's increased damage taken applies. Armour does not. |
+| When stack potential exceeds 1, PoB shifts the average roll toward the top of the range and raises the crit share, approximating that only the strongest Poisons remain. | [CalcOffence.lua#L5304-L5352](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua#L5304-L5352) | High for PoB. The replacement rule it approximates is not stated in the 1.0.0 notes. |
+
+The 19 modeled supports were checked in pinned `sup_int.lua`, `sup_str.lua` and `sup_dex.lua`. None prevents Poison. Pinned Brutality I deals no Chaos damage, but 1.0.0 `L1166` removes that clause, so Chaos hits survive Brutality I. Feeding Frenzy and Rapid Attacks are not modeled supports, so the calculator rejects them rather than scoring them.
+
+### Calculator behavior
+
+- A skill can declare `poison: { chance, duration_seconds?, magnitude?, source, confidence, note }` in `data/minions.yml`. `validatePlanningCatalog` requires a chance in (0, 1], a catalog source and a modeled hit. Every hit component of that skill then carries the Poison chance. No current skill declares one.
+- `TypedHit` accepts an optional `chaos` range, mitigated by `enemy_chaos_resistance` (default **0%**, an assumption rather than a boss fixture). Profiles without Chaos keep their exact four-type ranges.
+- Per hit pass, stacks = rate × chance × duration and uncapped Poison DPS = stacks × 20% × magnitude × mean pre-mitigation Physical + Chaos × (1 - Chaos resistance) × Shock.
+- **Single target:** components that reach the boss add stacks and damage. Poison DPS = uncapped × `min(1, 1 / stacks)`.
+- **Multiple mobs:** components add stacks and damage once per expected target. The pack holds up to `pack_targets × 1` Poisons. Poison DPS = uncapped × `min(1, pack_targets / stacks)`. This assumes applications spread evenly over the pack, the same homogeneous-target convention as pack Freeze. Uneven spread can only lower the real value.
+- `averageDps` stays `(singleTarget + multipleMobs) / 2`. Poison never adds Freeze pressure.
+
+### Modeling assumptions and mismatches
+
+- **Shared cap (assumption, low confidence).** All modeled minions share each target's one-Poison cap, so several Poisoning minions never multiply single-target Poison past one Poison. This is the conservative reading. If `L1396`'s "your Poisons" makes each minion a separate source, the real value is higher. Resolve this before Ravenous Swarm rankings ship.
+- **Application-weighted mix (assumption).** When the cap binds, the active Poison is a rate-weighted mix of every source. PoB instead shifts toward the strongest roll for one source. The calculator keeps the 50% roll and the plain crit weighting, so above the cap it can sit below PoB. Below the cap both agree exactly.
+- **Even pack spread (assumption).** See above.
+- Necrotic Poison, Poison spreading, Caustic Ground, Contagion and every Poison-limit modifier remain unmodeled.
+
+### Exact search
+
+A Poison contribution is not linear in count. `min(a + b, cap) <= min(a, cap) + min(b, cap)`, so each loadout's own capped value still bounds its share of any army, and every existing linear branch-and-bound stays admissible. Leaves recombine the uncapped loads exactly in `metricsFor`. The reference pass keeps every loadout of a Poison group, because the best loadout for one copy can lose the army maximum once copies share the cap. `test-minion-poison.mjs` checks both against independent exhaustive enumeration.
+
+### Gate result for pos-udcw
+
+The gate **passes** for shared calculator groundwork: the 20%-per-second Physical + Chaos basis, the 4-second 1.0.0 duration, the default one-Poison cap, Chaos resistance and Shock mitigation, and sourced optional catalog fields. The shared-cap and pack-spread rules are explicit assumptions, not confirmed mechanics. No modeled minion gains Poison, and rankings, metrics, Copy and CLI output stay unchanged. CLI output was byte-identical to `main` for four argument sets on 2026-12-10.
+
 ## Maintaining references
 
 For each mechanic, record the rule, direct links, source date or patch, confidence, remaining uncertainty and the calculator's actual behavior. Prefer GGG statements and pinned game data. Label firsthand observations, calculator implementations and community advice separately. Keep speculative modeling assumptions out of confirmed mechanics, and retain known implementation mismatches rather than documenting intended behavior as shipped.

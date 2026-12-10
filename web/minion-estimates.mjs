@@ -67,7 +67,7 @@ console.table(generated.rows.map(({ candidate, fitScore, safetyScore, controlSco
 })))
 for (const [index, row] of generated.rows.entries()) {
   const { candidate } = row
-  for (const hit of row.hitComponents) console.log(`${hit.unit} ${hit.component}: ${hit.packTargets} expected pack targets${hit.impactRadiusMetres === undefined ? '' : `, ${hit.impactRadiusMetres} m impact radius`}${hit.packOnly ? ', pack only, 20% less damage' : ''}.`)
+  for (const hit of row.hitComponents) console.log(`${hit.unit} ${hit.component}: ${hit.packTargets} expected pack targets${hit.impactRadiusMetres === undefined ? '' : `, ${hit.impactRadiusMetres} m impact radius`}${hit.packOnly ? ', pack only, 20% less damage' : ''}${hit.poison ? `, ${Math.round(hit.poison.chance * 100)}% Poison chance, ${hit.poison.duration} s Poison` : ''}.`)
   console.log(`#${index + 1} supports: ${candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`)
   console.log(`#${index + 1} ${fitBreakdownLine(row, generated.objective)}`)
   for (const [i, a] of candidate.allocations.entries()) console.log(`#${index + 1} ${a.group} share: ${attributionLine(row, i, generated.metric)}`)

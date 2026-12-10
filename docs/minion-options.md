@@ -146,6 +146,14 @@ Skeletal Cleric unlocks at engraving 13 and is a **capacity and Muster-type prof
 
 **Healing, skeleton resurrection, alternate quality and the Abyssal Lich Cleric buff remain unmodeled**, with visible omissions in the pool, results, Copy and CLI. No healing uptime, revival availability or survival multiplier is applied to other minions. Rankings therefore undervalue Cleric's main purpose. [Cleric references](../REFERENCES.md#skeletal-cleric-native-capacity-and-muster-type-checked-2026-12-10) record the pinned data, the 1.0.0 Undead type and the unresolved runtime behavior.
 
+### Poison damage over time
+
+Poison is groundwork. No modeled minion has a sourced Poison chance, so every current ranking is unchanged. A catalog skill can declare `poison` with a sourced chance, optional duration and magnitude. Each hit pass then applies `rate × chance` Poisons per second, each lasting **4 seconds** (Content Update 1.0.0) and dealing **20%** per second of the pre-mitigation Physical + Chaos hit, weighted by crit. Elemental damage never scales Poison. Armour never reduces it. Enemy Chaos resistance (default 0%) and assumed Shock do.
+
+Expected stacks are `applications × duration`. A target holds **one** Poison by default, and every modeled minion shares that cap, so single-target Poison is `uncapped × min(1, 1 / stacks)`. For example, 1, 3 and 5 level-7 Warriors at 20% chance and full melee uptime apply 0.8, 2.4 and 4 stacks on one target. Their boss Poison is 3.36, 4.2 and 4.2, never 5 × 3.36. Pack Poison allows `pack_targets` Poisons spread evenly, so `uncapped × min(1, pack_targets / stacks)`. Faster attacks raise Poison only below the cap. The shared cap, the even spread and the rate-weighted mix of sources are modeling assumptions. See [the Poison references](../REFERENCES.md#poison).
+
+Exact search stays exact. Each loadout's own capped Poison is at least its share of any army, so linear bounds remain admissible. Leaves combine uncapped Poison loads before applying the cap, and the reference pass keeps every loadout of a Poison group. Attribution splits the capped total by each minion's uncapped share. Results, Copy and CLI show a Poison line and component Poison chance only when Poison DPS is positive.
+
 ### Searchable support audit
 
 Support effects are checked against the catalog's pinned PoB commit, rather than the current development branch:

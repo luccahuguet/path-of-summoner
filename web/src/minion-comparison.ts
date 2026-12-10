@@ -108,6 +108,8 @@ export interface MinionAttribution {
   capacityShare: number
   enablesShock: boolean
   suppliesMusterType: boolean
+  // Present only for a minion with positive Poison DPS. Already included in damage.
+  poison?: MetricValues
 }
 const metricKeys = ['singleTarget', 'multipleMobs', 'averageDps'] as const
 const shares = (values: MetricValues[]) => values.map(value => Object.fromEntries(metricKeys.map(key => {
@@ -127,10 +129,12 @@ export function attributeMinions(snapshot: Pick<PlanningSnapshot, 'groups'>, can
   return candidate.allocations.map((a, i) => {
     const group = snapshot.groups.find(g => g.id === a.group)
     if (!group) throw new Error(`Unknown minion group: ${a.group}`)
-    return { group: a.group, name: candidate.units[i].name, damage: damage[i], damageShare: damageShare[i], freezePressure: freeze[i], freezeShare: freezeShare[i], capacity: capacity[i],
+    const { poison, ...unitDamage } = damage[i]
+    return { group: a.group, name: candidate.units[i].name, damage: unitDamage, damageShare: damageShare[i], freezePressure: freeze[i], freezeShare: freezeShare[i], capacity: capacity[i],
       capacityShare: available > 0 ? capacity[i].available / available : raw > 0 ? capacity[i].raw / raw : 0,
       enablesShock: unitEnablesShock(candidate.units[i], assumptions),
       suppliesMusterType: muster && isUndeadMinion(group.skill) && candidate.scenario.revivingTypes.includes(group.revivingType),
+      ...(poison && (poison.singleTarget > 0 || poison.multipleMobs > 0) ? { poison } : {}),
     }
   })
 }
@@ -144,6 +148,7 @@ export function attributionSummary(row: AttributedRow, index: number, metric: Da
   return [
     `Boss DPS ${wholeNumber.format(attribution.damage.singleTarget)} (${sharePercent(attribution.damageShare.singleTarget)})`,
     `Pack DPS ${wholeNumber.format(attribution.damage.multipleMobs)} (${sharePercent(attribution.damageShare.multipleMobs)})`,
+    ...(attribution.poison ? [`Poison included: boss ${wholeNumber.format(attribution.poison.singleTarget)} · pack ${wholeNumber.format(attribution.poison.multipleMobs)}`] : []),
     ...(row.candidate.metrics.freezePressure[metric] > 0 ? [`Freeze ${sharePercent(attribution.freezeShare[metric])}`] : []),
     `${capacityKey === 'available' ? 'Available' : 'Raw'} capacity ${wholeNumber.format(attribution.capacity[capacityKey])} (${sharePercent(attribution.capacityShare)})`,
   ].join(' · ')
@@ -177,7 +182,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   if (typeof selectedCase !== 'string' || !Object.hasOwn(comparisonCaseLabels, selectedCase)) throw new Error(`Case must be ${Object.keys(comparisonCaseLabels).join(', ')}`)
   const suppliedDamage = options.damageOverrides === undefined ? {} : options.damageOverrides
   if (!suppliedDamage || typeof suppliedDamage !== 'object' || Array.isArray(suppliedDamage)) throw new Error('Damage overrides must be an object')
-  const fields = ['uptime_basis', 'added_attack_cold', 'spectre_effective_level', 'warrior_effective_level', 'arsonist_effective_level', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'freeze_window', 'enemy_cold_resistance', 'enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_armour', 'enemy_level', 'enemy_life']
+  const fields = ['uptime_basis', 'added_attack_cold', 'spectre_effective_level', 'warrior_effective_level', 'arsonist_effective_level', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'freeze_window', 'enemy_cold_resistance', 'enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_chaos_resistance', 'enemy_armour', 'enemy_level', 'enemy_life']
   for (const [key, value] of Object.entries(suppliedDamage)) {
     if (!fields.includes(key)) throw new Error(`Unsupported damage override: ${key}`)
     if (value !== undefined && key.endsWith('_effective_level') && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)) throw new Error(`Damage override ${key} must be a positive integer`)

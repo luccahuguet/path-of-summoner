@@ -18,6 +18,8 @@ export interface PlanningCatalog {
     pack?: { sizes: number[]; quality_per_actor: number }
     reservation: { scope: 'undead' | 'none'; levels: [number, number] | null; costs: number[] | null; constant: [number, number] | null; source: string }
     coverage: Metrics; quality_coverage: Metrics; source: string; delivery: MinionDelivery
+    // Sourced per-hit Poison for every modeled hit of this skill (REFERENCES.md#poison). Absent means no Poison.
+    poison?: { chance: number; duration_seconds?: number; magnitude?: number; source: string; confidence: 'high' | 'medium' | 'low'; note: string }
   }[]
   supports: {
     name: string; aliases: string[]; tier: number; attribute: Attribute; attribute_cost: number
@@ -262,6 +264,13 @@ export function validatePlanningCatalog(catalog: PlanningCatalog) {
     ensure(reservation.costs === null || Array.isArray(reservation.costs) && reservation.levels && reservation.costs.length === reservation.levels[1] - reservation.levels[0] + 1 && [...reservation.costs].every(v => integer(v)), 'Invalid reservation level table')
     ensure(!(reservation.constant && reservation.costs), 'Ambiguous reservation source')
     metrics(skill.coverage); metrics(skill.quality_coverage); source(skill.source); source(reservation.source)
+    if (skill.poison !== undefined) {
+      const poison = skill.poison
+      ensure(object(poison) && Object.keys(poison).every(key => ['chance', 'duration_seconds', 'magnitude', 'source', 'confidence', 'note'].includes(key)) && validEvidence({ ...poison, patch: catalog.source.game_patch }), `Invalid Poison evidence: ${skill.id}`)
+      ensure(typeof poison.chance === 'number' && poison.chance > 0 && poison.chance <= 1 && (poison.duration_seconds === undefined || typeof poison.duration_seconds === 'number' && Number.isFinite(poison.duration_seconds) && poison.duration_seconds > 0) && (poison.magnitude === undefined || typeof poison.magnitude === 'number' && Number.isFinite(poison.magnitude) && poison.magnitude >= 0), `Invalid Poison values: ${skill.id}`)
+      ensure(skill.profiles.every(profile => !hasNoModeledHits(profile)), `Poison requires a modeled hit: ${skill.id}`)
+      source(poison.source.split('#')[0])
+    }
     const delivery = skill.delivery
     ensure(object(delivery) && delivery.version === 1 && [delivery.actor, delivery.skill].every(value => typeof value === 'string' && value.trim()) && ['attack', 'cast'].includes(delivery.action) && skill.tags.includes(delivery.action === 'cast' ? 'spell' : 'attack') && strings(delivery.components) && delivery.components.length > 0 && skill.profiles.length > 0, 'Invalid minion delivery identity')
     ensure(object(delivery.values) && Object.keys(delivery.values).length === Object.keys(deliveryFields).length, 'Missing minion delivery fields')

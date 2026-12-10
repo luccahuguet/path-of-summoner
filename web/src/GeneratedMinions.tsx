@@ -713,7 +713,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                   <p>Action rates describe each minion while acting, before uptime. Hit components share one action. First-hit windup and travel remain unknown. Reach records are under Inputs and model coverage.</p>
                   <p>Pierce I scores aligned Mage or Sniper direct follow-ups at 20% less damage. No extra explosions or Arsonist pierce benefit are assumed. Magnified Area I increases area by 35%, with rounded radius. Unknown Frost Wraith radius grants no area-support benefit.</p>
                   <ul class="generated-inputs">
-                    <For each={row.hitComponents}>{hit => <li><strong>{hit.unit} · {hit.component}:</strong> {decimal.format(hit.packTargets)} expected pack targets{hit.impactRadiusMetres === undefined ? '' : ` · ${hit.impactRadiusMetres} m impact radius`}{hit.packOnly ? ' · pack only, 20% less damage' : ''}.</li>}</For>
+                    <For each={row.hitComponents}>{hit => <li><strong>{hit.unit} · {hit.component}:</strong> {decimal.format(hit.packTargets)} expected pack targets{hit.impactRadiusMetres === undefined ? '' : ` · ${hit.impactRadiusMetres} m impact radius`}{hit.packOnly ? ' · pack only, 20% less damage' : ''}{hit.poison ? ` · ${Math.round(hit.poison.chance * 100)}% Poison chance, ${hit.poison.duration} s Poison` : ''}.</li>}</For>
                     <For each={candidate.allocations}>{a => { const skill = groupFor(a.group)!.skill
                       return <li><strong>{skill.name} action timing:</strong> {minionActionSummary(skill, a.supports)}</li>
                     }}</For>

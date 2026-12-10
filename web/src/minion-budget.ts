@@ -15,6 +15,22 @@ export interface MinionUnit {
   damage_multiplier?: number
   presence?: Partial<MinionPresence>
   impact_radius_units?: number | null
+  poison?: PoisonInput
+}
+
+// Poison (REFERENCES.md#poison). Pinned PoB2 Misc.lua#L89: 1200% per minute = 20% of the pre-mitigation
+// Physical + Chaos hit per second. Content Update 1.0.0 L539: 4 s base duration (previously 2).
+// CalcSetup.lua#L57 and CalcOffence.lua#L5229-L5234: one Poison per target unless a modifier adds stacks.
+export const poisonDamagePerSecond = 0.2
+export const poisonBaseDuration = 4
+export const poisonMaxStacks = 1
+// chance: per-hit Poison chance (0–1). duration: seconds after duration modifiers. magnitude: Poison magnitude multiplier.
+export interface PoisonInput { chance: number; duration?: number; magnitude?: number }
+export function validatePoisonInput(poison: PoisonInput) {
+  if (!poison || typeof poison !== 'object' || Array.isArray(poison) || Object.keys(poison).some(key => !['chance', 'duration', 'magnitude'].includes(key))) throw new Error('Poison must contain chance, duration and magnitude')
+  if (typeof poison.chance !== 'number' || !Number.isFinite(poison.chance) || poison.chance < 0 || poison.chance > 1) throw new Error('Poison chance must be between 0 and 1')
+  if (poison.duration !== undefined && (typeof poison.duration !== 'number' || !Number.isFinite(poison.duration) || poison.duration <= 0)) throw new Error('Poison duration must be positive')
+  if (poison.magnitude !== undefined && (typeof poison.magnitude !== 'number' || !Number.isFinite(poison.magnitude) || poison.magnitude < 0)) throw new Error('Poison magnitude must be nonnegative')
 }
 
 export function minionActorCount(unit: MinionUnit) {
@@ -83,6 +99,7 @@ export interface DamageAssumptions {
   enemy_cold_resistance?: number
   enemy_fire_resistance?: number
   enemy_lightning_resistance?: number
+  enemy_chaos_resistance?: number
   enemy_armour?: number
   enemy_level?: number
   enemy_life?: number
@@ -123,7 +140,15 @@ const modeledSupports = new Set([
 ])
 
 export type HitRange = [number, number]
-export type TypedHit = Record<'physical' | 'cold' | 'fire' | 'lightning', HitRange>
+// Chaos is optional, so profiles without Chaos hits keep their exact four-type ranges.
+export type TypedHit = Record<'physical' | 'cold' | 'fire' | 'lightning', HitRange> & { chaos?: HitRange }
+// Skips an explicit chaos: undefined, so iteration never reads an absent range.
+const hitEntries = (hit: TypedHit) => Object.entries(hit).filter((entry): entry is [string, HitRange] => entry[1] !== undefined)
+const mapHit = (hit: TypedHit, f: (type: keyof TypedHit, value: number) => number) => Object.fromEntries(hitEntries(hit).map(([type, range]) => [type, range.map(value => f(type as keyof TypedHit, value))])) as TypedHit
+// Per application: perSecond × pre-mitigation Physical + Chaos hit for duration seconds.
+// mitigation is (1 - enemy Chaos resistance) × assumed Shock, since Poison deals Chaos damage over time.
+// targets caps simultaneous Poisons across the pack: pack targets × stacks per target.
+export interface HitPoison { chance: number; duration: number; perSecond: number; mitigation: number; packCapacity: number }
 export interface HitComponent {
   unit: string
   component: string
@@ -133,6 +158,7 @@ export interface HitComponent {
   packOnly?: boolean
   impactRadiusMetres?: number
   freezeMultiplier: number
+  poison?: HitPoison
 }
 
 function supportedHit(parts: TypedHit, supports: string[], spell: boolean) {
@@ -144,7 +170,7 @@ function supportedHit(parts: TypedHit, supports: string[], spell: boolean) {
   if (spell && (has('Elemental Armament II') || has('Maim'))) throw new Error('Attack support on a spell profile')
   const hit = structuredClone(parts)
   for (const endpoint of [0, 1] as const) {
-    const total = Object.values(parts).reduce((sum, range) => sum + range[endpoint], 0)
+    const total = hitEntries(parts).reduce((sum, [, range]) => sum + range[endpoint], 0)
     for (const type of ['cold', 'fire', 'lightning'] as const) {
       if (attunements[0] === `${type[0].toUpperCase()}${type.slice(1)} Attunement`) hit[type][endpoint] += total * 0.25
       else if (attunements.length) hit[type][endpoint] *= 0.5
@@ -276,8 +302,8 @@ function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: numbe
   // Each crit/noncrit pass uses its own Physical mean, never total army DPS.
   const physicalReduction = physicalMean > 0 ? Math.min(0.75, armour / (armour + 10 * physicalMean)) : 0
   const factor = { physical: 1 - physicalReduction, cold: 1 - (assumptions.enemy_cold_resistance ?? 0) / 100,
-    fire: 1 - (assumptions.enemy_fire_resistance ?? 0) / 100, lightning: 1 - (assumptions.enemy_lightning_resistance ?? 0) / 100 }
-  return Object.fromEntries(Object.entries(hit).map(([type, range]) => [type, range.map(value => value * factor[type as keyof TypedHit] * shock)])) as TypedHit
+    fire: 1 - (assumptions.enemy_fire_resistance ?? 0) / 100, lightning: 1 - (assumptions.enemy_lightning_resistance ?? 0) / 100, chaos: 1 - (assumptions.enemy_chaos_resistance ?? 0) / 100 }
+  return mapHit(hit, (type, value) => value * factor[type] * shock)
 }
 
 export function minionFiringUptime(profile: string, assumptions: DamageAssumptions, presence?: Partial<MinionPresence>) {
@@ -308,7 +334,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
   if (assumptions.pack_radius_metres !== undefined && (typeof assumptions.pack_radius_metres !== 'number' || !Number.isFinite(assumptions.pack_radius_metres) || assumptions.pack_radius_metres <= 0)) throw new Error('Pack radius must be positive')
   if (assumptions.unknown_pack_coverage !== undefined && !['primary', 'all'].includes(assumptions.unknown_pack_coverage)) throw new Error('Unknown pack coverage must be primary or all')
   if (assumptions.pierce_followthrough !== undefined && typeof assumptions.pierce_followthrough !== 'boolean') throw new Error('Pierce follow-through must be a boolean')
-  for (const type of ['cold', 'fire', 'lightning'] as const) {
+  for (const type of ['cold', 'fire', 'lightning', 'chaos'] as const) {
     const resistance = assumptions[`enemy_${type}_resistance`]
     if (resistance !== undefined && (!Number.isFinite(resistance) || resistance < -100 || resistance > 100)) throw new Error(`Enemy ${type[0].toUpperCase()}${type.slice(1)} resistance must be between -100 and 100`)
   }
@@ -337,6 +363,10 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     if (!Number.isFinite(multiplier) || multiplier <= 0) throw new Error('Damage multiplier must be positive')
     const quality = unit.quality ?? (unit.spectre ? spectreQuality : mageQuality)
     if (!Number.isFinite(quality) || quality < 0) throw new Error('Minion quality must be a nonnegative percentage')
+    if (unit.poison !== undefined) validatePoisonInput(unit.poison)
+    // A zero chance keeps the component identical to a profile without Poison.
+    const poison: HitPoison | undefined = unit.poison?.chance ? { chance: unit.poison.chance, duration: unit.poison.duration ?? poisonBaseDuration, perSecond: poisonDamagePerSecond * (unit.poison.magnitude ?? 1),
+      mitigation: (1 - (assumptions.enemy_chaos_resistance ?? 0) / 100) * shock, packCapacity: targets * poisonMaxStacks } : undefined
     if (hasNoModeledHits(profile)) {
       if (supports.some(name => !noHitProfiles[profile].has(name))) throw new Error(`Support is not legal on ${unit.name}`)
       actorLevel(unit.effective_level ?? NaN)
@@ -346,12 +376,12 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     const rate = minionActionTiming(profile, supports).rate * uptime * actors
     const add = (component: string, parts: TypedHit, critChance: number, spell: boolean, packTargets: number, qualityMultiplier = 1, freezeMultiplier = 1, delivery: { packOnly?: boolean; damage?: number; radius?: number } = {}) => {
       const supported = supportedHit(parts, supports, spell)
-      const scale = (hit: TypedHit, factor: number) => Object.fromEntries(Object.entries(hit).map(([type, range]) => [type, range.map(value => value * factor)])) as TypedHit
+      const scale = (hit: TypedHit, factor: number) => mapHit(hit, (_, value) => value * factor)
       // ponytail: preserve fractional support endpoints; full game rounding needs a wider snapshot audit.
       const raw = scale(supported.hit, supported.damage * multiplier * qualityMultiplier * (delivery.damage ?? 1) * (unit.spectre ? 1 + quality / 100 : 1))
       const critical = scale(raw, 2) // +100% crit damage: monster + player-minion intrinsic constants.
       const chance = supports.includes('Controlled Destruction') ? 0 : critChance
-      hits.push({ unit: unit.name, component, packTargets, freezeMultiplier, ...(delivery.packOnly ? { packOnly: true } : {}), ...(delivery.radius === undefined ? {} : { impactRadiusMetres: delivery.radius }),
+      hits.push({ unit: unit.name, component, packTargets, freezeMultiplier, ...(delivery.packOnly ? { packOnly: true } : {}), ...(delivery.radius === undefined ? {} : { impactRadiusMetres: delivery.radius }), ...(poison ? { poison } : {}),
         nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock), rate: rate * (1 - chance) },
         critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock), rate: rate * chance },
       })
@@ -421,26 +451,81 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
   return hits
 }
 
-export function summarizeArmyHits(hits: HitComponent[], basis: 'raw' | 'mitigated' = 'mitigated', freezeOnly = false) {
+// Uncapped Poison DPS and expected simultaneous Poisons, summed over applications.
+export interface PoisonLoad { damage: number; stacks: number }
+export interface PoisonTotals { singleTarget: PoisonLoad; multipleMobs: PoisonLoad; capacity: { singleTarget: number; multipleMobs: number } }
+// PoB2 CalcOffence.lua#L5240-L5400 with the 50% roll: stacks = applications/s × duration, DPS = min(stacks, cap) × per-Poison DPS.
+// Several sources share one cap, so the active Poisons are an application-weighted mix (REFERENCES.md#poison).
+export const cappedPoison = (load: PoisonLoad, capacity: number) => load.stacks > capacity ? load.damage * capacity / load.stacks : load.damage
+export function poisonDps(totals: PoisonTotals) {
+  const singleTarget = cappedPoison(totals.singleTarget, totals.capacity.singleTarget), multipleMobs = cappedPoison(totals.multipleMobs, totals.capacity.multipleMobs)
+  return { singleTarget, multipleMobs, averageDps: (singleTarget + multipleMobs) / 2 }
+}
+
+// Poison scales from pre-mitigation Physical + Chaos hits (Data.lua#L453-L459), weighting crit and noncrit by their rates.
+// Single target: one Poison target and only components that reach it. Pack: up to packCapacity Poisons, spread evenly.
+export function summarizePoison(hits: HitComponent[], basis: 'raw' | 'mitigated' = 'mitigated'): PoisonTotals | null {
+  let totals: PoisonTotals | null = null
+  for (const hit of hits) {
+    if (!hit.poison) continue
+    totals ??= { singleTarget: { damage: 0, stacks: 0 }, multipleMobs: { damage: 0, stacks: 0 }, capacity: { singleTarget: poisonMaxStacks, multipleMobs: hit.poison.packCapacity } }
+    if (totals.capacity.multipleMobs !== hit.poison.packCapacity) throw new Error('Poison components must share one pack capacity')
+    const { chance, duration, perSecond, mitigation } = hit.poison
+    for (const pass of [hit.nonCritical, hit.critical]) {
+      const base = (pass.raw.physical[0] + pass.raw.physical[1]) / 2 + (pass.raw.chaos ? (pass.raw.chaos[0] + pass.raw.chaos[1]) / 2 : 0)
+      // Elemental-only or zero-magnitude passes inflict no Poison, so they add no stacks to the shared cap.
+      if (base <= 0 || perSecond <= 0) continue
+      const stacks = pass.rate * chance * duration
+      const damage = stacks * perSecond * base * (basis === 'mitigated' ? mitigation : 1)
+      if (!hit.packOnly) { totals.singleTarget.stacks += stacks; totals.singleTarget.damage += damage }
+      totals.multipleMobs.stacks += stacks * hit.packTargets; totals.multipleMobs.damage += damage * hit.packTargets
+    }
+  }
+  return totals
+}
+
+function directHitDps(hits: HitComponent[], basis: 'raw' | 'mitigated', freezeOnly: boolean) {
   let singleTarget = 0, multipleMobs = 0
   for (const hit of hits) {
     let dps = 0
     for (const pass of [hit.nonCritical, hit.critical]) {
-      const ranges = freezeOnly ? [pass[basis].cold] : Object.values(pass[basis])
+      const ranges = freezeOnly ? [pass[basis].cold] : hitEntries(pass[basis]).map(([, range]) => range)
       dps += ranges.reduce((sum, range) => sum + (range[0] + range[1]) / 2, 0) * pass.rate * (freezeOnly ? hit.freezeMultiplier : 1)
     }
     if (!hit.packOnly) singleTarget += dps
     multipleMobs += dps * hit.packTargets
   }
+  return { singleTarget, multipleMobs }
+}
+
+// Poison is Chaos damage over time, so it adds to DPS and never to Freeze pressure.
+export function summarizeArmyHits(hits: HitComponent[], basis: 'raw' | 'mitigated' = 'mitigated', freezeOnly = false) {
+  let { singleTarget, multipleMobs } = directHitDps(hits, basis, freezeOnly)
+  const poison = freezeOnly ? null : summarizePoison(hits, basis)
+  if (poison) {
+    const dps = poisonDps(poison)
+    singleTarget += dps.singleTarget; multipleMobs += dps.multipleMobs
+  }
   return { singleTarget, multipleMobs, averageDps: (singleTarget + multipleMobs) / 2 }
 }
 
 // Aligned with units, so zero-hit minions still get zero entries. Hits carry only the unit name.
+// A shared Poison cap scales every source by the same army factor, so per-unit Poison sums to the army total.
 export function summarizeHitsByUnit(hits: HitComponent[], units: MinionUnit[], basis: 'raw' | 'mitigated' = 'mitigated', freezeOnly = false) {
   const names = units.filter(unit => unit.count > 0).map(unit => unit.name)
   if (new Set(names).size !== names.length) throw new Error('Per-minion attribution requires distinct minion names')
   if (hits.some(hit => !names.includes(hit.unit))) throw new Error('Hit component belongs to no selected minion')
-  return units.map(unit => summarizeArmyHits(unit.count > 0 ? hits.filter(hit => hit.unit === unit.name) : [], basis, freezeOnly))
+  const army = freezeOnly ? null : summarizePoison(hits, basis)
+  const scale = (key: 'singleTarget' | 'multipleMobs') => army && army[key].stacks > army.capacity[key] ? army.capacity[key] / army[key].stacks : 1
+  return units.map(unit => {
+    const own = unit.count > 0 ? hits.filter(hit => hit.unit === unit.name) : []
+    let { singleTarget, multipleMobs } = directHitDps(own, basis, freezeOnly)
+    const poison = army && summarizePoison(own, basis)
+    if (!poison) return { singleTarget, multipleMobs, averageDps: (singleTarget + multipleMobs) / 2 }
+    const share = { singleTarget: poison.singleTarget.damage * scale('singleTarget'), multipleMobs: poison.multipleMobs.damage * scale('multipleMobs') }
+    singleTarget += share.singleTarget; multipleMobs += share.multipleMobs
+    return { singleTarget, multipleMobs, averageDps: (singleTarget + multipleMobs) / 2, poison: { ...share, averageDps: (share.singleTarget + share.multipleMobs) / 2 } }
+  })
 }
 
 export function calculateArmyDamage(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles) {
@@ -515,12 +600,17 @@ export function calculateArmyCapacity(units: MinionUnit[], mageLevel: number, as
 
 export type DamageMetric = 'averageDps' | 'singleTarget' | 'multipleMobs'
 
-export function calculateArmyMetrics(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0) {
+// poison appears only when a selected source can Poison. It keeps the uncapped loads and the direct-hit part,
+// so exact search can combine several sources under the shared cap (REFERENCES.md#poison).
+export interface ArmyPoison extends PoisonTotals { direct: { singleTarget: number; multipleMobs: number } }
+export function calculateArmyMetrics(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0): { damage: { singleTarget: number; multipleMobs: number; averageDps: number }; freezePressure: { singleTarget: number; multipleMobs: number; averageDps: number }; durability: number; poison?: ArmyPoison } {
   const hits = calculateArmyHits(units, mageLevel, assumptions, supportProfiles)
+  const poison = summarizePoison(hits)
   return {
     damage: summarizeArmyHits(hits),
     freezePressure: summarizeArmyHits(hits, 'mitigated', true),
     durability: calculateArmyCapacity(units, mageLevel, assumptions, supportProfiles, extraShield).available,
+    ...(poison ? { poison: { ...poison, direct: directHitDps(hits, 'mitigated', false) } } : {}),
   }
 }
 
