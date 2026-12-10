@@ -12,7 +12,7 @@ import { createServer } from 'vite'
 import solid from 'vite-plugin-solid'
 import { parse } from 'yaml'
 import { yamlJsonPlugin } from './vite.config.ts'
-import { attributionLine, attributionSummary, attributionTags, compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
+import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
 import { defaultPublicJournal, formatSpiritBreakpoints, nextSpiritBreakpoints, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
 import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, rhoaCoverageWarning } from './src/minion-delivery.ts'
 import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
@@ -3894,4 +3894,117 @@ test('fallback-backed number fields stay blank while cleared and resume on new i
   ui.compare()
   assert.equal(valueOf(quality), 0)
   assert.equal(ui.allRequests.at(-1).options.overrides.quality, undefined)
+})
+
+test('Compare my current army sandbox loads ranked armies, compares locally and never searches or saves', async t => {
+  const { storage } = browserStorage(t)
+  const writes = []
+  for (const method of ['setItem', 'removeItem']) {
+    const original = storage[method]
+    storage[method] = (...args) => { writes.push([method, ...args]); return original(...args) }
+  }
+  const requests = [], workers = []
+  const view = await clientView(t, class { constructor() { workers.push(this) } postMessage(request) { requests.push(request) } terminate() {} })
+  const result = compareMinionOptions(defaultPublicJournal, research, { overrides: publicDefaultInputs })
+  workers.at(-1).onmessage({ data: { result } })
+  const requestCount = requests.length, workerCount = workers.length
+  writes.length = 0
+  const sandbox = () => view.nodes().find(node => node.props?.class === 'custom-army-sandbox army-guidance')
+  const panel = () => text(view.nodes().find(node => node.props?.class === 'sandbox-result'))
+  const badge = () => text(sandbox().children.find(node => node.type === 'summary'))
+  assert.ok(sandbox(), 'The sandbox renders above the ranked list')
+  assert.equal(sandbox().props.open, false, 'The sandbox starts collapsed')
+  const list = view.nodes().find(node => node.props?.id === 'generated-minion-options')
+  assert.ok(sandbox().parent.children.indexOf(sandbox()) < list.parent.children.indexOf(list), 'The sandbox sits above the ranked cards')
+  assert.equal(badge(), 'Compare my current army')
+  const loads = view.nodes().filter(node => node.props?.name === 'load-into-sandbox')
+  assert.equal(loads.length, result.rows.length, 'Every ranked card has a Load into sandbox button')
+  assert.ok(loads.every(button => button.parent.props.class === 'combination-actions'), 'Load sits beside Copy, outside the collapsed header')
+  assert.equal(loads[0].props['aria-label'], 'Load combination 1 into sandbox')
+
+  loads[0].props.onClick()
+  assert.equal(sandbox().props.open, true, 'Loading opens the sandbox')
+  const top = result.rows[0]
+  top.candidate.allocations.forEach((a, i) => {
+    assert.equal(view.control(`sandbox-group-${i}`).props.value, a.group)
+    assert.equal(view.control(`sandbox-count-${i}`).props.value, a.count)
+    a.supports.forEach((name, j) => assert.equal(view.control(`sandbox-support-${i}-${j}`).props.value, name))
+  })
+  const fit = score => Math.round(score * 10) / 10
+  assert.equal(badge(), `Compare my current armyMatches #1 · Fit ${fit(top.fitScore)}`)
+  const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+  assert.ok(panel().includes(`Fit${fit(top.fitScore)}Matches #1`), panel())
+  assert.ok(panel().includes(`Boss DPS${whole.format(top.candidate.metrics.damage.singleTarget)}0% vs #1`), panel())
+  assert.ok(panel().includes(`Pack DPS${whole.format(top.candidate.metrics.damage.multipleMobs)}0% vs #1`), panel())
+  assert.ok(panel().includes(`Available capacity${whole.format(top.capacity.available)}0 vs #1`), panel())
+  assert.match(panel(), new RegExp(`${top.candidate.resources.spirit.remaining} spare · 0 vs #1`))
+  assert.match(panel(), /Muster\+14%2 Undead types/)
+
+  // Tweak a count, then swap a support. Each edit recomputes synchronously against #1.
+  const formatted = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
+  const percentText = value => { const magnitude = formatted.format(Math.abs(value)); return magnitude === '0' ? '0% vs #1' : `${value > 0 ? '+' : '−'}${magnitude}% vs #1` }
+  const warriorIndex = top.candidate.allocations.findIndex(a => a.group === 'warrior')
+  const edited = top.candidate.allocations.map(a => ({ ...a, supports: [...a.supports] }))
+  const expectPanel = () => {
+    const expected = compareCustomArmy(result, edited)
+    assert.equal(expected.status, 'feasible')
+    const rank = result.rows.findIndex(row => row.fitScore === expected.fitScore && row.candidate.id === expected.candidate.id)
+    assert.equal(expected.matchedRank, rank < 0 ? null : rank + 1)
+    assert.ok(panel().includes(`Fit${fit(expected.fitScore)}${expected.matchedRank ? `Matches #${expected.matchedRank}` : `vs #1 ${fit(top.fitScore)}`}`), panel())
+    assert.ok(panel().includes(`Boss DPS${whole.format(expected.candidate.metrics.damage.singleTarget)}${percentText(expected.vsTop.bossDpsPercent)}`), panel())
+    assert.ok(panel().includes(`Pack DPS${whole.format(expected.candidate.metrics.damage.multipleMobs)}${percentText(expected.vsTop.packDpsPercent)}`), panel())
+    assert.equal(badge(), expected.matchedRank ? `Compare my current armyMatches #${expected.matchedRank} · Fit ${fit(expected.fitScore)}` : `Compare my current armyFit ${fit(expected.fitScore)} vs #1 ${fit(top.fitScore)}`)
+    return expected
+  }
+  edited[warriorIndex].count = 2
+  let started = performance.now()
+  view.control(`sandbox-count-${warriorIndex}`).props.onInput(inputEvent(2))
+  const editMs = performance.now() - started
+  assert.ok(editMs < 50, `A sandbox edit updates synchronously (${editMs} ms)`)
+  const fewer = expectPanel()
+  assert.ok(fewer.vsTop.bossDpsPercent < 0 && fewer.vsTop.spareSpiritDelta > 0)
+  assert.equal(fewer.matchedRank, 3, 'Two Warriors with the Lightning Wraith is the ranked #3 army')
+  const slot = edited[warriorIndex].supports.indexOf('Heavy Swing')
+  const swap = view.control(`sandbox-support-${warriorIndex}-${slot}`)
+  const options = swap.children.filter(node => node.type === 'option').map(node => node.props.value)
+  assert.ok(options.includes('') && options.includes('Heavy Swing') && options.includes('Maim'))
+  assert.ok(!options.includes('Controlled Destruction'), 'Incompatible supports are not offered')
+  assert.ok(!options.some(name => edited[warriorIndex].supports.includes(name) && name !== 'Heavy Swing'), 'Supports already in this row are not offered twice')
+  edited[warriorIndex].supports[slot] = 'Maim'
+  started = performance.now()
+  swap.props.onChange({ currentTarget: { value: 'Maim' } })
+  assert.ok(performance.now() - started < 50)
+  assert.equal(expectPanel().matchedRank, null, 'Swapping a support leaves the ranked list')
+
+  // Over the Spirit budget: structured reasons and an unranked preview, never a Fit score.
+  view.control(`sandbox-count-${warriorIndex}`).props.onInput(inputEvent(20))
+  assert.match(panel(), /^Not feasible under current inputs/)
+  assert.match(panel(), /Spirit budget: reserves more than 100 Spirit/)
+  assert.match(panel(), /Unranked preview\. No Fit score/)
+  assert.match(panel(), /\d+ over budget/)
+  assert.doesNotMatch(panel(), /Fit\d|vs #1|Matches/)
+  assert.equal(badge(), 'Compare my current armyNot feasible')
+  assert.equal(view.nodes().find(node => node.props?.class === 'sandbox-result').props.role, 'status')
+
+  // Blank counts explain themselves, then Remove, Load #1 and Clear finish the round trip.
+  view.control(`sandbox-count-${warriorIndex}`).props.onInput(inputEvent(''))
+  assert.match(panel(), /Skeletal Warrior: enter a whole-number count/)
+  view.control(`sandbox-remove-${warriorIndex}`).props.onClick()
+  assert.equal(view.nodes().filter(node => node.props?.class === 'sandbox-row').length, top.candidate.allocations.length - 1)
+  view.control('sandbox-load-top').props.onClick()
+  assert.match(badge(), /Matches #1/)
+  assert.equal(view.control('sandbox-add').props.disabled, false)
+  view.control('sandbox-add').props.onClick()
+  assert.equal(view.nodes().filter(node => node.props?.class === 'sandbox-row').length, top.candidate.allocations.length + 1)
+  view.control('sandbox-clear').props.onClick()
+  assert.equal(view.nodes().filter(node => node.props?.class === 'sandbox-row').length, 0)
+  assert.equal(badge(), 'Compare my current army')
+
+  assert.equal(requests.length, requestCount, 'The sandbox never posts worker requests')
+  assert.equal(workers.length, workerCount, 'The sandbox never starts a worker')
+  assert.deepEqual(writes, [], 'The sandbox never writes localStorage')
+  assert.deepEqual(result.rows[0], top, 'The ranked rows are unchanged')
+  assert.equal(view.nodes().find(node => node.props?.class === 'floating-action-bar'), undefined, 'Sandbox edits never mark planning inputs as changed')
+  await new Promise(resolve => setTimeout(resolve, view.autoCompareDelayMs + 50))
+  assert.equal(requests.length, requestCount, 'Sandbox edits never schedule an auto-compare')
 })

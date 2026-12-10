@@ -1,8 +1,10 @@
-import { calculateArmyCapacity, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesShock, validateFreezeCalibration } from './minion-budget.ts'
+import { calculateArmy, calculateArmyCapacity, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesShock, validateFreezeCalibration } from './minion-budget.ts'
 import type { ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent } from './minion-budget.ts'
-import { createMusterRankingSearch, evaluateMusterCandidate } from './minion-muster.ts'
+import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
-import { defaultGemLevel, defaultGemQuality, isUndeadMinion, normalizeMinionPlanning } from './minion-planning.ts'
+import { defaultGemLevel, defaultGemQuality, isUndeadMinion, nextSpiritBreakpoints, normalizeMinionPlanning, reservationEfficiency } from './minion-planning.ts'
+import { unitFor } from './minion-search.ts'
+import type { MinionAllocation } from './minion-search.ts'
 import type { PlanningJournal, PlanningOverrides, PlanningResearch, PlanningSnapshot } from './minion-planning.ts'
 import { compareCodeUnits } from './minion-search.ts'
 
@@ -295,3 +297,124 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
     statistics: { ...search.statistics, ...ranked.statistics, prunedBranches, elapsedMs: performance.now() - started },
   }
 }
+
+type Comparison = ReturnType<typeof compareMinionOptions>
+export interface CustomArmyPreview {
+  spirit: { min: number; max: number; budget: number | null; remaining: number | null }
+  damage: MetricValues
+  capacity: { raw: number; available: number }
+  fitScore: null
+}
+export interface CustomArmyVsTop {
+  bossDpsDelta: number; bossDpsPercent: number | null
+  packDpsDelta: number; packDpsPercent: number | null
+  averageDpsDelta: number; averageDpsPercent: number | null
+  fitDelta: number
+  spareSpiritDelta: number
+  firstFreezeDelta: number | null
+  capacityDelta: number
+}
+const allocationKey = (allocations: readonly MinionAllocation[]) =>
+  JSON.stringify(allocations.filter(a => a.count > 0).map(a => [a.group, a.count, [...a.supports].sort()] as const).sort((a, b) => a[0].localeCompare(b[0])))
+const percentChange = (value: number, top: number) => top !== 0 ? 100 * (value - top) / Math.abs(top) : value === top ? 0 : null
+// These codes mean the counts or supports themselves are invalid, so even an unranked preview would mislead.
+const unpreviewable = ['Invalid allocation', 'Count bounds', 'Support socket limit', 'Unknown support', 'Support families/model exclusions', 'Incompatible support', 'Unresolved contextual support']
+
+// Plain-English text for evaluateMinionCandidate reason codes, naming minions instead of ids.
+function describeReason(snapshot: PlanningSnapshot, reason: string, active: MinionAllocation[]) {
+  const split = reason.indexOf(': ')
+  const code = split < 0 ? reason : reason.slice(0, split), id = split < 0 ? '' : reason.slice(split + 2)
+  const group = snapshot.groups.find(g => g.id === id)
+  const name = group?.skill.name ?? id
+  if (code === 'Invalid allocation') return `${name}: enter a whole-number count`
+  if (code === 'Unavailable group') return `${name} is outside the current minion pool or locked at these inputs`
+  if (code === 'Count bounds' && group) return `${name}: count must be from ${Math.max(1, group.freeCount)} to ${group.skill.max_count}`
+  if (code.startsWith('Support socket limit')) return `${name}: more supports than ${code.match(/\d+/)?.[0] ?? 'its'} sockets`
+  if (code === 'Unknown support') return `${name}: unknown support gem`
+  if (code === 'Support families/model exclusions') return `${name}: two supports share a gem family or more than one Attunement is selected`
+  if (code === 'Incompatible support') return `Incompatible support: ${name} cannot use one of its selected supports`
+  if (code === 'Excluded support') return `Excluded support: ${name} uses a support excluded from the support pool`
+  if (code === 'Unresolved contextual support') return `${name}: Muster has no modeled context here`
+  if (code === 'Support gem budget') return `More support gems than the support gem limit (${snapshot.resources.maxSupportGems})`
+  if (code === 'Duplicate skill group') return 'The same minion appears in more than one row'
+  if (code === 'Default Companion limit') return 'Default Companion limit: one Companion'
+  if (code === 'Unknown total Spirit') return 'Total Spirit is unknown'
+  if (code === 'Spirit budget') return `Spirit budget: reserves more than ${snapshot.resources.spirit.value} Spirit`
+  if (code === 'Required skill groups') {
+    const missing = snapshot.resources.requiredGroups.filter(id => !active.some(a => a.group === id))
+    return `Required minion missing: ${missing.map(id => snapshot.groups.find(g => g.id === id)?.skill.name ?? id).join(', ')}`
+  }
+  return reason
+}
+
+// Unranked Spirit, DPS and capacity for a draft the search would reject. Never carries a Fit score.
+function previewArmy(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, active: MinionAllocation[]): CustomArmyPreview | null {
+  try {
+    const supports = new Map(snapshot.catalog.supports.flatMap(s => [s.name, ...s.aliases].map(name => [name, s.name] as const)))
+    const groups = active.map(a => snapshot.groups.find(g => g.id === a.group))
+    if (groups.some(g => !g || g.inputs.baseSpirit.value === null)) return null
+    // Same Muster context as evaluateMusterCandidate: Undead groups with Muster, counting distinct Undead reviving types.
+    const supported = active.filter((a, i) => isUndeadMinion(groups[i]!.skill) && a.supports.some(name => supports.get(name) === 'Muster')).map(a => a.group)
+    const multiplier = supported.length ? musterDamageMultiplier([...new Set(groups.filter(g => isUndeadMinion(g!.skill)).map(g => g!.revivingType))]) : 1
+    const spirit = { min: 0, max: 0 }
+    const units = active.map((a, i) => {
+      const g = groups[i]!
+      const unit = unitFor(g, { ...a, supports: a.supports.map(name => supports.get(name)!) }, supported.includes(g.id) ? { damageMultipliers: { [g.id]: multiplier } } : {})
+      const cost = calculateArmy([unit], reservationEfficiency(g.skill, snapshot.resources.reservationModifiers))
+      spirit.min += cost.min
+      spirit.max += cost.max
+      return unit
+    })
+    const metrics = calculateArmyMetrics(units, 1, assumptions, {}), capacity = calculateArmyCapacity(units, 1, assumptions, {})
+    if (![...Object.values(metrics.damage), capacity.raw, capacity.available, spirit.min, spirit.max].every(Number.isFinite)) return null
+    const budget = snapshot.resources.spirit.value
+    return { spirit: { ...spirit, budget, remaining: budget === null ? null : budget - spirit.max }, damage: { ...metrics.damage }, capacity, fitScore: null }
+  } catch { return null }
+}
+
+// Scores a player-entered army against the active comparison without searching.
+// Feasible armies share the ranked rows' reference and scoring. Infeasible drafts get reasons only, never a Fit score.
+export function compareCustomArmy(result: Pick<Comparison, 'snapshot' | 'assumptions' | 'reference' | 'metric' | 'rows'>, allocations: readonly MinionAllocation[]) {
+  const { snapshot, assumptions } = result
+  const active = (Array.isArray(allocations) ? allocations : []).filter(a => a && a.count !== 0)
+  if (!active.length) return { status: 'empty' as const, candidate: null, reasons: [] as string[], messages: [] as string[], preview: null, fitScore: null }
+  const invalid = active.filter(a => typeof a.group !== 'string' || !snapshot.groups.some(g => g.id === a.group) || !Number.isSafeInteger(a.count) || a.count < 0
+    || !Array.isArray(a.supports) || a.supports.some((name: unknown) => typeof name !== 'string') || new Set(a.supports).size !== a.supports.length)
+  let evaluated: { candidate: MusterCandidate | null; reasons: string[] }
+  if (invalid.length) evaluated = { candidate: null, reasons: [...new Set(invalid.map(a => `Invalid allocation: ${a.group}`))] }
+  else {
+    try { evaluated = evaluateMusterCandidate(snapshot, assumptions, active.map(a => ({ group: a.group, count: a.count, supports: [...a.supports] }))) }
+    catch (error) { evaluated = { candidate: null, reasons: [error instanceof Error ? error.message : String(error)] } }
+  }
+  if (!evaluated.candidate) {
+    const reasons = evaluated.reasons
+    const preview = reasons.some(reason => unpreviewable.some(code => reason.startsWith(code))) ? null : previewArmy(snapshot, assumptions, active)
+    return { status: 'infeasible' as const, candidate: null, reasons, messages: reasons.map(reason => describeReason(snapshot, reason, active)), preview, fitScore: null }
+  }
+  const candidate = evaluated.candidate
+  const scores = scoreArmyMetrics(candidate.metrics, result.reference, result.metric, assumptions)
+  const hitComponents = calculateArmyHits(candidate.units, 1, assumptions, {})
+  const freezeControl = calculateFreezeControl(candidate.metrics, assumptions)
+  const capacity = calculateArmyCapacity(candidate.units, 1, assumptions, {})
+  const firstFreeze = freezeControl.singleTarget.firstFreeze
+  const key = allocationKey(candidate.allocations)
+  const matched = result.rows.findIndex(row => allocationKey(row.candidate.allocations) === key)
+  const top = result.rows[0], damage = candidate.metrics.damage
+  const vsTop: CustomArmyVsTop | null = top ? {
+    bossDpsDelta: damage.singleTarget - top.candidate.metrics.damage.singleTarget, bossDpsPercent: percentChange(damage.singleTarget, top.candidate.metrics.damage.singleTarget),
+    packDpsDelta: damage.multipleMobs - top.candidate.metrics.damage.multipleMobs, packDpsPercent: percentChange(damage.multipleMobs, top.candidate.metrics.damage.multipleMobs),
+    averageDpsDelta: damage.averageDps - top.candidate.metrics.damage.averageDps, averageDpsPercent: percentChange(damage.averageDps, top.candidate.metrics.damage.averageDps),
+    fitDelta: scores.fitScore - top.fitScore,
+    spareSpiritDelta: candidate.resources.spirit.remaining - top.candidate.resources.spirit.remaining,
+    firstFreezeDelta: firstFreeze?.seconds != null && top.firstFreeze?.seconds != null ? firstFreeze.seconds - top.firstFreeze.seconds : null,
+    capacityDelta: capacity.available - top.capacity.available,
+  } : null
+  return {
+    status: 'feasible' as const, candidate, reasons: [] as string[], messages: [] as string[], preview: null, ...scores,
+    hitComponents, rawDamage: summarizeArmyHits(hitComponents, 'raw'), capacity, freezeControl, firstFreeze,
+    unitBreakdowns: attributeMinions(snapshot, candidate, assumptions, hitComponents),
+    breakpoints: nextSpiritBreakpoints(snapshot, candidate.allocations, candidate.resources.spirit.remaining),
+    matchedRank: matched < 0 ? null : matched + 1, vsTop,
+  }
+}
+export type CustomArmyComparison = ReturnType<typeof compareCustomArmy>

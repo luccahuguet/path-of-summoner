@@ -82,7 +82,7 @@ function prepare(snapshot: PlanningSnapshot, policy: MinionSearchPolicy) {
   return { groups, supports, canonical, fixed, allowed, eligible, contextual, required, supportAllowed }
 }
 
-function unitFor(g: Group, allocation: MinionAllocation, policy: MinionSearchPolicy): MinionUnit {
+export function unitFor(g: Group, allocation: MinionAllocation, policy: MinionSearchPolicy = {}): MinionUnit {
   return {
     name: g.skill.name, count: allocation.count, free_count: g.freeCount,
     ...(g.actorsPerCount !== null && (g.skill.pack || g.actorsPerCount > 1) ? { actors_per_count: g.actorsPerCount } : {}),

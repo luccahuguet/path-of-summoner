@@ -262,6 +262,44 @@ async function checkPage() {
       details.open = false
       return { hiddenWhileCollapsed, summaryText: card.querySelector('summary').innerText, blocks, breakpoints, pageOverflow }
     })
+    // Compare my current army: collapsed by default, opened by a card's Load into sandbox button.
+    {
+      const sandbox = document.querySelector('.custom-army-sandbox')
+      const scroll = [window.scrollX, window.scrollY]
+      const initiallyClosed = Boolean(sandbox && !sandbox.open)
+      const aboveCards = Boolean(sandbox && cards[0] && sandbox.compareDocumentPosition(cards[0]) & Node.DOCUMENT_POSITION_FOLLOWING)
+      const load = cards[0]?.querySelector('button[name="load-into-sandbox"]')
+      const loadRect = load?.getBoundingClientRect(), firstCardRect = cards[0]?.getBoundingClientRect()
+      const loadButton = { visible: Boolean(load?.checkVisibility()), inSummary: Boolean(load?.closest('summary')), insideCard: Boolean(loadRect && loadRect.left >= firstCardRect.left - 1 && loadRect.right <= firstCardRect.right + 1) }
+      load?.click()
+      await new Promise(resolve => setTimeout(resolve, 50))
+      const measure = () => {
+        const rect = sandbox.getBoundingClientRect()
+        return {
+          open: sandbox.open,
+          rows: sandbox.querySelectorAll('.sandbox-row').length,
+          badge: sandbox.querySelector('.sandbox-badge')?.innerText ?? '',
+          result: sandbox.querySelector('.sandbox-result')?.innerText ?? '',
+          overflow: sandbox.scrollWidth - sandbox.clientWidth,
+          rowOverflow: Math.max(0, ...[...sandbox.querySelectorAll('.sandbox-row, .sandbox-supports, .sandbox-stats, .sandbox-actions')].map(el => el.scrollWidth - el.clientWidth)),
+          controlsInside: [...sandbox.querySelectorAll('select, input, button')].every(el => { const r = el.getBoundingClientRect(); return r.left >= rect.left - 1 && r.right <= rect.right + 1 }),
+          pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        }
+      }
+      const loaded = measure()
+      const count = sandbox.querySelector('input[name^="sandbox-count-"]')
+      count.value = '40'
+      count.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 20))
+      const infeasible = measure()
+      sandbox.querySelector('button[name="sandbox-clear"]')?.click()
+      await new Promise(resolve => setTimeout(resolve, 20))
+      const cleared = measure()
+      sandbox.open = false
+      await new Promise(resolve => setTimeout(resolve, 20))
+      window.scrollTo(...scroll)
+      report.sandbox = { initiallyClosed, aboveCards, loadButton, loaded, infeasible, cleared }
+    }
     report.duplicateSummary = Boolean(document.querySelector('[aria-label="Saved values"]'))
     // Measure every .planning-toggle (Step 2, Advanced options, reservation passives, Pierce follow-up) for clean hint line breaks.
     report.toggleLineBreaks = [...form.querySelectorAll('.planning-toggle')].map(label => {
@@ -665,7 +703,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting its rendered page (${code})`)))
-  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, duplicateSummary, validation, level20, constraints, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
+  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, sandbox, duplicateSummary, validation, level20, constraints, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
   assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
@@ -792,6 +830,25 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     }
   }
   assert.ok(attribution.some(card => card.breakpoints.length), 'At least one default lineup shows Spirit breakpoints')
+  assert.equal(sandbox.initiallyClosed, true, 'Compare my current army starts collapsed')
+  assert.equal(sandbox.aboveCards, true, 'The sandbox sits above the ranked cards')
+  assert.deepEqual(sandbox.loadButton, { visible: true, inSummary: false, insideCard: true }, 'Load into sandbox sits in the card action bar, outside the collapsed header')
+  assert.equal(sandbox.loaded.open, true, 'Load into sandbox opens the sandbox')
+  assert.ok(sandbox.loaded.rows > 0)
+  assert.match(sandbox.loaded.badge, /^Matches #1 · Fit [\d.]+$/)
+  assert.match(sandbox.loaded.result, /Matches #1/)
+  assert.match(sandbox.infeasible.result, /^Not feasible under current inputs/)
+  assert.match(sandbox.infeasible.result, /Spirit budget/)
+  assert.doesNotMatch(sandbox.infeasible.result, /vs #1|Matches/, 'Infeasible armies never show a comparable Fit')
+  assert.equal(sandbox.infeasible.badge, 'Not feasible')
+  assert.equal(sandbox.cleared.rows, 0)
+  for (const state of ['loaded', 'infeasible', 'cleared']) {
+    assert.equal(sandbox[state].overflow, 0, `The ${state} sandbox has zero horizontal overflow`)
+    assert.equal(sandbox[state].rowOverflow, 0, `The ${state} sandbox rows and stats wrap without overflow`)
+    assert.equal(sandbox[state].controlsInside, true, `The ${state} sandbox keeps every control inside the panel`)
+    assert.equal(sandbox[state].pageOverflow, 0, `The page has zero horizontal overflow with the ${state} sandbox open`)
+    assert.doesNotMatch(sandbox[state].result, /;/)
+  }
   for (const bar of budgetBars.bars) {
     assert.equal(bar.visible, true, 'Spirit budget bar is visible on every lineup card')
     assert.equal(bar.total, 100)

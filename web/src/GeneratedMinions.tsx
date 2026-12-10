@@ -1,9 +1,10 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
 import { minionActorCount, armyCode, defaultFreezeWindow, packCoverageSummary, packFormationLabels, type DamageMetric, type MinionUnit } from './minion-budget'
-import { attributionLine, attributionSummary, attributionTags, comparisonCaseLabels, prepareMinionComparison, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
+import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, prepareMinionComparison, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
+import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
-import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, formatGroupSpiritBadge, formatSpiritBreakpoints, nextSpiritBreakpoints, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, searchConstraintSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
+import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, formatGroupSpiritBadge, formatSpiritBreakpoints, isUndeadMinion, nextSpiritBreakpoints, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, searchConstraintSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
@@ -323,6 +324,117 @@ function arrangedLineup(groups: { supports: string[]; sockets: number }[]) {
   return lineup
 }
 
+// Sandbox rows keep one entry per support socket. Empty strings are empty slots.
+type SandboxRow = { group: string; count: number; supports: string[] }
+const oneDecimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
+const roundedFit = (score: number) => Math.round(score * 10) / 10
+const signed = (value: number, format = number) => {
+  const magnitude = format.format(Math.abs(value))
+  return magnitude === '0' ? '0' : `${value > 0 ? '+' : '−'}${magnitude}`
+}
+const percentVsTop = (value: number | null | undefined) => value === undefined ? 'No ranked #1' : value === null ? 'No #1 baseline' : `${signed(value, oneDecimal)}% vs #1`
+const freezeVsTop = (delta: number | null | undefined) => {
+  if (delta === undefined) return 'No ranked #1'
+  if (delta === null) return 'No shared Freeze baseline'
+  const magnitude = decimal.format(Math.abs(delta))
+  return magnitude === '0' ? 'Same as #1' : `${magnitude}s ${delta > 0 ? 'slower' : 'faster'} vs #1`
+}
+
+function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open: boolean; onRows: (rows: SandboxRow[]) => void; onOpen: (open: boolean) => void; onLoad: (allocations: readonly MinionAllocation[]) => void; ref?: (element: HTMLDetailsElement) => void }) {
+  const snapshot = () => props.result.snapshot
+  const groupFor = (id: string) => snapshot().groups.find(g => g.id === id)
+  const supportFor = (name: string) => snapshot().catalog.supports.find(s => s.name === name || s.aliases.includes(name))
+  const socketsFor = (id: string) => groupFor(id)?.inputs.supportSockets.value ?? snapshot().resources.supportSockets
+  const comparison = createMemo(() => compareCustomArmy(props.result, props.rows.map(row => ({ group: row.group, count: row.count, supports: row.supports.filter(Boolean) }))))
+  const feasible = () => { const c = comparison(); return c.status === 'feasible' ? c : undefined }
+  const infeasible = () => { const c = comparison(); return c.status === 'infeasible' ? c : undefined }
+  const top = () => props.result.rows[0]
+  const blankRow = (group: PlanningSnapshot['groups'][number]): SandboxRow => ({ group: group.id, count: Math.max(1, group.freeCount), supports: Array<string>(socketsFor(group.id)).fill('') })
+  const unused = () => snapshot().eligibleGroups.filter(g => !props.rows.some(row => row.group === g.id))
+  const update = (index: number, row: SandboxRow) => props.onRows(props.rows.map((r, i) => i === index ? row : r))
+  // Compatible supports for one slot, skipping repeats, shared gem families and a second Attunement in the same row.
+  const supportChoices = (row: SandboxRow, slot: number) => {
+    const group = groupFor(row.group)
+    if (!group) return []
+    const others = row.supports.filter((name, i) => i !== slot && name).map(supportFor).filter(s => s !== undefined)
+    return snapshot().catalog.supports.filter(s => s.name === row.supports[slot] || s.compatible_groups.includes(group.id) && (s.name !== 'Muster' || isUndeadMinion(group.skill))
+      && !others.some(o => o.name === s.name || o.family === s.family || Boolean(s.model_exclusion_group) && o.model_exclusion_group === s.model_exclusion_group))
+  }
+  const badge = () => {
+    const c = comparison()
+    if (c.status === 'infeasible') return 'Not feasible'
+    if (c.status === 'empty') return ''
+    if (c.matchedRank) return `Matches #${c.matchedRank} · Fit ${roundedFit(c.fitScore)}`
+    return top() ? `Fit ${roundedFit(c.fitScore)} vs #1 ${roundedFit(top()!.fitScore)}` : `Fit ${roundedFit(c.fitScore)}`
+  }
+  return <details class="custom-army-sandbox army-guidance" ref={props.ref} open={props.open} onToggle={event => props.onOpen(event.currentTarget.open)}>
+    <summary><span class="sandbox-title">Compare my current army</span><Show when={badge()}>{text => <span class="sandbox-badge" classList={{ 'is-infeasible': comparison().status === 'infeasible' }}>{text()}</span>}</Show></summary>
+    <div class="sandbox-body">
+      <p class="army-score-note">Enter the minions and supports you run now, or load a ranked army and tweak it. Scores use the same inputs and reference as the ranked list. Edits stay in this panel and never rerun the search.</p>
+      <Show when={props.rows.length} fallback={<p class="army-score-note">No minions yet. Add one or load a ranked army.</p>}>
+        <div class="sandbox-rows"><Index each={props.rows}>{(row, index) => {
+          const group = () => groupFor(row().group)
+          const name = () => group()?.skill.name ?? row().group
+          const slots = () => Array.from({ length: Math.max(socketsFor(row().group), row().supports.length) }, (_, slot) => slot)
+          return <fieldset class="sandbox-row" data-group={row().group}>
+            <legend class="sr-only">{name()}</legend>
+            <label class="sandbox-field sandbox-minion"><span>Minion</span>
+              <select name={`sandbox-group-${index}`} value={row().group} onChange={event => { const next = groupFor(event.currentTarget.value); if (next) update(index, blankRow(next)) }}>
+                <For each={snapshot().groups.filter(g => g.eligible || g.id === row().group)}>{g => <option value={g.id} selected={g.id === row().group} disabled={g.id !== row().group && props.rows.some(r => r.group === g.id)}>{g.skill.name}</option>}</For>
+              </select>
+            </label>
+            <label class="sandbox-field sandbox-count"><span>Count</span>
+              <input type="number" name={`sandbox-count-${index}`} inputmode="numeric" min={Math.max(1, group()?.freeCount ?? 0)} max={group()?.skill.max_count} step="1" value={Number.isFinite(row().count) ? row().count : ''} onInput={event => update(index, { ...row(), count: event.currentTarget.valueAsNumber })} />
+            </label>
+            <div class="sandbox-supports" role="group" aria-label={`${name()} supports`}><Index each={slots()}>{slot => <select name={`sandbox-support-${index}-${slot()}`} aria-label={`${name()} support ${slot() + 1}`} value={row().supports[slot()] ?? ''} onChange={event => {
+              const supports = [...row().supports]
+              supports[slot()] = event.currentTarget.value
+              update(index, { ...row(), supports })
+            }}>
+              <option value="" selected={!row().supports[slot()]}>Empty</option>
+              <For each={supportChoices(row(), slot())}>{s => <option value={s.name} selected={s.name === row().supports[slot()]}>{snapshot().resources.excludedSupports.includes(s.name) ? `${s.name} (excluded)` : s.name}</option>}</For>
+            </select>}</Index></div>
+            <button type="button" name={`sandbox-remove-${index}`} class="journal-button sandbox-remove" aria-label={`Remove ${name()}`} onClick={() => props.onRows(props.rows.filter((_, i) => i !== index))}>Remove</button>
+          </fieldset>
+        }}</Index></div>
+      </Show>
+      <div class="sandbox-actions">
+        <button type="button" name="sandbox-add" class="journal-button" disabled={!unused().length} onClick={() => props.onRows([...props.rows, blankRow(unused()[0])])}>Add minion</button>
+        <Show when={top()}>{row => <button type="button" name="sandbox-load-top" class="journal-button" onClick={() => props.onLoad(row().candidate.allocations)}>Load #1</button>}</Show>
+        <Show when={props.rows.length}><button type="button" name="sandbox-clear" class="journal-button" onClick={() => props.onRows([])}>Clear</button></Show>
+      </div>
+      <div class="sandbox-result" role="status" aria-live="polite">
+        <Show when={feasible()}>{c => <>
+          <dl class="sandbox-stats">
+            <div><dt>Fit</dt><dd><strong>{roundedFit(c().fitScore)}</strong><small>{c().matchedRank ? `Matches #${c().matchedRank}` : top() ? `vs #1 ${roundedFit(top()!.fitScore)}` : 'No ranked #1'}</small></dd></div>
+            <div><dt>Boss DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.singleTarget)}</strong><small>{percentVsTop(c().vsTop?.bossDpsPercent)}</small></dd></div>
+            <div><dt>Pack DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.multipleMobs)}</strong><small>{percentVsTop(c().vsTop?.packDpsPercent)}</small></dd></div>
+            <Show when={props.result.metric === 'averageDps'}><div><dt>Average DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.averageDps)}</strong><small>{percentVsTop(c().vsTop?.averageDpsPercent)}</small></dd></div></Show>
+            <div><dt>Spirit</dt><dd><strong>{range(c().candidate.resources.spirit.min, c().candidate.resources.spirit.max)} / {number.format(snapshot().resources.spirit.value ?? 0)}</strong><small>{number.format(c().candidate.resources.spirit.remaining)} spare{c().vsTop ? ` · ${signed(c().vsTop!.spareSpiritDelta)} vs #1` : ''}</small></dd></div>
+            <div><dt>First Freeze</dt><dd><strong>{c().firstFreeze ? freezeTime(c().firstFreeze!.seconds) : 'Threshold unknown'}</strong><small>{freezeVsTop(c().vsTop ? c().vsTop!.firstFreezeDelta : undefined)}</small></dd></div>
+            <div><dt>Available capacity</dt><dd><strong>{number.format(c().capacity.available)}</strong><small>{c().vsTop ? `${signed(c().vsTop!.capacityDelta)} vs #1` : 'No ranked #1'}</small></dd></div>
+            <div><dt>Muster</dt><dd><strong>{c().candidate.scenario.supportedGroups.length ? `+${Math.round((c().candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</strong><small>{c().candidate.scenario.supportedGroups.length ? `${c().candidate.scenario.revivingTypes.length} Undead ${c().candidate.scenario.revivingTypes.length === 1 ? 'type' : 'types'}` : 'No Muster bonus'}</small></dd></div>
+          </dl>
+          <p class="army-score-note">Feasible under current inputs. Fit uses the ranked list's reference, so it compares directly with the cards below.</p>
+        </>}</Show>
+        <Show when={infeasible()}>{c => <div class="sandbox-infeasible">
+          <p><strong>Not feasible under current inputs</strong></p>
+          <ul><For each={c().messages}>{message => <li>{message}</li>}</For></ul>
+          <Show when={c().preview}>{preview => <>
+            <p class="army-score-note">Unranked preview. No Fit score because this army cannot rank under current inputs.</p>
+            <dl class="sandbox-stats is-preview">
+              <div><dt>Spirit</dt><dd><strong>{range(preview().spirit.min, preview().spirit.max)} / {preview().spirit.budget === null ? 'unknown' : number.format(preview().spirit.budget!)}</strong><small>{preview().spirit.remaining === null ? 'Budget unknown' : preview().spirit.remaining! < 0 ? `${number.format(-preview().spirit.remaining!)} over budget` : `${number.format(preview().spirit.remaining!)} spare`}</small></dd></div>
+              <div><dt>Boss DPS</dt><dd><strong>{number.format(preview().damage.singleTarget)}</strong><small>Unranked</small></dd></div>
+              <div><dt>Pack DPS</dt><dd><strong>{number.format(preview().damage.multipleMobs)}</strong><small>Unranked</small></dd></div>
+              <div><dt>Available capacity</dt><dd><strong>{number.format(preview().capacity.available)}</strong><small>Unranked</small></dd></div>
+            </dl>
+          </>}</Show>
+        </div>}</Show>
+      </div>
+    </div>
+  </details>
+}
+
 export function GeneratedResults(props: { result: Comparison }) {
   const result = () => props.result
   const groupFor = (id: string) => result().snapshot.groups.find(g => g.id === id)
@@ -334,6 +446,18 @@ export function GeneratedResults(props: { result: Comparison }) {
   const combatSummary = () => `${percent(result().assumptions.warrior_attack_uptime)}% melee · ${percent(result().assumptions.ranged_firing_uptime ?? 1)}% ranged · ${percent(result().assumptions.lightning_firing_uptime ?? 1)}% Lightning Wraith firing · ${percent(result().assumptions.shock_uptime)}% assumed Shock · ${result().assumptions.pack_targets} pack targets · firing basis: ${result().assumptions.uptime_basis === 'encounter' ? 'whole encounter' : 'conditional on ability to act'}`
   const controlSummary = () => `${result().assumptions.freeze_window ?? defaultFreezeWindow}s declared window · Freeze threshold ${result().assumptions.freeze_threshold ?? 'unknown'} · ${result().assumptions.enemy_life === undefined ? 'Life unknown. Kill-before-Freeze unmodeled' : 'Life limits the window to estimated kill time'} · full credit in the first half, zero at the end`
   const sockets = () => supportSocketSummary(result().snapshot)
+  // Local sandbox state only. It never touches draft inputs, storage, share URLs or the worker.
+  const [sandboxRows, setSandboxRows] = createSignal<SandboxRow[]>([])
+  const [sandboxOpen, setSandboxOpen] = createSignal(false)
+  let sandbox: HTMLDetailsElement | undefined
+  const loadSandbox = (allocations: readonly MinionAllocation[]) => {
+    setSandboxRows(allocations.filter(a => a.count > 0).map(a => {
+      const slots = groupFor(a.group)?.inputs.supportSockets.value ?? result().snapshot.resources.supportSockets
+      return { group: a.group, count: a.count, supports: [...a.supports, ...Array<string>(Math.max(0, slots - a.supports.length)).fill('')] }
+    }))
+    setSandboxOpen(true)
+    sandbox?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  }
   return <>
     <p class="generated-status" role="status">
       {result().completion === 'unavailable' ? 'Supply total Spirit to compare options.' : `${result().rows.length} ${result().rows.length === 1 ? 'option' : 'options'} · ${result().includeSupportVariants ? 'support variants included' : 'best supports per composition'} · exact support search`}
@@ -386,6 +510,9 @@ export function GeneratedResults(props: { result: Comparison }) {
       </div>
     </details>
     <Show when={result().completion === 'complete' && !result().rows.length}><p class="generated-limit">No feasible proposals with these inputs. Check the resource and coverage diagnostics above.</p></Show>
+    <Show when={result().completion === 'complete'}>
+      <CustomArmySandbox result={result()} rows={sandboxRows()} open={sandboxOpen()} onRows={setSandboxRows} onOpen={setSandboxOpen} onLoad={loadSandbox} ref={element => { sandbox = element }} />
+    </Show>
     <div class="army-list" id="generated-minion-options">
       <For each={result().rows}>{(row, index) => {
         const candidate = row.candidate
@@ -513,6 +640,7 @@ export function GeneratedResults(props: { result: Comparison }) {
               <span role="status" aria-live="polite" classList={{ 'sr-only': copyStatus() !== 'Copy failed. Please try again.' }}>{copyStatus()}</span>
               <Show when={spectreIncluded}><button type="button" name="spectre-estimate" class="spectre-estimate-chip" title={spectreEstimateDetail} aria-expanded={spectreNoteOpen()} aria-controls={spectreNoteId} onClick={() => setSpectreNoteOpen(open => !open)}>{spectreEstimateChipLabel}</button></Show>
               <button type="button" name="copy-combination" class="journal-button" aria-label={`Copy combination ${index() + 1}`} title="Copy combination summary" disabled={copyStatus() === 'Copying…'} onClick={copy}><StatIcon path={copyStatus() === 'Copied to clipboard.' ? 'M5 12l4 4L19 6' : 'M9 9h12v12H9V9ZM5 15H3V3h12v2'} /><span class="copy-label">{copyStatus() === 'Copied to clipboard.' ? 'Copied' : 'Copy'}</span></button>
+              <button type="button" name="load-into-sandbox" class="journal-button" aria-label={`Load combination ${index() + 1} into sandbox`} title="Load into Compare my current army to tweak counts or supports" onClick={() => loadSandbox(candidate.allocations)}><StatIcon path="M12 3v12M7 10l5 5 5-5M5 21h14" /><span class="copy-label">Load into sandbox</span></button>
             </div>
             <Show when={spectreIncluded}><p id={spectreNoteId} class="spectre-estimate-note" hidden={!spectreNoteOpen()}>{spectreEstimateDetail}</p></Show>
           </div>
