@@ -9,6 +9,7 @@ import { createMusterRankingSearch, evaluateMusterCandidate } from './src/minion
 import { defaultPublicJournal } from './src/minion-planning.ts'
 import { createMinionRankingSearch, searchRegularMinions } from './src/minion-search.ts'
 import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
+import { assumptionPool } from './oracle-pool.mjs'
 
 // Public-journal fixtures only, so this suite runs the same in standalone public checkouts.
 const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
@@ -40,11 +41,11 @@ function enumerate({ r, snapshot, assumptions }) {
     for (let count = 1; count <= g.skill.max_count; count++) for (const supports of sets) rows.push({ group: g.id, count, supports })
     return rows
   })
-  const candidates = []
+  const candidates = [], share = assumptionPool()
   const visit = (index, allocations) => {
     if (index === options.length) {
       const { candidate } = evaluateMusterCandidate(snapshot, assumptions, allocations)
-      if (candidate) candidates.push(candidate)
+      if (candidate) candidates.push(share(candidate))
       return
     }
     for (const option of options[index]) visit(index + 1, option ? [...allocations, option] : allocations)
@@ -108,7 +109,8 @@ test('Fit is the weighted sum of unchanged component scores and Balanced keeps e
 test('pruned regular and Muster searches match brute-force enumeration for every objective and metric', () => {
   for (const spec of fixtures) {
     const f = fixture(spec)
-    const regular = searchRegularMinions(f.snapshot, f.assumptions).candidates
+    const share = assumptionPool(), regular = []
+    searchRegularMinions(f.snapshot, f.assumptions, {}, candidate => regular.push(share(candidate)))
     const oracle = enumerate(f)
     assert.ok(oracle.length > rankedRowLimit, `${spec.label} oracle has more candidates than ranked rows (${oracle.length})`)
     assert.ok(oracle.some(c => c.scenario.supportedGroups.length), `${spec.label} oracle includes Muster armies`)

@@ -8,6 +8,7 @@ import { createMusterRankingSearch, evaluateMusterCandidate, searchMusterMinions
 import { createMinionRankingSearch, evaluateMinionCandidate, searchRegularMinions } from './src/minion-search.ts'
 import { createDefaultPlanningJournal, defaultPublicJournal } from './src/minion-planning.ts'
 import { createTestJournal } from './test-fixtures.mjs'
+import { assumptionPool, exhaustiveMuster } from './oracle-pool.mjs'
 
 const read = name => parse(readFileSync(new URL(`../data/${name}.yml`, import.meta.url), 'utf8'))
 const journal = createTestJournal(), research = read('minions')
@@ -490,7 +491,7 @@ test('safe bounds preserve exhaustive rows, maxima, origins and full-precision t
   for (const [index, f] of scenarios.entries()) for (const selectedCase of Object.keys(comparisonCaseLabels)) {
     const options = { overrides: f.overrides, case: selectedCase }
     const { snapshot, assumptions } = prepareMinionComparison(f.b, f.r, options)
-    const exhaustive = searchMusterMinions(snapshot, assumptions)
+    const exhaustive = exhaustiveMuster(snapshot, assumptions)
     for (const metric of ['averageDps', 'singleTarget', 'multipleMobs']) for (const includeSupportVariants of [false, true]) {
       const expected = rankMinionCandidates(consume => exhaustive.candidates.forEach(consume), metric, includeSupportVariants, assumptions)
       const actual = compareMinionOptions(f.b, f.r, { ...options, metric, includeSupportVariants })
@@ -523,15 +524,16 @@ test('count-first ranking preserves all numeric opportunities and feasibility be
   f.overrides.groups['lightning-wraith'].base_spirit = [0, 0]
   f.overrides.target = { ...f.overrides.target, freeze_threshold: 10, life: 20 }
   const { snapshot, assumptions } = prepareMinionComparison(f.b, f.r, { overrides: f.overrides })
-  const exhaustive = searchMusterMinions(snapshot, assumptions)
+  const exhaustive = exhaustiveMuster(snapshot, assumptions)
   const { reference } = rankMinionCandidates(consume => exhaustive.candidates.forEach(consume), 'averageDps', false, assumptions)
   const opportunity = c => JSON.stringify([composition(c.allocations), c.metrics, c.resources, c.scenario])
   const identities = new Map(exhaustive.candidates.map(c => [JSON.stringify([c.id, c.scenario.id]), c]))
+  const share = assumptionPool()
   for (const shareEquivalentLoadouts of [false, true]) {
     const visit = createMusterRankingSearch(snapshot, assumptions, undefined, 'averageDps', shareEquivalentLoadouts)
     const candidates = [], progress = []
     const actual = visit(candidate => {
-      candidates.push(structuredClone(candidate))
+      candidates.push(share(structuredClone(candidate)))
       candidate.resources.spirit.max = -1 // Consumer edits must not affect the next support variant.
     }, fraction => progress.push(fraction), () => true, undefined, reference)
     assert.deepEqual(new Set(candidates.map(opportunity)), new Set(exhaustive.candidates.map(opportunity)), 'Partial supports, underfilled counts, free units and zero-cost groups stay eligible')

@@ -8,6 +8,7 @@ import { evaluateMinionCandidate, searchRegularMinions } from './src/minion-sear
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier, prepareMusterScenarios, searchMusterMinions } from './src/minion-muster.ts'
 import { rankMinionCandidates } from './src/minion-comparison.ts'
 import { createTestJournal } from './test-fixtures.mjs'
+import { assumptionPool, exhaustiveMuster } from './oracle-pool.mjs'
 
 const read = name => parse(readFileSync(new URL(`../data/${name}.yml`, import.meta.url), 'utf8'))
 const journal = createTestJournal(), research = read('minions')
@@ -54,9 +55,9 @@ test('configured-type contexts partition exhaustive allocations and preserve ful
       () => { snapshot.catalog.supports.find(s => s.name === 'Muster').compatible_groups = [] },
     ]) {
       change()
-      const exhaustive = searchMusterMinions(snapshot, assumptions), expected = exhaustive.candidates
+      const share = assumptionPool(), exhaustive = exhaustiveMuster(snapshot, assumptions, share), expected = exhaustive.candidates
       const rows = [], progress = []
-      const report = visit.batch(c => rows.push(c), p => progress.push(p), () => true)
+      const report = visit.batch(c => rows.push(share(c)), p => progress.push(p), () => true)
       const ordered = rows => [...rows].sort((a, b) => a.id.localeCompare(b.id))
       assert.deepEqual(ordered(rows), ordered(expected))
       assert.deepEqual(report.diagnostics, exhaustive.diagnostics)

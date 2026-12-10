@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { extname, join, normalize } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
-import { createServer } from 'vite'
 import { parse } from 'yaml'
 
 const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
@@ -27,6 +28,55 @@ export function parseSmokeUrlArg(argv = process.argv.slice(2)) {
     }
   }
   return null
+}
+
+const distDir = fileURLToPath(new URL('./dist/', import.meta.url))
+const contentTypes = { '.css': 'text/css', '.html': 'text/html', '.ico': 'image/x-icon', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' }
+
+// Serve the production build that run-tests.mjs makes before this file, with one checker injected into
+// index.html. A plain node:http server per Chrome run replaces a Vite dev server and its native Rolldown
+// thread pool, which held ~0.7 GB of RSS in this test worker (pos-648s).
+async function serveDist({ check, phone, onReport, onApiBuild } = {}) {
+  assert.ok(existsSync(join(distDir, 'index.html')), 'web/dist/index.html is missing. Run npm test, which builds web/dist first, or npm run build.')
+  const rawIndex = readFileSync(join(distDir, 'index.html'), 'utf8')
+  const index = check ? rawIndex.replace('</head>', `<script>addEventListener('load', ${check})</script></head>`) : rawIndex
+  const server = createServer((request, response) => {
+    const { pathname } = new URL(request.url, 'http://127.0.0.1')
+    if (pathname === '/__browser-check') {
+      let body = ''
+      request.on('data', chunk => { body += chunk })
+      request.on('end', () => { response.end(); onReport(JSON.parse(body)) })
+      return
+    }
+    if (pathname === '/api/build' || pathname.startsWith('/api/build/')) {
+      onApiBuild?.()
+      response.statusCode = 404
+      response.end()
+      return
+    }
+    // Chrome's minimum headless window is 500px, so a frame supplies the phone viewport.
+    if (phone && pathname === '/__phone') {
+      response.setHeader('Content-Type', 'text/html')
+      response.end(`<iframe src="/" style="border:0;width:${phone.width}px;height:${phone.height}px"></iframe>`)
+      return
+    }
+    const file = normalize(join(distDir, decodeURIComponent(pathname)))
+    if (pathname !== '/' && file.startsWith(distDir) && existsSync(file) && statSync(file).isFile()) {
+      response.setHeader('Content-Type', contentTypes[extname(file)] ?? 'application/octet-stream')
+      response.end(readFileSync(file))
+    } else if (extname(pathname)) {
+      response.statusCode = 404
+      response.end()
+    } else {
+      response.setHeader('Content-Type', 'text/html')
+      response.end(index)
+    }
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  return {
+    origin: `http://127.0.0.1:${server.address().port}`,
+    close: () => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }),
+  }
 }
 
 async function checkPage() {
@@ -1146,30 +1196,9 @@ if (!hasSmokeUrlFlag) for (const width of [1280, 1607, 390]) test(`the public ro
   const rendered = Promise.withResolvers()
   let server, browser, exited, apiBuildRequests = 0
   t.after(async () => { browser?.kill(); await exited; await server?.close(); rmSync(directory, { recursive: true, force: true }) })
-  server = await createServer({
-    cacheDir: join(directory, 'vite'),
-    server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'silent',
-    plugins: [{
-      name: 'native-browser-check',
-      // Module scripts finish before load; report the native DOM without a guessed capture delay.
-      transformIndexHtml: () => [{ tag: 'script', injectTo: 'head', children: `addEventListener('load', ${checkPage})` }],
-      configureServer(server) {
-        server.middlewares.use('/api/build', (_, response) => { apiBuildRequests++; response.statusCode = 404; response.end() })
-        // Chrome's minimum headless window is 500px, so a frame supplies the phone viewport.
-        if (width < 500) server.middlewares.use('/__phone', (_, response) => {
-          response.setHeader('Content-Type', 'text/html')
-          response.end(`<iframe src="/" style="border:0;width:${width}px;height:900px"></iframe>`)
-        })
-        server.middlewares.use('/__browser-check', (request, response) => {
-          let body = ''
-          request.on('data', chunk => { body += chunk })
-          request.on('end', () => { response.end(); rendered.resolve(JSON.parse(body)) })
-        })
-      },
-    }],
-  })
-  await server.listen()
-  const url = `http://127.0.0.1:${server.httpServer.address().port}/${width < 500 ? '__phone' : ''}`
+  // Module scripts finish before load; report the native DOM without a guessed capture delay.
+  server = await serveDist({ check: checkPage, phone: width < 500 && { width, height: 900 }, onReport: rendered.resolve, onApiBuild: () => apiBuildRequests++ })
+  const url = `${server.origin}/${width < 500 ? '__phone' : ''}`
   browser = spawn(chrome, [
     '--headless', '--no-sandbox', '--disable-gpu', `--user-data-dir=${directory}`, `--window-size=${width},900`,
     url,
@@ -1818,23 +1847,8 @@ if (!hasSmokeUrlFlag) test('a copied share link restores the same inputs, result
   const rendered = Promise.withResolvers()
   let server, browser, exited
   t.after(async () => { browser?.kill(); await exited; await server?.close(); rmSync(directory, { recursive: true, force: true }) })
-  server = await createServer({
-    cacheDir: join(directory, 'vite'),
-    server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'silent',
-    plugins: [{
-      name: 'native-share-check',
-      transformIndexHtml: () => [{ tag: 'script', injectTo: 'head', children: `addEventListener('load', ${checkShareFlow})` }],
-      configureServer(server) {
-        server.middlewares.use('/__browser-check', (request, response) => {
-          let body = ''
-          request.on('data', chunk => { body += chunk })
-          request.on('end', () => { response.end(); rendered.resolve(JSON.parse(body)) })
-        })
-      },
-    }],
-  })
-  await server.listen()
-  const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+  server = await serveDist({ check: checkShareFlow, onReport: rendered.resolve })
+  const { origin } = server
   browser = spawn(chrome, ['--headless', '--no-sandbox', '--disable-gpu', `--user-data-dir=${directory}`, '--window-size=1280,900', `${origin}/`], { stdio: 'ignore' })
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
@@ -2001,28 +2015,8 @@ if (!hasSmokeUrlFlag) for (const [width, height] of [[1607, 900], [1280, 900], [
     const rendered = Promise.withResolvers()
     let server, browser, exited
     t.after(async () => { browser?.kill(); await exited; await server?.close(); rmSync(directory, { recursive: true, force: true }) })
-    server = await createServer({
-      cacheDir: join(directory, 'vite'),
-      server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'silent',
-      plugins: [{
-        name: 'native-fast-lineup-check',
-        transformIndexHtml: () => [{ tag: 'script', injectTo: 'head', children: `addEventListener('load', ${checkFastLineupFlow})` }],
-        configureServer(server) {
-          // Chrome's minimum headless window is 500px, so a frame supplies the phone viewport.
-          if (width < 500) server.middlewares.use('/__phone', (_, response) => {
-            response.setHeader('Content-Type', 'text/html')
-            response.end(`<iframe src="/" style="border:0;width:${width}px;height:${height}px"></iframe>`)
-          })
-          server.middlewares.use('/__browser-check', (request, response) => {
-            let body = ''
-            request.on('data', chunk => { body += chunk })
-            request.on('end', () => { response.end(); rendered.resolve(JSON.parse(body)) })
-          })
-        },
-      }],
-    })
-    await server.listen()
-    const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+    server = await serveDist({ check: checkFastLineupFlow, phone: width < 500 && { width, height }, onReport: rendered.resolve })
+    const { origin } = server
     const url = `${origin}/${width < 500 ? '__phone' : ''}`
     browser = spawn(chrome, ['--headless', '--no-sandbox', '--disable-gpu', `--user-data-dir=${directory}`, `--window-size=${width},${height}`, url], { stdio: 'ignore' })
     exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
@@ -2417,18 +2411,12 @@ if (!hasSmokeUrlFlag) {
     assert.throws(() => parseSmokeUrlArg(['--url=']), /Missing URL after --url=/)
   })
 
-  test('runDeployedSmoke verifies desktop and phone checks against a local Vite server', { timeout: 60000 }, async t => {
+  test('runDeployedSmoke verifies desktop and phone checks against the built dist server', { timeout: 60000 }, async t => {
     if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
-    const directory = mkdtempSync(join(tmpdir(), 'poe2-smoke-local-'))
     let server
-    t.after(async () => { await server?.close(); rmSync(directory, { recursive: true, force: true }) })
-    server = await createServer({
-      cacheDir: join(directory, 'vite'),
-      server: { host: '127.0.0.1', port: 0, hmr: false },
-      logLevel: 'silent',
-    })
-    await server.listen()
-    const origin = `http://127.0.0.1:${server.httpServer.address().port}/`
+    t.after(async () => { await server?.close() })
+    server = await serveDist()
+    const origin = `${server.origin}/`
     const report = await runDeployedSmoke(origin)
     assert.equal(report.url, origin)
     assert.deepEqual(report.viewports.map(v => v.width), [1280, 390])
