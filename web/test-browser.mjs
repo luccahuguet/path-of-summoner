@@ -1493,3 +1493,196 @@ test('a copied share link restores the same inputs, results and open cards in na
   assert.equal(malformed.savedInputs, savedInputs)
   assert.deepEqual(reset, { pathname: '/', search: '' }, 'Reset returns to the clean pathname')
 })
+
+async function checkFastLineupFlow() {
+  const report = {}
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const until = async (ready, label) => {
+    for (let i = 0; i < 400; i++) {
+      if (ready()) return
+      await wait(25)
+    }
+    throw new Error(`Timed out waiting for ${label}`)
+  }
+  try {
+    // Untouched fresh visit: wait for first results to finish without interacting with Step 2.
+    await until(() => document.querySelector('#generated-minion-options .army-card') && document.querySelector('.search-progress-heading strong')?.textContent === 'Search complete', 'initial results')
+    await wait(50)
+    const form = document.querySelector('#minion-planning')
+    const step1 = form.querySelector('[data-step="step1"]')
+    const step2 = form.querySelector('[data-step="step2"]')
+    const h3 = document.querySelector('#step-lineups-title')
+    const card1 = document.querySelector('#generated-minion-options .army-card')
+    const h3Rect = h3.getBoundingClientRect()
+    const card1Rect = card1.getBoundingClientRect()
+    const mobileShortcut = document.querySelector('.mobile-top-shortcut')
+    const sidebar = document.querySelector('.setup-sidebar')
+    const drawer = document.querySelector('.results-coverage-drawer')
+    const completedProgress = document.querySelector('.search-progress')
+    const toolbar = document.querySelector('.lineups-toolbar')
+    const advanced = document.querySelector('.generated-advanced')
+    const scenario = document.querySelector('#army-scenario')
+    report.fresh = {
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      step1Open: step1.open,
+      step2Open: step2.open,
+      step2SummaryVisible: Boolean(step2.querySelector('.step-collapsed-summary')?.checkVisibility()),
+      step2SummaryText: step2.querySelector('.step-collapsed-summary')?.innerText ?? '',
+      storedSteps: localStorage.getItem('path-of-summoner:steps-open:v1'),
+      h3ToCard1Px: Math.round(card1Rect.top - h3Rect.top),
+      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      mobileShortcut: {
+        visible: Boolean(mobileShortcut?.checkVisibility()),
+        overflow: mobileShortcut ? mobileShortcut.scrollWidth - mobileShortcut.clientWidth : -1,
+        composition: mobileShortcut?.querySelector('.mobile-top-shortcut-composition')?.innerText ?? '',
+        fit: mobileShortcut?.querySelector('.mobile-top-shortcut-fit')?.innerText ?? '',
+        jumpHref: mobileShortcut?.querySelector('.mobile-top-shortcut-jump')?.getAttribute('href') ?? '',
+      },
+      sidebarVisible: Boolean(sidebar?.checkVisibility()),
+      drawer: {
+        exists: Boolean(drawer),
+        open: Boolean(drawer?.open),
+        summaryText: drawer?.querySelector(':scope > summary')?.innerText ?? '',
+        duplicateCoverageSummary: [...drawer.querySelectorAll('summary')].filter(s => /Inputs .* model coverage/i.test(s.textContent)).length,
+        progressInsideDrawer: Boolean(completedProgress && drawer?.contains(completedProgress)),
+        progressVisibleOutside: Boolean(completedProgress?.checkVisibility()),
+      },
+      toolbarSelectIds: [...toolbar.querySelectorAll('.army-controls select')].map(s => s.id),
+      scenarioInsideAdvanced: Boolean(scenario && advanced?.contains(scenario)),
+      scenarioInsideToolbar: Boolean(scenario && toolbar?.contains(scenario)),
+      statusText: document.querySelector('.generated-status')?.innerText ?? '',
+      presetBadgeInitiallyPresent: Boolean(document.querySelector('.results-preset-badge')),
+    }
+
+    if (mobileShortcut?.checkVisibility()) {
+      mobileShortcut.querySelector('.mobile-top-shortcut-jump')?.click()
+      await wait(20)
+      report.fresh.mobileShortcut.focusedAfterJump = Boolean(document.getElementById('generated-minion-options')?.contains(document.activeElement) || document.activeElement === document.getElementById('generated-minion-options'))
+    }
+
+    // Invalid input inside collapsed Step 2 reopens Step 2 and focuses the field on submit.
+    const levelInput = form.elements.namedItem('effective-level')
+    const previousLevel = levelInput.value
+    levelInput.value = ''
+    levelInput.dispatchEvent(new Event('input', { bubbles: true }))
+    document.querySelector('.planner-actions-bar button[type="submit"]:not([name])').click()
+    await wait(20)
+    report.invalidCollapsedStep2 = {
+      step2Reopened: step2.open,
+      levelFocused: document.activeElement === levelInput,
+    }
+    levelInput.value = previousLevel
+    levelInput.dispatchEvent(new Event('input', { bubbles: true }))
+
+    // Manual Step 2 reopen persists and stays open across a subsequent search.
+    step2.querySelector(':scope > summary').click()
+    await wait(20)
+    step2.querySelector(':scope > summary').click()
+    await wait(20)
+    const spiritInput = form.elements.namedItem('spirit')
+    spiritInput.value = '130'
+    spiritInput.dispatchEvent(new Event('input', { bubbles: true }))
+    document.querySelector('.planner-actions-bar button[type="submit"]:not([name])').click()
+    await until(() => location.search.includes('spirit=130') && document.querySelector('#generated-minion-options .army-card'), 'subsequent search')
+    report.manualReopen = {
+      step2StillOpen: step2.open,
+      storedSteps: localStorage.getItem('path-of-summoner:steps-open:v1'),
+    }
+
+    // Open Advanced assumptions, switch Sensitivity preset, and verify worker rerun, URL state, and summary badge.
+    advanced.open = true
+    await wait(20)
+    const presetVisible = Boolean(scenario.checkVisibility())
+    const presetOverflow = advanced.scrollWidth - advanced.clientWidth
+    scenario.value = 'conservative'
+    scenario.dispatchEvent(new Event('change', { bubbles: true }))
+    await until(() => location.search.includes('case=conservative') && document.querySelector('.results-preset-badge'), 'preset results')
+    report.preset = {
+      visible: presetVisible,
+      advancedOverflow: presetOverflow,
+      search: location.search,
+      badgeVisible: Boolean(document.querySelector('.results-preset-badge')?.checkVisibility()),
+      badgeText: document.querySelector('.results-preset-badge')?.innerText ?? '',
+      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }
+  } catch (error) { report.error = String(error) }
+  fetch('/__browser-check', { method: 'POST', body: JSON.stringify(report) })
+}
+
+for (const [width, height] of [[1607, 900], [1280, 900], [390, 844]]) {
+  test(`fresh visit auto-collapses Step 2, shows #1 shortcut below 1500px, and keeps card #1 within one screen at ${width}px`, { timeout: 60000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-fast-lineup-'))
+    const rendered = Promise.withResolvers()
+    let server, browser, exited
+    t.after(async () => { browser?.kill(); await exited; await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+    server = await createServer({
+      cacheDir: join(directory, 'vite'),
+      server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'silent',
+      plugins: [{
+        name: 'native-fast-lineup-check',
+        transformIndexHtml: () => [{ tag: 'script', injectTo: 'head', children: `addEventListener('load', ${checkFastLineupFlow})` }],
+        configureServer(server) {
+          // Chrome's minimum headless window is 500px, so a frame supplies the phone viewport.
+          if (width < 500) server.middlewares.use('/__phone', (_, response) => {
+            response.setHeader('Content-Type', 'text/html')
+            response.end(`<iframe src="/" style="border:0;width:${width}px;height:${height}px"></iframe>`)
+          })
+          server.middlewares.use('/__browser-check', (request, response) => {
+            let body = ''
+            request.on('data', chunk => { body += chunk })
+            request.on('end', () => { response.end(); rendered.resolve(JSON.parse(body)) })
+          })
+        },
+      }],
+    })
+    await server.listen()
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+    const url = `${origin}/${width < 500 ? '__phone' : ''}`
+    browser = spawn(chrome, ['--headless', '--no-sandbox', '--disable-gpu', `--user-data-dir=${directory}`, `--window-size=${width},${height}`, url], { stdio: 'ignore' })
+    exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
+    browser.once('error', rendered.reject)
+    browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting fast-lineup flow (${code})`)))
+    const { fresh, invalidCollapsedStep2, manualReopen, preset, error } = await rendered.promise
+    assert.ifError(error)
+    assert.equal(fresh.viewport.width, width, `Browser check runs at true ${width}px viewport width`)
+    assert.equal(fresh.step1Open, true, 'Step 1 stays open on fresh visit')
+    assert.equal(fresh.step2Open, false, 'Step 2 auto-collapses after initial results load on fresh visit')
+    assert.equal(fresh.step2SummaryVisible, true, 'Collapsed Step 2 shows its one-line summary')
+    assert.match(fresh.step2SummaryText, /^Gem level 7 · 4 sockets · \d+ minions enabled$/)
+    assert.equal(fresh.storedSteps, null, 'Auto-collapse does not write to localStorage')
+    assert.ok(fresh.h3ToCard1Px > 0 && fresh.h3ToCard1Px <= fresh.viewport.height, `Card #1 starts within one viewport of Step 3 heading (${fresh.h3ToCard1Px}px vs ${fresh.viewport.height}px)`)
+    assert.equal(fresh.pageOverflow, 0, 'No horizontal overflow on fresh visit')
+    const expectMobileShortcut = width < 1500
+    assert.equal(fresh.mobileShortcut.visible, expectMobileShortcut, `Mobile #1 shortcut visibility matches < 1500px rule at ${width}px`)
+    assert.equal(fresh.sidebarVisible, !expectMobileShortcut, `Desktop sidebar visibility matches >= 1500px rule at ${width}px`)
+    if (expectMobileShortcut) {
+      assert.equal(fresh.mobileShortcut.overflow, 0, 'Mobile #1 shortcut has no horizontal overflow')
+      assert.ok(fresh.mobileShortcut.composition.length > 0, 'Mobile #1 shortcut shows #1 composition')
+      assert.match(fresh.mobileShortcut.fit, /^Fit \d+(\.\d+)?$/)
+      assert.equal(fresh.mobileShortcut.jumpHref, '#generated-minion-options')
+      assert.equal(fresh.mobileShortcut.focusedAfterJump, true, 'Clicking Jump to #1 moves focus to results')
+    }
+    assert.equal(fresh.drawer.exists, true)
+    assert.equal(fresh.drawer.open, false, 'Inputs and model coverage drawer starts collapsed')
+    assert.equal(fresh.drawer.summaryText, 'Inputs and model coverage')
+    assert.equal(fresh.drawer.duplicateCoverageSummary, 1, 'No duplicate Inputs and model coverage heading')
+    assert.equal(fresh.drawer.progressInsideDrawer, true, 'Completed idle progress sits inside the collapsed drawer')
+    assert.equal(fresh.drawer.progressVisibleOutside, false, 'Completed idle progress is hidden while the drawer is collapsed')
+    assert.deepEqual(fresh.toolbarSelectIds, ['army-ranking', 'army-objective'], 'Step 3 toolbar keeps only Rank for and Priority')
+    assert.equal(fresh.scenarioInsideAdvanced, true, 'Sensitivity preset lives inside Advanced assumptions')
+    assert.equal(fresh.scenarioInsideToolbar, false, 'Sensitivity preset is not in the Step 3 toolbar')
+    assert.match(fresh.statusText, /^\d+ lineups? for 100 Spirit · best supports per composition · exact support search$/)
+    assert.equal(fresh.presetBadgeInitiallyPresent, false)
+    assert.equal(invalidCollapsedStep2.step2Reopened, true, 'Submitting invalid field inside auto-collapsed Step 2 reopens Step 2')
+    assert.equal(invalidCollapsedStep2.levelFocused, true, 'Invalid field inside auto-collapsed Step 2 receives focus')
+    assert.equal(manualReopen.step2StillOpen, true, 'Manually reopened Step 2 stays open across subsequent searches')
+    assert.deepEqual(JSON.parse(manualReopen.storedSteps), { step1: true, step2: true })
+    assert.equal(preset.visible, true, 'Sensitivity preset is visible inside opened Advanced assumptions')
+    assert.equal(preset.advancedOverflow, 0, 'Advanced assumptions has zero horizontal overflow with Sensitivity preset')
+    assert.match(preset.search, /case=conservative/, 'Switching Sensitivity preset updates URL state')
+    assert.equal(preset.badgeVisible, true, 'Non-default Sensitivity preset shows a visible badge in the summary line')
+    assert.equal(preset.badgeText, 'Preset: Level 7 Spectres · no Shock')
+    assert.equal(preset.pageOverflow, 0, 'Zero horizontal overflow after opening Advanced assumptions and switching preset')
+  })
+}

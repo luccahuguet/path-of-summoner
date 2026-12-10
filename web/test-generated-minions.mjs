@@ -1924,10 +1924,14 @@ test('saved level-20 inputs agree across the worker, browser, Copy and CLI', asy
   assert.ok(result.rows.some(row => row.candidate.units.some(unit => unit.effective_level === 20)))
   workers.at(-1).onmessage({ data: response })
   const warning = view.nodes().find(node => node.type === 'p' && node.props.class === 'generated-limit' && text(node).includes('assumed enemy level 80'))
-  assert.ok(warning, 'The assumed target must be visible above the results')
+  assert.ok(warning, 'The assumed target warning is rendered in Inputs and model coverage')
   assert.equal(text(warning), result.diagnostics.find(d => d.code === 'assumed-enemy-level').message)
   assert.doesNotMatch(text(warning), /;/)
-  for (let parent = warning.parent; parent; parent = parent.parent) assert.notEqual(parent.type, 'details', 'The target warning must not be hidden in a disclosure')
+  const coverageDrawer = view.nodes().find(node => node.type === 'details' && node.props.class === 'results-coverage-drawer army-guidance')
+  assert.ok(coverageDrawer && !coverageDrawer.props.open, 'Inputs and model coverage drawer starts collapsed')
+  let inDrawer = false
+  for (let parent = warning.parent; parent; parent = parent.parent) if (parent === coverageDrawer) inDrawer = true
+  assert.equal(inDrawer, true, 'Non-blocking target warning sits inside Inputs and model coverage')
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
@@ -1974,7 +1978,7 @@ test('base Arc proposals agree across worker, browser, Copy and CLI with visible
   const warning = view.nodes().find(n => n.type === 'p' && n.props.class === 'generated-limit' && text(n).includes('Storm Mage estimates'))
   assert.ok(warning)
   assert.match(text(warning), /Shocked-target pulses.*Death Storm are unmodeled/)
-  for (let parent = warning.parent; parent; parent = parent.parent) assert.notEqual(parent.type, 'details')
+  assert.equal(warning.parent?.parent?.props?.class, 'results-coverage-drawer army-guidance')
   const ssr = await views(t)
   const absent = compareMinionOptions(journal, research, { ...request.options, overrides: { ...saved, spirit: 0 } })
   assert.ok(absent.rows.every(row => row.candidate.allocations.every(a => a.group !== 'storm-mage')))
@@ -2032,7 +2036,7 @@ test('basic-only Brute proposals agree across worker, browser, Copy and CLI with
   const warning = view.nodes().find(n => n.type === 'p' && n.props.class === 'generated-limit' && text(n).includes('Skeletal Brute estimates'))
   assert.ok(warning)
   assert.match(text(warning), /Bonebreaker strike\/shockwave.*Shattering Roar are unmodeled/)
-  for (let parent = warning.parent; parent; parent = parent.parent) assert.notEqual(parent.type, 'details')
+  assert.equal(warning.parent?.parent?.props?.class, 'results-coverage-drawer army-guidance')
   assert.ok(view.nodes().some(n => n.type === 'img' && n.props.src === '/icons/skeletal-brute.webp'))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
@@ -2081,7 +2085,7 @@ test('Skeletal Cleric capacity-only proposals agree across worker, browser, Copy
   workers.at(-1).onmessage({ data: response })
   const warning = view.nodes().find(n => n.type === 'p' && n.props.class === 'generated-limit' && text(n) === clericCoverageWarning)
   assert.ok(warning)
-  for (let parent = warning.parent; parent; parent = parent.parent) assert.notEqual(parent.type, 'details')
+  assert.equal(warning.parent?.parent?.props?.class, 'results-coverage-drawer army-guidance')
   assert.ok(view.nodes().some(n => n.type === 'img' && n.props.src === '/icons/skeletal-cleric.webp'))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
@@ -2135,7 +2139,7 @@ test('opt-in Rhoa Companion proposals agree across worker, browser, Copy and CLI
   const warning = view.nodes().find(n => n.type === 'p' && n.props.class === 'generated-limit' && text(n) === rhoaCoverageWarning)
   assert.ok(warning)
   assert.match(text(warning), /unmounted automatic beak attacks.*Riding and mounted benefits are unmodeled.*pre-1\.0 \(0\.5\.5\)/)
-  for (let parent = warning.parent; parent; parent = parent.parent) assert.notEqual(parent.type, 'details')
+  assert.equal(warning.parent?.parent?.props?.class, 'results-coverage-drawer army-guidance')
   assert.ok(view.nodes().some(n => n.type === 'img' && n.props.src === '/icons/rhoa-companion.webp'))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
@@ -2186,7 +2190,7 @@ test('opt-in Wolf Pack proposals agree across worker, browser, Copy and CLI with
   const warning = view.nodes().find(n => n.type === 'p' && n.props.class === 'generated-limit' && text(n).includes('Wolf Pack estimates'))
   assert.ok(warning)
   assert.match(text(warning), /Leap Slam, Pounce-generated wolves.*unmodeled/)
-  for (let parent = warning.parent; parent; parent = parent.parent) assert.notEqual(parent.type, 'details')
+  assert.equal(warning.parent?.parent?.props?.class, 'results-coverage-drawer army-guidance')
   assert.ok(view.nodes().some(n => n.type === 'img' && n.props.src === '/icons/wolf-pack.webp'))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
@@ -2338,10 +2342,11 @@ test('Loyal Pack UI toggle, 3 Infernal Hounds, and Hound + Wolf Pack coexistence
 test('planning controls, public shell copy, patch badge, assumptions panel, and unavailable states', async t => {
   const view = await views(t)
   const controls = render(() => view.default({ metric: 'averageDps', case: 'default' }))
-  assert.match(controls, /4 support sockets per active skill/)
   assert.match(controls, /name="support-sockets"/)
   assert.doesNotMatch(controls, /name="(?:strength|dexterity|intelligence)"/)
-  assert.match(controls, /Attribute limits are ignored/)
+  const defaultResultsHtml = render(() => view.GeneratedResults({ result: compareMinionOptions(defaultPublicJournal, research, {}) }))
+  assert.match(defaultResultsHtml, /4 support sockets per active skill/)
+  assert.match(defaultResultsHtml, /Attribute limits are ignored/)
   assert.doesNotMatch(controls, /name="[^"]*-utility"|Keep utility|Allow replacements|Drop utility/)
   assert.match(controls, /name="hound-presence"/)
   assert.match(controls, /name="free-warriors-from-sceptre"/)
@@ -2392,7 +2397,7 @@ test('planning controls, public shell copy, patch badge, assumptions panel, and 
   assert.equal(emptyOnly.result.rows.length, 1)
   assert.ok(emptyOnly.result.rows.every(row => row.candidate.allocations.every(a => a.group !== 'warrior')), 'Unchecking Skeletal Warrior excludes free Warriors even when free_warriors_from_sceptre is 2')
   const scarceView = render(() => view.GeneratedResults({ result: emptyOnly.result }))
-  assert.match(scarceView, /1 option ·/)
+  assert.match(scarceView, /1 lineup for 0 Spirit ·/)
   assert.match(scarceView, /No minions/)
   assert.match(scarceView, />Regular</)
   assert.match(scarceView, /class="spirit-budget-bar"/)
@@ -4055,7 +4060,7 @@ test('Priority selector reruns the worker and syncs the Fit formula, Copy text, 
     })
     assert.equal(/Durability/.test(formula(cards()[0])), rankingObjectives[objective].durability > 0)
     assert.equal(/Control/.test(formula(cards()[0])), rankingObjectives[objective].timelyControl > 0)
-    assert.match(text(node(n => n.props?.class === 'army-method army-guidance generated-context')), new RegExp(`Priority ${rankingObjectives[objective].label.replace(/[+]/g, '\\+')} \\(`))
+    assert.match(text(node(n => n.props?.class === 'results-coverage-drawer army-guidance')), new RegExp(`Priority ${rankingObjectives[objective].label.replace(/[+]/g, '\\+')} \\(`))
     // Copy carries the Priority and the same formula.
     await view.nodes().find(n => n.props?.name === 'copy-combination').props.onClick()
     assert.ok(copied.at(-1).includes(`Priority: ${rankingObjectives[objective].label} (${rankingObjectives[objective].description}) · ${fitBreakdownLine(result.rows[0], objective)}`), `${objective} Copy text`)
@@ -4515,4 +4520,230 @@ test('automatic-attacks-only scope, command labels in MinionPool, and collapsed 
   for (const id of ['warrior', 'frost-wraith', 'lightning-wraith']) {
     assert.equal(rowSmalls(id).some(s => /command/i.test(s)), false, `${id} has no player command skill label`)
   }
+})
+
+test('Step 2 auto-collapses once after first results load and respects user interaction, forceStepsOpen, stored preference, invalid fields, and empty results', async t => {
+  const { items } = browserStorage(t)
+  const workers = []
+  const WorkerClass = class {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request }
+    terminate() {}
+  }
+  const respond = (override) => {
+    const worker = workers.at(-1)
+    const result = override ?? compareMinionOptions(worker.request.journal, worker.request.research, worker.request.options)
+    worker.onmessage({ data: { result, requestId: worker.request.requestId } })
+    return result
+  }
+  const stepNode = (view, id) => view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === id)
+
+  // Fresh visit: Step 2 starts open, auto-collapses once first non-empty results arrive without mutating localStorage.
+  let view = await clientView(t, WorkerClass)
+  assert.equal(stepNode(view, 'step1').props.open, true)
+  assert.equal(stepNode(view, 'step2').props.open, true)
+  const firstResult = respond()
+  assert.ok(firstResult.rows.length > 0)
+  assert.equal(stepNode(view, 'step1').props.open, true, 'Step 1 stays open after first results')
+  assert.equal(stepNode(view, 'step2').props.open, false, 'Step 2 auto-collapses after first results on a fresh visit')
+  assert.equal(items.has(stepsOpenKey), false, 'Auto-collapse does not write a stored steps-open preference')
+
+  // Invalid submission inside auto-collapsed Step 2 reopens Step 2 via on:invalid.
+  const form = view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning')
+  const fakeDetails = { open: false, dataset: { step: 'step2' }, parentElement: null }
+  form.props['on:invalid'].handleEvent({ target: { closest: () => fakeDetails } })
+  assert.equal(fakeDetails.open, true, 'on:invalid sets details.open on collapsed Step 2')
+  assert.equal(stepNode(view, 'step2').props.open, true, 'on:invalid reopens Step 2 state')
+
+  // Manual reopen persists and subsequent results never auto-collapse Step 2 again.
+  stepNode(view, 'step2').props.onToggle({ currentTarget: { open: false } })
+  stepNode(view, 'step2').props.onToggle({ currentTarget: { open: true } })
+  assert.equal(stepNode(view, 'step2').props.open, true)
+  assert.deepEqual(JSON.parse(items.get(stepsOpenKey)), { step1: true, step2: true })
+  view.control('spirit').props.onInput(inputEvent('140'))
+  form.props.onSubmit({ preventDefault() {} })
+  respond()
+  assert.equal(stepNode(view, 'step2').props.open, true, 'Subsequent results never collapse manually reopened Step 2')
+  view.dispose()
+
+  // Returning user with saved inputs (and no explicit stepsOpenKey) still gets Step 2 auto-collapse.
+  items.clear()
+  items.set(savedInputsKey, JSON.stringify({ spirit: 140, effective_level: 10, gem_level_bonus: 1, support_sockets: 3 }))
+  view = await clientView(t, WorkerClass)
+  respond()
+  assert.equal(stepNode(view, 'step1').props.open, true)
+  assert.equal(stepNode(view, 'step2').props.open, false, 'Saved inputs alone do not count as a live Step 2 edit before first results')
+  assert.equal(items.get(stepsOpenKey), undefined, 'Returning-user auto-collapse does not write stepsOpenKey')
+  view.dispose()
+
+  // Returning user who edits a Step 2 field before first results keeps Step 2 open.
+  items.clear()
+  items.set(savedInputsKey, JSON.stringify({ spirit: 140, effective_level: 10, gem_level_bonus: 1, support_sockets: 3 }))
+  view = await clientView(t, WorkerClass)
+  view.control('effective-level').props.onInput(inputEvent('11'))
+  respond()
+  assert.equal(stepNode(view, 'step2').props.open, true, 'Editing a Step 2 field after restoring saved inputs prevents auto-collapse')
+  view.dispose()
+
+  // Explicit stored preference keeps Step 2 open when first results arrive.
+  items.set(stepsOpenKey, JSON.stringify({ step1: true, step2: true }))
+  view = await clientView(t, WorkerClass)
+  respond()
+  assert.equal(stepNode(view, 'step2').props.open, true, 'Explicit stored steps-open preference disables auto-collapse')
+  view.dispose()
+
+  // Shared links (forceStepsOpen) keep Step 2 open after first results arrive.
+  items.clear()
+  view = await clientView(t, WorkerClass, 'default', { forceStepsOpen: true })
+  respond()
+  assert.equal(stepNode(view, 'step1').props.open, true)
+  assert.equal(stepNode(view, 'step2').props.open, true, 'forceStepsOpen keeps Step 2 open after results')
+  view.dispose()
+
+  // User interaction with a Step 2 field before first results prevents auto-collapse.
+  items.clear()
+  view = await clientView(t, WorkerClass)
+  view.control('effective-level').props.onInput(inputEvent('9'))
+  respond()
+  assert.equal(stepNode(view, 'step2').props.open, true, 'Editing a Step 2 field before results prevents auto-collapse')
+  view.dispose()
+
+  // Invalid Step 2 draft before first results prevents auto-collapse.
+  items.clear()
+  view = await clientView(t, WorkerClass)
+  view.control('effective-level').props.onInput(inputEvent(''))
+  respond()
+  assert.equal(stepNode(view, 'step2').props.open, true, 'Invalid Step 2 input prevents auto-collapse')
+  view.dispose()
+
+  // Empty results (0 rows) do not auto-collapse Step 2.
+  items.clear()
+  view = await clientView(t, WorkerClass)
+  respond({ ...firstResult, rows: [] })
+  assert.equal(stepNode(view, 'step2').props.open, true, 'Empty results keep Step 2 open so the player can adjust inputs')
+  view.dispose()
+})
+
+test('mobile #1 shortcut, decluttered Step 3 header, collapsed Inputs and model coverage drawer, and Sensitivity preset in Advanced assumptions', async t => {
+  browserStorage(t)
+  const workers = []
+  const WorkerClass = class {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request }
+    terminate() {}
+  }
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const node = predicate => view.nodes().find(predicate)
+  const descendants = root => {
+    const out = []
+    const walk = current => {
+      if (!current?.children) return
+      for (const child of current.children) { out.push(child); walk(child) }
+    }
+    walk(root)
+    return out
+  }
+  const hasAncestor = (item, ancestor) => {
+    for (let p = item?.parent; p; p = p.parent) if (p === ancestor) return true
+    return false
+  }
+  const respond = (override) => {
+    const worker = workers.at(-1)
+    const result = override ?? compareMinionOptions(worker.request.journal, worker.request.research, worker.request.options)
+    worker.onmessage({ data: { result, requestId: worker.request.requestId } })
+    return result
+  }
+
+  // While loading: mobile shortcut shows Searching… and .search-progress stays outside any drawer.
+  const mobileBar = () => node(n => n.type === 'section' && n.props?.class === 'mobile-top-shortcut')
+  assert.ok(mobileBar())
+  assert.match(text(mobileBar()), /Current #1Searching…/)
+  const loadingProgress = node(n => n.props?.class === 'search-progress')
+  assert.ok(loadingProgress, 'Active search progress is rendered outside the drawer while loading')
+  assert.equal(hasAncestor(loadingProgress, node(n => n.props?.class === 'results-coverage-drawer army-guidance')), false)
+
+  // Sensitivity preset lives inside Advanced assumptions, NOT in the Step 3 toolbar.
+  const advanced = node(n => n.type === 'details' && n.props?.class === 'army-method army-guidance generated-advanced')
+  const toolbar = node(n => n.props?.class === 'lineups-toolbar')
+  const scenarioSelect = node(n => n.type === 'select' && n.props?.id === 'army-scenario')
+  assert.ok(scenarioSelect, 'Sensitivity preset select keeps id="army-scenario"')
+  assert.equal(hasAncestor(scenarioSelect, advanced), true, 'Sensitivity preset sits inside Advanced assumptions')
+  assert.equal(hasAncestor(scenarioSelect, toolbar), false, 'Sensitivity preset is removed from the Step 3 toolbar')
+  const toolbarSelectIds = descendants(toolbar).filter(n => n.type === 'select').map(n => n.props.id)
+  assert.deepEqual(toolbarSelectIds, ['army-ranking', 'army-objective'], 'Step 3 toolbar keeps only Rank for and Priority dropdowns')
+
+  // After results complete: mobile shortcut displays #1 + Fit + Jump to #1, and completed progress + caveats sit inside collapsed Inputs and model coverage drawer.
+  const result = respond()
+  const top = result.rows[0]
+  const expectedComp = top.candidate.units.map(u => `${u.count} × ${u.name}`).join(' + ')
+  assert.equal(text(descendants(mobileBar()).find(n => n.props?.class === 'mobile-top-shortcut-composition')), expectedComp)
+  assert.equal(text(descendants(mobileBar()).find(n => n.props?.class === 'mobile-top-shortcut-fit')), `Fit ${Math.round(top.fitScore * 10) / 10}`)
+  const mobileJump = descendants(mobileBar()).find(n => n.type === 'a' && n.props?.class === 'mobile-top-shortcut-jump')
+  assert.equal(mobileJump?.props.href, '#generated-minion-options')
+  assert.equal(text(mobileJump), 'Jump to #1')
+
+  const statusLine = node(n => n.props?.class === 'generated-status')
+  assert.match(text(statusLine), /^10 lineups for 100 Spirit · best supports per composition · exact support search$/)
+  assert.equal(descendants(statusLine).find(n => n.props?.class === 'results-preset-badge'), undefined, 'Default case shows no preset badge')
+
+  const drawer = node(n => n.type === 'details' && n.props?.class === 'results-coverage-drawer army-guidance')
+  assert.ok(drawer)
+  assert.equal(drawer.props.open, undefined, 'Inputs and model coverage drawer is collapsed by default')
+  const drawerSummaries = descendants(drawer).filter(n => n.type === 'summary').map(s => text(s))
+  assert.equal(drawerSummaries[0], 'Inputs and model coverage')
+  assert.equal(drawerSummaries.filter(s => /Inputs .* model coverage/i.test(s)).length, 1, 'No duplicate Inputs and model coverage heading')
+
+  const progressNodes = view.nodes().filter(n => n.props?.class === 'search-progress')
+  assert.equal(progressNodes.length, 1, 'Completed search progress appears exactly once')
+  assert.equal(hasAncestor(progressNodes[0], drawer), true, 'Completed idle search progress sits inside the collapsed drawer')
+  assert.match(text(drawer), /4 support sockets per active skill/)
+  assert.match(text(drawer), /Target-adjusted hits/)
+
+  // Switching Sensitivity preset reruns worker and shows unobtrusive preset badge in the one-line summary.
+  const beforeCalls = workers.length
+  scenarioSelect.props.onChange({ currentTarget: { value: 'conservative' } })
+  assert.ok(workers.at(-1).request.options.case === 'conservative', 'Preset change reruns worker with selected case')
+  const presetResult = respond()
+  assert.equal(presetResult.case, 'conservative')
+  const presetBadge = node(n => n.props?.class === 'results-preset-badge')
+  assert.ok(presetBadge, 'Non-default Sensitivity preset displays a badge in the summary line')
+  assert.equal(text(presetBadge), 'Preset: Level 7 Spectres · no Shock')
+  assert.ok(workers.length >= beforeCalls)
+
+  // Returning to default clears the preset badge.
+  scenarioSelect.props.onChange({ currentTarget: { value: 'default' } })
+  assert.equal(node(n => n.props?.class === 'results-preset-badge'), undefined, 'Default case clears the preset badge')
+
+  // Blocking errors and cancelled progress stay visible outside the drawer.
+  scenarioSelect.props.onChange({ currentTarget: { value: 'reducedUptime' } })
+  view.control('search-control').props.onClick()
+  const cancelledProgress = node(n => n.props?.class === 'search-progress')
+  assert.ok(cancelledProgress)
+  assert.equal(hasAncestor(cancelledProgress, node(n => n.props?.class === 'results-coverage-drawer army-guidance')), false, 'Cancelled progress stays outside the drawer')
+  assert.match(text(mobileBar()), /Search cancelled/)
+
+  view.control('search-control').props.onClick()
+  workers.at(-1).onmessage({ data: { error: 'Worker failed', requestId: workers.at(-1).request.requestId } })
+  const errorAlert = node(n => n.type === 'p' && n.props?.role === 'alert' && text(n) === 'Worker failed')
+  assert.ok(errorAlert, 'Search error alert stays visible outside the drawer')
+  assert.equal(hasAncestor(errorAlert, node(n => n.props?.class === 'results-coverage-drawer army-guidance')), false)
+  assert.match(text(mobileBar()), /Search stopped/)
+
+  // Blocking empty-domain and unmet-pin diagnostics stay visible outside the drawer.
+  view.control('search-control').props.onClick()
+  respond({
+    ...result,
+    rows: [],
+    diagnostics: [
+      ...result.diagnostics,
+      { scope: 'pins', code: 'pinned-spirit', message: 'Pinned minions require at least 200 Spirit, available Spirit is 100.' },
+      { scope: 'search', code: 'empty-domain', message: 'No feasible regular or Muster candidates under the declared inputs and resources.' },
+    ],
+  })
+  const emptyDrawer = node(n => n.type === 'details' && n.props?.class === 'results-coverage-drawer army-guidance')
+  const pinWarning = view.nodes().find(n => n.type === 'p' && n.props?.class === 'generated-limit' && text(n).includes('Pinned minions require at least 200 Spirit'))
+  const domainWarning = view.nodes().find(n => n.type === 'p' && n.props?.class === 'generated-limit' && text(n).includes('No feasible regular or Muster candidates'))
+  assert.ok(pinWarning && !hasAncestor(pinWarning, emptyDrawer), 'Unmet-pin blocking warning stays visible outside the drawer')
+  assert.ok(domainWarning && !hasAncestor(domainWarning, emptyDrawer), 'Empty-domain blocking diagnostic stays visible outside the drawer')
+  assert.match(text(node(n => n.props?.class === 'generated-status')), /^No feasible lineups for these inputs$/)
 })

@@ -31,18 +31,23 @@ export const automaticAttacksScopeNote = "Scores count only the minions' own aut
 export const hasBindSpectre = (candidate: Pick<Comparison['rows'][number]['candidate'], 'allocations'>, snapshot: PlanningSnapshot) =>
   candidate.allocations.some(a => a.count > 0 && snapshot.groups.find(g => g.id === a.group)?.species != null)
 type StepsOpenState = { step1: boolean; step2: boolean }
-function readStepsOpen(): StepsOpenState {
+type StoredStepsOpen = { state: StepsOpenState; hasStoredPreference: boolean }
+function readStepsOpenPreference(): StoredStepsOpen {
   try {
     const raw = globalThis.localStorage?.getItem(stepsOpenKey)
-    if (raw == null) return { step1: true, step2: true }
+    if (raw == null) return { state: { step1: true, step2: true }, hasStoredPreference: false }
     const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { step1: true, step2: true }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { state: { step1: true, step2: true }, hasStoredPreference: false }
+    const hasStep2 = typeof parsed.step2 === 'boolean'
     return {
-      step1: typeof parsed.step1 === 'boolean' ? parsed.step1 : true,
-      step2: typeof parsed.step2 === 'boolean' ? parsed.step2 : true,
+      state: {
+        step1: typeof parsed.step1 === 'boolean' ? parsed.step1 : true,
+        step2: hasStep2 ? parsed.step2 : true,
+      },
+      hasStoredPreference: hasStep2,
     }
   } catch {
-    return { step1: true, step2: true }
+    return { state: { step1: true, step2: true }, hasStoredPreference: false }
   }
 }
 function writeStepsOpen(state: StepsOpenState) {
@@ -463,7 +468,7 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
   </details>
 }
 
-export function GeneratedResults(props: { result: Comparison }) {
+export function GeneratedResults(props: { result: Comparison; completedProgress?: JSX.Element }) {
   const result = () => props.result
   const groupFor = (id: string) => result().snapshot.groups.find(g => g.id === id)
   const lockedSkills = () => result().snapshot.groups.filter(g => g.skill.min_cut_level !== null && g.skill.min_cut_level > result().commonGemLevel)
@@ -474,6 +479,17 @@ export function GeneratedResults(props: { result: Comparison }) {
   const combatSummary = () => `${percent(result().assumptions.warrior_attack_uptime)}% melee · ${percent(result().assumptions.ranged_firing_uptime ?? 1)}% ranged · ${percent(result().assumptions.lightning_firing_uptime ?? 1)}% Lightning Wraith firing · ${percent(result().assumptions.shock_uptime)}% assumed Shock · ${result().assumptions.pack_targets} pack targets · firing basis: ${result().assumptions.uptime_basis === 'encounter' ? 'whole encounter' : 'conditional on ability to act'}`
   const controlSummary = () => `${result().assumptions.freeze_window ?? defaultFreezeWindow}s declared window · Freeze threshold ${result().assumptions.freeze_threshold ?? 'unknown'} · ${result().assumptions.enemy_life === undefined ? 'Life unknown. Kill-before-Freeze unmodeled' : 'Life limits the window to estimated kill time'} · full credit in the first half, zero at the end`
   const sockets = () => supportSocketSummary(result().snapshot)
+  const socketRulesNote = () => {
+    const summary = sockets()
+    const socketText = summary.mixed ? `${summary.min}–${summary.max} support sockets per active skill (per-skill overrides).` : `${summary.max} support sockets per active skill.`
+    const excludedCount = result().snapshot.resources.excludedSupports.length
+    const poolText = excludedCount ? `${supportTotal - excludedCount} of ${supportTotal} modeled supports are available.` : 'All supports in the modeled pool are available.'
+    return `${socketText} Full support sets are required by default. Copies of the same minion share one set. The support gem limit counts filled slots across all skills. ${poolText} Personal gem inventory is ignored. Attribute limits are ignored.`
+  }
+  const pinDiagnostics = () => result().diagnostics.filter(d => d.scope === 'pins')
+  const emptyDomainDiagnostics = () => result().completion === 'complete' && !result().rows.length
+    ? result().diagnostics.filter(d => d.code === 'empty-domain')
+    : []
   // Local sandbox state only. It never touches draft inputs, storage, share URLs or the worker.
   const [sandboxRows, setSandboxRows] = createSignal<SandboxRow[]>([])
   const [sandboxOpen, setSandboxOpen] = createSignal(false)
@@ -488,25 +504,40 @@ export function GeneratedResults(props: { result: Comparison }) {
   }
   return <>
     <p class="generated-status" role="status">
-      {result().completion === 'unavailable' ? 'Supply total Spirit to compare options.' : `${result().rows.length} ${result().rows.length === 1 ? 'option' : 'options'} · ${result().includeSupportVariants ? 'support variants included' : 'best supports per composition'} · exact support search`}
+      {result().completion === 'unavailable'
+        ? 'Supply total Spirit to compare options.'
+        : !result().rows.length
+          ? 'No feasible lineups for these inputs'
+          : `${result().rows.length} ${result().rows.length === 1 ? 'lineup' : 'lineups'} for ${number.format(result().snapshot.resources.spirit.value ?? 0)} Spirit · ${result().includeSupportVariants ? 'support variants included' : 'best supports per composition'} · exact support search`}
+      <Show when={result().case !== 'default'}>
+        <span aria-hidden="true"> · </span>
+        <span class="results-preset-badge">Preset: {comparisonCaseLabels[result().case]}</span>
+      </Show>
     </p>
-    <p class="army-score-note">Target-adjusted hits. Fit and Safety describe modeled damage, minion pools and timely first Freeze. Player protection and Freeze uptime remain unmeasured.</p>
-    <p class="army-score-note">{result().snapshot.resources.requireFullSupports ? `Every selected skill has ${sockets().mixed ? `${sockets().min}–${sockets().max}` : sockets().max} supports. Utility effects remain unscored.` : 'Numeric supports determine ranking. Utility fills spare slots afterward. Its benefits are unscored.'}</p>
-    <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'brute' && g.inputs.summoned.value !== false)}><p class="generated-limit">{bruteCoverageWarning}</p></Show>
-    <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'wolf-pack' && g.inputs.summoned.value === true)}><p class="generated-limit">{wolfCoverageWarning}</p></Show>
-    <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'rhoa-companion' && g.inputs.summoned.value === true)}><p class="generated-limit">{rhoaCoverageWarning}</p></Show>
-    <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'storm-mage' && g.inputs.summoned.value !== false)}><p class="generated-limit">{stormCoverageWarning}</p></Show>
-    <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'cleric' && g.inputs.summoned.value !== false)}><p class="generated-limit">{clericCoverageWarning}</p></Show>
-    <For each={result().diagnostics.filter(d => d.code === 'assumed-enemy-level' || d.scope === 'pins' || d.code === 'muster-excluded')}>{d => <p class="generated-limit">{d.message}</p>}</For>
-    <Show when={searchConstraintSummary(result().snapshot)}>{summary => <p class="army-score-note search-constraints">{summary()}.</p>}</Show>
-    <p class="army-score-note">{supportGemBudgetSummary(result().snapshot)}</p>
-    <Show when={lockedSkills().length}><p class="generated-limit">Requires higher engraving level: {lockedSkills().map(g => `${g.skill.name} (${g.skill.min_cut_level})`).join(', ')}.</p></Show>
-    <Show when={result().snapshot.groups.some(g => g.missing.includes('ordinary attack/pool model'))}>
-      <p class="generated-limit">Outside the modeled roster: {result().snapshot.groups.filter(g => g.missing.includes('ordinary attack/pool model')).map(g => g.skill.name).join(', ')}. Their damage, protection and Muster types receive no assumed credit.</p>
+    <For each={pinDiagnostics()}>{d => <p class="generated-limit">{d.message}</p>}</For>
+    <For each={emptyDomainDiagnostics()}>{d => <p class="generated-limit">{d.message}</p>}</For>
+    <Show when={result().completion === 'complete' && !result().rows.length && !pinDiagnostics().length && !emptyDomainDiagnostics().length}>
+      <p class="generated-limit">No feasible proposals with these inputs. Check Inputs and model coverage below.</p>
     </Show>
-    <details class="army-method army-guidance generated-context">
-      <summary>Inputs & model coverage</summary>
+    <details class="results-coverage-drawer army-guidance">
+      <summary>Inputs and model coverage</summary>
       <div class="generated-detail">
+        {props.completedProgress}
+        <p class="army-score-note">{socketRulesNote()}</p>
+        <p class="army-score-note">Target-adjusted hits. Fit and Safety describe modeled damage, minion pools and timely first Freeze. Player protection and Freeze uptime remain unmeasured.</p>
+        <p class="army-score-note">{result().snapshot.resources.requireFullSupports ? `Every selected skill has ${sockets().mixed ? `${sockets().min}–${sockets().max}` : sockets().max} supports. Utility effects remain unscored.` : 'Numeric supports determine ranking. Utility fills spare slots afterward. Its benefits are unscored.'}</p>
+        <Show when={searchConstraintSummary(result().snapshot)}>{summary => <p class="army-score-note search-constraints">{summary()}.</p>}</Show>
+        <p class="army-score-note">{supportGemBudgetSummary(result().snapshot)}</p>
+        <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'brute' && g.inputs.summoned.value !== false)}><p class="generated-limit">{bruteCoverageWarning}</p></Show>
+        <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'wolf-pack' && g.inputs.summoned.value === true)}><p class="generated-limit">{wolfCoverageWarning}</p></Show>
+        <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'rhoa-companion' && g.inputs.summoned.value === true)}><p class="generated-limit">{rhoaCoverageWarning}</p></Show>
+        <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'storm-mage' && g.inputs.summoned.value !== false)}><p class="generated-limit">{stormCoverageWarning}</p></Show>
+        <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'cleric' && g.inputs.summoned.value !== false)}><p class="generated-limit">{clericCoverageWarning}</p></Show>
+        <For each={result().diagnostics.filter(d => d.code === 'assumed-enemy-level' || d.code === 'muster-excluded')}>{d => <p class="generated-limit">{d.message}</p>}</For>
+        <Show when={lockedSkills().length}><p class="generated-limit">Requires higher engraving level: {lockedSkills().map(g => `${g.skill.name} (${g.skill.min_cut_level})`).join(', ')}.</p></Show>
+        <Show when={result().snapshot.groups.some(g => g.missing.includes('ordinary attack/pool model'))}>
+          <p class="generated-limit">Outside the modeled roster: {result().snapshot.groups.filter(g => g.missing.includes('ordinary attack/pool model')).map(g => g.skill.name).join(', ')}. Their damage, protection and Muster types receive no assumed credit.</p>
+        </Show>
         <p><strong>Active case:</strong> {comparisonCaseLabels[result().case]} · {encounterLabels[result().metric]} · Priority {rankingObjectiveLabel(result().objective)} · {combatSummary()}.</p>
         <p>Presets rerun the full search. Damage and capacity use each case's own maxima, so compare compositions and raw DPS across cases, not Fit numbers.</p>
         <p><strong>Target:</strong> {targetSummary()}. Pack totals assume every target shares these defenses.</p>
@@ -537,7 +568,6 @@ export function GeneratedResults(props: { result: Comparison }) {
         </details>
       </div>
     </details>
-    <Show when={result().completion === 'complete' && !result().rows.length}><p class="generated-limit">No feasible proposals with these inputs. Check the resource and coverage diagnostics above.</p></Show>
     <Show when={result().completion === 'complete'}>
       <CustomArmySandbox result={result()} rows={sandboxRows()} open={sandboxOpen()} onRows={setSandboxRows} onOpen={setSandboxOpen} onLoad={loadSandbox} ref={element => { sandbox = element }} />
     </Show>
@@ -638,7 +668,7 @@ export function GeneratedResults(props: { result: Comparison }) {
               <p class="army-score-note">Scores are rounded for display. Ranking uses full precision.</p>
               <Show when={row.firstFreeze}><dl class="generated-raw"><div><dt>First Freeze · one target</dt><dd>{freezeTime(row.firstFreeze!.seconds)}</dd></div><div><dt>Average buildup / second</dt><dd>{decimal.format(row.firstFreeze!.buildupPerSecond)}%</dd></div><div><dt>First Freeze · average pack target</dt><dd>{freezeTime(row.freezeControl.multipleMobs.firstFreeze!.seconds)}</dd></div><div><dt>Useful window · boss / pack</dt><dd>{decimal.format(row.freezeControl.singleTarget.window)}s / {decimal.format(row.freezeControl.multipleMobs.window)}s</dd></div></dl><p class="army-score-note">Provisional constant-rate projection and timing preference. Not sustained Freeze uptime.</p></Show>
               <details><summary>Assumptions & evidence</summary>
-                <p>Action rates describe each minion while acting, before uptime. Hit components share one action. First-hit windup and travel remain unknown. Reach records are under Inputs & model coverage.</p>
+                <p>Action rates describe each minion while acting, before uptime. Hit components share one action. First-hit windup and travel remain unknown. Reach records are under Inputs and model coverage.</p>
                 <p>Pierce I scores aligned Mage or Sniper direct follow-ups at 20% less damage. No extra explosions or Arsonist pierce benefit are assumed. Magnified Area I increases area by 35%, with rounded radius. Unknown Frost Wraith radius grants no area-support benefit.</p>
                 <ul class="generated-inputs">
                 <For each={row.hitComponents}>{hit => <li><strong>{hit.unit} · {hit.component}:</strong> {decimal.format(hit.packTargets)} expected pack targets{hit.impactRadiusMetres === undefined ? '' : ` · ${hit.impactRadiusMetres} m impact radius`}{hit.packOnly ? ' · pack only, 20% less damage' : ''}.</li>}</For>
@@ -692,13 +722,22 @@ export default function GeneratedMinions(props: {
 }) {
   const shared = untrack(() => props.share?.state)
   const objective = () => props.objective ?? defaultRankingObjective
-  const [stepsOpen, setStepsOpen] = createSignal<StepsOpenState>(props.forceStepsOpen ? { step1: true, step2: true } : readStepsOpen())
+  const initialStepsPref = untrack(() => readStepsOpenPreference())
+  const [stepsOpen, setStepsOpen] = createSignal<StepsOpenState>(props.forceStepsOpen ? { step1: true, step2: true } : initialStepsPref.state)
+  let step2Element: HTMLDetailsElement | undefined
+  let step2AutoCollapseDone = Boolean(untrack(() => props.forceStepsOpen)) || initialStepsPref.hasStoredPreference
+  let ignoredRestoredStep2Signature: string | undefined
+  const markStep2Interacted = () => { step2AutoCollapseDone = true }
   createEffect(() => {
-    if (props.forceStepsOpen) setStepsOpen({ step1: true, step2: true })
+    if (props.forceStepsOpen) {
+      step2AutoCollapseDone = true
+      setStepsOpen({ step1: true, step2: true })
+    }
   })
   const toggleStep = (step: keyof StepsOpenState, open: boolean) => {
     const current = stepsOpen()
     if (current[step] === open) return
+    if (step === 'step2') step2AutoCollapseDone = true
     const next = { ...current, [step]: open }
     setStepsOpen(next)
     if (!props.forceStepsOpen) writeStepsOpen(next)
@@ -755,14 +794,6 @@ export default function GeneratedMinions(props: {
   const gemLevel = () => draft().effective_level ?? defaultGemLevel
   const gemQuality = () => draft().quality ?? defaultGemQuality
   const supportSockets = () => draft().support_sockets ?? defaultSupportSockets
-  const appliedSockets = () => {
-    const snapshot = result()?.snapshot
-    if (snapshot) {
-      const summary = supportSocketSummary(snapshot)
-      return summary.mixed ? `${summary.min}–${summary.max} support sockets per active skill (per-skill overrides).` : `${summary.max} support sockets per active skill.`
-    }
-    return `${overrides().support_sockets ?? defaultSupportSockets} support sockets per active skill.`
-  }
   const gemLevelBonus = () => currentInputs().gem_level_bonus ?? defaultBudget.gem_level_bonus
   const warriorLevel = () => currentInputs().groups!.warrior.effective_level!
   const ullrEfficiency = () => currentInputs().bones_of_ullr_efficiency_percent ?? defaultBudget.bones_of_ullr_efficiency_percent
@@ -824,6 +855,36 @@ export default function GeneratedMinions(props: {
       if (autoComparable()) apply(draft())
     }, autoCompareDelayMs)
   }, { defer: true }))
+  const step2SignatureOf = (inputs: PlanningOverrides) => {
+    const { spirit: _spirit, free_warriors_from_sceptre: _free, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
+    return inputKey(step2Fields)
+  }
+  const step2DraftSignature = createMemo(() => step2SignatureOf(draft()))
+  createEffect(on(step2DraftSignature, signature => {
+    if (ignoredRestoredStep2Signature !== undefined && signature === ignoredRestoredStep2Signature) {
+      ignoredRestoredStep2Signature = undefined
+      return
+    }
+    ignoredRestoredStep2Signature = undefined
+    step2AutoCollapseDone = true
+  }, { defer: true }))
+  const hasInvalidStep2Input = () => {
+    if (draftComparison() === undefined || hasClearedFields() || Boolean(inputError())) return true
+    if (step2Element && typeof step2Element.querySelector === 'function') {
+      if (step2Element.querySelector(':invalid')) return true
+      const active = typeof document !== 'undefined' ? document.activeElement : null
+      if (active && step2Element.contains(active)) return true
+    }
+    return false
+  }
+  createEffect(() => {
+    const current = result()
+    if (step2AutoCollapseDone || props.forceStepsOpen) return
+    if (!current || current.completion !== 'complete' || current.rows.length === 0) return
+    step2AutoCollapseDone = true
+    if (untrack(hasInvalidStep2Input)) return
+    setStepsOpen(previous => previous.step2 ? { ...previous, step2: false } : previous)
+  })
   // An invalid Spectre base Spirit keeps the pool, and the field being corrected, on screen with catalog costs.
   const poolSnapshot = createMemo(() => {
     const valid = draftComparison()?.snapshot
@@ -1014,6 +1075,7 @@ export default function GeneratedMinions(props: {
       const restored = JSON.parse(stored)
       prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, case: 'default', overrides: restored })
       const next = withSavedDefaults({ effective_level: defaultGemLevel, ...currentOverrides(restored) })
+      if (!shared) ignoredRestoredStep2Signature = step2SignatureOf(next)
       batch(() => {
         setSavedInputs(JSON.stringify(next))
         if (shared) return
@@ -1134,9 +1196,11 @@ export default function GeneratedMinions(props: {
       activeRequestId = 0
       clearTimer()
       abortWorker()
-      setElapsedMs(performance.now() - started)
-      setCancelled(true)
-      setLoading(false)
+      batch(() => {
+        setElapsedMs(performance.now() - started)
+        setCancelled(true)
+        setLoading(false)
+      })
     }
     try {
       if (!warmWorker) warmWorker = new Worker(new URL('./minion-comparison.worker.ts', import.meta.url), { type: 'module' })
@@ -1155,12 +1219,38 @@ export default function GeneratedMinions(props: {
       if (workerBusy) abortWorker()
     })
   })
+  const showLiveProgress = () => (loading() || cancelled() || Boolean(error())) && result()?.completion !== 'unavailable'
+  const showCompletedProgress = () => !loading() && !cancelled() && !error() && Boolean(result()) && result()!.completion !== 'unavailable'
+  const topLineupComposition = () => {
+    const top = result()?.rows[0]
+    if (!top) return ''
+    return top.candidate.units.length
+      ? top.candidate.units.map(unit => `${unit.count} × ${unit.name}`).join(' + ')
+      : 'No minions'
+  }
+  const topLineupEmptyText = () => error() ? 'Search stopped' : loading() ? 'Searching…' : cancelled() ? 'Search cancelled' : 'No feasible lineup'
   return <ClearedFields.Provider value={{ report: reportCleared, has: field => clearedFields().has(field) }}><div class="generated-comparison" classList={{ 'has-floating-bar': showFloatingActions() }}>
     <Show when={shareError()}>{message => <p class="generated-limit share-link-error" role="alert">Shared link could not be loaded. {message()} Showing {savedInputs() === undefined ? 'the default setup' : 'your saved inputs'} instead.</p>}</Show>
+    <section class="mobile-top-shortcut" aria-label="Current #1 lineup">
+      <div class="mobile-top-shortcut-main">
+        <span class="eyebrow">Current #1</span>
+        <Show when={result()?.rows[0]} fallback={
+          <span class="mobile-top-shortcut-empty" classList={{ 'is-error': Boolean(error()) }}>{topLineupEmptyText()}</span>
+        }>{top => <>
+          <span class="mobile-top-shortcut-composition">{topLineupComposition()}</span>
+          <span class="mobile-top-shortcut-fit">Fit {roundedFit(top().fitScore)}</span>
+          <Show when={sidebarTopBadge()}>{badge => <span class="mobile-top-shortcut-badge">{badge()}</span>}</Show>
+        </>}</Show>
+      </div>
+      <Show when={result()?.rows[0]}>
+        <a class="mobile-top-shortcut-jump" href="#generated-minion-options" onClick={jumpToTopLineup}>Jump to #1</a>
+      </Show>
+    </section>
     <form id="minion-planning" on:invalid={{ capture: true, handleEvent(event) {
       for (let details = (event.target as HTMLElement).closest('details'); details; details = details.parentElement?.closest('details') ?? null) {
         details.open = true
         const step = details.dataset?.step
+        if (step === 'step2') markStep2Interacted()
         if (step === 'step1' || step === 'step2') setStepsOpen(previous => previous[step] ? previous : { ...previous, [step]: true })
       }
     } }} onSubmit={event => {
@@ -1254,14 +1344,14 @@ export default function GeneratedMinions(props: {
         </div>
       </details>
 
-      <details class="planner-step planner-step-collapsible" data-step="step2" open={stepsOpen().step2} onToggle={event => toggleStep('step2', event.currentTarget.open)} aria-labelledby="step-options-title">
+      <details class="planner-step planner-step-collapsible" data-step="step2" ref={element => { step2Element = element }} open={stepsOpen().step2} onToggle={event => toggleStep('step2', event.currentTarget.open)} aria-labelledby="step-options-title">
         <summary class="step-heading step-summary">
           <div class="step-heading-main">
             <h2 id="step-options-title"><span class="step-number">2.</span> Your unlocked minions and options</h2>
             <span class="step-collapsed-summary">{step2Summary()}</span>
           </div>
         </summary>
-        <div class="step-body">
+        <div class="step-body" onFocusIn={markStep2Interacted} onPointerDown={markStep2Interacted}>
           <p class="step-lede">Set gem levels, support sockets and available minions. Lineups update once you pause editing or press Compare. Save inputs keeps them in this browser.</p>
           <div class="planning-fields planning-options-grid">
             <label>Common gem level
@@ -1334,6 +1424,12 @@ export default function GeneratedMinions(props: {
                     const level = warriorLevel()
                     setDraft(previous => ({ ...previous, warrior_follows_common_level: event.currentTarget.checked, groups: { ...previous.groups, warrior: { ...previous.groups?.warrior, effective_level: level } } }))
                   }} /><span>Follow common gem level + bonus<small>Turn off to set a separate Warrior level.</small></span></label>
+                  <label for="army-scenario">Sensitivity preset
+                    <select id="army-scenario" value={props.case} onChange={event => props.onCaseChange?.(event.currentTarget.value as MinionComparisonCase)}>
+                      <For each={Object.entries(comparisonCaseLabels)}>{([value, label]) => <option value={value}>{label}</option>}</For>
+                    </select>
+                    <small>Reruns search with alternate uptime or Spectre assumptions.</small>
+                  </label>
                 </div>
               </div>
               <details class="calibration-inputs per-skill-levels">
@@ -1440,11 +1536,6 @@ export default function GeneratedMinions(props: {
                 <For each={Object.entries(rankingObjectives)}>{([value, weights]) => <option value={value} title={weights.description}>{weights.label}</option>}</For>
               </select>
             </label>
-            <label class="army-ranking" for="army-scenario">Sensitivity preset
-              <select id="army-scenario" value={props.case} onChange={event => props.onCaseChange?.(event.currentTarget.value as MinionComparisonCase)}>
-                <For each={Object.entries(comparisonCaseLabels)}>{([value, label]) => <option value={value}>{label}</option>}</For>
-              </select>
-            </label>
           </div>
           <label class="army-ranking support-variants-toggle"><input name="support-variants" type="checkbox" role="switch" checked={includeSupportVariants()} onChange={event => setIncludeSupportVariants(event.currentTarget.checked)} />Show support variants</label>
           <div class="share-link-actions">
@@ -1452,13 +1543,12 @@ export default function GeneratedMinions(props: {
             <span class="share-link-status" role="status" aria-live="polite">{shareStatus()}</span>
           </div>
         </div>
-        <p class="army-score-note">{appliedSockets()} Full support sets are required by default. Copies of the same minion share one set. The support gem limit counts filled slots across all skills. {overrides().excluded_supports?.length ? `${supportTotal - overrides().excluded_supports!.length} of ${supportTotal} modeled supports are available.` : 'All supports in the modeled pool are available.'} Personal gem inventory is ignored. Attribute limits are ignored.</p>
         <div aria-busy={loading()}>
-          <Show when={result()?.completion !== 'unavailable'}>
+          <Show when={showLiveProgress()}>
           <div class="search-progress">
-            <div class="search-progress-heading"><strong role="status">{loading() ? searchLabels[progress()?.stage ?? 'preparing'] : cancelled() ? 'Search cancelled' : error() ? 'Search stopped' : 'Search complete'}</strong><span>{!loading() && result() ? '100%' : progress() || !loading() ? `${Math.min(99.99, Math.floor((progress()?.fraction ?? 0) * 10000) / 100)}%` : 'Starting…'}</span></div>
+            <div class="search-progress-heading"><strong role="status">{loading() ? searchLabels[progress()?.stage ?? 'preparing'] : cancelled() ? 'Search cancelled' : 'Search stopped'}</strong><span>{progress() || !loading() ? `${Math.min(99.99, Math.floor((progress()?.fraction ?? 0) * 10000) / 100)}%` : 'Starting…'}</span></div>
             {/* An absent attribute is indeterminate; the native value property rejects undefined. */}
-            <progress max="1" {...{ 'attr:value': !loading() ? result() ? 1 : progress()?.fraction ?? 0 : progress()?.fraction }} aria-label="Minion search progress" />
+            <progress max="1" {...{ 'attr:value': !loading() ? progress()?.fraction ?? 0 : progress()?.fraction }} aria-label="Minion search progress" />
             <dl class="search-times">
               <div><dt>Elapsed</dt><dd>{duration(elapsedMs())}</dd></div>
               <Show when={loading()}>
@@ -1466,17 +1556,29 @@ export default function GeneratedMinions(props: {
                 <div><dt>Remaining</dt><dd>{progress()?.estimatedTotalMs == null ? 'Estimating…' : elapsedMs() >= progress()!.estimatedTotalMs! ? 'Updating…' : `~${duration(progress()!.estimatedTotalMs! - elapsedMs())}`}</dd></div>
               </Show>
             </dl>
-            <Show when={loading() || cancelled() || Boolean(error())}><div class="planning-actions"><button type="button" name="search-control" class="journal-button" onClick={() => {
+            <div class="planning-actions"><button type="button" name="search-control" class="journal-button" onClick={() => {
               if (loading()) return cancelSearch()
-              setError('')
-              setSearchRun(previous => previous + 1)
-            }}>{loading() ? 'Cancel search' : 'Search again'}</button></div></Show>
+              batch(() => {
+                setError('')
+                setSearchRun(previous => previous + 1)
+              })
+            }}>{loading() ? 'Cancel search' : 'Search again'}</button></div>
             <Show when={cancelled()}><p class="army-score-note">Search again starts from the beginning.</p></Show>
             <Show when={loading()}><p class="army-score-note">{progress()?.completedCandidates ? `${number.format(progress()!.completedCandidates)}${progress()?.totalCandidates == null ? '' : ` / ${number.format(progress()!.totalCandidates!)}`} options ${progress()?.stage === 'ranking' ? 'ranked' : 'checked'}. ` : ''}Progress and time estimates are approximate. You can keep using the page.</p></Show>
           </div>
           </Show>
           <Show when={error()}><p class="generated-limit" role="alert">{error()}</p></Show>
-          <Show when={result()}>{value => <GeneratedResults result={value()} />}</Show>
+          <Show when={result()}>{value => <GeneratedResults result={value()} completedProgress={
+            <Show when={showCompletedProgress()}>
+              <div class="search-progress">
+                <div class="search-progress-heading"><strong role="status">Search complete</strong><span>100%</span></div>
+                <progress max="1" {...{ 'attr:value': 1 }} aria-label="Minion search progress" />
+                <dl class="search-times">
+                  <div><dt>Elapsed</dt><dd>{duration(elapsedMs())}</dd></div>
+                </dl>
+              </div>
+            </Show>
+          } />}</Show>
         </div>
       </div>
     </section>
@@ -1524,17 +1626,14 @@ export default function GeneratedMinions(props: {
         <Show when={sidebarTopBadge()}>{badge => <span class="setup-sidebar-badge">{badge()}</span>}</Show>
         <Show when={result()?.rows[0]} fallback={
           <p class="setup-sidebar-empty" classList={{ 'is-error': Boolean(error()) }}>
-            {error() ? 'Search stopped' : loading() ? 'Searching…' : cancelled() ? 'Search cancelled' : 'No feasible lineup'}
+            {topLineupEmptyText()}
           </p>
         }>{top => {
           const current = () => result()!
           const candidate = () => top().candidate
           const totalSpirit = () => current().snapshot.resources.spirit.value ?? 0
-          const composition = () => candidate().units.length
-            ? candidate().units.map(unit => `${unit.count} × ${unit.name}`).join(' + ')
-            : 'No minions'
           return <>
-            <p class="setup-sidebar-composition">{composition()}</p>
+            <p class="setup-sidebar-composition">{topLineupComposition()}</p>
             <div class="setup-sidebar-metrics">
               <p class="setup-sidebar-metric"><strong>Fit {roundedFit(top().fitScore)}</strong></p>
               <p class="setup-sidebar-metric">{encounterLabels[current().metric]} <strong>{number.format(candidate().metrics.damage[current().metric])}</strong></p>
