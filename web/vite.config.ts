@@ -1,0 +1,38 @@
+import { resolve } from 'node:path'
+import { defineConfig } from 'vite'
+import solid from 'vite-plugin-solid'
+
+export function resolvePublicSiteUrl(env: Record<string, string | undefined>): string | null {
+  const raw = (env.VITE_SITE_URL || env.VERCEL_PROJECT_PRODUCTION_URL || env.VERCEL_URL || '').trim()
+  if (!raw) return null
+  const candidate = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
+  const parsed = new URL(candidate)
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error(`Unsupported public site URL protocol: ${parsed.protocol}`)
+  }
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '')
+}
+
+export function rewriteShareMetaHtml(html: string, siteUrl: string | null): string {
+  if (!siteUrl) return html
+  const safe = siteUrl.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  const withAbsoluteImages = html
+    .replace(/(<meta\s+property="og:image"\s+content=")\/og-image\.png("\s*\/>)/g, `$1${safe}/og-image.png$2`)
+    .replace(/(<meta\s+name="twitter:image"\s+content=")\/og-image\.png("\s*\/>)/g, `$1${safe}/og-image.png$2`)
+  if (/<meta\s+property="og:url"\b/i.test(withAbsoluteImages)) return withAbsoluteImages
+  return withAbsoluteImages.replace(
+    /(<meta\s+property="og:type"\s+content="website"\s*\/>)/,
+    `$1\n    <meta property="og:url" content="${safe}/" />`,
+  )
+}
+
+export default defineConfig({
+  plugins: [
+    solid(),
+    {
+      name: 'public-share-meta',
+      transformIndexHtml: html => rewriteShareMetaHtml(html, resolvePublicSiteUrl(process.env)),
+    },
+  ],
+  server: { fs: { allow: [resolve(import.meta.dirname, '..')] } },
+})

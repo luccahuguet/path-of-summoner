@@ -1,0 +1,1001 @@
+import { createEffect, createMemo, createSignal, createUniqueId, For, Index, onCleanup, onMount, Show, splitProps, untrack, type JSX } from 'solid-js'
+import { stringify as stringifyYaml } from 'yaml'
+import { minions } from './data'
+import { minionActorCount, armyCode, defaultFreezeWindow, packCoverageSummary, packFormationLabels, type DamageMetric, type MinionUnit } from './minion-budget'
+import { comparisonCaseLabels, prepareMinionComparison, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase } from './minion-comparison'
+import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
+import { bruteCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
+import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
+import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
+import type { ComparisonRequest, ComparisonResponse } from './minion-comparison.worker'
+
+type Comparison = ReturnType<typeof compareMinionOptions>
+type GroupOverride = NonNullable<PlanningOverrides['groups']>[string]
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const range = (min: number, max: number) => min === max ? number.format(min) : `${number.format(min)}–${number.format(max)}`
+const encounterLabels = { averageDps: 'Average DPS', singleTarget: 'Boss DPS', multipleMobs: 'Pack DPS' }
+const decimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+const percent = (uptime: number) => Number((100 * uptime).toPrecision(15))
+const freezeTime = (seconds: number | null) => seconds === null ? 'No modeled buildup' : `~${decimal.format(seconds)}s`
+export const savedInputsKey = 'path-of-summoner:inputs:v1'
+export const stepsOpenKey = 'path-of-summoner:steps-open:v1'
+export const spectreEstimateChipLabel = 'Spectre · 1.0 estimate'
+export const spectreEstimateDetail = "Spell damage derived from GGG's stated 1.0 fix. Spirit cost is still pre-1.0."
+export const spectreEstimateCopyNote = `Note: ${spectreEstimateChipLabel}. ${spectreEstimateDetail}`
+export const hasBindSpectre = (candidate: Pick<Comparison['rows'][number]['candidate'], 'allocations'>, snapshot: PlanningSnapshot) =>
+  candidate.allocations.some(a => a.count > 0 && snapshot.groups.find(g => g.id === a.group)?.species != null)
+type StepsOpenState = { step1: boolean; step2: boolean }
+function readStepsOpen(): StepsOpenState {
+  try {
+    const raw = globalThis.localStorage?.getItem(stepsOpenKey)
+    if (raw == null) return { step1: true, step2: true }
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { step1: true, step2: true }
+    return {
+      step1: typeof parsed.step1 === 'boolean' ? parsed.step1 : true,
+      step2: typeof parsed.step2 === 'boolean' ? parsed.step2 : true,
+    }
+  } catch {
+    return { step1: true, step2: true }
+  }
+}
+function writeStepsOpen(state: StepsOpenState) {
+  try {
+    globalThis.localStorage?.setItem(stepsOpenKey, JSON.stringify(state))
+  } catch {
+    // Ignore denied or full storage so card collapse/expand never throws.
+  }
+}
+// Keep the address bar on the applied setup. Query-free when everything is default.
+function replaceShareUrl(query: string) {
+  try {
+    const { location, history } = globalThis
+    if (!location || !history) return
+    const next = `${location.pathname}${query}${location.hash}`
+    if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(null, '', next)
+  } catch {
+    // Sandboxed frames can refuse history updates. The calculator keeps working.
+  }
+}
+const shareLink = (query: string) => `${globalThis.location.origin}${globalThis.location.pathname}${query}${globalThis.location.hash}`
+const inputKey = (inputs: PlanningOverrides) => JSON.stringify(inputs, (_key, value) =>
+  value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))) : value)
+const currentOverrides = ({ attributes, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
+  const cleanedGroups = Object.fromEntries(Object.entries(groups ?? {}).map(([id, { base_level, quality, ...settings }]) => [id, settings]))
+  // Preserve the former shared Warrior level once when loading older inputs.
+  return { ...rest, groups: { ...cleanedGroups, warrior: { ...cleanedGroups.warrior, effective_level: cleanedGroups.warrior?.effective_level ?? (rest.effective_level ?? defaultGemLevel) + (rest.gem_level_bonus ?? 0) } } }
+}
+const planningLabels: Record<string, string> = {
+  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Common gem level', quality: 'Common gem quality',
+  gem_level_bonus: 'Gem level bonus',
+  warrior_follows_common_level: 'Warrior follows common gem level + bonus',
+  bones_of_ullr_efficiency_percent: 'Bones of Ullr efficiency',
+  'target.level': 'Enemy level', 'target.armour': 'Enemy armour', 'target.life': 'Target Life',
+  cold_resistance: 'Effective Cold resistance', fire_resistance: 'Effective Fire resistance', lightning_resistance: 'Effective Lightning resistance',
+  warrior_attack_uptime: 'Melee uptime', ranged_firing_uptime: 'Ranged uptime', lightning_firing_uptime: 'Lightning Wraith firing uptime', shock_uptime: 'Assumed Shock uptime',
+  uptime_basis: 'Firing basis', pack_targets: 'Pack targets', freeze_threshold: 'Target Freeze threshold', freeze_window: 'Freeze usefulness window',
+  pack_formation: 'Pack formation', pack_radius_metres: 'Pack radius (m)', unknown_pack_coverage: 'Unknown Wraith coverage', pierce_followthrough: 'Aligned Pierce follow-up',
+  enemy_cold_resistance: 'Effective Cold resistance', base_spirit: 'Base Spirit reservation', summoned: 'Available', present: 'Present', acting: 'Able to act',
+  source: 'Source', patch: 'Patch', confidence: 'Confidence', note: 'Note',
+}
+function planningValues(inputs: object, path: string[] = []): { label: string; value: string }[] {
+  return Object.entries(inputs).flatMap(([key, value]) => {
+    if (value === undefined) return []
+    if (key === 'reservation_efficiency') {
+      const efficiency = value as NonNullable<PlanningOverrides['reservation_efficiency']>
+      return [
+        ...(efficiency.passives ?? []).map(id => ({ label: 'Reservation passive', value: reservationModifierText({ ...reservationPassives.find(p => p.node_id === id)!, id: `passive:${id}` }) })),
+        ...(efficiency.custom ?? []).map(row => ({ label: 'Custom reservation', value: reservationModifierText(row) })),
+      ]
+    }
+    const fullPath = [...path, key]
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) return planningValues(value, fullPath)
+    const group = fullPath[0] === 'groups' ? minions.planning_catalog.skills.find(s => s.id === fullPath[1])?.name : undefined
+    const field = group && key === 'effective_level' ? 'Effective level'
+      : group && key === 'support_sockets' ? 'Support sockets'
+      : planningLabels[fullPath.join('.')] ?? planningLabels[key] ?? key
+    const label = `${group ? `${group} · ` : ''}${fullPath.includes('evidence') ? 'Presence ' : ''}${field}`
+    const formatted = typeof value === 'boolean' ? value ? 'Yes' : 'No'
+      : Array.isArray(value) ? range(value[0], value[1])
+      : key === 'uptime_basis' ? value === 'encounter' ? 'Whole encounter' : 'While able to act'
+      : key === 'pack_formation' ? packFormationLabels[value as keyof typeof packFormationLabels]
+      : key === 'unknown_pack_coverage' ? value === 'primary' ? 'First target only' : 'All targets within reach'
+      : typeof value === 'number' ? !Number.isFinite(value) ? 'Invalid value'
+        : key.endsWith('_uptime') || ['present', 'acting'].includes(key) ? `${percent(value)}%`
+        : key === 'quality' || key.endsWith('_resistance') || key.endsWith('_percent') ? `${value}%`
+        : key === 'freeze_window' ? `${value} seconds`
+        : Number.isInteger(value) ? number.format(value) : String(value)
+      : String(value)
+    return [{ label, value: formatted }]
+  })
+}
+function PlanningValues(props: { title: string; inputs: PlanningOverrides; emptyMessage: string }) {
+  const values = createMemo(() => planningValues(props.inputs))
+  return <details class="planning-values army-guidance" aria-label={props.title}>
+    <summary>{props.title}</summary>
+    <Show when={values().length} fallback={<p class="army-score-note">{props.emptyMessage}</p>}>
+      <dl><For each={values()}>{entry => <div><dt>{entry.label}</dt><dd>{entry.value}</dd></div>}</For></dl>
+    </Show>
+  </details>
+}
+const searchLabels = { preparing: 'Preparing search', searching: 'Checking options', ranking: 'Ranking options', complete: 'Search complete' }
+function NumberInput(props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, 'value' | 'type' | 'onInput'> & {
+  value: number | ''
+  onValue: (value: number | undefined) => void
+}) {
+  const [local, attributes] = splitProps(props, ['value', 'onValue'])
+  const initialValue = untrack(() => local.value)
+  return <input {...attributes} type="number" value={initialValue} ref={input => createEffect(() => {
+    // Rewriting an equivalent number erases the browser's in-progress sign or decimal.
+    const value = local.value === '' ? NaN : local.value
+    if (!Object.is(input.valueAsNumber, value) || local.value === '' && input.validity.badInput) input.value = Number.isFinite(value) ? String(value) : ''
+  })} onInput={event => {
+    const input = event.currentTarget
+    local.onValue(input.value === '' && !input.validity.badInput ? undefined : input.valueAsNumber)
+  }} />
+}
+// Artwork provenance: public/icons/sources.json. Lightning Wraith uses the Bind Spectre skill icon.
+const icons: Record<string, string> = {
+  'Skeletal Sniper': 'skeletal-sniper',
+  'Skeletal Storm Mage': 'skeletal-storm-mage',
+  'Skeletal Warrior': 'skeletal-warrior',
+  'Skeletal Frost Mage': 'skeletal-frost-mage',
+  'Skeletal Arsonist': 'skeletal-arsonist',
+  'Skeletal Reaver': 'skeletal-reaver',
+  'Skeletal Brute': 'skeletal-brute',
+  'Wolf Pack': 'wolf-pack',
+  'Infernal Hound': 'infernal-hound',
+  'Frost Wraith': 'frost-wraith',
+  'Lightning Wraith': 'bind-spectre',
+  'Cold Attunement': 'cold-attunement',
+  'Lightning Attunement': 'lightning-attunement',
+  'Fire Attunement': 'fire-attunement',
+  'Rapid Casting I': 'rapid-casting-i',
+  'Controlled Destruction': 'controlled-destruction',
+  'Multishot II': 'multishot-ii',
+  'Elemental Armament II': 'elemental-armament-ii',
+  'Meat Shield I': 'meat-shield-i',
+  'Heavy Swing': 'heavy-swing',
+  Heft: 'heft',
+  'Brutality I': 'brutality-i',
+  'Deep Freeze': 'deep-freeze',
+  'Pierce I': 'pierce-i',
+  'Elemental Army': 'elemental-army',
+  'Last Gasp': 'last-gasp',
+  Maim: 'maim',
+  'Magnified Area I': 'magnified-area-i',
+  Muster: 'muster',
+  Loyalty: 'loyalty',
+}
+const iconTints = new Map<string, string>()
+function tintMinion(image: HTMLImageElement) {
+  const card = image.closest<HTMLElement>('[data-minion]')
+  if (!card) return
+  let tint = iconTints.get(image.src)
+  if (!tint) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 16
+    const context = canvas.getContext('2d')
+    if (!context) return
+    context.drawImage(image, 0, 0, 16, 16)
+    const pixels = context.getImageData(0, 0, 16, 16).data
+    const rgb = [0, 0, 0]
+    let total = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      const channels = pixels.subarray(i, i + 3)
+      // Favor visible, bright colors over transparent pixels and dark backgrounds.
+      const weight = (Math.max(...channels) - Math.min(...channels)) * Math.max(...channels) * pixels[i + 3]
+      for (let channel = 0; channel < 3; channel++) rgb[channel] += channels[channel] * weight
+      total += weight
+    }
+    if (!total) return
+    tint = `rgb(${rgb.map(value => Math.round(value / total)).join(' ')})`
+    iconTints.set(image.src, tint)
+  }
+  card.style.setProperty('--card-tint', tint)
+}
+const GameIcon = (props: { name: string | undefined; tint?: boolean }) => <Show when={icons[props.name ?? '']}>{file => <img class="game-icon" src={`/icons/${file()}.webp`} alt="" width="24" height="24" loading="lazy" decoding="async" onLoad={props.tint ? event => tintMinion(event.currentTarget) : undefined} />}</Show>
+const StatIcon = (props: { path: string }) => <svg class="stat-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d={props.path} /></svg>
+const actorCountNote = (unit: MinionUnit) =>
+  unit.actors_per_count ? ` (${minionActorCount(unit)} ${unit.damage_profile === 'wolf_pack' ? 'wolves' : unit.damage_profile === 'hound' ? 'hounds' : 'minions'})` : ''
+function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; onInclude: (id: string, included: boolean) => void; onLoyalPack: (enabled: boolean) => void }) {
+  const [showUnavailable, setShowUnavailable] = createSignal(false)
+  return <details class="minion-pool army-guidance" aria-labelledby="minion-pool-title" open>
+    <summary id="minion-pool-title">Minion pool</summary>
+    <label class="army-ranking"><input name="show-unavailable-minions" type="checkbox" checked={showUnavailable()} onChange={event => setShowUnavailable(event.currentTarget.checked)} />Show unavailable</label>
+    <p class="army-score-note">Choose what the search may use. Compare or Save inputs to apply.</p>
+    <Show when={props.snapshot} fallback={<p class="army-score-note">Enter valid planning inputs to see the pool.</p>}>{snapshot => <div class="minion-pool-columns">
+      <For each={[false, true]}>{spectres => {
+        const groups = () => snapshot().groups.filter(group => (group.species !== null) === spectres)
+        const visible = () => groups().filter(group => group.eligible || showUnavailable()).map(group => group.id)
+        return <fieldset><legend>{spectres ? 'Spectres' : 'Minions'}</legend>
+          <Show when={visible().length} fallback={<p class="army-score-note">No available {spectres ? 'Spectres' : 'minions'} at these inputs.</p>}>
+            <div><For each={visible()}>{id => {
+              const group = () => groups().find(group => group.id === id)!
+              return <>
+                <label class="minion-pool-option" classList={{ 'is-unavailable': !group().eligible }}>
+                  <input name={`${id}-presence`} type="checkbox" form="minion-planning" aria-label={`Allow ${group().skill.name}`} aria-describedby={!group().eligible ? `${id}-requirements` : undefined} checked={group().eligible && (group().inputs.summoned.value ?? (group().skill.grant !== 'ascendancy'))} disabled={!group().eligible} onChange={event => props.onInclude(id, event.currentTarget.checked)} />
+                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · 0 Spirit · Infernalist</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves`} · {group().inputs.baseSpirit.value ? range(...group().inputs.baseSpirit.value!) : 'Unknown'} Spirit per pack · Companion · basic attacks only</small></Show><Show when={id === 'brute'}><small>Basic attacks only · stun payoff unmodeled</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show></span>
+                </label>
+                <Show when={id === 'hound' && group().eligible && group().inputs.summoned.value === true}>
+                  <label class="minion-pool-option minion-pool-suboption">
+                    <input name="loyal-pack" type="checkbox" form="minion-planning" aria-label="Loyal Pack (+2 Infernal Hounds)" checked={props.loyalPack} onChange={event => props.onLoyalPack(event.currentTarget.checked)} />
+                    <span>Loyal Pack (+2 Infernal Hounds)<small>3 Infernal Hounds total · 0 Spirit · shares one support setup</small></span>
+                  </label>
+                </Show>
+              </>
+            }}</For></div>
+          </Show>
+        </fieldset>
+      }}</For>
+    </div>}</Show>
+  </details>
+}
+const duration = (ms: number) => {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+}
+function arrangedLineup(groups: { supports: string[]; sockets: number }[]) {
+  const counts = new Map<string, number>()
+  for (const group of groups) for (const name of group.supports) counts.set(name, (counts.get(name) ?? 0) + 1)
+  const remaining = groups.map((_, i) => i), lineup: { index: number; supports: (string | undefined)[] }[] = []
+  // ponytail: pair strongest overlaps first; use wider clusters if larger rosters need them.
+  while (remaining.length) {
+    let pair = remaining.slice(0, 1), shared = -1
+    for (let a = 0; a < remaining.length; a++) for (let b = a + 1; b < remaining.length; b++) {
+      const overlap = groups[remaining[a]].supports.filter(name => groups[remaining[b]].supports.includes(name)).length
+      if (overlap > shared) { pair = [remaining[a], remaining[b]]; shared = overlap }
+    }
+    const common = (name: string) => pair.every(i => groups[i].supports.includes(name))
+    const order = [...new Set(pair.flatMap(i => groups[i].supports))].sort((a, b) => Number(common(b)) - Number(common(a)) || counts.get(b)! - counts.get(a)! || a.localeCompare(b))
+    for (const index of pair) {
+      const supports = order.filter(name => groups[index].supports.includes(name))
+      const empty = Math.max(0, groups[index].sockets - supports.length)
+      lineup.push({ index, supports: [...supports, ...Array<undefined>(empty).fill(undefined)] })
+      remaining.splice(remaining.indexOf(index), 1)
+    }
+  }
+  return lineup
+}
+
+export function GeneratedResults(props: { result: Comparison }) {
+  const result = () => props.result
+  const groupFor = (id: string) => result().snapshot.groups.find(g => g.id === id)
+  const lockedSkills = () => result().snapshot.groups.filter(g => g.skill.min_cut_level !== null && g.skill.min_cut_level > result().commonGemLevel)
+  const groupName = (id: string) => groupFor(id)?.skill.name ?? id
+  const supportAttribute = (name: string | undefined) => result().snapshot.catalog.supports.find(s => s.name === name)?.attribute
+  const damageExplanation = () => `${encounterLabels[result().metric]}: Estimated damage per second ${result().metric === 'averageDps' ? `averaged between one boss and a pack of ${result().assumptions.pack_targets} enemies` : result().metric === 'singleTarget' ? 'against one boss' : `combined across ${result().assumptions.pack_targets} pack enemies`}. Includes target defenses, assumed Shock and declared minion activity.`
+  const targetSummary = () => `${result().target.name} · enemy level ${result().target.level ?? 'unknown'} (${result().target.levelSource}) · armour ${result().assumptions.enemy_armour ?? 'unknown'} · Cold / Fire / Lightning ${result().assumptions.enemy_cold_resistance}% / ${result().assumptions.enemy_fire_resistance}% / ${result().assumptions.enemy_lightning_resistance}% · Life ${result().assumptions.enemy_life ?? 'unknown'}`
+  const combatSummary = () => `${percent(result().assumptions.warrior_attack_uptime)}% melee · ${percent(result().assumptions.ranged_firing_uptime ?? 1)}% ranged · ${percent(result().assumptions.lightning_firing_uptime ?? 1)}% Lightning Wraith firing · ${percent(result().assumptions.shock_uptime)}% assumed Shock · ${result().assumptions.pack_targets} pack targets · firing basis: ${result().assumptions.uptime_basis === 'encounter' ? 'whole encounter' : 'conditional on ability to act'}`
+  const controlSummary = () => `${result().assumptions.freeze_window ?? defaultFreezeWindow}s declared window · Freeze threshold ${result().assumptions.freeze_threshold ?? 'unknown'} · ${result().assumptions.enemy_life === undefined ? 'Life unknown. Kill-before-Freeze unmodeled' : 'Life limits the window to estimated kill time'} · full credit in the first half, zero at the end`
+  const sockets = () => supportSocketSummary(result().snapshot)
+  return <>
+    <p class="generated-status" role="status">
+      {result().completion === 'unavailable' ? 'Supply total Spirit to compare options.' : `${result().rows.length} ${result().rows.length === 1 ? 'option' : 'options'} · ${result().includeSupportVariants ? 'support variants included' : 'best supports per composition'} · exact support search`}
+    </p>
+    <p class="army-score-note">Target-adjusted hits. Fit and Safety describe modeled damage, minion pools and timely first Freeze. Player protection and Freeze uptime remain unmeasured.</p>
+    <p class="army-score-note">{result().snapshot.resources.requireFullSupports ? `Every selected skill has ${sockets().mixed ? `${sockets().min}–${sockets().max}` : sockets().max} supports. Utility effects remain unscored.` : 'Numeric supports determine ranking. Utility fills spare slots afterward. Its benefits are unscored.'}</p>
+    <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'brute' && g.inputs.summoned.value !== false)}><p class="generated-limit">{bruteCoverageWarning}</p></Show>
+    <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'wolf-pack' && g.inputs.summoned.value === true)}><p class="generated-limit">{wolfCoverageWarning}</p></Show>
+    <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'storm-mage' && g.inputs.summoned.value !== false)}><p class="generated-limit">{stormCoverageWarning}</p></Show>
+    <For each={result().diagnostics.filter(d => d.code === 'assumed-enemy-level')}>{d => <p class="generated-limit">{d.message}</p>}</For>
+    <p class="army-score-note">{supportGemBudgetSummary(result().snapshot)}</p>
+    <Show when={lockedSkills().length}><p class="generated-limit">Requires higher engraving level: {lockedSkills().map(g => `${g.skill.name} (${g.skill.min_cut_level})`).join(', ')}.</p></Show>
+    <Show when={result().snapshot.groups.some(g => g.missing.includes('ordinary attack/pool model'))}>
+      <p class="generated-limit">Outside the modeled roster: {result().snapshot.groups.filter(g => g.missing.includes('ordinary attack/pool model')).map(g => g.skill.name).join(', ')}. Their damage, protection and Muster types receive no assumed credit.</p>
+    </Show>
+    <details class="army-method army-guidance generated-context">
+      <summary>Inputs & model coverage</summary>
+      <div class="generated-detail">
+        <p><strong>Active case:</strong> {comparisonCaseLabels[result().case]} · {encounterLabels[result().metric]} · {combatSummary()}.</p>
+        <p>Presets rerun the full search. Damage and capacity use each case's own maxima, so compare compositions and raw DPS across cases, not Fit numbers.</p>
+        <p><strong>Target:</strong> {targetSummary()}. Pack totals assume every target shares these defenses.</p>
+        <p><strong>Pack coverage:</strong> {packCoverageSummary(result().assumptions)}. Boss/pack average mixes one-target DPS and combined pack DPS equally.</p>
+        <p><strong>Timely control:</strong> {controlSummary()}. Pack control uses buildup and DPS divided by target count. Average mixes boss/pack control equally. Unknown threshold earns zero credit. Timing assumes constant average buildup, omitting hit timing, decay, immunity and repeated Freeze. It is not Freeze uptime.</p>
+        <p><strong>Presence:</strong> Present is the mean fraction each selected minion exists. Able to act is a fraction of the whole encounter, bounded by presence. Firing multiplies acting only in conditional mode. Omitted presence assumes 100%. Omitted ability follows presence. Configured reviving types retain Muster credit while dead. Zero-present groups provide no automatic Shock. Shock reliability and correlation are unmodeled. Counts still reserve full Spirit.</p>
+        <p><strong>Spirit:</strong> {result().snapshot.resources.spirit.value ?? 'Unknown'} ({result().snapshot.resources.spirit.kind}).</p>
+        <p><strong>Common engraving level:</strong> {result().commonGemLevel} before bonuses. Shared bonus: +{result().gemLevelBonus}. Combat-level overrides do not unlock skills.</p>
+        <p><strong>Support sockets:</strong> {sockets().mixed ? `${sockets().min}–${sockets().max} per skill (per-skill overrides)` : `${sockets().max} per active skill`} (PoE2 range {supportSocketRange[0]}–{supportSocketRange[1]}).</p>
+        <Show when={result().snapshot.resources.loyalPack && result().snapshot.eligibleGroups.some(g => g.id === 'hound' && g.inputs.summoned.value === true)}><p><strong>Loyal Pack:</strong> Allocated (+2 Infernal Hounds, 3 total sharing one skill setup at 0 Spirit).</p></Show>
+        <p><strong>Reservation efficiency:</strong> {reservationSummary(result().snapshot).join(' · ')}.</p>
+        <ul class="generated-inputs"><For each={result().snapshot.groups}>{g => <li>{reservationGroupSummary(result().snapshot, g)}. {g.freeCount ? `${g.freeCount} free allocations stay free.` : ''}</li>}</For></ul>
+        <ul class="generated-inputs"><For each={result().snapshot.groups}>{g => <li><strong>{g.skill.name}</strong>: effective level {g.inputs.effectiveLevel.value ?? 'unknown'} ({g.inputs.effectiveLevel.kind}), quality {g.inputs.quality.value ?? 'unknown'} ({g.inputs.quality.kind}), support sockets {g.inputs.supportSockets.value ?? 'unknown'} ({g.inputs.supportSockets.kind}), base Spirit {g.inputs.baseSpirit.value ? range(...g.inputs.baseSpirit.value) : 'unknown'} ({g.inputs.baseSpirit.kind}), summoned {g.inputs.summoned.value === null ? 'unconfirmed' : g.inputs.summoned.value ? 'yes' : 'no'} ({g.inputs.summoned.kind}), present {percent(g.inputs.presence.value!.present)}%, able to act {percent(g.inputs.presence.value!.acting)}% ({g.inputs.presence.kind}).</li>}</For></ul>
+        <details><summary>Reach & action timing</summary>
+          <p>Source records describe nominal mechanics. Raw actor range is a weapon field, separate from firing distance, AI acquisition and impact radius. Known impact radii affect pack coverage. Firing distance and travel remain unscored. Unknown reach uses the declared sensitivity bound. Patch {result().snapshot.catalog.source.game_patch} · source {result().snapshot.catalog.source.commit}.</p>
+          <For each={result().snapshot.groups}>{g => <details>
+            <summary>{g.skill.name}</summary>
+            <p><strong>Automatic skill:</strong> {g.skill.delivery.skill} · {g.skill.delivery.components.join(' + ')}. One action per cycle.</p>
+            <ul class="generated-inputs"><For each={minionDeliveryDetails(result().snapshot.catalog, g.skill)}>{entry => <li>
+              <strong>{entry.label}:</strong> {entry.text}<br />
+              <small>{entry.kind} · {entry.confidence} confidence · <a href={entry.source} target="_blank" rel="noopener noreferrer">Source ↗</a>. {entry.note}</small>
+            </li>}</For></ul>
+          </details>}</For>
+        </details>
+        <details><summary>Search details & exclusions</summary>
+          <p>{result().statistics.feasibleScenarios} feasible scenarios / {result().statistics.scenarios} prepared · {result().statistics.passes} passes · {number.format(result().statistics.prunedBranches)} branches skipped by safe bounds · {number.format(result().statistics.elapsedMs)} ms. Common reference: {number.format(result().reference.damage)} DPS, {number.format(result().reference.durability)} minion pool. Maximum raw Freeze pressure: {number.format(result().reference.freezePressure)} (diagnostic only).</p>
+          <ul class="generated-inputs"><For each={result().diagnostics}>{d => <li><strong>{d.scope}:</strong> {d.message}</li>}</For></ul>
+        </details>
+      </div>
+    </details>
+    <Show when={result().completion === 'complete' && !result().rows.length}><p class="generated-limit">No feasible proposals with these inputs. Check the resource and coverage diagnostics above.</p></Show>
+    <div class="army-list" id="generated-minion-options">
+      <For each={result().rows}>{(row, index) => {
+        const candidate = row.candidate
+        const fitScore = Math.round(row.fitScore * 10) / 10
+        const controlScore = Math.round(row.controlScore)
+        const lineup = arrangedLineup(candidate.allocations.map(a => ({ supports: a.supports, sockets: groupFor(a.group)?.inputs.supportSockets.value ?? result().snapshot.resources.supportSockets })))
+        const skillGems = candidate.allocations.filter(a => !groupFor(a.group)!.skill.grant).length
+        const supportGems = candidate.allocations.reduce((total, a) => total + a.supports.length, 0)
+        const totalSpirit = result().snapshot.resources.spirit.value ?? 0
+        const spiritUsed = candidate.resources.spirit.max
+        const spiritRemaining = candidate.resources.spirit.remaining
+        const spiritFillPercent = totalSpirit > 0 ? Math.min(100, Math.max(0, Math.round((spiritUsed / totalSpirit) * 1000) / 10)) : 0
+        const spiritUsageText = `${range(candidate.resources.spirit.min, spiritUsed)} / ${number.format(totalSpirit)} Spirit`
+        const spiritRemainingText = candidate.resources.spirit.min < spiritUsed ? `at least ${number.format(spiritRemaining)} remaining` : `${number.format(spiritRemaining)} remaining`
+        const spectreIncluded = hasBindSpectre(candidate, result().snapshot)
+        const [copyStatus, setCopyStatus] = createSignal('')
+        const [spectreNoteOpen, setSpectreNoteOpen] = createSignal(false)
+        const spectreNoteId = createUniqueId()
+        const copy = async () => {
+          setCopyStatus('Copying…')
+          try {
+            const contents = [
+              `PoE2 minion combination #${index() + 1} (${armyCode(candidate.units)}) · ${result().case}`,
+              `Spirit: ${range(candidate.resources.spirit.min, candidate.resources.spirit.max)} / ${result().snapshot.resources.spirit.value} (${number.format(candidate.resources.spirit.remaining)} spare)`,
+              ...reservationSummary(result().snapshot),
+              `Gems: ${skillGems} skill gems · ${supportGems} support gems`,
+              supportGemBudgetSummary(result().snapshot),
+              `Gem levels: engraving ${result().commonGemLevel} + shared bonus ${result().gemLevelBonus}. Per-minion levels below include bonuses and overrides.`,
+              `${encounterLabels[result().metric]}: ${number.format(candidate.metrics.damage[result().metric])} · Fit: ${fitScore}/100 · Safety: ${Math.round(row.safetyScore * 10) / 10}/100`,
+              `Target: ${targetSummary()}`,
+              `Combat: ${combatSummary()}`,
+              `Pack coverage: ${packCoverageSummary(result().assumptions)}`,
+              `Control: ${controlScore}/100 · ${controlSummary()}`,
+              ...(spectreIncluded ? [spectreEstimateCopyNote] : []),
+              ...(candidate.allocations.some(a => a.group === 'brute') ? [bruteCoverageWarning] : []),
+              ...(candidate.allocations.some(a => a.group === 'wolf-pack') ? [wolfCoverageWarning] : []),
+              ...(candidate.allocations.some(a => a.group === 'storm-mage') ? [stormCoverageWarning] : []),
+              `Capacity: ${number.format(row.capacity.raw)} full-count raw / ${number.format(row.capacity.available)} available (not current HP)`,
+              'Configured reviving types retain Muster credit while dead. Shock reliability and correlation are unmodeled.',
+              candidate.scenario.supportedGroups.length ? `Muster: +${Math.round((candidate.scenario.multiplier - 1) * 100)}% (${candidate.scenario.revivingTypes.length} types)` : 'Regular supports. No Muster bonus.',
+              '',
+              ...lineup.map(({ index, supports }) => {
+                const unit = candidate.units[index]
+                const skill = groupFor(candidate.allocations[index].group)!.skill
+                return `${unit.count} × ${unit.name}${actorCountNote(unit)} · level ${unit.effective_level} · quality ${unit.quality}%${result().snapshot.resources.reservationModifiers.length > 1 ? ` · ${reservationEfficiency(skill, result().snapshot.resources.reservationModifiers)}% efficiency` : ''} · present ${percent(unit.presence!.present!)}% · able to act ${percent(unit.presence!.acting!)}%\nSupports: ${supports.map(name => name ?? 'Empty slot').join(' | ')}\n${minionActionSummary(skill, candidate.allocations[index].supports)}`
+              }),
+            ].join('\n')
+            await navigator.clipboard.writeText(contents)
+            setCopyStatus('Copied to clipboard.')
+          } catch { setCopyStatus('Copy failed. Please try again.') }
+        }
+        return <article class="army-card generated-card" classList={{ 'top-scored': index() === 0 }} data-candidate-id={candidate.id} data-score={row.fitScore}>
+          <details>
+            <summary class="list-heading army-heading">
+              <div class="army-position"><span class="army-rank">#{String(index() + 1).padStart(2, '0')}<span class="sr-only"> generated option</span></span><div class="army-score" aria-label={`Fit ${fitScore} out of 100`}><strong>{fitScore}</strong></div></div>
+              <div class="army-overview">
+                <div class="army-identity"><span class="army-code">{armyCode(candidate.units)}</span><span class="generated-mechanic">{candidate.scenario.supportedGroups.length ? `Muster +${Math.round((candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</span></div>
+                <h4 class="army-mix"><For each={lineup}>{entry => {
+                  const unit = candidate.units[entry.index]
+                  return <span class="minion-type" data-minion={unit.name}><GameIcon name={unit.name} tint /><strong>{unit.count}</strong><span>{unit.name}{actorCountNote(unit)}</span></span>
+                }}</For><Show when={!candidate.units.length}><span class="minion-type">No minions</span></Show></h4>
+              </div>
+              <div class="army-budget"><span>Spirit</span><strong>{range(candidate.resources.spirit.min, candidate.resources.spirit.max)}</strong><small>{number.format(candidate.resources.spirit.remaining)} spare</small></div>
+            </summary>
+            <div class="generated-detail">
+              <Show when={candidate.scenario.supportedGroups.length} fallback={<p>Regular supports. No Muster bonus.</p>}><p><strong>Muster:</strong> {candidate.scenario.revivingTypes.length} distinct Undead reviving types → {Math.round((candidate.scenario.multiplier - 1) * 100)}% more damage on {candidate.scenario.supportedGroups.map(groupName).join(', ')}. Spectre species share one type. Extra copies add no type bonus.</p></Show>
+              <ul class="generated-lineup"><For each={lineup}>{entry => {
+                const allocation = candidate.allocations[entry.index]
+                const group = groupFor(allocation.group)!
+                return <li data-minion={group.skill.name}>
+                  <strong><GameIcon name={group.skill.name} tint />{allocation.count} × {group.skill.name}{actorCountNote(candidate.units[entry.index])}</strong><small>Level {group.inputs.effectiveLevel.value} · quality {group.inputs.quality.value ?? 'unreported'} · {group.inputs.supportSockets.value} planned sockets · present {percent(group.inputs.presence.value!.present)}% · able to act {percent(group.inputs.presence.value!.acting)}%</small>
+                  <small>{reservationGroupSummary(result().snapshot, group)}</small>
+                  <ul class="generated-supports" aria-label={`${group.skill.name} proposed supports`} data-slots={entry.supports.length}><For each={entry.supports}>{name => <li data-attribute={supportAttribute(name)} classList={{ 'empty-support': !name }}><GameIcon name={name} />{name ?? 'Empty slot'}</li>}</For></ul>
+                </li>
+              }}</For></ul>
+              <Show when={row.utilitySupports.length}><p><strong>Utility suggestions (unscored):</strong> {row.utilitySupports.map(s => `${groupName(s.group)}: ${s.name} (${s.effects.join(', ')})`).join(' · ')}.</p></Show>
+              <dl class="generated-raw">
+                <div><dt>Boss DPS before defenses & Shock</dt><dd>{number.format(row.rawDamage.singleTarget)}</dd></div><div><dt>Boss DPS</dt><dd>{number.format(candidate.metrics.damage.singleTarget)}</dd></div><div><dt>Pack DPS ({result().assumptions.pack_targets} targets)</dt><dd>{number.format(candidate.metrics.damage.multipleMobs)}</dd></div><div><dt>Average DPS</dt><dd>{number.format(candidate.metrics.damage.averageDps)}</dd></div><div><dt>Full-count raw capacity</dt><dd>{number.format(row.capacity.raw)}</dd></div><div><dt>Available capacity</dt><dd>{number.format(row.capacity.available)}</dd></div><div><dt>Freeze pressure</dt><dd>{number.format(candidate.metrics.freezePressure[result().metric])}</dd></div><div><dt>Timely control</dt><dd>{controlScore} / 100</dd></div><div><dt>DPS / Protection scores</dt><dd>{number.format(row.dpsScore)} / {number.format(row.protectionScore)}</dd></div>
+              </dl>
+              <p class="army-score-note">Capacity is a native pool and support proxy, weighted by presence for scoring. It is not current HP, death probability or measured player survival.</p>
+              <p class="army-score-note">Scores are rounded for display. Ranking uses full precision.</p>
+              <Show when={row.firstFreeze}><dl class="generated-raw"><div><dt>First Freeze · one target</dt><dd>{freezeTime(row.firstFreeze!.seconds)}</dd></div><div><dt>Average buildup / second</dt><dd>{decimal.format(row.firstFreeze!.buildupPerSecond)}%</dd></div><div><dt>First Freeze · average pack target</dt><dd>{freezeTime(row.freezeControl.multipleMobs.firstFreeze!.seconds)}</dd></div><div><dt>Useful window · boss / pack</dt><dd>{decimal.format(row.freezeControl.singleTarget.window)}s / {decimal.format(row.freezeControl.multipleMobs.window)}s</dd></div></dl><p class="army-score-note">Provisional constant-rate projection and timing preference. Not sustained Freeze uptime.</p></Show>
+              <details><summary>Assumptions & evidence</summary>
+                <p>Action rates describe each minion while acting, before uptime. Hit components share one action. First-hit windup and travel remain unknown. Reach records are under Inputs & model coverage.</p>
+                <p>Pierce I scores aligned Mage or Sniper direct follow-ups at 20% less damage. No extra explosions or Arsonist pierce benefit are assumed. Magnified Area I increases area by 35%, with rounded radius. Unknown Frost Wraith radius grants no area-support benefit.</p>
+                <ul class="generated-inputs">
+                <For each={row.hitComponents}>{hit => <li><strong>{hit.unit} · {hit.component}:</strong> {decimal.format(hit.packTargets)} expected pack targets{hit.impactRadiusMetres === undefined ? '' : ` · ${hit.impactRadiusMetres} m impact radius`}{hit.packOnly ? ' · pack only, 20% less damage' : ''}.</li>}</For>
+                <For each={candidate.allocations}>{a => { const skill = groupFor(a.group)!.skill
+                  return <li><strong>{skill.name} action timing:</strong> {minionActionSummary(skill, a.supports)}</li>
+                }}</For>
+                <For each={candidate.assumptions}>{a => <li><strong>{a.scope}:</strong> {JSON.stringify(a.value)}<br /><small>{a.source.startsWith('https://') ? <a href={a.source} target="_blank" rel="noopener noreferrer">Source ↗</a> : a.source} · Patch {a.patch} · {a.confidence} confidence. {a.note}</small></li>}</For>
+              </ul></details>
+            </div>
+          </details>
+          <div class="spirit-budget-bar" data-spirit-used={spiritUsed} data-spirit-total={totalSpirit} data-spirit-remaining={spiritRemaining}>
+            <div class="spirit-budget-meta">
+              <span class="spirit-budget-used">{spiritUsageText}</span>
+              <span class="spirit-budget-remaining" classList={{ over: spiritRemaining < 0 }}>{spiritRemainingText}</span>
+            </div>
+            <div class="spirit-budget-track" role="meter" aria-label="Spirit budget" aria-valuetext={`${spiritUsageText} · ${spiritRemainingText}`} aria-valuemin={0} aria-valuemax={Math.max(1, totalSpirit)} aria-valuenow={Math.min(Math.max(0, spiritUsed), Math.max(1, totalSpirit))}>
+              <div class="spirit-budget-fill" style={{ width: `${spiritFillPercent}%` }} />
+            </div>
+          </div>
+          <div class="combination-bar">
+            <dl class="generated-stats">
+              <div title={damageExplanation()}><dt class="sr-only">{encounterLabels[result().metric]}</dt><dd><StatIcon path="M13 2 3 14h8l-1 8 11-12h-8l1-8Z" /><strong>{number.format(candidate.metrics.damage[result().metric])}</strong></dd></div>
+              <div title="Safety score: Combines damage, available minion capacity and timely first Freeze. Higher is better within this comparison. This score does not predict survival probability."><dt class="sr-only">Safety</dt><dd><StatIcon path="M12 2 20 5v6c0 5-3 8-8 11-5-3-8-6-8-11V5l8-3Z" /><strong>{Math.round(row.safetyScore * 10) / 10}</strong><span class="army-stat-unit">/100</span></dd></div>
+              <div title="Minions: Total selected minions in this combination, including free summons. Presence is modeled separately."><dt class="sr-only">Minions</dt><dd><StatIcon path="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /><strong>{candidate.units.reduce((n, unit) => n + minionActorCount(unit), 0)}</strong></dd></div>
+              <div title="Skill gems: One gem per selected skill or bound Spectre species. Sceptre- and ascendancy-granted skills need no gem. Total for this setup. Owned gems are not deducted."><dt class="sr-only">Skill gems</dt><dd><strong>{skillGems}</strong><span class="army-stat-unit">skill gems</span></dd></div>
+              <div title="Support gems: One copy per filled support slot, including repeated supports on different skills and granted skills. Empty slots need no gem. Copies of the same minion share one set. Owned gems are not deducted."><dt class="sr-only">Support gems</dt><dd><strong>{supportGems}</strong><span class="army-stat-unit">support gems</span></dd></div>
+            </dl>
+            <div class="combination-actions">
+              <span role="status" aria-live="polite" classList={{ 'sr-only': copyStatus() !== 'Copy failed. Please try again.' }}>{copyStatus()}</span>
+              <Show when={spectreIncluded}><button type="button" name="spectre-estimate" class="spectre-estimate-chip" title={spectreEstimateDetail} aria-expanded={spectreNoteOpen()} aria-controls={spectreNoteId} onClick={() => setSpectreNoteOpen(open => !open)}>{spectreEstimateChipLabel}</button></Show>
+              <button type="button" name="copy-combination" class="journal-button" aria-label={`Copy combination ${index() + 1}`} title="Copy combination summary" disabled={copyStatus() === 'Copying…'} onClick={copy}><StatIcon path={copyStatus() === 'Copied to clipboard.' ? 'M5 12l4 4L19 6' : 'M9 9h12v12H9V9ZM5 15H3V3h12v2'} /><span class="copy-label">{copyStatus() === 'Copied to clipboard.' ? 'Copied' : 'Copy'}</span></button>
+            </div>
+            <Show when={spectreIncluded}><p id={spectreNoteId} class="spectre-estimate-note" hidden={!spectreNoteOpen()}>{spectreEstimateDetail}</p></Show>
+          </div>
+        </article>
+      }}</For>
+    </div>
+  </>
+}
+
+export default function GeneratedMinions(props: {
+  metric: DamageMetric
+  case: MinionComparisonCase
+  onMetricChange?: (metric: DamageMetric) => void
+  onCaseChange?: (scenario: MinionComparisonCase) => void
+  forceStepsOpen?: boolean
+  share?: ShareDecodeResult
+}) {
+  const shared = untrack(() => props.share?.state)
+  const [stepsOpen, setStepsOpen] = createSignal<StepsOpenState>(props.forceStepsOpen ? { step1: true, step2: true } : readStepsOpen())
+  createEffect(() => {
+    if (props.forceStepsOpen) setStepsOpen({ step1: true, step2: true })
+  })
+  const toggleStep = (step: keyof StepsOpenState, open: boolean) => {
+    const current = stepsOpen()
+    if (current[step] === open) return
+    const next = { ...current, [step]: open }
+    setStepsOpen(next)
+    if (!props.forceStepsOpen) writeStepsOpen(next)
+  }
+  // A valid shared link supplies the draft and applied inputs. Saved browser inputs stay untouched until Save inputs.
+  const [draft, setDraft] = createSignal<PlanningOverrides>(shared ? structuredClone(shared.overrides) : { ...defaultLevels })
+  const [overrides, setOverrides] = createSignal<PlanningOverrides>(structuredClone(shared?.overrides ?? initialDefaultInputs))
+  const [includeSupportVariants, setIncludeSupportVariants] = createSignal(shared?.includeSupportVariants ?? false)
+  const [shareStatus, setShareStatus] = createSignal('')
+  const [shareError, setShareError] = createSignal(untrack(() => props.share?.error ?? ''))
+  const [spiritHelper, setSpiritHelper] = createSignal<SpiritHelperInputs>({})
+  const [result, setResult] = createSignal<Comparison>()
+  const [loading, setLoading] = createSignal(true)
+  const [cancelled, setCancelled] = createSignal(false)
+  const [searchRun, setSearchRun] = createSignal(0)
+  const [progress, setProgress] = createSignal<ComparisonProgress>()
+  const [elapsedMs, setElapsedMs] = createSignal(0)
+  const [error, setError] = createSignal('')
+  const [inputError, setInputError] = createSignal('')
+  const [savedInputs, setSavedInputs] = createSignal<string>()
+  const savedValues = createMemo(() => JSON.parse(savedInputs() ?? '{}') as PlanningOverrides)
+  const withSavedDefaults = (inputs: PlanningOverrides) => {
+    let next = inputs
+    for (const key of ['spirit', 'free_warriors_from_sceptre', 'bones_of_ullr_efficiency_percent', 'gem_level_bonus'] as const) if (next[key] === undefined) next = { ...next, [key]: savedValues()[key] ?? defaultBudget[key] }
+    const level = next.warrior_follows_common_level ? (next.effective_level ?? defaultGemLevel) + next.gem_level_bonus! : next.groups?.warrior?.effective_level ?? savedValues().groups?.warrior?.effective_level ?? defaultGemLevel
+    return next.groups?.warrior?.effective_level === level ? next : { ...next, groups: { ...next.groups, warrior: { ...next.groups?.warrior, effective_level: level } } }
+  }
+  const currentInputs = createMemo(() => withSavedDefaults(draft()))
+  const hasUnapplied = createMemo(() => inputKey(currentInputs()) !== inputKey(overrides()))
+  const hasUnsaved = createMemo(() =>
+    savedInputs() !== undefined
+      ? inputKey(currentInputs()) !== inputKey(savedValues())
+      : inputKey(currentInputs()) !== inputKey(initialDefaultInputs),
+  )
+  const showFloatingActions = createMemo(() => hasUnapplied() || hasUnsaved())
+  const gemLevel = () => draft().effective_level ?? defaultGemLevel
+  const gemQuality = () => draft().quality ?? defaultGemQuality
+  const supportSockets = () => draft().support_sockets ?? defaultSupportSockets
+  const appliedSockets = () => {
+    const snapshot = result()?.snapshot
+    if (snapshot) {
+      const summary = supportSocketSummary(snapshot)
+      return summary.mixed ? `${summary.min}–${summary.max} support sockets per active skill (per-skill overrides).` : `${summary.max} support sockets per active skill.`
+    }
+    return `${overrides().support_sockets ?? defaultSupportSockets} support sockets per active skill.`
+  }
+  const gemLevelBonus = () => currentInputs().gem_level_bonus ?? defaultBudget.gem_level_bonus
+  const warriorLevel = () => currentInputs().groups!.warrior.effective_level!
+  const ullrEfficiency = () => currentInputs().bones_of_ullr_efficiency_percent ?? defaultBudget.bones_of_ullr_efficiency_percent
+  let cancelSearch = () => {}
+  const setGroup = (id: string, change: GroupOverride) => setDraft(previous => ({ ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], ...change } } }))
+  const setPresence = (id: string, field: 'present' | 'acting', value: number | undefined) => {
+    const { evidence, ...presence } = draft().groups?.[id]?.presence ?? {}
+    setGroup(id, { presence: { ...presence, [field]: value === undefined ? undefined : value / 100 } })
+  }
+  const setCombat = (change: NonNullable<PlanningOverrides['combat']>) => setDraft(previous => ({ ...previous, combat: { ...previous.combat, ...change } }))
+  const setReservation = (change: NonNullable<PlanningOverrides['reservation_efficiency']>) => setDraft(previous => ({ ...previous, reservation_efficiency: { ...previous.reservation_efficiency, ...change } }))
+  const editReservation = (id: string, change: Partial<CustomReservationModifier>) => setReservation({ custom: draft().reservation_efficiency!.custom!.map(row => row.id === id ? { ...row, ...change } : row) })
+  const addReservation = () => {
+    const rows = draft().reservation_efficiency?.custom ?? []
+    let index = 1
+    while (rows.some(row => row.id === `custom-${index}`)) index++
+    setReservation({ custom: [...rows, { id: `custom-${index}`, name: `Custom modifier ${index}`, percent: 0, scope: 'minion' }] })
+  }
+  const setTarget = (change: NonNullable<PlanningOverrides['target']>) => setDraft(previous => {
+    const combat = { ...previous.combat }
+    if (Object.hasOwn(change, 'cold_resistance')) delete combat.enemy_cold_resistance
+    if (Object.hasOwn(change, 'freeze_threshold')) delete combat.freeze_threshold
+    return { ...previous, target: { ...previous.target, ...change }, ...(previous.combat ? { combat } : {}) }
+  })
+  const prepareDraft = (inputs: PlanningOverrides) => {
+    if (inputs.effective_level === undefined) throw new Error('Common gem level is required.')
+    return prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, case: props.case, overrides: inputs })
+  }
+  const draftComparison = createMemo(() => { try { return prepareDraft(currentInputs()) } catch { return undefined } })
+  const draftTarget = () => draftComparison()?.assumptions
+  const enabledMinionCount = createMemo(() => {
+    const snapshot = draftComparison()?.snapshot
+    if (!snapshot) return null
+    return snapshot.groups.filter(group => group.eligible && (group.inputs.summoned.value ?? (group.skill.grant !== 'ascendancy'))).length
+  })
+  const step1Summary = createMemo(() => {
+    const inputs = currentInputs()
+    const parts: string[] = []
+    const spirit = inputs.spirit
+    parts.push(typeof spirit === 'number' && Number.isFinite(spirit) && spirit >= 0 ? `${number.format(spirit)} Spirit` : 'Spirit unset')
+    const warriorEnabled = draft().groups?.warrior?.summoned !== false
+    const freeWarriors = inputs.free_warriors_from_sceptre
+    if (warriorEnabled && typeof freeWarriors === 'number' && Number.isFinite(freeWarriors) && freeWarriors > 0) {
+      parts.push(`${number.format(freeWarriors)} free ${freeWarriors === 1 ? 'Warrior' : 'Warriors'}`)
+    }
+    const ullr = ullrEfficiency()
+    if (Number.isFinite(ullr) && ullr > 0) parts.push(`${decimal.format(ullr)}% Ullr`)
+    return parts.join(' · ')
+  })
+  const step2Summary = createMemo(() => {
+    const parts: string[] = []
+    const level = draft().effective_level
+    const bonus = gemLevelBonus()
+    if (typeof level === 'number' && Number.isFinite(level) && level >= 1) {
+      parts.push(`Gem level ${number.format(level)}${Number.isFinite(bonus) && bonus > 0 ? ` (+${number.format(bonus)})` : ''}`)
+    } else {
+      parts.push('Gem level unset')
+    }
+    parts.push(`${supportSockets()} sockets`)
+    const count = enabledMinionCount()
+    if (count !== null) parts.push(`${count} ${count === 1 ? 'minion' : 'minions'} enabled`)
+    return parts.join(' · ')
+  })
+  const setLevels = (change: Pick<PlanningOverrides, 'effective_level' | 'gem_level_bonus'>) => setDraft(previous => ({
+    ...previous, ...change,
+    ...(previous.groups ? { groups: Object.fromEntries(Object.entries(previous.groups).map(([id, group]) => {
+      if (id === 'warrior') return [id, group]
+      const { effective_level, ...settings } = group
+      return [id, settings]
+    })) } : {}),
+  }))
+  const apply = (next: PlanningOverrides, save = false) => {
+    try {
+      next = withSavedDefaults(next)
+      prepareDraft(next)
+      const serialized = JSON.stringify(next)
+      const applied = structuredClone(next)
+      if (save) {
+        try { localStorage.setItem(savedInputsKey, serialized) }
+        catch { setInputError('This browser could not save your inputs. Compare still works without saving.'); return }
+        setSavedInputs(serialized)
+        setDraft(next)
+      }
+      setInputError('')
+      if (!save || inputKey(overrides()) !== inputKey(next)) setOverrides(applied)
+    } catch (e) { setInputError(e instanceof Error ? e.message : 'Invalid planning inputs.') }
+  }
+  const exportPlanning = (format: 'json' | 'yaml') => {
+    try {
+      const inputs = currentInputs()
+      prepareDraft(inputs)
+      const contents = format === 'json' ? JSON.stringify(inputs, null, 2) : stringifyYaml(inputs)
+      const url = URL.createObjectURL(new Blob([contents], { type: format === 'json' ? 'application/json' : 'application/yaml' }))
+      try {
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `minion-planning.${format}`
+        link.click()
+      } finally { URL.revokeObjectURL(url) }
+      setInputError('')
+    } catch (e) { setInputError(e instanceof Error ? e.message : 'The planning file could not be exported.') }
+  }
+  const setSpiritField = <K extends keyof SpiritHelperInputs>(field: K, value: number | undefined) =>
+    setSpiritHelper(previous => ({ ...previous, [field]: value }))
+  const spiritHelperResult = createMemo(() => {
+    try { return { ok: true as const, breakdown: calculateSpiritTotal(spiritHelper()), error: '' } }
+    catch (e) { return { ok: false as const, breakdown: undefined, error: e instanceof Error ? e.message : 'Enter valid Spirit values.' } }
+  })
+  const applySpiritHelper = () => {
+    const summary = spiritHelperResult()
+    if (summary.ok) setDraft(previous => ({ ...previous, spirit: summary.breakdown.total }))
+  }
+  const reset = () => {
+    try { globalThis.localStorage?.removeItem(savedInputsKey) }
+    catch { setInputError('Saved inputs could not be cleared in this browser.'); return }
+    setSavedInputs(undefined)
+    setSpiritHelper({})
+    setDraft({ ...defaultLevels })
+    apply({ ...defaultLevels })
+  }
+  onMount(() => {
+    try {
+      const stored = globalThis.localStorage?.getItem(savedInputsKey)
+      if (stored == null) return
+      const restored = JSON.parse(stored)
+      prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, case: 'default', overrides: restored })
+      const next = withSavedDefaults({ effective_level: defaultGemLevel, ...currentOverrides(restored) })
+      setSavedInputs(JSON.stringify(next))
+      if (shared) return
+      setDraft(next)
+      setOverrides(structuredClone(next))
+    } catch (e) { if (!shared) setInputError(`Saved inputs could not be restored: ${e instanceof Error ? e.message : 'Invalid saved inputs.'}`) }
+  })
+  const appliedShare = (): ShareState => ({ overrides: overrides(), metric: props.metric, case: props.case, includeSupportVariants: includeSupportVariants() })
+  // Initial render leaves the arriving URL alone. Later applied changes (never unapplied drafts) replace it.
+  createEffect((initial: boolean) => {
+    const query = encodeShareUrl(appliedShare())
+    if (!initial) { replaceShareUrl(query); setShareStatus(''); setShareError('') }
+    return false
+  }, true)
+  const copyShareLink = async () => {
+    try {
+      const query = encodeShareUrl(appliedShare())
+      replaceShareUrl(query)
+      await navigator.clipboard.writeText(shareLink(query))
+      setShareStatus(hasUnapplied() ? 'Share link copied for the last compared inputs. Compare to include your edits.' : 'Share link copied.')
+    } catch { setShareStatus('Could not copy share link.') }
+  }
+  createEffect(() => {
+    searchRun()
+    const request: ComparisonRequest = { journal: defaultPublicJournal, research: minions, options: { metric: props.metric, case: props.case, includeSupportVariants: includeSupportVariants(), overrides: overrides() } }
+    setResult(undefined)
+    setError('')
+    setLoading(true)
+    setCancelled(false)
+    setProgress(undefined)
+    setElapsedMs(0)
+    const started = performance.now()
+    const timer = setInterval(() => setElapsedMs(performance.now() - started), 1000)
+    let worker: Worker | undefined
+    const stop = () => { clearInterval(timer); if (worker) { worker.onmessage = null; worker.onerror = null; worker.onmessageerror = null; worker.terminate() } }
+    const receive = (data: ComparisonResponse) => {
+      if ('progress' in data) { setProgress(data.progress); return }
+      stop()
+      setElapsedMs(performance.now() - started)
+      if ('result' in data) setResult(data.result)
+      else setError(data.error)
+      setLoading(false)
+    }
+    cancelSearch = () => { stop(); setElapsedMs(performance.now() - started); setCancelled(true); setLoading(false) }
+    try {
+      worker = new Worker(new URL('./minion-comparison.worker.ts', import.meta.url), { type: 'module' })
+      worker.onmessage = ({ data }: MessageEvent<ComparisonResponse>) => receive(data)
+      worker.onerror = () => receive({ error: 'The comparison worker failed. Reload the page to try again.' })
+      worker.onmessageerror = () => receive({ error: 'The comparison result could not be read. Reload the page to try again.' })
+      worker.postMessage(request)
+    } catch (e) { receive({ error: e instanceof Error ? e.message : 'The comparison worker could not start.' }) }
+    onCleanup(stop)
+  })
+  return <div class="generated-comparison" classList={{ 'has-floating-bar': showFloatingActions() }}>
+    <Show when={shareError()}>{message => <p class="generated-limit share-link-error" role="alert">Shared link could not be loaded. {message()} Showing {savedInputs() === undefined ? 'the default setup' : 'your saved inputs'} instead.</p>}</Show>
+    <form id="minion-planning" on:invalid={{ capture: true, handleEvent(event) {
+      for (let details = (event.target as HTMLElement).closest('details'); details; details = details.parentElement?.closest('details') ?? null) {
+        details.open = true
+        const step = details.dataset?.step
+        if (step === 'step1' || step === 'step2') setStepsOpen(previous => previous[step] ? previous : { ...previous, [step]: true })
+      }
+    } }} onSubmit={event => {
+      event.preventDefault()
+      const save = (event.submitter as HTMLButtonElement | null)?.name === 'save-inputs'
+      apply(draft(), save)
+    }}>
+      <details class="planner-step planner-step-collapsible" data-step="step1" open={stepsOpen().step1} onToggle={event => toggleStep('step1', event.currentTarget.open)} aria-labelledby="step-spirit-title">
+        <summary class="step-heading step-summary">
+          <div class="step-heading-main">
+            <h2 id="step-spirit-title"><span class="step-number">1.</span> Your Spirit</h2>
+            <span class="step-collapsed-summary">{step1Summary()}</span>
+          </div>
+        </summary>
+        <div class="step-body">
+          <p class="step-lede">Set your Spirit pool, free sceptre Warriors and Bones of Ullr efficiency, or sum Spirit from gear below.</p>
+          <div class="planning-fields planning-basics">
+            <label>Total Spirit
+              <NumberInput name="spirit" min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
+              <small>Your character's total Spirit available for minions.</small>
+            </label>
+            <label>Free Warriors from sceptre
+              <NumberInput name="free-warriors-from-sceptre" min="0" max="255" step="1" placeholder={String(defaultBudget.free_warriors_from_sceptre)} value={draft().free_warriors_from_sceptre ?? ''} onValue={value => setDraft(previous => ({ ...previous, free_warriors_from_sceptre: value }))} />
+              <small>Defaults to 2 from Rattling Sceptre while Warriors are enabled.</small>
+            </label>
+            <label>Bones of Ullr efficiency %
+              <span class="planning-slider-control">
+                <Show when={ullrEfficiency() >= 0 && ullrEfficiency() <= 30 && Number.isInteger(ullrEfficiency() * 10)}><input name="bones-of-ullr-slider" type="range" min="0" max="30" step="0.1" aria-label="Bones of Ullr efficiency slider" value={ullrEfficiency()} onInput={event => setDraft(previous => ({ ...previous, bones_of_ullr_efficiency_percent: Number(event.currentTarget.value) }))} /></Show>
+                <NumberInput name="bones-of-ullr-efficiency" min="0" step="any" aria-label="Bones of Ullr efficiency" placeholder={String(defaultBudget.bones_of_ullr_efficiency_percent)} value={draft().bones_of_ullr_efficiency_percent ?? ''} onValue={value => setDraft(previous => ({ ...previous, bones_of_ullr_efficiency_percent: value }))} />
+              </span>
+              <small>Optional Undead Spirit reservation efficiency. Leave at 0% if unequipped.</small>
+            </label>
+          </div>
+          <details class="spirit-helper army-guidance">
+            <summary>Calculate Spirit from gear and campaign</summary>
+            <div class="generated-detail">
+              <p>Sum your flat Spirit sources, local Sceptre scaling and optional Infernalist Life conversion. Leave unused slots blank or at 0.</p>
+              <div class="planning-fields spirit-helper-fields">
+                <label>Campaign Spirit
+                  <NumberInput form="spirit-helper-form" name="spirit-helper-campaign" min="0" step="1" placeholder="0" value={spiritHelper().campaign ?? ''} onValue={value => setSpiritField('campaign', value)} />
+                  <small>Flat Spirit from campaign rewards.</small>
+                </label>
+                <label>Sceptre base Spirit
+                  <NumberInput form="spirit-helper-form" name="spirit-helper-sceptre-base" min="0" step="1" placeholder="0" value={spiritHelper().sceptreBase ?? ''} onValue={value => setSpiritField('sceptreBase', value)} />
+                  <small>Base Spirit before local % increased Spirit.</small>
+                </label>
+                <label>Sceptre increased Spirit %
+                  <NumberInput form="spirit-helper-form" name="spirit-helper-sceptre-increased" min="0" step="any" placeholder="0" value={spiritHelper().sceptreIncreasedPercent ?? ''} onValue={value => setSpiritField('sceptreIncreasedPercent', value)} />
+                  <small>Estimated floor scaling. Check the final Spirit printed on your Sceptre.</small>
+                </label>
+                <label>Amulet
+                  <NumberInput form="spirit-helper-form" name="spirit-helper-amulet" min="0" step="1" placeholder="0" value={spiritHelper().amulet ?? ''} onValue={value => setSpiritField('amulet', value)} />
+                  <small>Flat Spirit from your Amulet.</small>
+                </label>
+                <label>Body Armour
+                  <NumberInput form="spirit-helper-form" name="spirit-helper-body-armour" min="0" step="1" placeholder="0" value={spiritHelper().bodyArmour ?? ''} onValue={value => setSpiritField('bodyArmour', value)} />
+                  <small>Flat Spirit from your Body Armour.</small>
+                </label>
+                <label>Helmet
+                  <NumberInput form="spirit-helper-form" name="spirit-helper-helmet" min="0" step="1" placeholder="0" value={spiritHelper().helmet ?? ''} onValue={value => setSpiritField('helmet', value)} />
+                  <small>Flat Spirit from your Helmet.</small>
+                </label>
+                <label>Beidat's Will (Max Life)
+                  <NumberInput form="spirit-helper-form" name="spirit-helper-beidats-will" min="0" step="1" placeholder="0" value={spiritHelper().beidatsWillMaxLife ?? ''} onValue={value => setSpiritField('beidatsWillMaxLife', value)} />
+                  <small>Pre-1.0 rate: 1 Spirit per 25 max Life. Reserves 33% max Life in 1.0.0.</small>
+                </label>
+                <label>Other Spirit
+                  <NumberInput form="spirit-helper-form" name="spirit-helper-other" min="0" step="1" placeholder="0" value={spiritHelper().other ?? ''} onValue={value => setSpiritField('other', value)} />
+                  <small>Jewels, rings, passives or other flat Spirit.</small>
+                </label>
+              </div>
+              <div class="spirit-helper-summary">
+                <Show when={spiritHelperResult().ok} fallback={<p class="generated-limit" role="alert">{spiritHelperResult().error}</p>}>
+                  <div class="spirit-helper-total">
+                    <span>Computed total</span>
+                    <strong>{number.format(spiritHelperResult().breakdown!.total)} Spirit</strong>
+                    <Show when={spiritHelperResult().breakdown!.sceptre > 0 || spiritHelperResult().breakdown!.beidatsWill > 0}>
+                      <small>
+                        <Show when={spiritHelperResult().breakdown!.sceptre > 0}>Sceptre: {number.format(spiritHelperResult().breakdown!.sceptre)} Spirit</Show>
+                        <Show when={spiritHelperResult().breakdown!.sceptre > 0 && spiritHelperResult().breakdown!.beidatsWill > 0}> · </Show>
+                        <Show when={spiritHelperResult().breakdown!.beidatsWill > 0}>Beidat's Will: +{number.format(spiritHelperResult().breakdown!.beidatsWill)} Spirit</Show>
+                      </small>
+                    </Show>
+                  </div>
+                </Show>
+                <button type="button" name="use-spirit-total" class="journal-button" disabled={!spiritHelperResult().ok || spiritHelperResult().breakdown!.total === 0} onClick={applySpiritHelper}>Use this total</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details class="planner-step planner-step-collapsible" data-step="step2" open={stepsOpen().step2} onToggle={event => toggleStep('step2', event.currentTarget.open)} aria-labelledby="step-options-title">
+        <summary class="step-heading step-summary">
+          <div class="step-heading-main">
+            <h2 id="step-options-title"><span class="step-number">2.</span> Your unlocked minions and options</h2>
+            <span class="step-collapsed-summary">{step2Summary()}</span>
+          </div>
+        </summary>
+        <div class="step-body">
+          <p class="step-lede">Set gem levels, support sockets and available minions. Compare applies inputs. Save inputs keeps them in this browser.</p>
+          <div class="planning-fields planning-options-grid">
+            <label>Common gem level
+              <span class="planning-slider-control">
+                <Show when={gemLevel() >= 1 && gemLevel() <= 20 && Number.isInteger(gemLevel())}><input name="gem-level-slider" type="range" min="1" max="20" step="1" aria-label="Common gem level slider" value={gemLevel()} onInput={event => setLevels({ effective_level: Number(event.currentTarget.value) })} /></Show>
+                <NumberInput name="effective-level" min="1" step="1" required aria-label="Common gem level" value={draft().effective_level ?? ''} onValue={value => setLevels({ effective_level: value })} />
+              </span>
+              <small>Base level 1–20 before bonuses. Sets skill unlocks and enemy level.<Show when={props.case === 'conservative'}> Conservative uses level 7 Spectres.</Show></small>
+            </label>
+            <label>Gem level bonus
+              <span class="planning-slider-control">
+                <Show when={gemLevelBonus() >= 0 && gemLevelBonus() <= 10 && Number.isInteger(gemLevelBonus())}><input name="gem-level-bonus-slider" type="range" min="0" max="10" step="1" aria-label="Gem level bonus slider" value={gemLevelBonus()} onInput={event => setLevels({ gem_level_bonus: Number(event.currentTarget.value) })} /></Show>
+                <NumberInput name="gem-level-bonus" min="0" step="1" aria-label="Gem level bonus" placeholder="0" value={draft().gem_level_bonus ?? ''} onValue={value => setLevels({ gem_level_bonus: value })} />
+              </span>
+              <small>Extra gem levels from gear or passives. Added to common level.</small>
+            </label>
+            <label><span class="gem-slider-label">Common gem quality %<Show when={gemQuality() > 20 && gemQuality() <= 23 && Number.isInteger(gemQuality())}><span class="gem-corruption-label">Corrupt / bonus</span></Show></span>
+              <span class="planning-slider-control" classList={{ 'is-corrupted': gemQuality() > 20 }}>
+                <Show when={gemQuality() >= 0 && gemQuality() <= 23 && Number.isInteger(gemQuality())}><input name="gem-quality-slider" type="range" min="0" max="23" step="1" aria-label="Common gem quality slider" value={gemQuality()} onInput={event => setDraft(previous => ({ ...previous, quality: Number(event.currentTarget.value) }))} /></Show>
+                <NumberInput name="quality" min="0" step="1" aria-label="Common gem quality" value={gemQuality()} onValue={value => setDraft(previous => ({ ...previous, quality: value }))} />
+              </span>
+              <small>Applied to all minions. Values over 20% reflect corruption or bonuses.</small>
+            </label>
+            <label>Support sockets per skill
+              <select name="support-sockets" value={String(supportSockets())} onChange={event => setDraft(previous => ({ ...previous, support_sockets: Number(event.currentTarget.value) }))}>
+                <option value="2">2 sockets (Uncut gem)</option>
+                <option value="3">3 sockets (Lesser Jeweller's)</option>
+                <option value="4">4 sockets (Greater Jeweller's)</option>
+                <option value="5">5 sockets (Perfect Jeweller's)</option>
+              </select>
+              <small>Uncut gems start at 2. Jeweller's Orbs upgrade to 3, 4 or 5.</small>
+            </label>
+          </div>
+          <div class="planning-toggle-bar">
+            <label class="planning-toggle"><input name="require-full-supports" type="checkbox" checked={draft().require_full_supports ?? true} onChange={event => setDraft(previous => ({ ...previous, require_full_supports: event.currentTarget.checked }))} /><span>Require full support sets ({supportSockets()} per skill)<small>Turn off to allow 0–{supportSockets()} supports per skill.</small></span></label>
+          </div>
+
+          <MinionPool snapshot={draftComparison()?.snapshot} loyalPack={draft().loyal_pack ?? false} onInclude={(id, included) => setDraft(previous => {
+            const next: PlanningOverrides = { ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], summoned: included } } }
+            if (id === 'hound' && !included) delete next.loyal_pack
+            return next
+          })} onLoyalPack={enabled => setDraft(previous => ({ ...previous, loyal_pack: enabled }))} />
+
+          <details class="army-method army-guidance generated-advanced">
+            <summary>Advanced assumptions</summary>
+            <div class="generated-detail">
+              <div class="advanced-options">
+                <p class="eyebrow">Skill & target overrides</p>
+                <div class="planning-fields planning-options-grid">
+                  <label>Support gem limit
+                    <NumberInput name="max-support-gems" min="0" step="1" placeholder="Unlimited" value={draft().max_support_gems ?? ''} onValue={value => setDraft(previous => ({ ...previous, max_support_gems: value }))} />
+                    <small>Optional cap on total filled support slots across all skills.</small>
+                  </label>
+                  <label>Enemy level
+                    <NumberInput name="enemy-level" min="1" max="85" step="1" placeholder={String(draftTarget()?.enemy_level ?? 'Unknown')} value={draft().target?.level ?? ''} onValue={value => setTarget({ level: value })} />
+                    <small>Optional area level. Leave blank to estimate from gem level.</small>
+                  </label>
+                  <label class="warrior-level-field">Warrior effective level
+                    <span class="planning-slider-control">
+                      <Show when={warriorLevel() >= 1 && warriorLevel() <= 20 && Number.isInteger(warriorLevel())}><input name="warrior-level-slider" type="range" min="1" max="20" step="1" aria-label="Warrior effective level slider" disabled={draft().warrior_follows_common_level} value={warriorLevel()} onInput={event => setGroup('warrior', { effective_level: Number(event.currentTarget.value) })} /></Show>
+                      <NumberInput name="warrior-level" min="1" step="1" aria-label="Warrior effective level" placeholder={String(defaultGemLevel)} disabled={draft().warrior_follows_common_level} value={draft().warrior_follows_common_level ? warriorLevel() : draft().groups?.warrior?.effective_level ?? ''} onValue={value => setGroup('warrior', { effective_level: value })} />
+                    </span>
+                    <small>Final level shown in your skill panel (1–20). Applies to free and paid Warriors.</small>
+                  </label>
+                  <label class="planning-toggle warrior-follow-toggle"><input name="warrior-follow-common" type="checkbox" checked={draft().warrior_follows_common_level ?? false} onChange={event => {
+                    const level = warriorLevel()
+                    setDraft(previous => ({ ...previous, warrior_follows_common_level: event.currentTarget.checked, groups: { ...previous.groups, warrior: { ...previous.groups?.warrior, effective_level: level } } }))
+                  }} /><span>Follow common gem level + bonus<small>Turn off to set a separate Warrior level.</small></span></label>
+                </div>
+              </div>
+              <details class="calibration-inputs">
+                <summary>Spirit reservation efficiency</summary>
+                <p>Declare your passive effects and other sources. Add each source once. These controls model increased or reduced efficiency only.</p>
+                <div class="reservation-presets"><For each={reservationPassives}>{preset => <label class="planning-toggle">
+                  <input name={`reservation-passive-${preset.node_id}`} type="checkbox" checked={draft().reservation_efficiency?.passives?.includes(preset.node_id) ?? false} onChange={event => setReservation({ passives: event.currentTarget.checked ? [...(draft().reservation_efficiency?.passives ?? []), preset.node_id] : (draft().reservation_efficiency?.passives ?? []).filter(id => id !== preset.node_id) })} />
+                  <span>{preset.name}<small>+{preset.percent}% · {reservationScopeLabels[preset.scope]}</small></span>
+                </label>}</For></div>
+                <p class="army-score-note">Only the stated efficiency effect is included. Other node effects and prerequisites are unmodeled.</p>
+                <div class="reservation-custom"><Index each={draft().reservation_efficiency?.custom ?? []}>{(row, index) => <fieldset class="reservation-row">
+                  <legend>Custom modifier {index + 1}</legend>
+                  <div class="planning-fields">
+                    <label>Source name<input name={`reservation-${row().id}-name`} type="text" required value={row().name} onInput={event => editReservation(row().id, { name: event.currentTarget.value })} /></label>
+                    <label>Efficiency %<NumberInput name={`reservation-${row().id}-percent`} step="any" required value={row().percent} onValue={value => editReservation(row().id, { percent: value ?? NaN })} /><small>Positive = increased. Negative = reduced.</small></label>
+                    <label>Applies to<select name={`reservation-${row().id}-scope`} value={row().scope} onChange={event => editReservation(row().id, { scope: event.currentTarget.value as CustomReservationModifier['scope'], group: event.currentTarget.value === 'group' ? minions.planning_catalog.skills[0].id : undefined })}><For each={Object.entries(reservationScopeLabels)}>{([value, label]) => <option value={value}>{label}</option>}</For></select></label>
+                    <Show when={row().scope === 'group'}><label>Selected skill<select name={`reservation-${row().id}-group`} value={row().group} onChange={event => editReservation(row().id, { group: event.currentTarget.value })}><For each={minions.planning_catalog.skills}>{skill => <option value={skill.id}>{skill.name}</option>}</For></select></label></Show>
+                  </div>
+                  <div class="planning-actions"><button type="button" name={`remove-reservation-${row().id}`} class="journal-button" aria-label={`Remove ${row().name}`} onClick={() => setReservation({ custom: draft().reservation_efficiency!.custom!.filter(other => other.id !== row().id) })}>Remove</button></div>
+                </fieldset>}</Index></div>
+                <button type="button" name="add-reservation-modifier" class="journal-button" onClick={addReservation}>Add custom modifier</button>
+                <p class="army-score-note">Use the value and scope from your source. More / less efficiency, reduced reservation cost and Mana Cost Efficiency need different calculations. Other source conditions or penalties remain unmodeled.</p>
+                <Show when={draftComparison()}>{context => <ul class="generated-inputs"><For each={reservationSummary(context().snapshot).slice(1)}>{summary => <li>{summary}</li>}</For></ul>}</Show>
+              </details>
+              <details class="calibration-inputs">
+                <summary>Pack coverage</summary>
+                <p>Spacing cases are assumptions. Other targets fill a disk around impact. Unknown Wraith reach and wide Arc chain layouts use a declared bound. These inputs do not change firing uptime.</p>
+                <div class="planning-fields">
+                  <label>Pack targets<NumberInput name="pack-targets" min="1" step="1" value={draft().combat?.pack_targets ?? minions.damage_assumptions.pack_targets} onValue={value => setCombat({ pack_targets: value })} /><small>Combined damage across this many enemies</small></label>
+                  <label>Pack formation<select name="pack-formation" value={draft().combat?.pack_formation ?? minions.damage_assumptions.pack_formation ?? 'ideal'} onChange={event => setCombat({ pack_formation: event.currentTarget.value as 'ideal' | 'compact' | 'spread' })}><For each={Object.entries(packFormationLabels)}>{([value, label]) => <option value={value}>{label}</option>}</For></select><small>Ideal preserves full area coverage</small></label>
+                  <label>Custom pack radius · metres<NumberInput name="pack-radius" min="0" step="any" placeholder="Use formation" value={draft().combat?.pack_radius_metres ?? ''} onValue={value => setCombat({ pack_radius_metres: value })} /><small>Optional positive radius overrides formation</small></label>
+                  <label>Wraith / uncertain chain coverage<select name="unknown-pack-coverage" value={draft().combat?.unknown_pack_coverage ?? ''} onChange={event => setCombat({ unknown_pack_coverage: (event.currentTarget.value || undefined) as 'primary' | 'all' | undefined })}><option value="">Formation default</option><option value="primary">First target only</option><option value="all">All targets within reach</option></select><small>Wide layouts default to first target. Storm Mage caps at 3, Lightning Wraith at 11</small></label>
+                </div>
+                <label class="planning-toggle"><input name="pierce-followthrough" type="checkbox" checked={draft().combat?.pierce_followthrough ?? minions.damage_assumptions.pierce_followthrough ?? false} onChange={event => setCombat({ pierce_followthrough: event.currentTarget.checked })} /><span>Aligned Pierce follow-up<small>Assume a second enemy behind each Mage or Sniper projectile within travel reach</small></span></label>
+              </details>
+              <details class="calibration-inputs">
+                <summary>Target defenses & combat uptime</summary>
+                <p>These are unmeasured assumptions. Choose Default / custom inputs to use your saved uptime values. Sensitivity presets override them.</p>
+                <div class="planning-fields">
+                  <label>Firing basis<select name="uptime-basis" value={draft().combat?.uptime_basis ?? 'conditional'} onChange={event => setCombat({ uptime_basis: event.currentTarget.value as 'conditional' | 'encounter' })}><option value="conditional">While able to act</option><option value="encounter">Whole encounter</option></select><small>Use whole encounter for aggregate firing measurements. Availability is already included.</small></label>
+                  <label>Melee uptime %<NumberInput name="melee-uptime" min="0" max="100" step="any" value={percent(draft().combat?.warrior_attack_uptime ?? minions.damage_assumptions.warrior_attack_uptime)} onValue={value => setCombat({ warrior_attack_uptime: value === undefined ? undefined : value / 100 })} /><small>Warriors, Reavers, Brutes, Hound and Wolf Pack</small></label>
+                  <label>Ranged uptime %<NumberInput name="ranged-uptime" min="0" max="100" step="any" value={percent(draft().combat?.ranged_firing_uptime ?? minions.damage_assumptions.ranged_firing_uptime ?? 1)} onValue={value => setCombat({ ranged_firing_uptime: value === undefined ? undefined : value / 100, lightning_firing_uptime: value === undefined ? undefined : value / 100 })} /><small>Editing sets every ranged minion</small></label>
+                  <label>Shock uptime %<NumberInput name="shock-uptime" min="0" max="100" step="any" value={percent(draft().combat?.shock_uptime ?? minions.damage_assumptions.shock_uptime)} onValue={value => setCombat({ shock_uptime: value === undefined ? undefined : value / 100 })} /><small>Requires a firing Lightning Wraith or Storm Mage</small></label>
+                  <label>Freeze usefulness window · seconds<NumberInput name="freeze-window" min="0" step="any" placeholder={String(minions.damage_assumptions.freeze_window ?? defaultFreezeWindow)} value={draft().combat?.freeze_window ?? ''} onValue={value => setCombat({ freeze_window: value })} /><small>Full credit in the first half. Zero at the end.</small></label>
+                </div>
+                <div class="planning-fields" style={{ 'margin-top': '0.8rem' }}>
+                  <label>Target Freeze threshold<NumberInput name="freeze-threshold" min="0" step="any" placeholder={String(draftTarget()?.freeze_threshold ?? 'Unknown')} value={draft().target?.freeze_threshold ?? draft().combat?.freeze_threshold ?? ''} onValue={value => setTarget({ freeze_threshold: value })} /><small>Optional calibration for your target's first Freeze.</small></label>
+                  <label>Enemy armour<NumberInput name="enemy-armour" min="0" step="any" placeholder={String(draftTarget()?.enemy_armour ?? 'Unknown')} value={draft().target?.armour ?? ''} onValue={value => setTarget({ armour: value })} /><small>Blank uses the target default. Reduction depends on each hit.</small></label>
+                  <label>Target Life<NumberInput name="enemy-life" min="0" step="any" placeholder="Unknown" value={draft().target?.life ?? ''} onValue={value => setTarget({ life: value })} /><small>Optional. Limits useful Freeze to estimated kill time.</small></label>
+                  <For each={['cold', 'fire', 'lightning'] as const}>{type => <label>Effective {type[0].toUpperCase() + type.slice(1)} resistance %<NumberInput name={`enemy-${type}-resistance`} min="-100" max="100" step="any" placeholder={String(draftTarget()?.[`enemy_${type}_resistance`] ?? 30)} value={draft().target?.[`${type}_resistance`] ?? (type === 'cold' ? draft().combat?.enemy_cold_resistance : undefined) ?? ''} onValue={value => setTarget({ [`${type}_resistance`]: value })} /><small>Blank uses the target default.{type === 'cold' ? ' Also affects Freeze.' : ''}</small></label>}</For>
+                </div>
+              </details>
+              <details class="calibration-inputs">
+                <summary>Minion presence & ability</summary>
+                <p>Optional encounter fractions for each selected minion. Blank presence assumes 100%. Blank ability follows presence. Ability must be no greater than presence. These inputs do not refund Spirit or estimate deaths.</p>
+                <div class="presence-fields"><For each={minions.planning_catalog.skills.filter(s => s.model_levels !== null)}>{skill => <fieldset><legend>{skill.name}</legend><div class="planning-fields">
+                  <label>Present %<NumberInput name={`${skill.id}-present`} min="0" max="100" step="any" placeholder="100" value={draft().groups?.[skill.id]?.presence?.present === undefined ? '' : percent(draft().groups![skill.id].presence!.present!)} onValue={value => setPresence(skill.id, 'present', value)} /><small>Exists, including idle time</small></label>
+                  <label>Able to act %<NumberInput name={`${skill.id}-acting`} min="0" max="100" step="any" placeholder={String(percent(draft().groups?.[skill.id]?.presence?.present ?? 1))} value={draft().groups?.[skill.id]?.presence?.acting === undefined ? '' : percent(draft().groups![skill.id].presence!.acting!)} onValue={value => setPresence(skill.id, 'acting', value)} /><small>Whole encounter. Blank follows presence</small></label>
+                </div></fieldset>}</For></div>
+              </details>
+              <div class="planning-actions"><button type="button" name="export-planning-json" class="journal-button" onClick={() => exportPlanning('json')}>Export JSON</button><button type="button" name="export-planning-yaml" class="journal-button" onClick={() => exportPlanning('yaml')}>Export YAML</button></div>
+            </div>
+          </details>
+
+          <PlanningValues title="Current overrides" inputs={currentInputs()} emptyMessage="No overrides set." />
+        </div>
+      </details>
+
+      <div class="planner-actions-bar">
+        <Show when={inputError()}><p class="generated-limit" role="alert">{inputError()} Previous applied inputs remain active.</p></Show>
+        <div class="planning-actions"><button type="submit" form="minion-planning" class="journal-button">Compare</button><button type="submit" form="minion-planning" name="save-inputs" class="journal-button">Save inputs</button><button type="button" class="journal-button" onClick={reset}>Reset default assumptions</button></div>
+        <Show when={savedInputs() !== undefined}><p class="army-score-note" role="status" aria-live="polite">{inputKey(currentInputs()) === inputKey(savedValues()) ? 'Inputs saved in this browser.' : 'Unsaved changes. Save inputs to keep them for future visits.'}</p></Show>
+      </div>
+    </form>
+    <section class="planner-step planner-results" aria-labelledby="step-lineups-title">
+      <div class="step-heading">
+        <h2 id="step-lineups-title"><span class="step-number">3.</span> Your best lineups</h2>
+      </div>
+      <div class="step-body">
+        <div class="lineups-toolbar">
+          <div class="army-controls">
+            <label class="army-ranking" for="army-ranking">Rank for
+              <select id="army-ranking" value={props.metric} onChange={event => props.onMetricChange?.(event.currentTarget.value as DamageMetric)}>
+                <option value="averageDps">Boss/pack average</option>
+                <option value="singleTarget">Boss · Single target</option>
+                <option value="multipleMobs">Nearby pack · Multiple mobs</option>
+              </select>
+            </label>
+            <label class="army-ranking" for="army-scenario">Sensitivity preset
+              <select id="army-scenario" value={props.case} onChange={event => props.onCaseChange?.(event.currentTarget.value as MinionComparisonCase)}>
+                <For each={Object.entries(comparisonCaseLabels)}>{([value, label]) => <option value={value}>{label}</option>}</For>
+              </select>
+            </label>
+          </div>
+          <label class="army-ranking support-variants-toggle"><input name="support-variants" type="checkbox" role="switch" checked={includeSupportVariants()} onChange={event => setIncludeSupportVariants(event.currentTarget.checked)} />Show support variants</label>
+          <div class="share-link-actions">
+            <button type="button" name="copy-share-link" class="journal-button" onClick={copyShareLink}><StatIcon path="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />Copy share link</button>
+            <span class="share-link-status" role="status" aria-live="polite">{shareStatus()}</span>
+          </div>
+        </div>
+        <p class="army-score-note">{appliedSockets()} Full support sets are required by default. Copies of the same minion share one set. The support gem limit counts filled slots across all skills. All supports in the modeled pool are available. Personal gem inventory is ignored. Attribute limits are ignored.</p>
+        <div aria-busy={loading()}>
+          <Show when={result()?.completion !== 'unavailable'}>
+          <div class="search-progress">
+            <div class="search-progress-heading"><strong role="status">{loading() ? searchLabels[progress()?.stage ?? 'preparing'] : cancelled() ? 'Search cancelled' : error() ? 'Search stopped' : 'Search complete'}</strong><span>{!loading() && result() ? '100%' : progress() || !loading() ? `${Math.min(99.99, Math.floor((progress()?.fraction ?? 0) * 10000) / 100)}%` : 'Starting…'}</span></div>
+            {/* An absent attribute is indeterminate; the native value property rejects undefined. */}
+            <progress max="1" {...{ 'attr:value': !loading() ? result() ? 1 : progress()?.fraction ?? 0 : progress()?.fraction }} aria-label="Minion search progress" />
+            <dl class="search-times">
+              <div><dt>Elapsed</dt><dd>{duration(elapsedMs())}</dd></div>
+              <Show when={loading()}>
+                <div><dt>Estimated total</dt><dd>{progress()?.estimatedTotalMs == null ? 'Estimating…' : `${duration(Math.max(elapsedMs(), progress()!.estimatedTotalMs!))}${elapsedMs() > progress()!.estimatedTotalMs! ? '+' : ''}`}</dd></div>
+                <div><dt>Remaining</dt><dd>{progress()?.estimatedTotalMs == null ? 'Estimating…' : elapsedMs() >= progress()!.estimatedTotalMs! ? 'Updating…' : `~${duration(progress()!.estimatedTotalMs! - elapsedMs())}`}</dd></div>
+              </Show>
+            </dl>
+            <Show when={loading() || cancelled()}><div class="planning-actions"><button type="button" name="search-control" class="journal-button" onClick={() => loading() ? cancelSearch() : setSearchRun(previous => previous + 1)}>{loading() ? 'Cancel search' : 'Search again'}</button></div></Show>
+            <Show when={cancelled()}><p class="army-score-note">Search again starts from the beginning.</p></Show>
+            <Show when={loading()}><p class="army-score-note">{progress()?.completedCandidates ? `${number.format(progress()!.completedCandidates)}${progress()?.totalCandidates == null ? '' : ` / ${number.format(progress()!.totalCandidates!)}`} options ${progress()?.stage === 'ranking' ? 'ranked' : 'checked'}. ` : ''}Progress and time estimates are approximate. You can keep using the page.</p></Show>
+          </div>
+          </Show>
+          <Show when={error()}><p class="generated-limit" role="alert">{error()}</p></Show>
+          <Show when={result()}>{value => <GeneratedResults result={value()} />}</Show>
+        </div>
+      </div>
+    </section>
+
+    <form id="spirit-helper-form" hidden onSubmit={event => { event.preventDefault(); applySpiritHelper() }} />
+    <Show when={showFloatingActions()}>
+      <div class="floating-action-bar" role="region" aria-label="Pending input changes">
+        <span class="floating-action-status" role="status" aria-live="polite">
+          Inputs changed
+          <Show when={!hasUnapplied() && hasUnsaved()}>
+            <span class="sr-only"> (applied, not saved yet)</span>
+          </Show>
+        </span>
+        <div class="floating-action-buttons">
+          <button type="submit" form="minion-planning" class="journal-button">Compare</button>
+          <button type="submit" form="minion-planning" name="save-inputs" class="journal-button floating-save-button">Save</button>
+        </div>
+      </div>
+    </Show>
+  </div>
+}

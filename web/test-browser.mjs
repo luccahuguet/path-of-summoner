@@ -1,0 +1,998 @@
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { runInNewContext } from 'node:vm'
+import { createServer } from 'vite'
+import { parse } from 'yaml'
+
+const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const chrome = [process.env.CHROME_BIN, 'google-chrome', 'chromium', 'chromium-browser'].filter(Boolean).find(command => spawnSync(command, ['--version']).status === 0)
+
+async function checkPage() {
+  const report = { html: document.body.outerHTML }
+  try {
+    const form = document.querySelector('#minion-planning')
+    const patchBadge = document.querySelector('.patch-badge')
+    const assumptions = document.querySelector('.assumptions-panel')
+    report.shell = {
+      title: document.title,
+      brand: document.querySelector('.masthead')?.innerText ?? '',
+      hasNav: Boolean(document.querySelector('.page-nav')),
+      hasJournalError: Boolean(document.querySelector('.journal-error')),
+      patchBadge: { visible: Boolean(patchBadge?.checkVisibility()), text: patchBadge?.innerText ?? '' },
+      assumptions: {
+        visible: Boolean(assumptions?.checkVisibility()),
+        insideDetails: Boolean(assumptions?.closest('details')),
+        text: assumptions?.innerText ?? '',
+        limitCount: assumptions?.querySelectorAll('.assumptions-list li').length ?? 0,
+      },
+      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      floatingBarInitiallyHidden: !document.querySelector('.floating-action-bar'),
+      oldStaleNoticePresent: document.body.innerText.includes('Compare or Save inputs to apply the current overrides.'),
+    }
+    report.warriorDefault = { follows: form.elements.namedItem('warrior-follow-common').checked, disabled: form.elements.namedItem('warrior-level').disabled }
+    const reveal = element => { for (let details = element.closest('details'); details; details = details.parentElement?.closest('details')) details.open = true }
+    const advanced = document.querySelector('.generated-advanced')
+    const steps = [...document.querySelectorAll('.planner-step')]
+    report.steps = steps.map(step => ({
+      heading: step.querySelector('h2')?.innerText ?? '',
+      visible: Boolean(step.checkVisibility()),
+      overflow: step.scrollWidth - step.clientWidth,
+    }))
+    report.inputSections = {
+      stepHeadings: [...form.querySelectorAll('.planner-step > .step-heading h2')].map(h2 => h2.textContent),
+      coreVisible: ['spirit', 'free-warriors-from-sceptre', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'require-full-supports'].every(name => {
+        const el = form.elements.namedItem(name)
+        return Boolean(el?.checkVisibility()) && !el.closest('.generated-advanced')
+      }),
+      movedInsideAdvanced: ['max-support-gems', 'enemy-level', 'warrior-level', 'warrior-follow-common'].every(name => {
+        const el = form.elements.namedItem(name)
+        return Boolean(el?.closest('.generated-advanced')) && !el.checkVisibility()
+      }),
+      nested: [...advanced.querySelectorAll('details')].map(details => ({ title: details.querySelector('summary').textContent, closed: !details.open })),
+      filePicker: Boolean(form.querySelector('input[type="file"]')),
+    }
+    const step1 = form.querySelector('[data-step="step1"]')
+    const step2 = form.querySelector('[data-step="step2"]')
+    const step2Grid = step2.querySelector('.planning-options-grid')
+    const step2GridRect = step2Grid.getBoundingClientRect()
+    const step2Cells = [...step2Grid.children].map(el => el.getBoundingClientRect())
+    const toggleBarRect = step2.querySelector('.planning-toggle-bar').getBoundingClientRect()
+    report.step2Grid = {
+      cellCount: step2Cells.length,
+      gridWidth: step2GridRect.width,
+      toggleBarWidth: toggleBarRect.width,
+      cells: step2Cells.map(r => ({ left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), bottom: Math.round(r.bottom) })),
+    }
+    const step1SummaryEl = step1.querySelector('.step-collapsed-summary')
+    const step2SummaryEl = step2.querySelector('.step-collapsed-summary')
+    const step1LedeEl = step1.querySelector('.step-lede')
+    const step2LedeEl = step2.querySelector('.step-lede')
+    const step1Initial = { open: step1.open, bodyVisible: step1.querySelector('.step-body').checkVisibility(), ledeVisible: step1LedeEl.checkVisibility(), summaryVisible: step1SummaryEl.checkVisibility(), stored: localStorage.getItem('path-of-summoner:steps-open:v1') }
+    const step2Initial = { open: step2.open, bodyVisible: step2.querySelector('.step-body').checkVisibility(), ledeVisible: step2LedeEl.checkVisibility(), summaryVisible: step2SummaryEl.checkVisibility() }
+    step1.querySelector(':scope > summary').click()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const step1Collapsed = { open: step1.open, bodyVisible: step1.querySelector('.step-body').checkVisibility(), ledeVisible: step1LedeEl.checkVisibility(), summaryVisible: step1SummaryEl.checkVisibility(), summaryText: step1SummaryEl.innerText, overflow: step1.scrollWidth - step1.clientWidth, stored: localStorage.getItem('path-of-summoner:steps-open:v1') }
+    step2.querySelector(':scope > summary').click()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const step2Collapsed = { open: step2.open, bodyVisible: step2.querySelector('.step-body').checkVisibility(), ledeVisible: step2LedeEl.checkVisibility(), summaryVisible: step2SummaryEl.checkVisibility(), summaryText: step2SummaryEl.innerText, overflow: step2.scrollWidth - step2.clientWidth, stored: localStorage.getItem('path-of-summoner:steps-open:v1') }
+    step1.querySelector(':scope > summary').click()
+    step2.querySelector(':scope > summary').click()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const stepsReopened = { step1Open: step1.open, step2Open: step2.open, stored: localStorage.getItem('path-of-summoner:steps-open:v1') }
+    localStorage.removeItem('path-of-summoner:steps-open:v1')
+    report.stepCollapse = { step1Initial, step2Initial, step1Collapsed, step2Collapsed, stepsReopened }
+    report.hintsText = `${step1.innerText}\n${step2.innerText}`
+    report.disclosures = [['.spirit-helper', '.generated-detail', false], ['.minion-pool', '.minion-pool-columns', true], ['.generated-advanced', '.generated-detail', false], ['.planning-values', 'dl', false]].map(([selector, contentSelector, expectedOpen]) => {
+      const details = document.querySelector(selector), summary = details.querySelector('summary')
+      const content = details.querySelector(contentSelector)
+      const initial = details.open === expectedOpen && content.checkVisibility() === expectedOpen
+      summary.focus()
+      const focused = document.activeElement === summary
+      let opened, collapsed
+      if (expectedOpen) {
+        summary.click()
+        collapsed = !details.open && !content.checkVisibility()
+        summary.click()
+        opened = details.open && content.checkVisibility()
+      } else {
+        summary.click()
+        opened = details.open && content.checkVisibility()
+        summary.click()
+        collapsed = !details.open && !content.checkVisibility()
+        summary.click()
+      }
+      return { selector, expectedOpen, initial, focused, opened, collapsed }
+    })
+    const spiritHelper = document.querySelector('.spirit-helper')
+    const helperInputs = [...spiritHelper.querySelectorAll('input[type="number"]')]
+    const setHelper = (name, value) => {
+      const input = spiritHelper.querySelector(`[name="${name}"]`)
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    setHelper('spirit-helper-campaign', '100')
+    setHelper('spirit-helper-sceptre-base', '100')
+    setHelper('spirit-helper-sceptre-increased', '15')
+    setHelper('spirit-helper-amulet', '40')
+    setHelper('spirit-helper-beidats-will', '818')
+    setHelper('spirit-helper-other', '10')
+    const helperSummaryText = spiritHelper.querySelector('.spirit-helper-summary')?.innerText ?? ''
+    spiritHelper.querySelector('[name="use-spirit-total"]').click()
+    report.spiritHelper = {
+      inputCount: helperInputs.length,
+      hasUnsourcedMax: helperInputs.some(input => input.hasAttribute('max')),
+      text: spiritHelper.innerText,
+      summaryText: helperSummaryText,
+      appliedSpirit: form.elements.namedItem('spirit').value,
+      overridesText: document.querySelector('[aria-label="Current overrides"]').innerText,
+      overflow: spiritHelper.scrollWidth - spiritHelper.clientWidth,
+    }
+    for (const input of helperInputs) { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })) }
+    const spiritField = form.elements.namedItem('spirit')
+    spiritField.value = ''
+    spiritField.dispatchEvent(new Event('input', { bubbles: true }))
+    spiritHelper.open = false
+    for (let attempt = 0; attempt < 200 && !document.querySelector('#generated-minion-options .army-card'); attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    const cards = [...document.querySelectorAll('#generated-minion-options .army-card')]
+    const copiedTexts = []
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { copiedTexts.push(value) } } })
+    const spectreCards = []
+    try {
+      for (const card of cards) {
+        const hasSpectre = Boolean(card.querySelector('.army-mix [data-minion="Frost Wraith"], .army-mix [data-minion="Lightning Wraith"]'))
+        const details = card.querySelector(':scope > details')
+        const chip = card.querySelector('[name="spectre-estimate"]')
+        const note = chip ? document.getElementById(chip.getAttribute('aria-controls')) : null
+        const cardRect = card.getBoundingClientRect()
+        const chipRect = chip?.getBoundingClientRect()
+        const collapsedVisible = Boolean(chip?.checkVisibility())
+        let chipOneLine = false
+        if (chip) {
+          const range = document.createRange()
+          range.selectNodeContents(chip)
+          chipOneLine = new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size === 1
+        }
+        const chipInsideCard = Boolean(chip && chipRect.left >= cardRect.left - 1 && chipRect.right <= cardRect.right + 1)
+        const chipOverflow = chip ? chip.scrollWidth - chip.clientWidth : 0
+        const chipInSummary = Boolean(chip?.closest('summary'))
+        const noteHiddenInitially = Boolean(note && !note.checkVisibility())
+        let expandedVisible = false, noteShownOnTap = false, noteHiddenOnSecondTap = false, cardStayedClosed = false, noteText = '', noteOverflow = 0, expandedAttr = ''
+        if (chip && details) {
+          details.open = true
+          expandedVisible = Boolean(chip.checkVisibility())
+          details.open = false
+          chip.click()
+          await new Promise(resolve => setTimeout(resolve, 10))
+          noteShownOnTap = Boolean(note?.checkVisibility())
+          expandedAttr = chip.getAttribute('aria-expanded') ?? ''
+          cardStayedClosed = !details.open
+          noteText = note?.innerText ?? ''
+          noteOverflow = note ? note.scrollWidth - note.clientWidth : 0
+          chip.click()
+          await new Promise(resolve => setTimeout(resolve, 10))
+          noteHiddenOnSecondTap = Boolean(note && !note.checkVisibility())
+        }
+        const beforeCopies = copiedTexts.length
+        card.querySelector('[name="copy-combination"]')?.click()
+        await new Promise(resolve => setTimeout(resolve, 10))
+        spectreCards.push({
+          hasSpectre,
+          hasChip: Boolean(chip),
+          hasOldBox: Boolean(card.querySelector('.spectre-warning-tag, .spectre-warning-label')),
+          chipText: chip?.innerText ?? '',
+          chipTitle: chip?.title ?? '',
+          chipTag: chip?.tagName ?? '',
+          chipInSummary,
+          chipOneLine,
+          chipInsideCard,
+          chipOverflow,
+          collapsedVisible,
+          expandedVisible,
+          noteHiddenInitially,
+          noteShownOnTap,
+          noteHiddenOnSecondTap,
+          expandedAttr,
+          cardStayedClosed,
+          noteText,
+          noteOverflow,
+          copied: copiedTexts[beforeCopies] ?? '',
+        })
+      }
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
+      else delete navigator.clipboard
+    }
+    report.spectreTags = spectreCards
+    report.budgetBars = {
+      cardCount: cards.length,
+      pageOverflowWithCards: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      bars: cards.map(card => {
+        const bar = card.querySelector('.spirit-budget-bar')
+        const fill = bar?.querySelector('.spirit-budget-fill')
+        const meter = bar?.querySelector('[role="meter"]')
+        return {
+          visible: Boolean(bar?.checkVisibility()),
+          used: Number(bar?.getAttribute('data-spirit-used')),
+          total: Number(bar?.getAttribute('data-spirit-total')),
+          remaining: Number(bar?.getAttribute('data-spirit-remaining')),
+          width: fill?.style.width ?? '',
+          meterMax: meter?.getAttribute('aria-valuemax') ?? '',
+          text: bar?.innerText ?? '',
+        }
+      }),
+    }
+    report.duplicateSummary = Boolean(document.querySelector('[aria-label="Saved values"]'))
+    // Measure every .planning-toggle (Step 2, Advanced options, reservation passives, Pierce follow-up) for clean hint line breaks.
+    report.toggleLineBreaks = [...form.querySelectorAll('.planning-toggle')].map(label => {
+      reveal(label)
+      const input = label.querySelector('input')
+      const span = label.querySelector('span')
+      const small = span.querySelector('small')
+      const titleNode = [...span.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim().length > 0)
+      const range = document.createRange()
+      range.selectNode(titleNode)
+      const titleRect = range.getBoundingClientRect()
+      const smallRect = small.getBoundingClientRect()
+      return {
+        name: input?.name ?? '',
+        titleBottom: titleRect.bottom,
+        smallTop: smallRect.top,
+        titleHeight: titleRect.height,
+        smallHeight: smallRect.height,
+        onNewLine: smallRect.top >= titleRect.bottom - 1,
+        overflow: label.scrollWidth - label.clientWidth,
+      }
+    })
+    reveal(form.elements.namedItem('warrior-follow-common'))
+    form.elements.namedItem('warrior-follow-common').click()
+    let submitted = 0
+    form.addEventListener('submit', () => submitted++)
+    const exportDraft = () => {
+      const createObjectURL = URL.createObjectURL, click = HTMLAnchorElement.prototype.click
+      let exports = 0
+      URL.createObjectURL = () => { exports++; return 'blob:planning-check' }
+      HTMLAnchorElement.prototype.click = () => {}
+      try {
+        for (const format of ['json', 'yaml']) document.querySelector(`[name="export-planning-${format}"]`).click()
+      } finally { URL.createObjectURL = createObjectURL; HTMLAnchorElement.prototype.click = click }
+      return exports
+    }
+    report.validation = [['effective-level', '', ''], ['free-warriors-from-sceptre', '256', 'save-inputs'], ['warrior-level', '0', 'save-inputs'], ['max-support-gems', '1.5', 'save-inputs'], ['pack-targets', '0', 'save-inputs'], ['sniper-present', '101', '']].map(([name, value, submitter]) => {
+      const input = form.elements.namedItem(name)
+      const previous = input.value
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      const disclosures = []
+      for (let details = input.closest('details'); details; details = details.parentElement?.closest('details')) disclosures.push(details)
+      for (const details of disclosures) details.open = false
+      document.querySelector(`button[type="submit"][form="minion-planning"]${submitter ? `[name="${submitter}"]` : ':not([name])'}`).click()
+      const result = { name, invalid: !input.validity.valid, revealed: disclosures.every(details => details.open), focused: document.activeElement === input, submitted, saved: localStorage.getItem('path-of-summoner:inputs:v1') }
+      if (name === 'effective-level') report.missingLevel = { exports: exportDraft(), error: document.querySelector('[role="alert"]')?.textContent }
+      input.value = previous
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      return result
+    })
+    reveal(document.querySelector('[name="add-reservation-modifier"]'))
+    document.querySelector('[name="add-reservation-modifier"]').click()
+    document.querySelector('[name="add-reservation-modifier"]').click()
+    const sourceName = form.elements.namedItem('reservation-custom-1-name')
+    sourceName.focus()
+    sourceName.value = 'Long rune or gem source with a declared efficiency modifier'
+    sourceName.dispatchEvent(new Event('input', { bubbles: true }))
+    report.reservation = { sameControl: sourceName === form.elements.namedItem('reservation-custom-1-name'), focused: document.activeElement === sourceName }
+    const scope = form.elements.namedItem('reservation-custom-1-scope')
+    scope.value = 'group'
+    scope.dispatchEvent(new Event('change', { bubbles: true }))
+    report.reservation.groupSelector = Boolean(form.elements.namedItem('reservation-custom-1-group'))
+    const efficiency = form.elements.namedItem('reservation-custom-1-percent')
+    efficiency.focus()
+    efficiency.select()
+    report.reservation.typing = [...'-5.25'].map(character => {
+      // Native editing preserves intermediate signs/decimals that assigning input.value cannot test.
+      if (!document.execCommand('insertText', false, character)) throw new Error('Native number editing failed')
+      return { value: efficiency.value, badInput: efficiency.validity.badInput }
+    })
+    report.reservation.draft = document.querySelector('[aria-label="Current overrides"]').innerText
+    report.numeric = [
+      ['effective-level', '1e1'], ['gem-level-bonus', '1e0'], ['quality', '2e1'], ['spirit', '1e2'], ['free-warriors-from-sceptre', '2'], ['max-support-gems', '5'], ['enemy-level', '3e1'], ['warrior-level', '1e1'],
+      ['bones-of-ullr-efficiency', '25.5'], ['pack-targets', '7'], ['pack-radius', '2.5'],
+      ['melee-uptime', '29.5'], ['ranged-uptime', '57.5'], ['shock-uptime', '7.5'], ['freeze-window', '4.5'],
+      ['freeze-threshold', '2093.5'], ['enemy-armour', '250.5'], ['enemy-life', '600.5'],
+      ['enemy-cold-resistance', '-25.5'], ['enemy-fire-resistance', '-10.5'], ['enemy-lightning-resistance', '12.5'],
+      ['frost-mage-present', '75.5'], ['frost-mage-acting', '30.5'],
+    ].map(([name, typed]) => {
+      const input = form.elements.namedItem(name)
+      reveal(input)
+      input.focus()
+      input.select()
+      for (const character of typed) if (!document.execCommand('insertText', false, character)) throw new Error('Native number editing failed')
+      return { name, typed, value: input.value, valid: input.validity.valid }
+    })
+    const windowInput = form.elements.namedItem('freeze-window')
+    windowInput.focus()
+    windowInput.select()
+    document.execCommand('insertText', false, '-')
+    const exports = exportDraft()
+    document.querySelector('[name="save-inputs"]').click()
+    report.badNumber = { badInput: windowInput.validity.badInput, exports, submitted, saved: localStorage.getItem('path-of-summoner:inputs:v1') }
+    windowInput.select()
+    document.execCommand('insertText', false, '4.5')
+    const ullrSlider = form.elements.namedItem('bones-of-ullr-slider')
+    if (ullrSlider) {
+      ullrSlider.value = '22.5'
+      ullrSlider.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    report.externalNumber = form.elements.namedItem('bones-of-ullr-efficiency').value
+    document.querySelector('[name="save-inputs"]').click()
+    report.typedSave = JSON.parse(localStorage.getItem('path-of-summoner:inputs:v1'))
+    const warrior = form.elements.namedItem('warrior-level-slider')
+    warrior.value = '12'
+    warrior.dispatchEvent(new Event('input', { bubbles: true }))
+    const level = form.elements.namedItem('effective-level')
+    level.value = '20'
+    level.dispatchEvent(new Event('input', { bubbles: true }))
+    const bonus = form.elements.namedItem('gem-level-bonus')
+    bonus.value = '0'
+    bonus.dispatchEvent(new Event('input', { bubbles: true }))
+    report.level20 = {
+      warriorLevel: form.elements.namedItem('warrior-level').value,
+      planningOverflow: form.scrollWidth - form.clientWidth,
+      pool: [...document.querySelectorAll('.minion-pool input[type="checkbox"]')].filter(input => input.name.endsWith('-presence')).map(input => ({ name: input.name, disabled: input.disabled })),
+      text: document.body.innerText,
+      viewport: window.innerWidth,
+      overflow: document.querySelector('.minion-pool').scrollWidth - document.querySelector('.minion-pool').clientWidth,
+    }
+    const icon = document.querySelector('.minion-pool img[src="/icons/skeletal-storm-mage.webp"]')
+    icon.loading = 'eager'
+    await icon.decode()
+    report.level20.stormIconWidth = icon.naturalWidth
+    const bruteIcon = document.querySelector('.minion-pool img[src="/icons/skeletal-brute.webp"]')
+    bruteIcon.loading = 'eager'
+    await bruteIcon.decode()
+    report.level20.bruteIconWidth = bruteIcon.naturalWidth
+    const wolfIcon = document.querySelector('.minion-pool img[src="/icons/wolf-pack.webp"]')
+    wolfIcon.loading = 'eager'
+    await wolfIcon.decode()
+    report.level20.wolfIconWidth = wolfIcon.naturalWidth
+    report.level20.wolfChecked = form.elements.namedItem('wolf-pack-presence').checked
+    const follow = form.elements.namedItem('warrior-follow-common')
+    follow.click()
+    report.warriorFollow = { level: form.elements.namedItem('warrior-level').value, disabled: form.elements.namedItem('warrior-level').disabled }
+    level.value = '10'
+    level.dispatchEvent(new Event('input', { bubbles: true }))
+    bonus.value = '2'
+    bonus.dispatchEvent(new Event('input', { bubbles: true }))
+    report.warriorFollow.updated = form.elements.namedItem('warrior-level').value
+    report.warriorFollow.sliderDisabled = form.elements.namedItem('warrior-level-slider').disabled
+    document.querySelector('[name="save-inputs"]').click()
+    report.warriorFollow.saved = JSON.parse(localStorage.getItem('path-of-summoner:inputs:v1'))
+    follow.click()
+    report.warriorFollow.manual = { level: form.elements.namedItem('warrior-level').value, disabled: form.elements.namedItem('warrior-level').disabled }
+    windowInput.focus()
+    windowInput.select()
+    document.execCommand('insertText', false, '-')
+    const reset = [...document.querySelectorAll('button')].find(button => button.textContent === 'Reset default assumptions')
+    reset.click()
+    report.warriorReset = form.elements.namedItem('warrior-follow-common').checked
+    report.resetNumber = { value: windowInput.value, badInput: windowInput.validity.badInput, saved: localStorage.getItem('path-of-summoner:inputs:v1') }
+    const hiddenAfterReset = !document.querySelector('.floating-action-bar')
+    for (let attempt = 0; attempt < 200 && !document.querySelector('#generated-minion-options .army-card'); attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    const spiritForFloat = form.elements.namedItem('spirit')
+    spiritForFloat.value = '150'
+    spiritForFloat.dispatchEvent(new Event('input', { bubbles: true }))
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const floatingBar = document.querySelector('.floating-action-bar')
+    const floatingStatus = floatingBar?.querySelector('.floating-action-status')
+    const floatingCompare = floatingBar?.querySelector('button[type="submit"]:not([name])')
+    const floatingSave = floatingBar?.querySelector('button[type="submit"][name="save-inputs"]')
+    const visibleOnEdit = Boolean(floatingBar?.checkVisibility())
+    const role = floatingBar?.getAttribute('role') ?? ''
+    const ariaLabel = floatingBar?.getAttribute('aria-label') ?? ''
+    const statusRole = floatingStatus?.getAttribute('role') ?? ''
+    const statusLive = floatingStatus?.getAttribute('aria-live') ?? ''
+    const statusText = floatingStatus?.innerText ?? ''
+    const pageOverflowWithBar = document.documentElement.scrollWidth - document.documentElement.clientWidth
+    const barOverflow = floatingBar ? floatingBar.scrollWidth - floatingBar.clientWidth : -1
+    floatingCompare?.focus()
+    const compareFocused = document.activeElement === floatingCompare
+    floatingSave?.focus()
+    const saveFocused = document.activeElement === floatingSave
+    advanced.open = false
+    document.querySelector('.minion-pool').open = true
+    const step1Heading = step1.querySelector(':scope > .step-heading')
+    const step2Heading = step2.querySelector(':scope > .step-heading')
+    const step3 = document.querySelector('.planner-results')
+    const step3Heading = step3.querySelector(':scope > .step-heading')
+    const step2Top = step2.getBoundingClientRect().top + window.scrollY
+    window.scrollTo(0, Math.round(step2Top + Math.min(280, Math.max(120, step2.offsetHeight * 0.35))))
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const s1MidRect = step1Heading.getBoundingClientRect()
+    const s2MidRect = step2Heading.getBoundingClientRect()
+    const s2CardMidRect = step2.getBoundingClientRect()
+    const barMidRect = floatingBar.getBoundingClientRect()
+    const hitMidEl = document.elementFromPoint(Math.round(s2MidRect.left + 24), Math.round(s2MidRect.top + s2MidRect.height / 2))
+    const stickyMidStep2 = {
+      step2CardTop: Math.round(s2CardMidRect.top),
+      step2Top: s2MidRect.top,
+      step2Bottom: s2MidRect.bottom,
+      step2Height: s2MidRect.height,
+      step1Bottom: s1MidRect.bottom,
+      hitInsideStep2Heading: Boolean(hitMidEl && step2Heading.contains(hitMidEl)),
+      floatingBarTop: barMidRect.top,
+      gapToFloatingBar: barMidRect.top - s2MidRect.bottom,
+      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      step2Position: getComputedStyle(step2Heading).position,
+      step2ZIndex: Number(getComputedStyle(step2Heading).zIndex),
+      floatingBarZIndex: Number(getComputedStyle(floatingBar).zIndex),
+    }
+    step2Heading.click()
+    await new Promise(resolve => setTimeout(resolve, 25))
+    const collapsedFromMidScroll = {
+      open: step2.open,
+      bodyVisible: step2.querySelector('.step-body').checkVisibility(),
+      summaryVisible: step2.querySelector('.step-collapsed-summary').checkVisibility(),
+      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }
+    step2Heading.click()
+    await new Promise(resolve => setTimeout(resolve, 25))
+    localStorage.removeItem('path-of-summoner:steps-open:v1')
+    const step3Top = step3.getBoundingClientRect().top + window.scrollY
+    window.scrollTo(0, Math.round(step3Top + Math.min(260, Math.max(100, step3.offsetHeight * 0.25))))
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const s2AfterRect = step2Heading.getBoundingClientRect()
+    const s3MidRect = step3Heading.getBoundingClientRect()
+    const rootStyle = getComputedStyle(document.documentElement)
+    report.stickyHeaders = {
+      midStep2: stickyMidStep2,
+      collapsedFromMidScroll,
+      midStep3: {
+        step3Top: s3MidRect.top,
+        step2Bottom: s2AfterRect.bottom,
+        step3Height: s3MidRect.height,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      },
+      radiusTokens: {
+        sm: rootStyle.getPropertyValue('--radius-sm').trim(),
+        lg: rootStyle.getPropertyValue('--radius-lg').trim(),
+        stepCardRadius: getComputedStyle(step2).borderTopLeftRadius,
+        buttonRadius: getComputedStyle(document.querySelector('.planner-actions-bar .journal-button')).borderTopLeftRadius,
+        floatingBarRadius: getComputedStyle(floatingBar).borderTopLeftRadius,
+      },
+    }
+    window.scrollTo(0, document.documentElement.scrollHeight)
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const barRect = floatingBar?.getBoundingClientRect()
+    const pageRect = document.querySelector('.page')?.getBoundingClientRect()
+    const mainRect = document.querySelector('main')?.getBoundingClientRect()
+    const statusRect = floatingStatus?.getBoundingClientRect()
+    const buttonsRect = floatingBar?.querySelector('.floating-action-buttons')?.getBoundingClientRect()
+    const compareRect = floatingCompare?.getBoundingClientRect()
+    const saveRect = floatingSave?.getBoundingClientRect()
+    const footerRect = document.querySelector('footer')?.getBoundingClientRect()
+    const assumptionsRect = document.querySelector('.assumptions-panel')?.getBoundingClientRect()
+    const lastCardRect = [...document.querySelectorAll('#generated-minion-options .army-card')].at(-1)?.getBoundingClientRect()
+    const floatingBarGeometry = barRect && pageRect && mainRect && statusRect && buttonsRect && compareRect && saveRect ? {
+      clientWidth: document.documentElement.clientWidth,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      pageRight: pageRect.right,
+      mainRight: mainRect.right,
+      barLeft: barRect.left,
+      barRight: barRect.right,
+      barTop: barRect.top,
+      barBottom: barRect.bottom,
+      barWidth: barRect.width,
+      statusTop: statusRect.top,
+      statusBottom: statusRect.bottom,
+      buttonsTop: buttonsRect.top,
+      buttonsBottom: buttonsRect.bottom,
+      compareLeft: compareRect.left,
+      compareRight: compareRect.right,
+      compareTop: compareRect.top,
+      saveLeft: saveRect.left,
+      saveRight: saveRect.right,
+      saveTop: saveRect.top,
+      barRadius: getComputedStyle(floatingBar).borderTopLeftRadius,
+      compareRadius: getComputedStyle(floatingCompare).borderTopLeftRadius,
+      saveRadius: getComputedStyle(floatingSave).borderTopLeftRadius,
+    } : null
+    const beforeCompareSubmits = submitted
+    floatingCompare?.click()
+    await new Promise(resolve => setTimeout(resolve, 25))
+    const barAfterCompare = document.querySelector('.floating-action-bar')
+    const barAfterCompareRect = barAfterCompare?.getBoundingClientRect()
+    const afterCompare = {
+      submittedDelta: submitted - beforeCompareSubmits,
+      saved: localStorage.getItem('path-of-summoner:inputs:v1'),
+      stillVisible: Boolean(barAfterCompare?.checkVisibility()),
+      barLeft: barAfterCompareRect?.left ?? -1,
+      barRight: barAfterCompareRect?.right ?? -1,
+      barOverflow: barAfterCompare ? barAfterCompare.scrollWidth - barAfterCompare.clientWidth : -1,
+      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }
+    const beforeSaveSubmits = submitted
+    document.querySelector('.floating-action-bar button[name="save-inputs"]')?.click()
+    await new Promise(resolve => setTimeout(resolve, 25))
+    const afterSave = {
+      submittedDelta: submitted - beforeSaveSubmits,
+      saved: JSON.parse(localStorage.getItem('path-of-summoner:inputs:v1') ?? 'null'),
+      hidden: !document.querySelector('.floating-action-bar'),
+    }
+    reset.click()
+    await new Promise(resolve => setTimeout(resolve, 25))
+    report.floatingBarFlow = {
+      hiddenAfterReset,
+      visibleOnEdit,
+      role,
+      ariaLabel,
+      statusRole,
+      statusLive,
+      statusText,
+      compareFocused,
+      saveFocused,
+      pageOverflowWithBar,
+      barOverflow,
+      barWithinViewport: Boolean(barRect && barRect.left >= -1 && barRect.right <= document.documentElement.clientWidth + 1 && barRect.right <= window.innerWidth + 1 && barRect.bottom <= window.innerHeight + 1),
+      clearsFooter: Boolean(barRect && footerRect && footerRect.bottom <= barRect.top + 1),
+      clearsAssumptions: Boolean(barRect && assumptionsRect && assumptionsRect.bottom <= barRect.top + 1),
+      clearsLastCard: Boolean(barRect && lastCardRect && lastCardRect.bottom <= barRect.top + 1),
+      geometry: floatingBarGeometry,
+      afterCompare,
+      afterSave,
+      hiddenAfterFinalReset: !document.querySelector('.floating-action-bar'),
+    }
+  } catch (error) { report.error = String(error) }
+  fetch('/__browser-check', { method: 'POST', body: JSON.stringify(report) })
+}
+
+test('the native browser checker reports missing forms or inputs without waiting for a timeout', async () => {
+  for (const form of [null, { addEventListener() {}, elements: { namedItem: () => null } }]) {
+    let report
+    await runInNewContext(`(${checkPage})()`, {
+      document: { title: '', documentElement: { scrollWidth: 0, clientWidth: 0 }, body: { outerHTML: '<body></body>' }, querySelector: () => form },
+      fetch: (_, { body }) => { report = JSON.parse(body) },
+    })
+    assert.equal(report.html, '<body></body>')
+    assert.match(report.error, /TypeError/)
+  }
+})
+
+for (const width of [1280, 1607, 390]) test(`the public root page renders Path of Summoner and reveals invalid planning inputs in a native Chrome ${width}px viewport`, { timeout: 60000 }, async t => {
+  if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+  const directory = mkdtempSync(join(tmpdir(), 'poe2-browser-'))
+  const rendered = Promise.withResolvers()
+  let server, browser, exited, apiBuildRequests = 0
+  t.after(async () => { browser?.kill(); await exited; await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+  server = await createServer({
+    cacheDir: join(directory, 'vite'),
+    server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'silent',
+    plugins: [{
+      name: 'native-browser-check',
+      // Module scripts finish before load; report the native DOM without a guessed capture delay.
+      transformIndexHtml: () => [{ tag: 'script', injectTo: 'head', children: `addEventListener('load', ${checkPage})` }],
+      configureServer(server) {
+        server.middlewares.use('/api/build', (_, response) => { apiBuildRequests++; response.statusCode = 404; response.end() })
+        // Chrome's minimum headless window is 500px, so a frame supplies the phone viewport.
+        if (width < 500) server.middlewares.use('/__phone', (_, response) => {
+          response.setHeader('Content-Type', 'text/html')
+          response.end(`<iframe src="/" style="border:0;width:${width}px;height:900px"></iframe>`)
+        })
+        server.middlewares.use('/__browser-check', (request, response) => {
+          let body = ''
+          request.on('data', chunk => { body += chunk })
+          request.on('end', () => { response.end(); rendered.resolve(JSON.parse(body)) })
+        })
+      },
+    }],
+  })
+  await server.listen()
+  const url = `http://127.0.0.1:${server.httpServer.address().port}/${width < 500 ? '__phone' : ''}`
+  browser = spawn(chrome, [
+    '--headless', '--no-sandbox', '--disable-gpu', `--user-data-dir=${directory}`, `--window-size=${width},900`,
+    url,
+  ], { stdio: 'ignore' })
+  exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
+  browser.once('error', rendered.reject)
+  browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting its rendered page (${code})`)))
+  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spectreTags, budgetBars, duplicateSummary, validation, level20, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
+  assert.ifError(error)
+  assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
+  assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
+  assert.match(shell.brand, /PATH OF SUMMONER/i)
+  assert.match(shell.brand, /Minion setup optimizer for Path of Exile 2/)
+  assert.equal(shell.hasNav, false, 'Public root renders the calculator directly without personal nav tabs')
+  assert.equal(shell.hasJournalError, false, 'Public shell never renders a missing-journal error')
+  assert.equal(shell.patchBadge.visible, true, 'Patch provenance badge is visible on first load')
+  assert.ok(shell.patchBadge.text.includes(`Patch ${research.planning_catalog.source.game_patch}`))
+  assert.ok(shell.patchBadge.text.includes(`Checked ${research.checked_on}`))
+  assert.equal(shell.assumptions.visible, true, 'Honest assumptions panel is visible on first load')
+  assert.equal(shell.assumptions.insideDetails, false, 'Honest assumptions panel is not hidden in a disclosure')
+  assert.match(shell.assumptions.text, /Honest assumptions & model limits/)
+  assert.equal((shell.assumptions.text.match(/Covenant of Beidat/g) ?? []).length, 1, 'Covenant line appears exactly once from catalog limits')
+  assert.ok(shell.assumptions.text.includes("Covenant of Beidat sacrifices all your Undead minions on cast. Covenant of K'Tash minion damage is unmodeled"))
+  assert.equal(shell.assumptions.limitCount, research.planning_catalog.limits.length)
+  assert.equal(shell.pageOverflow, 0, 'Root page fits the viewport with zero horizontal overflow')
+  assert.equal(shell.floatingBarInitiallyHidden, true, 'Floating action bar is hidden on untouched first visit')
+  assert.equal(shell.oldStaleNoticePresent, false, 'Removed stale-results notice does not render')
+  assert.deepEqual(steps.map(s => s.heading), ['1. Your Spirit', '2. Your unlocked minions and options', '3. Your best lineups'])
+  assert.ok(steps.every(s => s.visible), 'All three numbered steps are visible on first load')
+  assert.ok(steps.every(s => s.overflow === 0), 'Every numbered step fits the viewport with zero horizontal overflow')
+  assert.equal(duplicateSummary, false, 'Saved inputs do not duplicate the current overrides')
+  assert.deepEqual(inputSections, {
+    stepHeadings: ['1. Your Spirit', '2. Your unlocked minions and options'],
+    coreVisible: true,
+    movedInsideAdvanced: true,
+    filePicker: false,
+    nested: ['Spirit reservation efficiency', 'Pack coverage', 'Target defenses & combat uptime', 'Minion presence & ability'].map(title => ({ title, closed: true })),
+  }, 'Step 1 and Step 2 core controls stay open while secondary controls and nested assumptions stay collapsed in Advanced')
+  assert.equal(step2Grid.cellCount, 4, 'Step 2 core grid renders exactly 4 inputs')
+  assert.ok(Math.abs(step2Grid.toggleBarWidth - step2Grid.gridWidth) <= 2, 'Require full support sets spans the full grid width without floating')
+  if (width >= 1000) {
+    assert.ok(Math.abs(step2Grid.cells[0].top - step2Grid.cells[1].top) <= 2, 'Desktop row 1 aligns evenly')
+    assert.ok(Math.abs(step2Grid.cells[2].top - step2Grid.cells[3].top) <= 2, 'Desktop row 2 aligns evenly')
+    assert.ok(step2Grid.cells[2].top >= step2Grid.cells[0].bottom, 'Desktop row 2 sits cleanly below row 1')
+    assert.ok(step2Grid.cells[1].left > step2Grid.cells[0].left, 'Desktop renders two columns')
+  } else {
+    for (let i = 1; i < step2Grid.cells.length; i++) {
+      assert.ok(step2Grid.cells[i].top >= step2Grid.cells[i - 1].bottom, `Mobile cell ${i} stacks vertically below cell ${i - 1}`)
+    }
+  }
+  assert.deepEqual(stepCollapse.step1Initial, { open: true, bodyVisible: true, ledeVisible: true, summaryVisible: false, stored: null }, 'Step 1 opens by default without polluting localStorage')
+  assert.deepEqual(stepCollapse.step2Initial, { open: true, bodyVisible: true, ledeVisible: true, summaryVisible: false }, 'Step 2 opens by default')
+  assert.deepEqual(stepCollapse.step1Collapsed, { open: false, bodyVisible: false, ledeVisible: false, summaryVisible: true, summaryText: '100 Spirit · 2 free Warriors', overflow: 0, stored: JSON.stringify({ step1: false, step2: true }) }, 'Step 1 collapses cleanly with summary and persisted state')
+  assert.deepEqual(stepCollapse.step2Collapsed, { open: false, bodyVisible: false, ledeVisible: false, summaryVisible: true, summaryText: 'Gem level 7 · 4 sockets · 6 minions enabled', overflow: 0, stored: JSON.stringify({ step1: false, step2: false }) }, 'Step 2 collapses cleanly with summary and persisted state')
+  assert.deepEqual(stepCollapse.stepsReopened, { step1Open: true, step2Open: true, stored: JSON.stringify({ step1: true, step2: true }) }, 'Step 1 and Step 2 reopen cleanly and update persisted state')
+  assert.doesNotMatch(hintsText, /Blank uses saved input|Engraving|Planning assumption/i, 'Step 1 and Step 2 hints use plain English without internal jargon')
+  assert.ok(toggleLineBreaks.length >= 4, 'Checks all planning toggles including Step 2, Warrior follow, reservation passives and Pierce follow-up')
+  for (const toggle of toggleLineBreaks) {
+    assert.equal(toggle.onNewLine, true, `Toggle ${toggle.name} hint renders on its own line below label text (${toggle.smallTop} >= ${toggle.titleBottom})`)
+    assert.ok(toggle.titleHeight > 0 && toggle.smallHeight > 0, `Toggle ${toggle.name} renders both label and hint`)
+    assert.equal(toggle.overflow, 0, `Toggle ${toggle.name} fits viewport with zero horizontal overflow`)
+  }
+  for (const { selector, initial, focused, opened, collapsed } of disclosures) assert.deepEqual({ initial, focused, opened, collapsed }, { initial: true, focused: true, opened: true, collapsed: true }, `${selector} matches its first-load state and supports native focus and toggling`)
+  assert.equal(spiritHelper.inputCount, 8, 'Spirit helper exposes all 8 gear/campaign/Beidat inputs')
+  assert.equal(spiritHelper.hasUnsourcedMax, false, 'Spirit helper omits unsourced slot maxima')
+  assert.match(spiritHelper.text, /Pre-1\.0 rate: 1 Spirit per 25 max Life\. Reserves 33% max Life in 1\.0\.0\./)
+  assert.match(spiritHelper.summaryText, /297 Spirit/)
+  assert.match(spiritHelper.summaryText, /Sceptre: 115 Spirit/)
+  assert.match(spiritHelper.summaryText, /Beidat's Will: \+32 Spirit/)
+  assert.equal(spiritHelper.appliedSpirit, '297', 'Use this total fills Total Spirit directly')
+  assert.match(spiritHelper.overridesText, /Total Spirit\s*297/, 'Use this total updates Current overrides immediately')
+  assert.equal(spiritHelper.overflow, 0, 'Expanded Spirit helper fits the viewport')
+  assert.ok(budgetBars.cardCount > 0, 'Ranked lineup cards render in the browser')
+  assert.equal(spectreTags.length, budgetBars.cardCount)
+  const chipLabel = 'Spectre · 1.0 estimate'
+  const chipDetail = "Spell damage derived from GGG's stated 1.0 fix. Spirit cost is still pre-1.0."
+  const copyNote = `Note: ${chipLabel}. ${chipDetail}`
+  assert.ok(spectreTags.some(card => card.hasSpectre), 'Default level 7 comparison includes at least one Bind Spectre lineup')
+  assert.ok(spectreTags.some(card => !card.hasSpectre), 'Default level 7 comparison includes at least one non-Spectre lineup')
+  for (const card of spectreTags) {
+    assert.equal(card.hasChip, card.hasSpectre, 'Spectre estimate chip appears only on cards containing a Bind Spectre')
+    assert.equal(card.hasOldBox, false, 'The two-line orange Spectre warning box is gone')
+    if (card.hasSpectre) {
+      assert.equal(card.chipTag, 'BUTTON')
+      assert.equal(card.chipText, chipLabel)
+      assert.equal(card.chipTitle, chipDetail, 'Chip carries the native title tooltip')
+      assert.equal(card.chipInSummary, false, 'Chip is not nested inside the card summary toggle')
+      assert.equal(card.chipOneLine, true, 'Chip stays on one compact line')
+      assert.equal(card.chipInsideCard, true, 'Chip stays inside the card')
+      assert.equal(card.chipOverflow, 0, 'Chip text does not overflow')
+      assert.equal(card.collapsedVisible, true, 'Chip is visible when the card is collapsed')
+      assert.equal(card.expandedVisible, true, 'Chip stays visible when the card is expanded')
+      assert.equal(card.noteHiddenInitially, true, 'Detail note starts hidden')
+      assert.equal(card.noteShownOnTap, true, 'Tapping the chip reveals the detail note')
+      assert.equal(card.expandedAttr, 'true')
+      assert.equal(card.cardStayedClosed, true, 'Tapping the chip does not toggle the lineup card')
+      assert.equal(card.noteText, chipDetail)
+      assert.equal(card.noteOverflow, 0, 'Detail note fits without horizontal overflow')
+      assert.equal(card.noteHiddenOnSecondTap, true, 'A second tap hides the detail note')
+      assert.equal(card.copied.split('\n').filter(line => line === copyNote).length, 1, 'Copied summary for a Spectre lineup includes one estimate note line')
+    } else {
+      assert.equal(card.copied.includes(chipLabel), false, 'Copied summary for a non-Spectre lineup omits the Spectre note')
+    }
+    assert.doesNotMatch(card.copied, /;/, 'Copied summary contains no semicolons')
+  }
+  assert.equal(budgetBars.pageOverflowWithCards, 0, 'Page with rendered lineup cards and budget bars fits with zero horizontal overflow')
+  for (const bar of budgetBars.bars) {
+    assert.equal(bar.visible, true, 'Spirit budget bar is visible on every lineup card')
+    assert.equal(bar.total, 100)
+    assert.equal(bar.used + bar.remaining, bar.total, 'Used + remaining equals total Spirit')
+    assert.match(bar.width, /^\d+(?:\.\d+)?%$/, 'Spirit budget bar width is a valid percentage')
+    assert.equal(bar.meterMax, '100')
+    assert.match(bar.text, new RegExp(`${bar.used} / 100 Spirit`))
+    assert.match(bar.text, new RegExp(`${bar.remaining} remaining`))
+  }
+  assert.deepEqual(warriorDefault, { follows: true, disabled: true })
+  assert.equal(warriorReset, true)
+  assert.equal(missingLevel.exports, 0, 'A cleared required level cannot be exported with an implicit default')
+  assert.match(missingLevel.error, /Common gem level is required/, 'Export explains the required level')
+  for (const { name, invalid, revealed, focused, submitted, saved } of validation) {
+    assert.equal(invalid, true, `${name} fails native validation`)
+    assert.equal(revealed, true, `${name} opens every enclosing disclosure`)
+    assert.equal(focused, true, `${name} receives native validation focus`)
+    assert.equal(submitted, 0, 'Invalid inputs cannot apply')
+    assert.equal(saved, null, 'Invalid inputs cannot save')
+  }
+  assert.equal(level20.pool.length, 11)
+  assert.equal(level20.viewport, width, 'The browser uses the requested desktop or phone width')
+  assert.ok(level20.pool.every(input => !input.disabled), 'All eleven profiles remain eligible at effective level 20')
+  assert.equal(level20.overflow, 0, 'The expanded minion pool fits the viewport')
+  assert.equal(level20.planningOverflow, 0, 'Planning inputs fit the viewport')
+  assert.equal(reservation.sameControl && reservation.focused && reservation.groupSelector, true, 'Custom rows retain focus and expose scoped skill selection')
+  assert.deepEqual(reservation.typing, [{ value: '', badInput: true }, { value: '-5', badInput: false }, { value: '-5', badInput: false }, { value: '-5.2', badInput: false }, { value: '-5.25', badInput: false }], 'Signed fractional values survive native editing')
+  assert.match(reservation.draft, /-5\.25%/, 'Typed percentages update the draft immediately')
+  for (const { name, typed, value, valid } of numeric) {
+    assert.equal(value, typed, `${name} retains native signed/fractional/exponent editing`)
+    assert.equal(valid, true, `${name} remains valid`)
+  }
+  assert.deepEqual(badNumber, { badInput: true, exports: 0, submitted: 0, saved: null }, 'Incomplete optional numbers cannot apply, save or export default values')
+  assert.equal(externalNumber, '22.5', 'Slider changes synchronize an edited number control')
+  assert.equal(typedSave.free_warriors_from_sceptre, 2)
+  assert.equal(typedSave.max_support_gems, 5)
+  assert.equal(typedSave.bones_of_ullr_efficiency_percent, 22.5)
+  assert.equal(typedSave.target.cold_resistance, -25.5)
+  assert.equal(typedSave.combat.freeze_window, 4.5)
+  assert.equal(typedSave.combat.ranged_firing_uptime, .575)
+  assert.equal(typedSave.groups['frost-mage'].presence.present, .755)
+  assert.equal(typedSave.groups['frost-mage'].presence.acting, .305)
+  assert.deepEqual(resetNumber, { value: '', badInput: false, saved: null }, 'Reset clears native incomplete input as well as the model and save')
+  assert.equal(floatingBarFlow.hiddenAfterReset, true, 'Floating action bar starts hidden after reset')
+  assert.equal(floatingBarFlow.visibleOnEdit, true, 'Floating action bar appears when draft changes')
+  assert.equal(floatingBarFlow.role, 'region')
+  assert.equal(floatingBarFlow.ariaLabel, 'Pending input changes')
+  assert.equal(floatingBarFlow.statusRole, 'status')
+  assert.equal(floatingBarFlow.statusLive, 'polite')
+  assert.match(floatingBarFlow.statusText, /Inputs changed/)
+  assert.equal(floatingBarFlow.compareFocused, true, 'Floating Compare button accepts keyboard focus')
+  assert.equal(floatingBarFlow.saveFocused, true, 'Floating Save button accepts keyboard focus')
+  assert.equal(floatingBarFlow.pageOverflowWithBar, 0, 'Page has zero horizontal overflow with floating action bar visible')
+  assert.equal(floatingBarFlow.barOverflow, 0, 'Floating action bar itself has zero horizontal overflow')
+  assert.equal(floatingBarFlow.barWithinViewport, true, 'Floating action bar fits completely inside viewport')
+  const { geometry } = floatingBarFlow
+  assert.ok(geometry, 'Floating action bar geometry was captured')
+  assert.equal(geometry.compareRadius, '6px', 'Floating Compare button uses --radius-sm')
+  assert.equal(geometry.saveRadius, '6px', 'Floating Save button uses --radius-sm')
+  assert.equal(geometry.barRadius, width <= 720 ? '0px' : '10px', 'Floating action bar uses --radius-lg on desktop/wide and 0px on mobile')
+  if (width >= 1500) {
+    assert.ok(geometry.barLeft >= geometry.pageRight + 12, `Wide floating bar sits in right gutter with >=12px clearance from .page (barLeft=${geometry.barLeft}, pageRight=${geometry.pageRight})`)
+    assert.ok(geometry.barLeft >= geometry.mainRight + 12, `Wide floating bar sits in right gutter with >=12px clearance from main (barLeft=${geometry.barLeft}, mainRight=${geometry.mainRight})`)
+    assert.ok(geometry.barRight <= width && geometry.barRight <= geometry.clientWidth, `Wide floating bar fits inside viewport right edge (barRight=${geometry.barRight}, clientWidth=${geometry.clientWidth}, width=${width})`)
+    assert.ok(geometry.buttonsTop >= geometry.statusBottom - 1, `Wide floating bar stacks status above buttons (buttonsTop=${geometry.buttonsTop}, statusBottom=${geometry.statusBottom})`)
+    assert.ok(Math.abs(geometry.compareTop - geometry.saveTop) <= 2 && geometry.saveLeft >= geometry.compareRight, 'Wide floating bar keeps Compare and Save cleanly side-by-side')
+    assert.ok(floatingBarFlow.afterCompare.barLeft >= geometry.pageRight + 12, 'Wide floating bar stays clear of .page after Compare')
+    assert.ok(floatingBarFlow.afterCompare.barRight <= geometry.clientWidth, 'Wide floating bar stays within viewport after Compare')
+    assert.equal(floatingBarFlow.afterCompare.barOverflow, 0, 'Wide floating bar has zero internal overflow after Compare')
+    assert.equal(floatingBarFlow.afterCompare.pageOverflow, 0, 'Page has zero horizontal overflow after Compare')
+  } else if (width > 720) {
+    const barCenter = (geometry.barLeft + geometry.barRight) / 2
+    assert.ok(Math.abs(barCenter - geometry.clientWidth / 2) <= 2, `Medium floating pill stays horizontally centered (barCenter=${barCenter}, halfViewport=${geometry.clientWidth / 2})`)
+    assert.ok(Math.abs((geometry.statusTop + geometry.statusBottom) / 2 - (geometry.buttonsTop + geometry.buttonsBottom) / 2) <= 6, 'Medium floating pill stays on a single horizontal row')
+    assert.equal(floatingBarFlow.clearsFooter, true, 'Floating action bar never covers the footer when scrolled to bottom')
+    assert.equal(floatingBarFlow.clearsAssumptions, true, 'Floating action bar never covers the assumptions panel when scrolled to bottom')
+    assert.equal(floatingBarFlow.clearsLastCard, true, 'Floating action bar never covers the last lineup card when scrolled to bottom')
+  } else {
+    assert.ok(geometry.barLeft <= 1 && geometry.barRight >= geometry.clientWidth - 1, `Mobile floating bar spans full viewport width (left=${geometry.barLeft}, right=${geometry.barRight}, clientWidth=${geometry.clientWidth})`)
+    assert.ok(Math.abs(geometry.barBottom - geometry.innerHeight) <= 1, `Mobile floating bar anchors flush to viewport bottom (bottom=${geometry.barBottom}, height=${geometry.innerHeight})`)
+    assert.equal(floatingBarFlow.clearsFooter, true, 'Floating action bar never covers the footer when scrolled to bottom')
+    assert.equal(floatingBarFlow.clearsAssumptions, true, 'Floating action bar never covers the assumptions panel when scrolled to bottom')
+    assert.equal(floatingBarFlow.clearsLastCard, true, 'Floating action bar never covers the last lineup card when scrolled to bottom')
+  }
+  assert.equal(floatingBarFlow.afterCompare.submittedDelta, 1, 'Floating Compare button submits the planning form')
+  assert.equal(floatingBarFlow.afterCompare.saved, null, 'Floating Compare does not save inputs')
+  assert.equal(floatingBarFlow.afterCompare.stillVisible, true, 'Floating action bar stays visible when applied but not yet saved')
+  assert.equal(floatingBarFlow.afterSave.submittedDelta, 1, 'Floating Save button submits the planning form')
+  assert.equal(floatingBarFlow.afterSave.saved.spirit, 150, 'Floating Save persists the edited Spirit value')
+  assert.equal(floatingBarFlow.afterSave.hidden, true, 'Floating action bar hides once applied and saved')
+  assert.equal(floatingBarFlow.hiddenAfterFinalReset, true, 'Floating action bar stays hidden after final reset')
+  assert.equal(stickyHeaders.midStep2.step2Position, 'sticky', 'Step 2 heading uses CSS sticky positioning')
+  assert.ok(stickyHeaders.midStep2.step2ZIndex < stickyHeaders.midStep2.floatingBarZIndex, 'Sticky step heading z-index stays strictly below floating action bar')
+  assert.ok(stickyHeaders.midStep2.step2CardTop < -50, 'Scrolled meaningfully into Step 2 card')
+  assert.ok(stickyHeaders.midStep2.step2Top >= -2 && stickyHeaders.midStep2.step2Top <= 2, `Step 2 sticky header pins near top (got ${stickyHeaders.midStep2.step2Top}px)`)
+  assert.ok(stickyHeaders.midStep2.step1Bottom <= 0, `Step 1 header scrolls off without stacking (got bottom ${stickyHeaders.midStep2.step1Bottom}px)`)
+  assert.equal(stickyHeaders.midStep2.hitInsideStep2Heading, true, 'Step 2 sticky header is directly clickable from mid-scroll')
+  assert.equal(stickyHeaders.midStep2.pageOverflow, 0, 'Zero horizontal overflow while Step 2 header is sticky')
+  assert.deepEqual(stickyHeaders.collapsedFromMidScroll, { open: false, bodyVisible: false, summaryVisible: true, pageOverflow: 0 }, 'Clicking Step 2 sticky header from mid-scroll collapses Step 2 cleanly')
+  assert.ok(stickyHeaders.midStep3.step3Top >= -2 && stickyHeaders.midStep3.step3Top <= 2, `Step 3 sticky header pins near top (got ${stickyHeaders.midStep3.step3Top}px)`)
+  assert.ok(stickyHeaders.midStep3.step2Bottom <= 0, `Step 2 header releases cleanly before Step 3 (got bottom ${stickyHeaders.midStep3.step2Bottom}px)`)
+  assert.equal(stickyHeaders.midStep3.pageOverflow, 0, 'Zero horizontal overflow while Step 3 header is sticky')
+  if (width < 500) {
+    assert.ok(stickyHeaders.midStep2.step2Height <= 64, `Mobile Step 2 sticky header stays slim (got ${stickyHeaders.midStep2.step2Height}px)`)
+    assert.ok(stickyHeaders.midStep3.step3Height <= 64, `Mobile Step 3 sticky header stays slim (got ${stickyHeaders.midStep3.step3Height}px)`)
+    assert.ok(stickyHeaders.midStep2.gapToFloatingBar >= 400, `Ample vertical gap between mobile sticky header and floating bar (got ${stickyHeaders.midStep2.gapToFloatingBar}px)`)
+  } else {
+    assert.ok(stickyHeaders.midStep2.gapToFloatingBar >= 400, `Ample vertical gap between desktop sticky header and floating bar (got ${stickyHeaders.midStep2.gapToFloatingBar}px)`)
+  }
+  assert.deepEqual(stickyHeaders.radiusTokens, {
+    sm: '6px',
+    lg: '10px',
+    stepCardRadius: '10px',
+    buttonRadius: '6px',
+    floatingBarRadius: width < 500 ? '0px' : '10px',
+  }, 'Corner radius tokens apply consistently across desktop and mobile')
+  assert.equal(level20.warriorLevel, '12', 'Warrior slider edits survive shared-level edits')
+  assert.equal(warriorFollow.level, '20')
+  assert.equal(warriorFollow.disabled, true)
+  assert.equal(warriorFollow.updated, '12')
+  assert.equal(warriorFollow.sliderDisabled, true)
+  assert.equal(warriorFollow.saved.warrior_follows_common_level, true)
+  assert.equal(warriorFollow.saved.groups.warrior.effective_level, 12)
+  assert.deepEqual(warriorFollow.manual, { level: '12', disabled: false })
+  assert.equal(level20.stormIconWidth, 64, 'The local Storm Mage icon loads')
+  assert.equal(level20.bruteIconWidth, 64, 'The local Brute icon loads')
+  assert.equal(level20.wolfIconWidth, 64, 'The local Wolf Pack icon loads')
+  assert.equal(level20.wolfChecked, false, 'Omitted Wolf Pack stays opt-in')
+  assert.match(level20.text, /7 wolves · 60 Spirit per pack/)
+  assert.match(level20.text, /Basic attacks only · stun payoff unmodeled/)
+  assert.match(level20.text, /Final level shown in your skill panel \(1–20\)/)
+  assert.ok(/<h2 id="step-spirit-title"><span class="step-number">1\.<\/span> Your Spirit<\/h2>/.test(html), 'Native rendering mounts Step 1')
+  assert.ok(/<h2 id="step-options-title"><span class="step-number">2\.<\/span> Your unlocked minions and options<\/h2>/.test(html), 'Native rendering mounts Step 2')
+  assert.ok(/<h2 id="step-lineups-title"><span class="step-number">3\.<\/span> Your best lineups<\/h2>/.test(html), 'Native rendering mounts Step 3')
+  assert.ok(/<progress[^>]*aria-label="Minion search progress"/.test(html), 'The native progress bar renders')
+  const hound = html.match(/<input\b[^>]*name="hound-presence"[^>]*>/)?.[0]
+  assert.ok(hound, 'The Hound control renders')
+  assert.match(hound, /type="checkbox"/)
+  assert.match(hound, /aria-label="Allow Infernal Hound"/)
+  assert.match(hound, /form="minion-planning"/)
+  assert.match(html, /<summary id="minion-pool-title">Minion pool<\/summary>/)
+  assert.match(html, /<input\b[^>]*name="sniper-presence"[^>]*aria-label="Allow Skeletal Sniper"/)
+  assert.match(html, /\/icons\/skeletal-sniper.webp/)
+  assert.match(html, /<button\b[^>]*type="submit"[^>]*form="minion-planning"[^>]*>Compare<\/button>/)
+  assert.match(html.match(/<input\b[^>]*name="effective-level"[^>]*>/)?.[0] ?? '', /required/, 'Common gem level uses native required validation')
+  const slider = html.match(/<input\b[^>]*name="gem-level-slider"[^>]*>/)?.[0] ?? ''
+  for (const attribute of ['type="range"', 'min="1"', 'max="20"', 'step="1"', 'aria-label="Common gem level slider"']) assert.ok(slider.includes(attribute), `Native engraving slider includes ${attribute}`)
+  const bonusSlider = html.match(/<input\b[^>]*name="gem-level-bonus-slider"[^>]*>/)?.[0] ?? ''
+  for (const attribute of ['type="range"', 'min="0"', 'max="10"', 'step="1"', 'aria-label="Gem level bonus slider"']) assert.ok(bonusSlider.includes(attribute), `Native bonus slider includes ${attribute}`)
+  const warriorSlider = html.match(/<input\b[^>]*name="warrior-level-slider"[^>]*>/)?.[0] ?? ''
+  for (const attribute of ['type="range"', 'min="1"', 'max="20"', 'step="1"', 'aria-label="Warrior effective level slider"']) assert.ok(warriorSlider.includes(attribute), `Native Warrior slider includes ${attribute}`)
+  const qualitySlider = html.match(/<input\b[^>]*name="gem-quality-slider"[^>]*>/)?.[0] ?? ''
+  for (const attribute of ['type="range"', 'min="0"', 'max="23"', 'step="1"', 'aria-label="Common gem quality slider"']) assert.ok(qualitySlider.includes(attribute), `Native quality slider includes ${attribute}`)
+  const ullrSlider = html.match(/<input\b[^>]*name="bones-of-ullr-slider"[^>]*>/)?.[0] ?? ''
+  for (const attribute of ['type="range"', 'min="0"', 'max="30"', 'step="0.1"', 'aria-label="Bones of Ullr efficiency slider"']) assert.ok(ullrSlider.includes(attribute), `Native Ullr slider includes ${attribute}`)
+  assert.doesNotMatch(html, /Hardcore \/ Campaign|Character observations|data\/build\.yml|data\/progression\.yml/)
+  const freeWarriors = html.match(/<input\b[^>]*name="free-warriors-from-sceptre"[^>]*>/)?.[0] ?? ''
+  for (const attribute of ['type="number"', 'min="0"', 'max="255"', 'step="1"', 'placeholder="2"']) assert.ok(freeWarriors.includes(attribute), `Free Warriors control includes ${attribute}`)
+  assert.match(html.match(/<select\b[^>]*name="uptime-basis"[^>]*>/)?.[0] ?? '', /name="uptime-basis"/)
+  for (const name of ['frost-mage-present', 'frost-mage-acting', 'warrior-present', 'hound-acting', 'enemy-level', 'enemy-armour', 'enemy-cold-resistance', 'enemy-fire-resistance', 'enemy-lightning-resistance', 'freeze-window', 'enemy-life']) assert.ok(html.includes(`name="${name}"`), `Native rendering includes ${name}`)
+})
+
+// Runs on every page load of the share flow. sessionStorage carries the phase across navigations.
+async function checkShareFlow() {
+  const state = JSON.parse(sessionStorage.getItem('share-check') ?? '{"phase":"start","report":{}}')
+  const { report } = state
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const until = async (condition, label) => {
+    for (let attempt = 0; attempt < 400; attempt++) { if (condition()) return; await wait(25) }
+    throw new Error(`Timed out waiting for ${label}`)
+  }
+  const form = () => document.querySelector('#minion-planning')
+  const field = name => form().elements.namedItem(name)
+  const settled = () => until(() => document.querySelector('.search-progress-heading strong')?.textContent === 'Search complete' && document.querySelector('#generated-minion-options .army-card'), 'search results')
+  const results = () => [...document.querySelectorAll('#generated-minion-options .army-card')].map(card => `${card.querySelector('.army-code').innerText}@${card.dataset.score}`)
+  const setValue = (element, value, type) => { element.value = value; element.dispatchEvent(new Event(type, { bubbles: true })) }
+  const go = (phase, href) => { sessionStorage.setItem('share-check', JSON.stringify({ phase, report })); location.href = href }
+  const inputs = () => ({
+    spirit: field('spirit').value, level: field('effective-level').value, quality: field('quality').value, sockets: field('support-sockets').value, hound: field('hound-presence').checked,
+    metric: document.querySelector('#army-ranking').value, case: document.querySelector('#army-scenario').value, variants: document.querySelector('[name="support-variants"]').checked,
+  })
+  const steps = () => ({ step1: document.querySelector('[data-step="step1"]').open, step2: document.querySelector('[data-step="step2"]').open })
+  try {
+    if (state.phase === 'start') {
+      await settled()
+      setValue(field('spirit'), '150', 'input')
+      setValue(field('effective-level'), '12', 'input')
+      setValue(field('quality'), '5', 'input')
+      setValue(field('support-sockets'), '3', 'change')
+      field('hound-presence').click()
+      const typedSearch = location.search
+      document.querySelector('.planner-actions-bar button[type="submit"]:not([name])').click()
+      await wait(20)
+      setValue(document.querySelector('#army-ranking'), 'singleTarget', 'change')
+      setValue(document.querySelector('#army-scenario'), 'reducedUptime', 'change')
+      document.querySelector('[name="support-variants"]').click()
+      await settled()
+      const copied = []
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { copied.push(value) } } })
+      const button = document.querySelector('[name="copy-share-link"]')
+      const status = document.querySelector('.share-link-status')
+      button.click()
+      await wait(20)
+      report.start = {
+        typedSearch, search: location.search, href: location.href, copied: copied[0], inputs: inputs(), results: results(), statusText: status.innerText, statusRole: status.getAttribute('role'), statusLive: status.getAttribute('aria-live'),
+        buttonVisible: button.checkVisibility(), buttonText: button.innerText, pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+      // The visitor already has their own saved setup and collapsed cards.
+      report.savedInputs = JSON.stringify({ effective_level: 7, warrior_follows_common_level: true, spirit: 77, free_warriors_from_sceptre: 2, bones_of_ullr_efficiency_percent: 0, gem_level_bonus: 0, groups: { warrior: { effective_level: 7 } } })
+      report.savedSteps = JSON.stringify({ step1: false, step2: false })
+      localStorage.setItem('path-of-summoner:inputs:v1', report.savedInputs)
+      localStorage.setItem('path-of-summoner:steps-open:v1', report.savedSteps)
+      go('shared', copied[0])
+      return
+    }
+    if (state.phase === 'shared') {
+      await settled()
+      const openSteps = steps()
+      document.querySelector('[data-step="step1"] > summary').click()
+      await wait(20)
+      report.shared = {
+        href: location.href, inputs: inputs(), results: results(), steps: openSteps, collapsedStep1: !document.querySelector('[data-step="step1"]').open,
+        savedInputs: localStorage.getItem('path-of-summoner:inputs:v1'), savedSteps: localStorage.getItem('path-of-summoner:steps-open:v1'), alert: Boolean(document.querySelector('.share-link-error')),
+      }
+      go('malformed', '/?v=1&spirit=abc')
+      return
+    }
+    await until(() => document.querySelector('#generated-minion-options .army-card'), 'fallback results')
+    const alert = document.querySelector('[role="alert"].share-link-error')
+    report.malformed = { alertText: alert?.innerText ?? '', alertVisible: Boolean(alert?.checkVisibility()), spirit: field('spirit').value, steps: steps(), savedInputs: localStorage.getItem('path-of-summoner:inputs:v1') }
+    ;[...document.querySelectorAll('button')].find(button => button.innerText === 'Reset default assumptions').click()
+    await wait(20)
+    report.reset = { pathname: location.pathname, search: location.search }
+  } catch (error) { report.error = String(error) }
+  sessionStorage.removeItem('share-check')
+  fetch('/__browser-check', { method: 'POST', body: JSON.stringify(report) })
+}
+
+test('a copied share link restores the same inputs, results and open cards in native Chrome without touching saved browser state', { timeout: 60000 }, async t => {
+  if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+  const directory = mkdtempSync(join(tmpdir(), 'poe2-share-'))
+  const rendered = Promise.withResolvers()
+  let server, browser, exited
+  t.after(async () => { browser?.kill(); await exited; await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+  server = await createServer({
+    cacheDir: join(directory, 'vite'),
+    server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'silent',
+    plugins: [{
+      name: 'native-share-check',
+      transformIndexHtml: () => [{ tag: 'script', injectTo: 'head', children: `addEventListener('load', ${checkShareFlow})` }],
+      configureServer(server) {
+        server.middlewares.use('/__browser-check', (request, response) => {
+          let body = ''
+          request.on('data', chunk => { body += chunk })
+          request.on('end', () => { response.end(); rendered.resolve(JSON.parse(body)) })
+        })
+      },
+    }],
+  })
+  await server.listen()
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+  browser = spawn(chrome, ['--headless', '--no-sandbox', '--disable-gpu', `--user-data-dir=${directory}`, '--window-size=1280,900', `${origin}/`], { stdio: 'ignore' })
+  exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
+  browser.once('error', rendered.reject)
+  browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting the share flow (${code})`)))
+  const { start, shared, malformed, reset, savedInputs, savedSteps, error } = await rendered.promise
+  assert.ifError(error)
+  const search = '?v=1&spirit=150&lvl=12&qual=5&sock=3&on=hound&metric=singleTarget&case=reducedUptime&variants=1'
+  assert.equal(start.typedSearch, '', 'Typing drafts leaves the address bar alone')
+  assert.equal(start.search, search, 'Compare and view changes sync the address bar')
+  assert.equal(start.copied, `${origin}/${search}`)
+  assert.equal(start.copied, start.href, 'Copy share link copies the synchronized address bar')
+  assert.deepEqual({ text: start.statusText, role: start.statusRole, live: start.statusLive }, { text: 'Share link copied.', role: 'status', live: 'polite' })
+  assert.equal(start.buttonVisible, true)
+  assert.equal(start.buttonText, 'Copy share link')
+  assert.equal(start.pageOverflow, 0, 'The share button fits without horizontal overflow')
+  const expected = { spirit: '150', level: '12', quality: '5', sockets: '3', hound: true, metric: 'singleTarget', case: 'reducedUptime', variants: true }
+  assert.deepEqual(start.inputs, expected)
+  assert.equal(shared.href, start.copied)
+  assert.deepEqual(shared.inputs, expected, 'The shared link restores every input and view option')
+  assert.ok(start.results.length > 0)
+  assert.deepEqual(shared.results, start.results, 'The shared link reproduces the same ranked lineups')
+  assert.deepEqual(shared.steps, { step1: true, step2: true }, 'A shared link opens both cards over saved collapse state')
+  assert.equal(shared.collapsedStep1, true)
+  assert.equal(shared.savedInputs, savedInputs, 'Opening a shared link keeps saved inputs')
+  assert.equal(shared.savedSteps, savedSteps, 'Opening and collapsing during a shared view keeps the saved card state')
+  assert.equal(shared.alert, false)
+  assert.equal(malformed.alertText, 'Shared link could not be loaded. Spirit must be a whole number. Showing your saved inputs instead.')
+  assert.equal(malformed.alertVisible, true)
+  assert.equal(malformed.spirit, '77', 'A malformed link falls back to saved inputs')
+  assert.deepEqual(malformed.steps, { step1: false, step2: false }, 'Saved card state applies when the link is not loaded')
+  assert.equal(malformed.savedInputs, savedInputs)
+  assert.deepEqual(reset, { pathname: '/', search: '' }, 'Reset returns to the clean pathname')
+})
