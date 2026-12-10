@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { parse } from 'yaml'
+import { parseArgs } from 'node:util'
+import { compareMinionOptions, comparisonCaseLabels } from './src/minion-comparison.ts'
+import { defaultFreezeWindow, minionActorCount, packCoverageSummary } from './src/minion-budget.ts'
+import { bruteCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
+import { createDefaultPlanningJournal, reservationGroupSummary, reservationSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
+
+const build = createDefaultPlanningJournal()
+const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { planning: { type: 'string' }, 'support-variants': { type: 'boolean', default: false } } })
+assert.ok(positionals.length <= 4, 'Expected at most Spectre level, Shock uptime, metric, and case')
+const overrides = values.planning === undefined ? {} : parse(readFileSync(values.planning, 'utf8'))
+const metric = positionals[2] ?? 'averageDps'
+const selectedCase = positionals[3] ?? 'default'
+assert.ok(Object.hasOwn(comparisonCaseLabels, selectedCase), `Case must be ${Object.keys(comparisonCaseLabels).join(', ')}`)
+const generated = compareMinionOptions(build, research, { metric, case: selectedCase, includeSupportVariants: values['support-variants'], overrides, damageOverrides: {
+  ...(positionals[0] === undefined ? {} : { spectre_effective_level: Number(positionals[0]) }),
+  ...(positionals[1] === undefined ? {} : { shock_uptime: Number(positionals[1]) }),
+} })
+
+const sockets = supportSocketSummary(generated.snapshot)
+const socketSummary = sockets.mixed ? `${sockets.min}–${sockets.max} support sockets per active group (per-skill overrides)` : `${sockets.max} support sockets per active group`
+console.log(`Generated top ten for ${metric}, ${generated.case}; ${socketSummary}:`)
+console.log(`Common engraving level before bonuses: ${generated.commonGemLevel}. Shared gem level bonus: +${generated.gemLevelBonus}. Effective-level overrides do not unlock skills.`)
+console.log(supportGemBudgetSummary(generated.snapshot))
+if (generated.snapshot.resources.loyalPack && generated.snapshot.eligibleGroups.some(g => g.id === 'hound' && g.inputs.summoned.value === true)) console.log('Loyal Pack: allocated (3 Infernal Hounds total sharing one skill setup at 0 Spirit).')
+for (const summary of reservationSummary(generated.snapshot)) console.log(summary)
+for (const g of generated.snapshot.groups) console.log(reservationGroupSummary(generated.snapshot, g))
+console.log(`Modeled support pool (${generated.snapshot.catalog.supports.length}): ${generated.snapshot.catalog.supports.map(s => s.name).join(', ')}. Ordinary automatic hits only; commands, Rage and burning/ignite remain unscored.`)
+if (generated.snapshot.eligibleGroups.some(g => g.id === 'brute' && g.inputs.summoned.value !== false)) console.log(bruteCoverageWarning)
+if (generated.snapshot.eligibleGroups.some(g => g.id === 'wolf-pack' && g.inputs.summoned.value === true)) console.log(wolfCoverageWarning)
+if (generated.snapshot.eligibleGroups.some(g => g.id === 'storm-mage' && g.inputs.summoned.value !== false)) console.log(stormCoverageWarning)
+console.log(generated.includeSupportVariants ? 'Support variants included.' : 'Best support configuration per minion composition (types and counts).')
+console.log(`Search ${generated.completion} within the support domain: ${generated.statistics.countVectors} count vectors checked in the ranking pass, ${generated.statistics.feasibleScenarios}/${generated.statistics.scenarios} feasible scenarios, ${generated.statistics.evaluatedCandidates} contenders over ${generated.statistics.passes} passes, ${generated.statistics.prunedBranches} branches safely pruned, ${Math.round(generated.statistics.elapsedMs)} ms.`)
+console.log(generated.snapshot.resources.requireFullSupports ? `Every selected skill has ${sockets.mixed ? 'its configured' : sockets.max} supports. Utility effects remain unscored.` : 'Numeric supports determine ranking. Utility fills spare slots within the remaining support budget; its benefits are unscored.')
+console.log(`Shared feasible-candidate maxima: DPS ${generated.reference.damage}, durability ${generated.reference.durability}, Freeze ${generated.reference.freezePressure}.`)
+console.log(`Generated combat inputs: ${generated.assumptions.warrior_attack_uptime * 100}% melee, ${(generated.assumptions.ranged_firing_uptime ?? 1) * 100}% ranged, ${(generated.assumptions.lightning_firing_uptime ?? 1) * 100}% Lightning Wraith firing, ${generated.assumptions.shock_uptime * 100}% assumed Shock; ${generated.assumptions.pack_targets} pack targets. Firing basis: ${generated.assumptions.uptime_basis}. Levels/quality come from the normalized per-group inputs.`)
+console.log(`Pack coverage: ${packCoverageSummary(generated.assumptions)}. Boss/pack average mixes one-target DPS and combined pack DPS equally.`)
+console.log(`Target: ${generated.target.name}; enemy level ${generated.target.level ?? 'unknown'} (${generated.target.levelSource}); armour ${generated.assumptions.enemy_armour}; Cold / Fire / Lightning ${generated.assumptions.enemy_cold_resistance}% / ${generated.assumptions.enemy_fire_resistance}% / ${generated.assumptions.enemy_lightning_resistance}%; Life ${generated.assumptions.enemy_life ?? 'unknown (kill-before-Freeze unmodeled)'}. Pack targets share these assumed defenses. DPS includes resistance, hit-size armour and assumed Shock.`)
+console.log(`Freeze calibration: threshold ${generated.assumptions.freeze_threshold ?? 'unknown'}, ${generated.assumptions.enemy_cold_resistance ?? 0}% Cold resistance; ${generated.assumptions.freeze_window ?? defaultFreezeWindow}s declared window. Full control credit in the first half, linearly fading to zero at the end; known Life shortens the window to per-target kill time. Pack uses combined DPS/buildup divided by targets; Average mixes boss/pack control equally. Constant average buildup, first Freeze only; excludes hit timing, decay, immunity and repeat-Freeze resistance. Raw Freeze maximum is diagnostic, not a control denominator. Case scores are not directly comparable.`)
+for (const diagnostic of generated.diagnostics) console.log(`${diagnostic.scope}: ${diagnostic.message}`)
+console.log(`Reach and action timing metadata: patch ${generated.snapshot.catalog.source.game_patch}, source ${generated.snapshot.catalog.source.commit}. Actor range, firing distance, AI acquisition and impact radius are separate. Known impact radii affect pack coverage. Firing distance and travel remain unscored. Unknown reach uses the declared sensitivity bound. Action rates are per minion while acting, before uptime. First-hit windup and travel remain unknown.`)
+for (const { skill } of generated.snapshot.groups) {
+  console.log(`${skill.name}: ${skill.delivery.skill}. ${skill.delivery.components.join(' + ')}. One action per cycle.`)
+  for (const entry of minionDeliveryDetails(generated.snapshot.catalog, skill)) console.log(`  ${entry.label}: ${entry.text} (${entry.kind}, ${entry.confidence} confidence). ${entry.note} Source: ${entry.source}`)
+}
+if (!generated.rows.length) console.log('No feasible generated proposals; supply the missing inputs/resources shown above.')
+console.table(generated.rows.map(({ candidate, fitScore, safetyScore, controlScore, firstFreeze, freezeControl, rawDamage, capacity }, index) => ({
+  Rank: index + 1, Army: candidate.units.map(u => `${u.count} ${u.name}${u.actors_per_count ? ` (${minionActorCount(u)} ${u.damage_profile === 'wolf_pack' ? 'wolves' : u.damage_profile === 'hound' ? 'hounds' : 'minions'})` : ''}`).join(' + ') || 'No minions',
+  Spirit: candidate.resources.spirit.max, Spare: candidate.resources.spirit.remaining,
+  'Before defenses / Shock': Math.round(rawDamage.singleTarget),
+  'Boss DPS': Math.round(candidate.metrics.damage.singleTarget), 'Pack DPS': Math.round(candidate.metrics.damage.multipleMobs),
+  'Average DPS': Math.round(candidate.metrics.damage.averageDps), Freeze: Math.round(candidate.metrics.freezePressure[metric]),
+  'Raw capacity': Math.round(capacity.raw), 'Available capacity': Math.round(capacity.available), Safety: Math.round(safetyScore * 10) / 10, Fit: Math.round(fitScore * 10) / 10,
+  'First Freeze (s)': firstFreeze?.seconds == null ? 'No estimate' : Math.round(firstFreeze.seconds * 100) / 100,
+  'Pack Freeze (s/target)': freezeControl.multipleMobs.firstFreeze?.seconds == null ? 'No estimate' : Math.round(freezeControl.multipleMobs.firstFreeze.seconds * 100) / 100,
+  'Control /100': Math.round(controlScore),
+})))
+for (const [index, row] of generated.rows.entries()) {
+  const { candidate } = row
+  for (const hit of row.hitComponents) console.log(`${hit.unit} ${hit.component}: ${hit.packTargets} expected pack targets${hit.impactRadiusMetres === undefined ? '' : `, ${hit.impactRadiusMetres} m impact radius`}${hit.packOnly ? ', pack only, 20% less damage' : ''}.`)
+  console.log(`#${index + 1} supports: ${candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`)
+  for (const a of candidate.allocations) console.log(`${a.group} action timing: ${minionActionSummary(generated.snapshot.groups.find(g => g.id === a.group).skill, a.supports)}`)
+  console.log(`Presence / able to act (whole-encounter fractions): ${candidate.allocations.map((a, i) => `${a.group} ${candidate.units[i].presence.present} / ${candidate.units[i].presence.acting}`).join('; ') || 'none'}. Counts reserve full Spirit. Capacity is not current HP or death probability.`)
+  if (row.utilitySupports.length) console.log(`Utility suggestions (unscored): ${row.utilitySupports.map(s => `${s.group}: ${s.name} (${s.effects.join(', ')})`).join('; ')}.`)
+  if (candidate.scenario.supportedGroups.length) console.log(`Muster: ${candidate.scenario.revivingTypes.join(', ')}; ×${candidate.scenario.multiplier} on ${candidate.scenario.supportedGroups.join(', ')}.`)
+  console.log(`Assumptions: ${candidate.assumptions.map(a => `${a.scope}=${JSON.stringify(a.value)} (${a.source}; patch ${a.patch}; ${a.confidence} confidence; ${a.note})`).join('; ') || 'none'}`)
+}
