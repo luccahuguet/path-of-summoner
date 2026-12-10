@@ -107,7 +107,7 @@ async function checkPage() {
         const drawer = el?.closest('details.gear-reservation')
         return Boolean(drawer && !drawer.open && !el.checkVisibility() && drawer.closest('[data-step="step1"]'))
       })(),
-      movedInsideAdvanced: ['max-support-gems', 'enemy-level', 'warrior-level', 'warrior-follow-common', 'frost-wraith-base-spirit', 'lightning-wraith-base-spirit'].every(name => {
+      movedInsideAdvanced: ['max-support-gems', 'enemy-level', 'warrior-level', 'warrior-follow-common', 'frost-mage-base-spirit', 'wolf-pack-base-spirit', 'frost-wraith-base-spirit', 'lightning-wraith-base-spirit'].every(name => {
         const el = form.elements.namedItem(name)
         return Boolean(el?.closest('.generated-advanced')) && !el.checkVisibility()
       }),
@@ -499,7 +499,7 @@ async function checkPage() {
       } finally { URL.createObjectURL = createObjectURL; HTMLAnchorElement.prototype.click = click }
       return exports
     }
-    report.validation = [['effective-level', '', ''], ['free-warriors-from-sceptre', '256', 'save-inputs'], ['bones-of-ullr-efficiency', '25.5', 'save-inputs'], ['warrior-level', '0', 'save-inputs'], ['max-support-gems', '1.5', 'save-inputs'], ['pack-targets', '0', 'save-inputs'], ['sniper-present', '101', ''], ['frost-mage-effective-level', '0', 'save-inputs'], ['frost-wraith-base-spirit', '1.5', '']].map(([name, value, submitter]) => {
+    report.validation = [['effective-level', '', ''], ['free-warriors-from-sceptre', '256', 'save-inputs'], ['bones-of-ullr-efficiency', '25.5', 'save-inputs'], ['warrior-level', '0', 'save-inputs'], ['max-support-gems', '1.5', 'save-inputs'], ['pack-targets', '0', 'save-inputs'], ['sniper-present', '101', ''], ['frost-mage-effective-level', '0', 'save-inputs'], ['frost-mage-base-spirit', '1.5', ''], ['frost-wraith-base-spirit', '1.5', '']].map(([name, value, submitter]) => {
       const input = form.elements.namedItem(name)
       const previous = input.value
       input.value = value
@@ -605,27 +605,31 @@ async function checkPage() {
     wolfIcon.loading = 'eager'
     await wolfIcon.decode()
     report.level20.wolfIconWidth = wolfIcon.naturalWidth
-    // Spectre base Spirit inputs sit inside Advanced assumptions and drive live badges in the pool.
+    // Custom base Spirit inputs for every modeled skill sit inside Advanced assumptions and drive live badges in the pool.
     const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     const inside = (inner, outer) => { const a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1 }
-    const spectrePanel = document.querySelector('.generated-advanced .spectre-base-spirit')
-    const wasAdvancedOpenForSpectre = advanced.open
+    const baseSpiritPanel = document.querySelector('.generated-advanced .custom-base-spirit')
+    const wasAdvancedOpenForBaseSpirit = advanced.open
     advanced.open = true
-    spectrePanel.open = true
+    baseSpiritPanel.open = true
     await frame()
+    const baseSpiritInputs = [...baseSpiritPanel.querySelectorAll('input[name$="-base-spirit"]')]
+    const baseSpiritReset = form.elements.namedItem('reset-base-spirit')
     report.spectreBaseSpirit = {
       inlinePoolInputs: form.querySelectorAll('.minion-pool input[name$="-base-spirit"]').length,
-      names: [...spectrePanel.querySelectorAll('input[name$="-base-spirit"]')].map(input => input.name),
-      summary: spectrePanel.querySelector('summary')?.innerText ?? '',
-      caption: spectrePanel.querySelector('p')?.innerText ?? '',
-      rows: ['frost-wraith', 'lightning-wraith'].map(id => {
-        const input = form.elements.namedItem(`${id}-base-spirit`)
-        return {
-          id, visible: input.checkVisibility(), placeholder: input.placeholder,
-          inputInside: inside(input, spectrePanel),
-          overflow: spectrePanel.scrollWidth - spectrePanel.clientWidth,
-        }
-      }),
+      names: baseSpiritInputs.map(input => input.name),
+      summary: baseSpiritPanel.querySelector('summary')?.innerText ?? '',
+      caption: baseSpiritPanel.querySelector('p')?.innerText ?? '',
+      panelOverflow: baseSpiritPanel.scrollWidth - baseSpiritPanel.clientWidth,
+      gridOverflow: baseSpiritPanel.querySelector('.planning-fields').scrollWidth - baseSpiritPanel.querySelector('.planning-fields').clientWidth,
+      resetInitial: { visible: baseSpiritReset.checkVisibility(), disabled: baseSpiritReset.disabled },
+      rows: baseSpiritInputs.map(input => ({
+        id: input.name.replace(/-base-spirit$/, ''),
+        visible: input.checkVisibility(),
+        placeholder: input.placeholder,
+        inputInside: inside(input, baseSpiritPanel),
+        overflow: baseSpiritPanel.scrollWidth - baseSpiritPanel.clientWidth,
+      })),
     }
     const frostCost = form.elements.namedItem('frost-wraith-base-spirit')
     const frostRow = form.elements.namedItem('frost-wraith-presence').closest('.minion-pool-row')
@@ -646,16 +650,42 @@ async function checkPage() {
     frostCost.dispatchEvent(new Event('input', { bubbles: true }))
     await frame()
     report.spectreBaseSpirit.customBadge = frostRow.querySelector('.minion-cost-badge')?.innerText ?? ''
-    report.spectreBaseSpirit.customSummary = spectrePanel.querySelector('summary')?.innerText ?? ''
+    report.spectreBaseSpirit.customSummary = baseSpiritPanel.querySelector('summary')?.innerText ?? ''
     frostCost.value = ''
     frostCost.dispatchEvent(new Event('input', { bubbles: true }))
     frostCost.dispatchEvent(new Event('blur'))
     await frame()
     report.spectreBaseSpirit.clearedBadge = frostRow.querySelector('.minion-cost-badge')?.innerText ?? ''
+    // Also verify non-Spectre (Frost Mage) and Companion (Wolf Pack) overrides plus one-click Reset.
+    const frostMageCost = form.elements.namedItem('frost-mage-base-spirit')
+    const frostMageRow = form.elements.namedItem('frost-mage-presence').closest('.minion-pool-row')
+    const wolfPackCost = form.elements.namedItem('wolf-pack-base-spirit')
+    const wolfPackRow = form.elements.namedItem('wolf-pack-presence').closest('.minion-pool-row')
+    frostMageCost.value = '25'
+    frostMageCost.dispatchEvent(new Event('input', { bubbles: true }))
+    wolfPackCost.value = '40'
+    wolfPackCost.dispatchEvent(new Event('input', { bubbles: true }))
+    await frame()
+    report.spectreBaseSpirit.nonSpectreCustom = {
+      frostMageBadge: frostMageRow.querySelector('.minion-cost-badge')?.innerText ?? '',
+      wolfPackBadge: wolfPackRow.querySelector('.minion-cost-badge')?.innerText ?? '',
+      summary: baseSpiritPanel.querySelector('summary')?.innerText ?? '',
+      resetDisabled: baseSpiritReset.disabled,
+    }
+    baseSpiritReset.click()
+    await frame()
+    report.spectreBaseSpirit.afterReset = {
+      frostMageBadge: frostMageRow.querySelector('.minion-cost-badge')?.innerText ?? '',
+      wolfPackBadge: wolfPackRow.querySelector('.minion-cost-badge')?.innerText ?? '',
+      frostMageValue: frostMageCost.value,
+      wolfPackValue: wolfPackCost.value,
+      summary: baseSpiritPanel.querySelector('summary')?.innerText ?? '',
+      resetDisabled: baseSpiritReset.disabled,
+    }
     report.spectreBaseSpirit.poolOverflow = document.querySelector('.minion-pool').scrollWidth - document.querySelector('.minion-pool').clientWidth
     report.spectreBaseSpirit.pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
-    spectrePanel.open = false
-    advanced.open = wasAdvancedOpenForSpectre
+    baseSpiritPanel.open = false
+    advanced.open = wasAdvancedOpenForBaseSpirit
     // The per-skill level panel opens inside Advanced assumptions without overflow.
     const perSkill = document.querySelector('.generated-advanced .per-skill-levels')
     const wasAdvancedOpen = advanced.open
@@ -1179,7 +1209,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     ullrCollapsedInStep1: true,
     movedInsideAdvanced: true,
     filePicker: false,
-    nested: ['Per-skill effective levels', 'Custom Spectre base Spirit', 'Spirit reservation efficiency', 'Pack coverage', 'Target defenses & combat uptime', 'Minion presence & ability'].map(title => ({ title, closed: true })),
+    nested: ['Per-skill effective levels', 'Custom base Spirit on your gems', 'Spirit reservation efficiency', 'Pack coverage', 'Target defenses & combat uptime', 'Minion presence & ability'].map(title => ({ title, closed: true })),
     svgIcons: ['spirit', 'free-warriors-from-sceptre', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets'].map(name => ({
       name, present: true, width: '15', height: '15', stroke: 'currentColor', fill: 'none', strokeWidth: '1.75', ariaHidden: 'true',
     })),
@@ -1388,14 +1418,20 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     assert.match(badge.text, /^(\d+ free \+ )?\d+(–\d+)? Spirit( · max \d+)?$/)
   }
   assert.equal(level20.badges.find(b => b.minion === 'wolf-pack-presence')?.text, '60 Spirit · max 1')
-  assert.equal(spectreBaseSpirit.inlinePoolInputs, 0, 'Minion pool no longer renders inline Spectre base Spirit inputs')
-  assert.deepEqual(spectreBaseSpirit.names, ['frost-wraith-base-spirit', 'lightning-wraith-base-spirit'], 'Only Spectres get a base Spirit input inside Advanced assumptions')
-  assert.equal(spectreBaseSpirit.summary, 'Custom Spectre base Spirit')
-  assert.equal(spectreBaseSpirit.caption, 'PoE2 1.0.0 adjusted Spectre Spirit costs by monster stats. Enter the base cost shown on your gem if different.')
+  assert.equal(spectreBaseSpirit.inlinePoolInputs, 0, 'Minion pool no longer renders inline base Spirit inputs')
+  assert.deepEqual(spectreBaseSpirit.names, research.planning_catalog.skills.map(s => `${s.id}-base-spirit`), 'Every modeled minion, companion, and Spectre gets a base Spirit input inside Advanced assumptions')
+  assert.equal(spectreBaseSpirit.summary, 'Custom base Spirit on your gems')
+  assert.equal(spectreBaseSpirit.caption, 'Pre-1.0 table and Spectre costs are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
+  assert.deepEqual(spectreBaseSpirit.resetInitial, { visible: true, disabled: true })
+  assert.deepEqual([spectreBaseSpirit.panelOverflow, spectreBaseSpirit.gridOverflow], [0, 0], 'Expanded base Spirit panel and grid have zero horizontal overflow')
   for (const row of spectreBaseSpirit.rows) {
     assert.deepEqual([row.visible, row.inputInside, row.overflow], [true, true, 0], `${row.id} base Spirit input renders cleanly inside Advanced assumptions`)
   }
-  assert.deepEqual(spectreBaseSpirit.rows.map(row => row.placeholder), ['59', '71'])
+  const placeholderById = Object.fromEntries(spectreBaseSpirit.rows.map(row => [row.id, row.placeholder]))
+  assert.deepEqual(placeholderById, {
+    sniper: '30', warrior: '22', 'frost-mage': '39', 'storm-mage': '39', 'frost-wraith': '59', 'lightning-wraith': '71',
+    arsonist: '39', reaver: '30', brute: '48', cleric: '20', hound: '0', 'wolf-pack': '60', 'rhoa-companion': '100',
+  }, 'Base Spirit placeholders match level-scaled pre-1.0 table costs (level 20 common, manual level 12 Warrior)')
   // Bones of Ullr is 22% here: round(42 / 1.22) = 34 and round(59 / 1.22) = 48.
   assert.equal(level20.badges.find(b => b.minion === 'frost-wraith-presence')?.text, '48 Spirit · max 2')
   assert.equal(spectreBaseSpirit.badInput.badInput, true, 'Typing a minus sign keeps native badInput state instead of wiping the field')
@@ -1403,8 +1439,23 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.ok(!spectreBaseSpirit.badInput.overridesText.includes('NaN'), 'Current overrides never renders NaN–NaN')
   assert.deepEqual(spectreBaseSpirit.afterDelete, { badInput: false, value: '' }, 'Deleting the partial sign recovers cleanly')
   assert.equal(spectreBaseSpirit.customBadge, '34 Spirit · max 2', 'A typed gem cost updates the live badge')
-  assert.equal(spectreBaseSpirit.customSummary, 'Custom Spectre base Spirit · 1 custom', 'Summary shows count of custom Spectre overrides')
+  assert.equal(spectreBaseSpirit.customSummary, 'Custom base Spirit on your gems · 1 custom', 'Summary shows count of custom base Spirit overrides')
   assert.equal(spectreBaseSpirit.clearedBadge, '48 Spirit · max 2', 'Clearing returns to the catalog cost')
+  // Non-Spectre Frost Mage (25 / 1.22 -> 20) and Companion Wolf Pack (40, unaffected by Ullr) update live and reset cleanly.
+  assert.deepEqual(spectreBaseSpirit.nonSpectreCustom, {
+    frostMageBadge: '20 Spirit · max 5',
+    wolfPackBadge: '40 Spirit · max 1',
+    summary: 'Custom base Spirit on your gems · 2 custom',
+    resetDisabled: false,
+  })
+  assert.deepEqual(spectreBaseSpirit.afterReset, {
+    frostMageBadge: '32 Spirit · max 3',
+    wolfPackBadge: '60 Spirit · max 1',
+    frostMageValue: '',
+    wolfPackValue: '',
+    summary: 'Custom base Spirit on your gems',
+    resetDisabled: true,
+  })
   assert.deepEqual([spectreBaseSpirit.poolOverflow, spectreBaseSpirit.pageOverflow], [0, 0])
   assert.deepEqual(perSkillLevels, {
     summary: 'Per-skill effective levels', afterSkillOverrides: true,

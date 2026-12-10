@@ -4193,19 +4193,22 @@ test('Spectre base Spirit inputs show catalog costs, update live badges and requ
   const group = id => normalizeMinionPlanning(journal, research, requests.at(-1).options.overrides).groups.find(g => g.id === id)
   const alert = () => view.nodes().find(n => n.props?.role === 'alert')
 
-  const spectrePanel = view.nodes().find(n => n.props?.class === 'calibration-inputs spectre-base-spirit')
-  assert.ok(spectrePanel, 'Custom Spectre base Spirit sits inside Advanced assumptions')
-  assert.equal(spectrePanel.props.open, undefined, 'Custom Spectre base Spirit starts collapsed')
-  assert.equal(text(spectrePanel.children.find(n => n.type === 'summary')), 'Custom Spectre base Spirit')
-  assert.equal(text(spectrePanel.children.find(n => n.type === 'p')), 'PoE2 1.0.0 adjusted Spectre Spirit costs by monster stats. Enter the base cost shown on your gem if different.')
+  const baseSpiritPanel = view.nodes().find(n => n.props?.class === 'calibration-inputs custom-base-spirit')
+  assert.ok(baseSpiritPanel, 'Custom base Spirit on your gems sits inside Advanced assumptions')
+  assert.equal(baseSpiritPanel.props.open, undefined, 'Custom base Spirit on your gems starts collapsed')
+  assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'summary')), 'Custom base Spirit on your gems')
+  assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'p')), 'Pre-1.0 table and Spectre costs are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
   assert.equal(view.nodes().filter(n => n.props?.class === 'minion-pool-setting').length, 0, 'Minion pool no longer renders inline Spectre base Spirit rows')
-  for (const skill of research.planning_catalog.skills.filter(s => s.species === null)) assertAbsent(view.control(`${skill.id}-base-spirit`), `${skill.name} has no base Spirit input`)
+  for (const skill of research.planning_catalog.skills) {
+    const input = view.control(`${skill.id}-base-spirit`)
+    assert.ok(input, `${skill.name} has a base Spirit input`)
+    assert.ok(descendants(baseSpiritPanel).includes(input), `${skill.name} base Spirit input lives inside Custom base Spirit on your gems`)
+  }
   for (const [id, name, cost] of [['frost-wraith', 'Frost Wraith', 59], ['lightning-wraith', 'Lightning Wraith', 71]]) {
     const input = view.control(`${id}-base-spirit`)
     assert.deepEqual([input.props['aria-label'], input.props.placeholder, input.props.min, input.props.step, input.props.form, input.props.max], [`${name} base Spirit`, String(cost), '0', '1', 'minion-planning', undefined])
     assert.equal(valueOf(input), '')
     assert.equal(badge(id), `${cost} Spirit · max 1`)
-    assert.ok(descendants(spectrePanel).includes(input), `${name} base Spirit input lives inside Custom Spectre base Spirit`)
   }
   const posted = requests.length
   edit('frost-wraith-base-spirit', '42')
@@ -5268,6 +5271,133 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   assert.equal(restoredResult.rows.length, 1)
   assert.equal(restoredResult.rows[0].candidate.units.length, 0)
   assert.equal(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step2').props.open, false, 'Step 2 auto-collapses cleanly once restored all-disabled search completes')
+})
+
+test('Custom base Spirit overrides work for every modeled minion and companion, update ranked lineups, reset cleanly, save and share', async t => {
+  const { items } = browserStorage(t)
+  const requests = []
+  const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
+  let view = await clientView(t, WorkerClass)
+  const descendants = node => (node.children ?? []).flatMap(child => [child, ...descendants(child)])
+  const badge = id => { const found = descendants(view.control(`${id}-presence`).parent).find(n => n.props?.class === 'minion-cost-badge'); return found && text(found) }
+  const edit = (name, value) => view.control(name).props.onInput(inputEvent(value))
+  const submit = (save = false) => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const panel = () => view.nodes().find(n => n.type === 'details' && n.props?.class === 'calibration-inputs custom-base-spirit')
+  const summary = () => text(panel().children.find(n => n.type === 'summary'))
+  const resetCosts = () => view.control('reset-base-spirit')
+  const group = id => normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === id)
+
+  // Every modeled skill (all 13 minions, companions, and Spectres) appears in catalog order with level-scaled placeholders.
+  const allSkills = research.planning_catalog.skills
+  assert.equal(allSkills.length, 13)
+  assert.equal(panel().props.open, undefined, 'Custom base Spirit disclosure starts collapsed')
+  assert.equal(summary(), 'Custom base Spirit on your gems')
+  assert.equal(resetCosts().props.disabled, true)
+  const panelInputs = descendants(panel()).filter(n => n.type === 'input' && typeof n.props?.name === 'string' && n.props.name.endsWith('-base-spirit'))
+  assert.deepEqual(panelInputs.map(n => n.props.name), allSkills.map(s => `${s.id}-base-spirit`), 'Base Spirit inputs follow catalog order')
+  assert.equal(view.control('frost-mage-base-spirit').props.placeholder, '46', 'Frost Mage placeholder tracks level 7 table cost')
+  assert.equal(view.control('warrior-base-spirit').props.placeholder, '23', 'Warrior placeholder tracks level 7 table cost')
+  assert.equal(view.control('hound-base-spirit').props.placeholder, '0', 'Infernal Hound placeholder shows constant 0')
+  assert.equal(view.control('wolf-pack-base-spirit').props.placeholder, '60', 'Wolf Pack placeholder shows constant 60')
+  assert.equal(view.control('rhoa-companion-base-spirit').props.placeholder, '100', 'Rhoa Companion placeholder shows constant 100')
+
+  // Placeholders react to common gem level, per-skill effective level, and manual Warrior level.
+  edit('effective-level', '10')
+  assert.equal(view.control('frost-mage-base-spirit').props.placeholder, '43', 'Frost Mage placeholder updates to level 10 table cost')
+  assert.equal(view.control('warrior-base-spirit').props.placeholder, '22', 'Warrior placeholder tracks common level when following')
+  edit('frost-mage-effective-level', '1')
+  assert.equal(view.control('frost-mage-base-spirit').props.placeholder, '120', 'Frost Mage placeholder tracks its per-skill effective level')
+  edit('frost-mage-effective-level', '')
+  edit('effective-level', '8')
+  assert.equal(view.control('frost-mage-base-spirit').props.placeholder, '46')
+
+  // Non-Spectre (Frost Mage) and Companion (Wolf Pack) overrides update badges, summary count, reservation, and ranked lineups.
+  edit('frost-mage-base-spirit', '25')
+  assert.equal(badge('frost-mage'), '25 Spirit · max 4', 'Overridden Frost Mage base Spirit updates live pool badge')
+  assert.equal(summary(), 'Custom base Spirit on your gems · 1 custom')
+  assert.equal(resetCosts().props.disabled, false)
+  view.control('wolf-pack-presence').props.onChange({ currentTarget: { checked: true } })
+  edit('wolf-pack-base-spirit', '40')
+  assert.equal(badge('wolf-pack'), '40 Spirit · max 1', 'Overridden Wolf Pack base Spirit updates live pool badge')
+  assert.equal(summary(), 'Custom base Spirit on your gems · 2 custom')
+  submit(true)
+  assert.deepEqual(requests.at(-1).options.overrides.groups['frost-mage'], { base_spirit: [25, 25] })
+  assert.deepEqual(requests.at(-1).options.overrides.groups['wolf-pack'], { summoned: true, base_spirit: [40, 40] })
+  assert.deepEqual(group('frost-mage').inputs.baseSpirit.value, [25, 25])
+  assert.equal(group('frost-mage').inputs.baseSpirit.source, 'planning override: frost-mage base Spirit')
+  assert.deepEqual(group('wolf-pack').inputs.baseSpirit.value, [40, 40])
+  assert.equal(group('wolf-pack').inputs.baseSpirit.source, 'planning override: wolf-pack base Spirit')
+
+  // Verify ranked lineups reflect the lowered Frost Mage cost (4 Frost Mages fit in 100 Spirit, vs max 2 at pre-1.0 cost 46).
+  const frostOnly = baseSpiritOverride => ({
+    ...publicDefaultInputs,
+    spirit: 100,
+    effective_level: 7,
+    free_warriors_from_sceptre: 0,
+    groups: {
+      ...Object.fromEntries(allSkills.map(s => [s.id, { summoned: s.id === 'frost-mage' }])),
+      warrior: { effective_level: 7, summoned: false },
+      'frost-mage': baseSpiritOverride === undefined ? { summoned: true } : { summoned: true, base_spirit: [baseSpiritOverride, baseSpiritOverride] },
+    },
+  })
+  const defaultRanked = compareMinionOptions(defaultPublicJournal, research, { metric: 'averageDps', case: 'default', overrides: frostOnly(undefined) })
+  const customRanked = compareMinionOptions(defaultPublicJournal, research, { metric: 'averageDps', case: 'default', overrides: frostOnly(25) })
+  const topCount = res => res.rows[0].candidate.allocations.find(a => a.group === 'frost-mage')?.count ?? 0
+  assert.equal(topCount(defaultRanked), 2, 'Default pre-1.0 table cost (46) fits at most 2 Frost Mages in 100 Spirit')
+  assert.equal(topCount(customRanked), 4, 'Custom 25 base Spirit fits 4 Frost Mages in 100 Spirit and updates ranked lineups')
+  assert.equal(customRanked.rows[0].candidate.resources.spirit.max, 100)
+  // Bones of Ullr efficiency applies on top of the custom base Spirit: round(25 / 1.25) = 20 -> 5 Frost Mages in 100 Spirit.
+  const customWithUllr = compareMinionOptions(defaultPublicJournal, research, { metric: 'averageDps', case: 'default', overrides: { ...frostOnly(25), bones_of_ullr_efficiency_percent: 25 } })
+  assert.equal(topCount(customWithUllr), 5, 'Bones of Ullr reservation efficiency applies on top of custom base Spirit')
+
+  // Saved localStorage inputs and share URLs round-trip both non-Spectre overrides cleanly.
+  const saved = JSON.parse(items.get(savedInputsKey))
+  assert.deepEqual(saved.groups['frost-mage'], { base_spirit: [25, 25] })
+  assert.deepEqual(saved.groups['wolf-pack'], { summoned: true, base_spirit: [40, 40] })
+  const query = encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', case: 'default', includeSupportVariants: false })
+  const decoded = decodeShareUrl(query, research)
+  assert.equal(decoded.error, undefined)
+  assert.deepEqual(decoded.state.overrides.groups['frost-mage'], { base_spirit: [25, 25] })
+  assert.deepEqual(decoded.state.overrides.groups['wolf-pack'], { summoned: true, base_spirit: [40, 40] })
+  view.dispose()
+  view = await clientView(t, WorkerClass, 'default', { share: decoded })
+  assert.equal(valueOf(view.control('frost-mage-base-spirit')), 25)
+  assert.equal(valueOf(view.control('wolf-pack-base-spirit')), 40)
+  assert.equal(summary(), 'Custom base Spirit on your gems · 2 custom')
+  assert.equal(badge('frost-mage'), '25 Spirit · max 4')
+  assert.equal(badge('wolf-pack'), '40 Spirit · max 1')
+
+  // Reload from localStorage restores both non-Spectre overrides.
+  view = await reloadSavedInputs(t, view, items, saved, WorkerClass)
+  assert.equal(valueOf(view.control('frost-mage-base-spirit')), 25)
+  assert.equal(valueOf(view.control('wolf-pack-base-spirit')), 40)
+  assert.equal(summary(), 'Custom base Spirit on your gems · 2 custom')
+
+  // Reset base Spirit costs clears all base Spirit overrides (non-Spectre and Spectre) in one click while keeping other group settings.
+  edit('frost-wraith-base-spirit', '42')
+  edit('frost-mage-effective-level', '12')
+  assert.equal(summary(), 'Custom base Spirit on your gems · 3 custom')
+  resetCosts().props.onClick()
+  assert.equal(summary(), 'Custom base Spirit on your gems')
+  assert.equal(resetCosts().props.disabled, true)
+  for (const skill of allSkills) assert.equal(valueOf(view.control(`${skill.id}-base-spirit`)), '')
+  submit()
+  const afterReset = requests.at(-1).options.overrides.groups
+  assert.deepEqual(afterReset['frost-mage'], { effective_level: 12 }, 'Reset base Spirit keeps per-skill effective level')
+  assert.deepEqual(afterReset['wolf-pack'], { summoned: true }, 'Reset base Spirit keeps pool inclusion')
+  assert.equal(afterReset['frost-wraith'], undefined, 'Reset base Spirit removes emptied group')
+  assert.deepEqual(group('frost-mage').inputs.baseSpirit.value, [43, 43], 'Frost Mage falls back to level-12 pre-1.0 table cost')
+  assert.deepEqual(group('wolf-pack').inputs.baseSpirit.value, [60, 60], 'Wolf Pack falls back to constant 60')
+
+  // Imported [min, max] range on a non-Spectre skill stays intact until replaced or reset.
+  const nonSpectreRanged = { ...publicDefaultInputs, groups: { ...publicDefaultInputs.groups, 'frost-mage': { base_spirit: [30, 35] } } }
+  view = await reloadSavedInputs(t, view, items, nonSpectreRanged, WorkerClass)
+  assert.equal(valueOf(view.control('frost-mage-base-spirit')), '')
+  assert.equal(view.control('frost-mage-base-spirit').props.placeholder, '30–35')
+  assert.equal(summary(), 'Custom base Spirit on your gems · 1 custom')
+  assert.equal(badge('frost-mage'), '30–35 Spirit · max 2')
+  submit()
+  assert.deepEqual(requests.at(-1).options.overrides.groups['frost-mage'], { base_spirit: [30, 35] })
 })
 
 test('static guard: no strict assert in web/test-*.mjs receives a mock renderer DOM node', () => {

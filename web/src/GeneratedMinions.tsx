@@ -253,9 +253,17 @@ const inputIconPaths = {
 } as const
 const actorCountNote = (unit: MinionUnit) =>
   unit.actors_per_count ? ` (${minionActorCount(unit)} ${unit.damage_profile === 'wolf_pack' ? 'wolves' : unit.damage_profile === 'hound' ? 'hounds' : 'minions'})` : ''
-// Spectre species constants are pre-1.0 catalog costs. Players enter the cost printed on their gem instead.
-const spectreSpiritCaption = 'PoE2 1.0.0 adjusted Spectre Spirit costs by monster stats. Enter the base cost shown on your gem if different.'
-const catalogBaseSpirit = (skill: PlanningSnapshot['groups'][number]['skill']) => skill.reservation.constant ? range(...skill.reservation.constant) : ''
+// Pre-1.0 table and Spectre costs are used by default. Players enter the base Spirit on their gem before efficiency.
+const baseSpiritCaption = 'Pre-1.0 table and Spectre costs are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.'
+const catalogBaseSpirit = (skill: PlanningSnapshot['groups'][number]['skill'], level: number) => {
+  if (skill.reservation.constant) return range(...skill.reservation.constant)
+  const { levels, costs } = skill.reservation
+  if (levels && costs && Number.isInteger(level) && level >= levels[0] && level <= levels[1]) {
+    const cost = costs[level - levels[0]]
+    return range(cost, cost)
+  }
+  return ''
+}
 const poolCommandNotes: Record<string, string> = {
   sniper: 'Gas Arrow command not scored',
   arsonist: 'Explosive Demise command not scored',
@@ -858,9 +866,9 @@ export default function GeneratedMinions(props: {
   const commonCombatLevel = () => gemLevel() + gemLevelBonus()
   const customSkillLevelCount = () => perSkillLevelSkills.filter(skill => draft().groups?.[skill.id]?.effective_level !== undefined).length
   const resetSkillLevels = () => setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, perSkillLevelSkills.map(skill => skill.id), 'effective_level') }))
-  const spectreSkills = minions.planning_catalog.skills.filter(s => s.species !== null)
-  const customSpectreSpiritCount = () => spectreSkills.filter(skill => draft().groups?.[skill.id]?.base_spirit !== undefined).length
-  const resetSpectreBaseSpirit = () => setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, spectreSkills.map(skill => skill.id), 'base_spirit') }))
+  const baseSpiritSkills = minions.planning_catalog.skills
+  const customBaseSpiritCount = () => baseSpiritSkills.filter(skill => draft().groups?.[skill.id]?.base_spirit !== undefined).length
+  const resetBaseSpirit = () => setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, baseSpiritSkills.map(skill => skill.id), 'base_spirit') }))
   const setPresence = (id: string, field: 'present' | 'acting', value: number | undefined) => {
     const { evidence, ...presence } = draft().groups?.[id]?.presence ?? {}
     setGroup(id, { presence: { ...presence, [field]: value === undefined ? undefined : value / 100 } })
@@ -934,7 +942,7 @@ export default function GeneratedMinions(props: {
     if (untrack(hasInvalidStep2Input)) return
     setStepsOpen(previous => previous.step2 ? { ...previous, step2: false } : previous)
   })
-  // An invalid Spectre base Spirit keeps the pool, and the field being corrected, on screen with catalog costs.
+  // An invalid custom base Spirit keeps the pool, and the field being corrected, on screen with catalog costs.
   const poolSnapshot = createMemo(() => {
     const valid = draftComparison()?.snapshot
     if (valid) return valid
@@ -1636,22 +1644,23 @@ export default function GeneratedMinions(props: {
                 </div>
                 <div class="planning-actions"><button type="button" name="reset-per-skill-levels" class="journal-button" disabled={!customSkillLevelCount()} onClick={resetSkillLevels}>Reset per-skill levels</button></div>
               </details>
-              <details class="calibration-inputs spectre-base-spirit">
-                <summary>Custom Spectre base Spirit<Show when={customSpectreSpiritCount()}>{count => <span class="per-skill-count"> · {count()} custom</span>}</Show></summary>
-                <p>{spectreSpiritCaption}</p>
+              <details class="calibration-inputs custom-base-spirit">
+                <summary>Custom base Spirit on your gems<Show when={customBaseSpiritCount()}>{count => <span class="per-skill-count"> · {count()} custom</span>}</Show></summary>
+                <p>{baseSpiritCaption}</p>
                 <div class="planning-fields">
-                  <For each={spectreSkills}>{skill => {
+                  <For each={baseSpiritSkills}>{skill => {
                     const baseSpirit = () => draft().groups?.[skill.id]?.base_spirit
                     const singleBaseSpirit = () => { const base = baseSpirit(); return base && Object.is(base[0], base[1]) ? base[0] : '' }
                     const importedBaseRange = () => { const base = baseSpirit(); return base && Number.isFinite(base[0]) && Number.isFinite(base[1]) && base[0] !== base[1] ? base : null }
-                    const baseSpiritPlaceholder = () => { const imported = importedBaseRange(); return imported ? range(...imported) : catalogBaseSpirit(skill) }
+                    const effectiveLevel = () => skill.id === 'warrior' ? warriorLevel() : draft().groups?.[skill.id]?.effective_level ?? commonCombatLevel()
+                    const baseSpiritPlaceholder = () => { const imported = importedBaseRange(); return imported ? range(...imported) : catalogBaseSpirit(skill, effectiveLevel()) }
                     return <label>{skill.name}
                       <NumberInput name={`${skill.id}-base-spirit`} form="minion-planning" waitOnClear min="0" step="1" inputmode="numeric" aria-label={`${skill.name} base Spirit`} placeholder={baseSpiritPlaceholder()} value={singleBaseSpirit()} onValue={value => setGroupValue(skill.id, 'base_spirit', value === undefined ? undefined : [value, value])} />
-                      <small>{importedBaseRange() ? 'Imported range · type a single cost to replace' : 'Blank uses the pre-1.0 cost'}</small>
+                      <small>{importedBaseRange() ? 'Imported range · type a single cost to replace' : 'Blank uses pre-1.0 table cost'}</small>
                     </label>
                   }}</For>
                 </div>
-                <div class="planning-actions"><button type="button" name="reset-spectre-base-spirit" class="journal-button" disabled={!customSpectreSpiritCount()} onClick={resetSpectreBaseSpirit}>Reset Spectre costs</button></div>
+                <div class="planning-actions"><button type="button" name="reset-base-spirit" class="journal-button" disabled={!customBaseSpiritCount()} onClick={resetBaseSpirit}>Reset base Spirit costs</button></div>
               </details>
               <details class="calibration-inputs">
                 <summary>Spirit reservation efficiency</summary>
