@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
+import { resolvePublicSiteUrl, rewriteShareMetaHtml } from './vite.config.ts'
+
+const webDir = fileURLToPath(new URL('.', import.meta.url))
+const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const BRAND = 'Path of Summoner'
+const SUBTITLE = 'Minion setup optimizer for Path of Exile 2'
+
+function walkFiles(dir) {
+  const results = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name)
+    if (entry.isDirectory()) results.push(...walkFiles(fullPath))
+    else if (entry.isFile()) results.push(fullPath)
+  }
+  return results
+}
+
+function assertValidPng1200x630(filePath) {
+  assert.ok(existsSync(filePath), `Expected PNG image at ${filePath}`)
+  const bytes = readFileSync(filePath)
+  assert.ok(bytes.length >= 24, `${filePath} is too small to be a valid PNG`)
+  assert.deepEqual(bytes.subarray(0, 8), PNG_SIGNATURE, `${filePath} does not start with valid PNG magic bytes`)
+  assert.equal(bytes.subarray(12, 16).toString('ascii'), 'IHDR', `${filePath} is missing an IHDR chunk`)
+  const width = bytes.readUInt32BE(16)
+  const height = bytes.readUInt32BE(20)
+  assert.equal(width, 1200, `${filePath} width must be 1200 (got ${width})`)
+  assert.equal(height, 630, `${filePath} height must be 630 (got ${height})`)
+}
+
+function parseMetaTags(html) {
+  const byProperty = new Map()
+  const byName = new Map()
+  const metaTagPattern = /<meta\b[^>]*>/gi
+  const attrPattern = /([a-zA-Z0-9:-]+)\s*=\s*"([^"]*)"/g
+  for (const [tag] of html.matchAll(metaTagPattern)) {
+    const attrs = {}
+    for (const [, key, value] of tag.matchAll(attrPattern)) attrs[key.toLowerCase()] = value
+    if (attrs.property && attrs.content !== undefined) byProperty.set(attrs.property, attrs.content)
+    if (attrs.name && attrs.content !== undefined) byName.set(attrs.name, attrs.content)
+  }
+  return { byProperty, byName }
+}
+
+function assertShareMetadata(html, label, expectedSiteUrl = null) {
+  assert.ok(!html.includes(';'), `${label} must not contain semicolons`)
+  const { byProperty, byName } = parseMetaTags(html)
+  const expectedImage = expectedSiteUrl ? `${expectedSiteUrl}/og-image.png` : '/og-image.png'
+
+  assert.equal(byProperty.get('og:type'), 'website', `${label}: og:type`)
+  assert.equal(byProperty.get('og:site_name'), BRAND, `${label}: og:site_name`)
+  assert.equal(byProperty.get('og:image'), expectedImage, `${label}: og:image`)
+  assert.equal(byProperty.get('og:image:type'), 'image/png', `${label}: og:image:type`)
+  assert.equal(byProperty.get('og:image:width'), '1200', `${label}: og:image:width`)
+  assert.equal(byProperty.get('og:image:height'), '630', `${label}: og:image:height`)
+  assert.equal(byName.get('twitter:card'), 'summary_large_image', `${label}: twitter:card`)
+  assert.equal(byName.get('twitter:image'), expectedImage, `${label}: twitter:image`)
+  if (expectedSiteUrl) {
+    assert.equal(byProperty.get('og:url'), `${expectedSiteUrl}/`, `${label}: og:url`)
+  }
+
+  for (const [key, value] of [
+    ['og:title', byProperty.get('og:title')],
+    ['og:image:alt', byProperty.get('og:image:alt')],
+    ['twitter:title', byName.get('twitter:title')],
+    ['twitter:image:alt', byName.get('twitter:image:alt')],
+  ]) {
+    assert.ok(value?.includes(BRAND), `${label}: ${key} must include "${BRAND}"`)
+    assert.ok(value?.includes(SUBTITLE), `${label}: ${key} must include "${SUBTITLE}"`)
+  }
+
+  for (const [key, value] of [
+    ['og:description', byProperty.get('og:description')],
+    ['twitter:description', byName.get('twitter:description')],
+  ]) {
+    assert.ok(typeof value === 'string' && value.trim().length > 20, `${label}: ${key} must be a non-empty description`)
+  }
+}
+
+test('vercel.json configures static Vite deployment and cache/security headers', () => {
+  const vercelPath = join(repoRoot, 'vercel.json')
+  assert.ok(existsSync(vercelPath), 'vercel.json must exist at the repo root')
+  const config = JSON.parse(readFileSync(vercelPath, 'utf8'))
+
+  assert.equal(config.outputDirectory, 'web/dist')
+  assert.equal(config.installCommand, 'cd web && npm ci')
+  assert.equal(config.buildCommand, 'cd web && npm run build')
+  assert.ok(config.framework === null || config.framework === 'vite', 'framework must be null or "vite"')
+  assert.ok(Array.isArray(config.headers) && config.headers.length > 0, 'headers must be configured')
+
+  const headerValue = (source, key) => {
+    const rule = config.headers.find(entry => entry.source === source)
+    return rule?.headers?.find(header => header.key.toLowerCase() === key.toLowerCase())?.value
+  }
+
+  assert.equal(headerValue('/assets/(.*)', 'Cache-Control'), 'public, max-age=31536000, immutable')
+  const iconCache = headerValue('/icons/(.*)', 'Cache-Control')
+  assert.ok(iconCache?.includes('public') && iconCache.includes('max-age='), '/icons/(.*) must set public cache header')
+  assert.ok(!iconCache.includes('immutable'), 'unhashed /icons/(.*) files must not be marked immutable')
+  assert.equal(headerValue('/(.*)', 'X-Content-Type-Options'), 'nosniff')
+  assert.equal(headerValue('/(.*)', 'Referrer-Policy'), 'strict-origin-when-cross-origin')
+})
+
+test('web/index.html defines OpenGraph and Twitter share preview metadata and 1200x630 PNG exists', () => {
+  const indexHtml = readFileSync(join(webDir, 'index.html'), 'utf8')
+  assertShareMetadata(indexHtml, 'web/index.html')
+  assert.ok(indexHtml.includes(`<title>${BRAND} — ${SUBTITLE}</title>`), 'web/index.html <title> must match brand and subtitle')
+  assertValidPng1200x630(join(webDir, 'public', 'og-image.png'))
+})
+
+test('Vite HTML transform resolves absolute og:image, twitter:image, and og:url from deploy env', () => {
+  assert.equal(resolvePublicSiteUrl({}), null)
+  assert.equal(resolvePublicSiteUrl({ VITE_SITE_URL: 'https://pathofsummoner.com/' }), 'https://pathofsummoner.com')
+  assert.equal(
+    resolvePublicSiteUrl({ VERCEL_PROJECT_PRODUCTION_URL: 'path-of-summoner.vercel.app', VERCEL_URL: 'preview-123.vercel.app' }),
+    'https://path-of-summoner.vercel.app',
+  )
+  assert.equal(
+    resolvePublicSiteUrl({ VERCEL_URL: 'preview-123.vercel.app' }),
+    'https://preview-123.vercel.app',
+  )
+
+  const indexHtml = readFileSync(join(webDir, 'index.html'), 'utf8')
+  const siteUrl = resolvePublicSiteUrl({ VERCEL_PROJECT_PRODUCTION_URL: 'path-of-summoner.vercel.app' })
+  const transformed = rewriteShareMetaHtml(indexHtml, siteUrl)
+  assertShareMetadata(transformed, 'transformed index.html', 'https://path-of-summoner.vercel.app')
+  assert.equal(rewriteShareMetaHtml(indexHtml, null), indexHtml)
+})
+
+test('public web source files do not import personal journal YAML or reference /api/build', () => {
+  const srcDir = join(webDir, 'src')
+  const files = walkFiles(srcDir)
+  assert.ok(files.length > 0, 'Expected source files under web/src/')
+
+  for (const filePath of files) {
+    const rel = relative(repoRoot, filePath)
+    const content = readFileSync(filePath, 'utf8')
+    assert.ok(!content.includes('/api/build'), `${rel} must not reference /api/build`)
+    assert.ok(!content.includes('data/build.yml'), `${rel} must not reference data/build.yml`)
+    assert.ok(!content.includes('data/progression.yml'), `${rel} must not reference data/progression.yml`)
+
+    if (/\.[cm]?[jt]sx?$/.test(filePath)) {
+      const source = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true)
+      const checkSpecifier = (specifier) => {
+        assert.ok(
+          !/data\/(?:build|progression)\.yml(?:\?|$)/.test(specifier),
+          `${rel} must not import ${specifier}`,
+        )
+      }
+      function visit(node) {
+        if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) {
+          checkSpecifier(node.moduleSpecifier.text)
+        } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length > 0 && ts.isStringLiteralLike(node.arguments[0])) {
+          checkSpecifier(node.arguments[0].text)
+        }
+        ts.forEachChild(node, visit)
+      }
+      visit(source)
+    }
+  }
+})
+
+test('built web/dist ships og-image.png and contains zero personal journal or private leaks', (t) => {
+  const distDir = join(webDir, 'dist')
+  if (!existsSync(distDir)) {
+    t.skip('web/dist not built yet')
+    return
+  }
+
+  assertValidPng1200x630(join(distDir, 'og-image.png'))
+
+  const distIndexPath = join(distDir, 'index.html')
+  assert.ok(existsSync(distIndexPath), 'web/dist/index.html must exist')
+  const expectedSiteUrl = resolvePublicSiteUrl(process.env)
+  assertShareMetadata(readFileSync(distIndexPath, 'utf8'), 'web/dist/index.html', expectedSiteUrl)
+
+  const extraForbidden = (process.env.PUBLIC_BUNDLE_FORBIDDEN_TERMS ?? '')
+    .split(',')
+    .map(term => term.trim())
+    .filter(Boolean)
+
+  const forbiddenTerms = [
+    'Summoner of Exile',
+    'data/build.yml',
+    'data/progression.yml',
+    'build-journal',
+    '/api/build',
+    '/home/',
+    '.beads/',
+    ...extraForbidden,
+  ]
+
+  const builtFiles = walkFiles(distDir).filter(filePath => /\.(?:html|js|css|json|svg)$/.test(filePath))
+  assert.ok(builtFiles.some(filePath => filePath.endsWith('.html')), 'Expected at least one built HTML file')
+  assert.ok(builtFiles.some(filePath => filePath.endsWith('.js')), 'Expected at least one built JS file')
+  assert.ok(builtFiles.some(filePath => filePath.endsWith('.css')), 'Expected at least one built CSS file')
+
+  for (const filePath of builtFiles) {
+    const rel = relative(repoRoot, filePath)
+    const content = readFileSync(filePath, 'utf8')
+    const lower = content.toLowerCase()
+    for (const term of forbiddenTerms) {
+      assert.ok(!lower.includes(term.toLowerCase()), `${rel} contains forbidden leak "${term}"`)
+    }
+  }
+})
