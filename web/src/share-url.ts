@@ -195,10 +195,7 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     overrides.max_support_gems = integerParam('maxsup', 'Support gem limit')
     if (raw('full') !== undefined) overrides.require_full_supports = parseFlag(raw('full')!, 'Full support sets')
     if (raw('loyal') !== undefined) overrides.loyal_pack = parseFlag(raw('loyal')!, 'Loyal Pack')
-    if (raw('ullr') !== undefined) {
-      overrides.bones_of_ullr_efficiency_percent = parseNumber(raw('ullr')!, 'Bones of Ullr efficiency')
-      if (overrides.bones_of_ullr_efficiency_percent < 0) fail('Bones of Ullr efficiency cannot be negative.')
-    }
+    overrides.bones_of_ullr_efficiency_percent = integerParam('ullr', 'Bones of Ullr efficiency', 0)
     overrides.warrior_follows_common_level = raw('wfollow') === undefined ? true : parseFlag(raw('wfollow')!, 'Warrior follow setting')
     const warriorLevel = integerParam('wlvl', 'Warrior level', 1)
     if (warriorLevel !== undefined && overrides.warrior_follows_common_level) fail('Warrior level needs wfollow=0.')

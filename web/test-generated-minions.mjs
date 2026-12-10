@@ -65,7 +65,7 @@ async function views(t, renderer) {
   return { server, ...generated, MinionOptions: (await server.ssrLoadModule('/src/MinionOptions.tsx')).default, App: (await server.ssrLoadModule('/src/App.tsx')).default }
 }
 
-async function clientView(t, WorkerClass = class { postMessage() {} terminate() {} }, selectedCase = 'default', extraProps = {}, component = view => view.default({ metric: 'averageDps', case: selectedCase, ...extraProps })) {
+async function clientView(t, WorkerClass = class { postMessage() {} terminate() {} }, selectedCase = 'default', extraProps = {}, component = view => view.default({ metric: 'averageDps', case: selectedCase, compareFeedbackMinMs: 0, ...extraProps })) {
   const directory = mkdtempSync(join(tmpdir(), 'poe2-solid-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const renderer = join(directory, 'renderer.mjs')
@@ -624,12 +624,14 @@ test('optional Bones of Ullr efficiency applies, saves, restores and resets with
   assert.equal(valueOf(slider()), 0)
   assert.equal(slider().props.min, '0')
   assert.equal(slider().props.max, '30')
-  assert.equal(slider().props.step, '0.1')
+  assert.equal(slider().props.step, '1')
+  assert.equal(field().props.step, '1')
+  assert.equal(field().props.inputmode, 'numeric')
   assert.equal(requests.at(-1).options.overrides.bones_of_ullr_efficiency_percent, 0)
   slide('30')
   assert.equal(valueOf(field()), 30)
-  edit('22.5')
-  assert.equal(valueOf(slider()), 22.5)
+  edit('22')
+  assert.equal(valueOf(slider()), 22)
   slide('0')
   assert.equal(requests.at(-1).options.overrides.bones_of_ullr_efficiency_percent, 0, 'Edits do not change the applied inputs')
   submit(false)
@@ -642,12 +644,16 @@ test('optional Bones of Ullr efficiency applies, saves, restores and resets with
   edit('')
   submit(false)
   assert.equal(requests.at(-1).options.overrides.bones_of_ullr_efficiency_percent, 0, 'Blank uses saved zero')
-  for (const value of ['-1', 'NaN', 'Infinity']) {
+  for (const value of ['-1', '25.5', '0.1', 'NaN', 'Infinity']) {
     edit(value)
     const before = requests.length
     submit(true)
     assert.equal(requests.length, before)
-    assert.equal(JSON.parse(items.get(savedInputsKey)).bones_of_ullr_efficiency_percent, 0, 'Invalid input preserves the save')
+    assert.equal(JSON.parse(items.get(savedInputsKey)).bones_of_ullr_efficiency_percent, 0, 'Invalid or fractional input preserves the save')
+    if (value === '25.5') {
+      assert.equal(slider(), undefined, 'Fractional draft hides whole-number slider instead of rounding')
+      assert.match(text(view.nodes().find(n => n.props?.role === 'alert')), /Bones of Ullr efficiency must be a nonnegative whole number/)
+    }
   }
   view.dispose()
   view = await clientView(t, WorkerClass)
@@ -658,33 +664,38 @@ test('optional Bones of Ullr efficiency applies, saves, restores and resets with
   assert.equal(valueOf(slider()), 0)
   assert.equal(field().props.placeholder, '0')
   assert.equal(items.has(savedInputsKey), false)
-  edit('25.5')
+  edit('25')
   submit(true)
-  assert.equal(valueOf(field()), 25.5)
-  assert.equal(valueOf(slider()), 25.5)
+  assert.equal(valueOf(field()), 25)
+  assert.equal(valueOf(slider()), 25)
   assert.equal(field().props.placeholder, '0')
-  assert.equal(normalizeMinionPlanning(journal, research, requests.at(-1).options.overrides).resources.reservationModifiers[0].percent, 25.5)
+  assert.equal(normalizeMinionPlanning(journal, research, requests.at(-1).options.overrides).resources.reservationModifiers[0].percent, 25)
+  view.dispose()
+  items.set(savedInputsKey, JSON.stringify({ bones_of_ullr_efficiency_percent: 25 }))
+  view = await clientView(t, WorkerClass)
+  assert.equal(field().props.placeholder, '0')
+  assert.match(text(field().parent.parent), /Optional Undead Spirit reservation efficiency \(20–30% roll\)\. Leave at 0% if unequipped\./)
+  assert.equal(requests.at(-1).options.overrides.spirit, 100, 'Older saves use the default for missing Spirit')
+  edit('')
+  assert.equal(valueOf(slider()), 25, 'A blank field keeps the slider on the saved efficiency')
+  submit(false)
+  assert.equal(requests.at(-1).options.overrides.bones_of_ullr_efficiency_percent, 25, 'Blank uses saved nonzero efficiency')
+  // Whole numbers above 30% remain editable without clamping, hiding the 0-30 slider.
+  edit('35')
+  assert.equal(valueOf(field()), 35)
+  assert.equal(slider(), undefined, 'Values above 30% hide the 0-30 slider without clamping')
+  submit(true)
+  assert.equal(JSON.parse(items.get(savedInputsKey)).bones_of_ullr_efficiency_percent, 35)
+  view.dispose()
+  view = await clientView(t, WorkerClass)
+  assert.equal(valueOf(field()), 35)
+  assert.equal(slider(), undefined)
+  // Old fractional saved inputs are rejected cleanly via the standard restore error (not silently rounded).
   view.dispose()
   items.set(savedInputsKey, JSON.stringify({ bones_of_ullr_efficiency_percent: 25.5 }))
   view = await clientView(t, WorkerClass)
-  assert.equal(field().props.placeholder, '0')
-  assert.match(text(field().parent.parent), /Optional Undead Spirit reservation efficiency\. Leave at 0% if unequipped\./)
-  assert.equal(requests.at(-1).options.overrides.spirit, 100, 'Older saves use the default for missing Spirit')
-  edit('')
-  assert.equal(valueOf(slider()), 25.5, 'A blank field keeps the slider on the saved efficiency')
-  submit(false)
-  assert.equal(requests.at(-1).options.overrides.bones_of_ullr_efficiency_percent, 25.5, 'Blank uses saved nonzero efficiency')
-  for (const value of [25.55, 35]) {
-    edit(String(value))
-    assert.equal(valueOf(field()), value)
-    assert.equal(slider(), undefined, 'Custom efficiency cannot be misrepresented by slider rounding or clamping')
-    submit(true)
-    assert.equal(JSON.parse(items.get(savedInputsKey)).bones_of_ullr_efficiency_percent, value)
-    view.dispose()
-    view = await clientView(t, WorkerClass)
-    assert.equal(valueOf(field()), value)
-    assert.equal(slider(), undefined)
-  }
+  assert.match(text(view.nodes().find(n => n.props?.role === 'alert')), /Saved inputs could not be restored: Bones of Ullr efficiency must be a nonnegative whole number/)
+  assert.ok(view.control('clear-saved-inputs'), 'Rejected fractional saved input offers Clear saved inputs')
   assert.equal(readFileSync(researchPath, 'utf8'), source.research)
 })
 
@@ -1652,18 +1663,18 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const path = join(directory, 'planning.json')
   // The CLI starts from the neutral default journal, so pass the fixture's free Warriors explicitly.
-  const cliOverrides = { ...overrides, free_warriors_from_sceptre: journal.current_minions.free_warriors_from_sceptre, bones_of_ullr_efficiency_percent: 25.5, reservation_efficiency: { passives: [33240, 52971, 10315], custom: [{ id: 'rune', name: 'Declared rune', scope: 'group', group: 'frost-mage', percent: 5.25 }] }, groups: { ...overrides.groups, warrior: { ...overrides.groups.warrior, presence: { present: 0 } }, hound: { ...overrides.groups.hound, presence: { present: .5, acting: .25 } } }, combat: { uptime_basis: 'encounter', warrior_attack_uptime: 0, freeze_window: 4.5 }, target: { life: 100000.5 } }
+  const cliOverrides = { ...overrides, free_warriors_from_sceptre: journal.current_minions.free_warriors_from_sceptre, bones_of_ullr_efficiency_percent: 25, reservation_efficiency: { passives: [33240, 52971, 10315], custom: [{ id: 'rune', name: 'Declared rune', scope: 'group', group: 'frost-mage', percent: 5.25 }] }, groups: { ...overrides.groups, warrior: { ...overrides.groups.warrior, presence: { present: 0 } }, hound: { ...overrides.groups.hound, presence: { present: .5, acting: .25 } } }, combat: { uptime_basis: 'encounter', warrior_attack_uptime: 0, freeze_window: 4.5 }, target: { life: 100000.5 } }
   writeFileSync(path, JSON.stringify(cliOverrides))
   const cli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
   const { result } = await runWorker({ journal, research, options: { overrides: cliOverrides } })
-  assert.equal(result.snapshot.resources.reservationModifiers[0].percent, 25.5)
-  assert.match(cli, /Bones of Ullr: 25\.5% undead reservation efficiency/)
+  assert.equal(result.snapshot.resources.reservationModifiers[0].percent, 25)
+  assert.match(cli, /Bones of Ullr: 25% undead reservation efficiency/)
   for (const line of reservationSummary(result.snapshot)) assert.ok(cli.includes(line))
   for (const g of result.snapshot.groups) assert.ok(cli.includes(reservationGroupSummary(result.snapshot, g)))
   assert.match(cli, /Reach and action timing metadata: patch 1\.0\.0 notes \(0\.5\.5 base tables\)/)
   for (const { skill } of result.snapshot.groups) for (const entry of minionDeliveryDetails(result.snapshot.catalog, skill)) assert.ok(cli.includes(`${entry.label}: ${entry.text}`))
   for (const row of result.rows) for (const a of row.candidate.allocations) assert.ok(cli.includes(minionActionSummary(result.snapshot.groups.find(g => g.id === a.group).skill, a.supports)))
-  assert.match(render(() => view.GeneratedResults({ result })), /Bones of Ullr: 25\.5% undead reservation efficiency/)
+  assert.match(render(() => view.GeneratedResults({ result })), /Bones of Ullr: 25% undead reservation efficiency/)
   assert.match(cli, /Firing basis: encounter/)
   assert.match(cli, /hound 0\.5 \/ 0\.25/)
   assert.match(cli, /warrior 0 \/ 0/)
@@ -1896,7 +1907,7 @@ test('independent Warrior level agrees across saved browser inputs, worker, Copy
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
   await view.control('copy-combination').props.onClick()
   assert.match(writes[0], /Skeletal Warrior · level 8 · quality 20%/)
-  assert.match(writes[0], /engraving 11 \+ shared bonus 2/)
+  assert.match(writes[0], /common gem level 11 \+ shared bonus 2/)
   assert.doesNotMatch(writes[0], /;/)
   const directory = mkdtempSync(join(tmpdir(), 'poe2-warrior-level-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
@@ -2278,7 +2289,7 @@ test('native Reaver/Hound proposals agree in the worker, rendered four-slot card
   writeFileSync(path, JSON.stringify(overrides))
   const cli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
   assert.match(cli, /Common engraving level before bonuses: 9\. Shared gem level bonus: \+1/)
-  assert.match(html, /Common engraving level:[\s\S]*9 before bonuses\. Shared bonus: \+1/)
+  assert.match(html, /Common gem level:[\s\S]*9 before bonuses\. Shared bonus: \+1/)
   for (const [i, row] of result.rows.entries()) assert.ok(cli.includes(`#${i + 1} supports: ${row.candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ')}`))
   const lockedOverrides = { ...overrides, effective_level: 7, gem_level_bonus: 2 }
   const locked = await runWorker({ journal, research, options: { overrides: lockedOverrides } })
@@ -2286,7 +2297,7 @@ test('native Reaver/Hound proposals agree in the worker, rendered four-slot card
   assert.deepEqual(stable(locked.result), stable(compareMinionOptions(journal, research, { overrides: lockedOverrides })))
   assert.ok(locked.result.rows.every(row => !row.candidate.revivingTypes.includes('reaver')))
   assert.ok(locked.result.rows.some(row => row.candidate.revivingTypes.includes('hound')))
-  assert.match(render(() => view.GeneratedResults({ result: locked.result })), /Requires higher engraving level:[^<]*Skeletal Reaver \(9\)/)
+  assert.match(render(() => view.GeneratedResults({ result: locked.result })), /Requires higher gem level:[^<]*Skeletal Reaver \(9\)/)
   writeFileSync(path, JSON.stringify(lockedOverrides))
   const lockedCli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
   assert.match(lockedCli, /Missing common gem level 9 to engrave Skeletal Reaver \(current: 7\)/)
@@ -2889,7 +2900,7 @@ test('collapsible Step 1/2 cards, one-line summaries, path-of-summoner localStor
   assert.equal(stepNode('step1').props.open, false)
 })
 
-test('floating action bar replaces the stale notice, tracks applied and saved state, and submits cleanly', async t => {
+test('floating action bar is Save-only, appears only while unsaved, and submits cleanly', async t => {
   const { items } = browserStorage(t)
   const requests = []
   const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
@@ -2902,21 +2913,20 @@ test('floating action bar replaces the stale notice, tracks applied and saved st
   assert.equal(floatingBars().length, 0, 'Floating action bar starts hidden on untouched first visit')
   assert.equal(hasFloatingClass(), false)
   assert.equal(view.nodes().some(node => /Compare or Save inputs to apply the current overrides/.test(text(node))), false)
-  // Editing any input shows exactly one floating action bar with accessible region, status, Compare and Save controls.
+  // Editing any input shows exactly one Save-only floating bar with accessible region, Unsaved changes status, and Save inputs button.
   view.control('spirit').props.onInput(inputEvent('150'))
-  assert.equal(floatingBars().length, 1, 'Exactly one floating action bar renders when inputs change')
+  assert.equal(floatingBars().length, 1, 'Exactly one floating action bar renders when inputs are unsaved')
   assert.equal(hasFloatingClass(), true)
   const bar = floatingBars()[0]
   assert.equal(bar.props.role, 'region')
-  assert.equal(bar.props['aria-label'], 'Pending input changes')
+  assert.equal(bar.props['aria-label'], 'Unsaved input changes')
   const status = view.nodes().find(node => node.props?.class === 'floating-action-status')
   assert.equal(status.props.role, 'status')
   assert.equal(status.props['aria-live'], 'polite')
-  assert.match(text(status), /^Inputs changed/)
+  assert.equal(text(status), 'Unsaved changes')
   const barButtons = view.nodes().filter(node => node.type === 'button' && node.parent?.parent === bar)
   assert.deepEqual(barButtons.map(b => [text(b), b.props.type, b.props.form, b.props.name ?? '']), [
-    ['Compare', 'submit', 'minion-planning', ''],
-    ['Save', 'submit', 'minion-planning', 'save-inputs'],
+    ['Save inputs', 'submit', 'minion-planning', 'save-inputs'],
   ])
   // In-form Compare / Save inputs / Reset buttons remain intact.
   const inFormBar = view.nodes().find(node => node.props?.class === 'planner-actions-bar')
@@ -2924,16 +2934,16 @@ test('floating action bar replaces the stale notice, tracks applied and saved st
   assert.match(text(inFormBar), /Save inputs/)
   assert.match(text(inFormBar), /Reset default assumptions/)
   assert.doesNotMatch(text(inFormBar), /Compare or Save inputs to apply the current overrides/)
-  // Clicking Compare applies inputs without saving, so the floating bar remains visible until saved.
+  // Clicking Compare applies inputs without saving, so the Save-only bar remains visible until saved without claiming results are stale.
   submit(false)
   assert.equal(requests.at(-1).options.overrides.spirit, 150)
   assert.equal(items.has(savedInputsKey), false)
   assert.equal(floatingBars().length, 1, 'Floating action bar remains visible after Compare when changes are still unsaved')
-  assert.match(text(view.nodes().find(node => node.props?.class === 'floating-action-status')), /Inputs changed/)
+  assert.equal(text(view.nodes().find(node => node.props?.class === 'floating-action-status')), 'Unsaved changes')
   // Clicking Save saves and hides the floating bar cleanly.
   submit(true)
   assert.equal(JSON.parse(items.get(savedInputsKey)).spirit, 150)
-  assert.equal(floatingBars().length, 0, 'Floating action bar hides once applied and saved')
+  assert.equal(floatingBars().length, 0, 'Floating action bar hides once saved')
   assert.equal(hasFloatingClass(), false)
   // Reloading with saved inputs keeps the floating bar hidden until edited, and reverting hides it again.
   view.dispose()
@@ -2942,15 +2952,15 @@ test('floating action bar replaces the stale notice, tracks applied and saved st
   view.control('spirit').props.onInput(inputEvent('200'))
   assert.equal(floatingBars().length, 1)
   view.control('spirit').props.onInput(inputEvent('150'))
-  assert.equal(floatingBars().length, 0, 'Reverting back to applied and saved inputs hides the floating bar')
-  // Applying 200 without saving, then reverting draft to 150 (matching saved) keeps bar visible until re-applied.
+  assert.equal(floatingBars().length, 0, 'Reverting back to saved inputs hides the floating bar')
+  // Applying 200 without saving, then reverting draft to 150 (matching saved) hides the Save-only bar immediately.
   view.control('spirit').props.onInput(inputEvent('200'))
   submit(false)
   assert.equal(floatingBars().length, 1)
   view.control('spirit').props.onInput(inputEvent('150'))
-  assert.equal(floatingBars().length, 1, 'Draft matching saved but differing from applied keeps floating bar visible')
+  assert.equal(floatingBars().length, 0, 'Save-only floating bar hides when draft matches saved inputs')
   submit(false)
-  assert.equal(floatingBars().length, 0, 'Re-applying saved setup hides the floating bar')
+  assert.equal(floatingBars().length, 0, 'Re-applying saved setup keeps floating bar hidden')
   // Editing and resetting default assumptions hides the floating bar cleanly.
   view.control('spirit').props.onInput(inputEvent('220'))
   assert.equal(floatingBars().length, 1)
@@ -3186,7 +3196,7 @@ test('warm worker reuse and bounded 16-entry session LRU cache avoid redundant w
     postMessage(request) { this.request = request; this.requests.push(request); allRequests.push(request) }
     terminate() { this.terminated = true }
   }
-  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   const node = predicate => view.nodes().find(predicate)
   const select = id => node(n => n.type === 'select' && n.props?.id === id)
   const busy = () => node(n => n.props?.['aria-busy'] !== undefined).props['aria-busy']
@@ -3294,7 +3304,7 @@ test('in-flight preemption, stale requestId guard, cache-hit preemption, and wor
     postMessage(request) { this.request = request; this.requests.push(request) }
     terminate() { this.terminated = true }
   }
-  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   const node = predicate => view.nodes().find(predicate)
   const select = id => node(n => n.type === 'select' && n.props?.id === id)
   const busy = () => node(n => n.props?.['aria-busy'] !== undefined).props['aria-busy']
@@ -3907,7 +3917,7 @@ test('fallback-backed number fields stay blank while cleared and resume on new i
   assert.equal(ui.allRequests.at(-1).options.overrides.quality, undefined)
 })
 
-test('Compare my current army sandbox loads ranked armies, compares locally and never searches or saves', async t => {
+test('Check my current army sandbox loads ranked armies, compares locally and never searches or saves', async t => {
   const { storage } = browserStorage(t)
   const writes = []
   for (const method of ['setItem', 'removeItem']) {
@@ -3927,11 +3937,12 @@ test('Compare my current army sandbox loads ranked armies, compares locally and 
   assert.equal(sandbox().props.open, false, 'The sandbox starts collapsed')
   const list = view.nodes().find(node => node.props?.id === 'generated-minion-options')
   assert.ok(sandbox().parent.children.indexOf(sandbox()) < list.parent.children.indexOf(list), 'The sandbox sits above the ranked cards')
-  assert.equal(badge(), 'Compare my current army')
+  assert.equal(badge(), 'Check my current army')
   const loads = view.nodes().filter(node => node.props?.name === 'load-into-sandbox')
   assert.equal(loads.length, result.rows.length, 'Every ranked card has a Load into sandbox button')
   assert.ok(loads.every(button => button.parent.props.class === 'combination-actions'), 'Load sits beside Copy, outside the collapsed header')
   assert.equal(loads[0].props['aria-label'], 'Load combination 1 into sandbox')
+  assert.equal(loads[0].props.title, 'Load into Check my current army to tweak counts or supports')
 
   loads[0].props.onClick()
   assert.equal(sandbox().props.open, true, 'Loading opens the sandbox')
@@ -3962,7 +3973,7 @@ test('Compare my current army sandbox loads ranked armies, compares locally and 
     assert.equal(view.control('sandbox-support-0-0').props.value, 'Muster', 'Muster lands in Support 1 when card #1 shows Muster in slot 1')
   }
   const fit = score => Math.round(score * 10) / 10
-  assert.equal(badge(), `Compare my current armyMatches #1 · Fit ${fit(top.fitScore)}`)
+  assert.equal(badge(), `Check my current armyMatches #1 · Fit ${fit(top.fitScore)}`)
   const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
   assert.ok(panel().includes(`Fit${fit(top.fitScore)}Matches #1`), panel())
   assert.ok(panel().includes(`Boss DPS${whole.format(top.candidate.metrics.damage.singleTarget)}0% vs #1`), panel())
@@ -3984,7 +3995,7 @@ test('Compare my current army sandbox loads ranked armies, compares locally and 
     assert.ok(panel().includes(`Fit${fit(expected.fitScore)}${expected.matchedRank ? `Matches #${expected.matchedRank}` : `vs #1 ${fit(top.fitScore)}`}`), panel())
     assert.ok(panel().includes(`Boss DPS${whole.format(expected.candidate.metrics.damage.singleTarget)}${percentText(expected.vsTop.bossDpsPercent)}`), panel())
     assert.ok(panel().includes(`Pack DPS${whole.format(expected.candidate.metrics.damage.multipleMobs)}${percentText(expected.vsTop.packDpsPercent)}`), panel())
-    assert.equal(badge(), expected.matchedRank ? `Compare my current armyMatches #${expected.matchedRank} · Fit ${fit(expected.fitScore)}` : `Compare my current armyFit ${fit(expected.fitScore)} vs #1 ${fit(top.fitScore)}`)
+    assert.equal(badge(), expected.matchedRank ? `Check my current armyMatches #${expected.matchedRank} · Fit ${fit(expected.fitScore)}` : `Check my current armyFit ${fit(expected.fitScore)} vs #1 ${fit(top.fitScore)}`)
     return expected
   }
   edited[warriorIndex].count = 2
@@ -4014,7 +4025,7 @@ test('Compare my current army sandbox loads ranked armies, compares locally and 
   assert.match(panel(), /Unranked preview\. No Fit score/)
   assert.match(panel(), /\d+ over budget/)
   assert.doesNotMatch(panel(), /Fit\d|vs #1|Matches/)
-  assert.equal(badge(), 'Compare my current armyNot feasible')
+  assert.equal(badge(), 'Check my current armyNot feasible')
   assert.equal(view.nodes().find(node => node.props?.class === 'sandbox-result').props.role, 'status')
 
   // Blank counts explain themselves, then Remove, Load #1 and Clear finish the round trip.
@@ -4029,7 +4040,7 @@ test('Compare my current army sandbox loads ranked armies, compares locally and 
   assert.equal(view.nodes().filter(node => node.props?.class === 'sandbox-row').length, top.candidate.allocations.length + 1)
   view.control('sandbox-clear').props.onClick()
   assert.equal(view.nodes().filter(node => node.props?.class === 'sandbox-row').length, 0)
-  assert.equal(badge(), 'Compare my current army')
+  assert.equal(badge(), 'Check my current army')
 
   assert.equal(requests.length, requestCount, 'The sandbox never posts worker requests')
   assert.equal(workers.length, workerCount, 'The sandbox never starts a worker')
@@ -4136,23 +4147,19 @@ test('Spectre base Spirit inputs show catalog costs, update live badges and requ
   const group = id => normalizeMinionPlanning(journal, research, requests.at(-1).options.overrides).groups.find(g => g.id === id)
   const alert = () => view.nodes().find(n => n.props?.role === 'alert')
 
-  const caption = view.nodes().find(n => n.props?.class === 'army-score-note minion-pool-caption')
-  assert.equal(text(caption), 'PoE2 1.0.0 adjusted Spectre Spirit costs by monster stats. Enter the base cost shown on your gem if different.')
-  assert.equal(caption.parent.type, 'fieldset')
-  assert.equal(text(caption.parent.children.find(n => n.type === 'legend')), 'Spectres', 'The caption sits under the Spectres legend only')
-  assert.equal(view.nodes().filter(n => n.props?.class === 'army-score-note minion-pool-caption').length, 1)
+  const spectrePanel = view.nodes().find(n => n.props?.class === 'calibration-inputs spectre-base-spirit')
+  assert.ok(spectrePanel, 'Custom Spectre base Spirit sits inside Advanced assumptions')
+  assert.equal(spectrePanel.props.open, undefined, 'Custom Spectre base Spirit starts collapsed')
+  assert.equal(text(spectrePanel.children.find(n => n.type === 'summary')), 'Custom Spectre base Spirit')
+  assert.equal(text(spectrePanel.children.find(n => n.type === 'p')), 'PoE2 1.0.0 adjusted Spectre Spirit costs by monster stats. Enter the base cost shown on your gem if different.')
+  assert.equal(view.nodes().filter(n => n.props?.class === 'minion-pool-setting').length, 0, 'Minion pool no longer renders inline Spectre base Spirit rows')
   for (const skill of research.planning_catalog.skills.filter(s => s.species === null)) assert.equal(view.control(`${skill.id}-base-spirit`), undefined, `${skill.name} has no base Spirit input`)
   for (const [id, name, cost] of [['frost-wraith', 'Frost Wraith', 59], ['lightning-wraith', 'Lightning Wraith', 71]]) {
     const input = view.control(`${id}-base-spirit`)
     assert.deepEqual([input.props['aria-label'], input.props.placeholder, input.props.min, input.props.step, input.props.form, input.props.max], [`${name} base Spirit`, String(cost), '0', '1', 'minion-planning', undefined])
     assert.equal(valueOf(input), '')
     assert.equal(badge(id), `${cost} Spirit · max 1`)
-    const row = view.control(`${id}-presence`).parent.parent
-    assert.equal(row.props.class, 'minion-pool-row')
-    const next = row.parent.children[row.parent.children.indexOf(row) + 1]
-    assert.equal(next.props.class, 'minion-pool-setting', 'The input sits directly under its Spectre row')
-    assert.ok(descendants(next).includes(input))
-    assert.match(text(next), /^Base Spirit \(in-game\)/)
+    assert.ok(descendants(spectrePanel).includes(input), `${name} base Spirit input lives inside Custom Spectre base Spirit`)
   }
   const posted = requests.length
   edit('frost-wraith-base-spirit', '42')
@@ -4353,7 +4360,7 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   const { items } = browserStorage(t)
   const workers = [], requests = []
   const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { requests.push(request) } terminate() {} }
-  const view = await clientView(t, WorkerClass, 'default', {}, mod => mod.MinionOptions())
+  const view = await clientView(t, WorkerClass, 'default', {}, mod => mod.MinionOptions({ compareFeedbackMinMs: 0 }))
   const descendants = node => (node?.children ?? []).flatMap(child => [child, ...descendants(child)])
   const sidebar = () => view.nodes().find(n => n.type === 'aside' && n.props?.class === 'setup-sidebar')
   const inSidebar = predicate => descendants(sidebar()).find(predicate)
@@ -4401,13 +4408,16 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   const top = firstResult.rows[0]
   assert.ok(top, 'Default search yields a #1 lineup')
   assert.equal(badgeNode(), undefined, 'Badge clears once search completes with no pending edits')
-  const expectedComposition = top.candidate.units.map(u => `${u.count} × ${u.name}`).join(' + ')
+  const compositionList = inSidebar(n => n.type === 'ul' && n.props?.class === 'setup-sidebar-composition')
+  assert.ok(compositionList, 'Sidebar Current #1 composition renders as a semantic <ul> list')
+  const compositionItems = compositionList.children.filter(n => n.type === 'li').map(text)
+  assert.deepEqual(compositionItems, top.candidate.units.map(u => `${u.count} × ${u.name}`), 'Each minion group renders on its own <li> with no + joiners')
+  assert.ok(compositionItems.every(item => !item.includes(' + ')), 'Sidebar Current #1 has zero + joiners')
   const expectedFit = Math.round(top.fitScore * 10) / 10
   const expectedDps = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(top.candidate.metrics.damage.averageDps)
   const expectedSpirit = top.candidate.resources.spirit.min === top.candidate.resources.spirit.max
     ? `${top.candidate.resources.spirit.max} / 100 Spirit`
     : `${top.candidate.resources.spirit.min}–${top.candidate.resources.spirit.max} / 100 Spirit`
-  assert.equal(text(inSidebar(n => n.props?.class === 'setup-sidebar-composition')), expectedComposition)
   assert.match(text(topSection()), new RegExp(`Fit ${expectedFit}`))
   assert.match(text(topSection()), new RegExp(`Average DPS ${expectedDps}`))
   assert.match(text(topSection()), new RegExp(expectedSpirit))
@@ -4657,7 +4667,7 @@ test('mobile #1 shortcut, decluttered Step 3 header, collapsed Inputs and model 
     postMessage(request) { this.request = request }
     terminate() {}
   }
-  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   const node = predicate => view.nodes().find(predicate)
   const descendants = root => {
     const out = []
@@ -4847,4 +4857,166 @@ test('lineup cards label Fit and chips with Durability, collapse theorycrafter d
     assert.equal(client.control(`sandbox-group-${i}`).props.value, row.group, `Load #1 row ${i} matches card #1 arrangedLineup order`)
     row.supports.forEach((name, j) => assert.equal(client.control(`sandbox-support-${i}-${j}`).props.value, name, `Load #1 row ${i} slot ${j} matches card #1 support order`))
   })
+})
+
+test('plain hero badge, monochrome setup input SVG icons, and collapsed Bones of Ullr drawer render cleanly', async t => {
+  const ssr = await views(t)
+  const page = render(() => ssr.MinionOptions())
+  assert.match(page, /<p class="patch-badge">Updated for 1\.0 patch notes\. Some values are estimates\.<\/p>/)
+  assert.ok(page.includes(`Patch ${research.planning_catalog.source.game_patch}`), 'Exact patch provenance remains in assumptions panel')
+  assert.ok(page.includes(`Checked ${research.checked_on}`), 'Checked date remains in assumptions panel')
+
+  browserStorage(t)
+  const view = await clientView(t)
+  const descendants = node => (node?.children ?? []).flatMap(child => [child, ...descendants(child)])
+  const gearDrawer = view.nodes().find(n => n.type === 'details' && n.props?.class === 'gear-reservation army-guidance')
+  assert.ok(gearDrawer, 'Bones of Ullr sits inside a collapsed Step 1 gear-reservation details')
+  assert.equal(gearDrawer.props.open, undefined, 'Gear reservation drawer starts collapsed')
+  assert.ok(descendants(gearDrawer).includes(view.control('bones-of-ullr-efficiency')), 'Bones of Ullr input lives inside gear-reservation')
+  const iconTargets = [
+    ['spirit', 'Total Spirit'],
+    ['free-warriors-from-sceptre', 'Free Warriors from sceptre'],
+    ['bones-of-ullr-efficiency', 'Bones of Ullr efficiency %'],
+    ['effective-level', 'Common gem level'],
+    ['gem-level-bonus', 'Gem level bonus'],
+    ['quality', 'Common gem quality %'],
+    ['support-sockets', 'Support sockets per skill'],
+  ]
+  for (const [controlName, expectedLabel] of iconTargets) {
+    const control = view.control(controlName)
+    assert.ok(control, `Control ${controlName} exists`)
+    let label = control.parent
+    while (label && label.type !== 'label') label = label.parent
+    assert.ok(label, `Control ${controlName} is inside a label`)
+    const fieldLabel = descendants(label).find(n => n.props?.class === 'field-label')
+    assert.ok(fieldLabel, `${controlName} has a field-label wrapper`)
+    assert.equal(text(fieldLabel), expectedLabel, `${controlName} keeps exact label text`)
+    const svg = descendants(fieldLabel).find(n => n.type === 'svg')
+    assert.ok(svg, `${controlName} renders an inline SVG icon`)
+    assert.equal(svg.props.width, '15')
+    assert.equal(svg.props.height, '15')
+    assert.equal(svg.props.stroke, 'currentColor')
+    assert.equal(svg.props.fill, 'none')
+    assert.equal(svg.props['stroke-width'], '1.75')
+    assert.equal(svg.props['aria-hidden'], 'true')
+  }
+})
+
+test('explicit Compare shows Comparing... for at least the minimum delay, reveals results only after it, announces HH:MM updated/unchanged, and cleans up timers', async t => {
+  browserStorage(t)
+  browserAddress(t)
+  const workers = [], requests = []
+  const WorkerClass = class {
+    constructor() { this.terminated = false; workers.push(this) }
+    postMessage(request) { this.request = request; requests.push(request) }
+    terminate() { this.terminated = true }
+  }
+  const view = await clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 60 })
+  const form = () => view.nodes().find(n => n.type === 'form')
+  const submitCompare = () => form().props.onSubmit({ preventDefault() {}, submitter: { name: '' } })
+  const footerCompare = () => view.nodes().find(n => n.type === 'button' && n.props?.type === 'submit' && !n.props?.name && n.parent?.parent?.props?.class === 'planner-actions-bar')
+  const sidebarCompare = () => view.nodes().find(n => n.type === 'button' && n.props?.type === 'submit' && !n.props?.name && n.parent?.props?.class === 'setup-sidebar-buttons')
+  const feedbackNode = () => view.nodes().find(n => n.props?.class === 'army-score-note compare-feedback-status')
+  const statusText = () => text(feedbackNode())
+  const generatedStatus = () => {
+    const node = view.nodes().find(n => n.props?.class === 'generated-status')
+    return node ? text(node) : ''
+  }
+
+  // Complete initial default search (100 Spirit) and cache it.
+  const firstReq = requests.at(-1)
+  const res100 = compareMinionOptions(firstReq.journal, firstReq.research, firstReq.options)
+  workers.at(-1).onmessage({ data: { result: res100, requestId: firstReq.requestId } })
+  assert.match(generatedStatus(), /for 100 Spirit/)
+  assert.equal(statusText(), '', 'No Compare feedback before an explicit Compare click')
+  assert.equal(feedbackNode().props.role, 'status')
+  assert.equal(feedbackNode().props['aria-live'], 'polite')
+
+  // 1. Explicit Compare on unchanged inputs (cache hit): shows Comparing... for >= minMs, then announces unchanged.
+  const t0 = performance.now()
+  submitCompare()
+  assert.equal(text(footerCompare()), 'Comparing...')
+  assert.equal(text(sidebarCompare()), 'Comparing...')
+  assert.equal(footerCompare().props.disabled, true)
+  assert.equal(footerCompare().props['aria-busy'], true)
+  assert.equal(sidebarCompare().props.disabled, true)
+  assert.equal(statusText(), '', 'Status stays silent until the minimum delay completes')
+  await new Promise(resolve => setTimeout(resolve, 25))
+  assert.equal(text(footerCompare()), 'Comparing...', 'Still in working state before minimum delay finishes')
+  assert.equal(statusText(), '')
+  await new Promise(resolve => setTimeout(resolve, 60))
+  assert.ok(performance.now() - t0 >= 55)
+  assert.equal(text(footerCompare()), 'Compare')
+  assert.equal(footerCompare().props.disabled, false)
+  assert.equal(footerCompare().props['aria-busy'], undefined)
+  assert.match(statusText(), /^Compared \d{2}:\d{2} · results unchanged$/)
+
+  // 2. Explicit Compare with changed inputs + fast worker: never reveals new results before minimum delay!
+  view.control('spirit').props.onInput(inputEvent('150'))
+  submitCompare()
+  const req150 = requests.at(-1)
+  const res150 = compareMinionOptions(req150.journal, req150.research, req150.options)
+  workers.at(-1).onmessage({ data: { result: res150, requestId: req150.requestId } })
+  assert.equal(text(footerCompare()), 'Comparing...', 'Fast worker still waits for minimum feedback delay')
+  assert.match(generatedStatus(), /for 100 Spirit/, 'Updated results are NOT revealed before the minimum delay elapses')
+  assert.equal(statusText(), '', 'Status line is NOT revealed before the minimum delay elapses')
+  await new Promise(resolve => setTimeout(resolve, 85))
+  assert.equal(text(footerCompare()), 'Compare')
+  assert.match(generatedStatus(), /for 150 Spirit/, 'Updated results reveal once minimum delay completes')
+  assert.match(statusText(), /^Compared \d{2}:\d{2} · results updated$/)
+
+  // 3. Slow explicit Compare (worker answers after minMs): clears held stale rows once minMs elapses and reveals new results when worker completes.
+  view.control('spirit').props.onInput(inputEvent('180'))
+  submitCompare()
+  const req180 = requests.at(-1)
+  assert.equal(text(footerCompare()), 'Comparing...')
+  assert.match(generatedStatus(), /for 150 Spirit/, 'Old result stays held during the initial minimum window')
+  await new Promise(resolve => setTimeout(resolve, 85))
+  assert.equal(generatedStatus(), '', 'Held stale result is cleared once minimum delay elapses while a slow search is still running')
+  assert.equal(text(footerCompare()), 'Comparing...', 'Working state remains active while slow worker is still running')
+  const res180 = compareMinionOptions(req180.journal, req180.research, req180.options)
+  workers.at(-1).onmessage({ data: { result: res180, requestId: req180.requestId } })
+  assert.equal(text(footerCompare()), 'Compare')
+  assert.match(generatedStatus(), /for 180 Spirit/, 'Slow worker result renders immediately once minMs has already elapsed')
+  assert.match(statusText(), /^Compared \d{2}:\d{2} · results updated$/)
+
+  // 4. Cancelling during a held explicit Compare clears held stale rows instead of leaving them on screen.
+  view.control('spirit').props.onInput(inputEvent('210'))
+  submitCompare()
+  assert.match(generatedStatus(), /for 180 Spirit/)
+  const cancelButton = view.nodes().find(n => n.type === 'button' && text(n) === 'Cancel search')
+  assert.ok(cancelButton, 'Cancel search is available during an active explicit Compare')
+  cancelButton.props.onClick()
+  assert.equal(generatedStatus(), '', 'Cancelling a held explicit Compare clears stale rows immediately')
+  assert.equal(text(footerCompare()), 'Compare')
+  assert.equal(statusText(), '')
+  await new Promise(resolve => setTimeout(resolve, 85))
+  assert.equal(generatedStatus(), '', 'Stale rows stay cleared after minimum delay passes')
+  assert.equal(statusText(), '', 'Cancelled compare never announces completion')
+
+  // 4b. Fast worker reply followed by Cancel inside the minimum delay ends loading and offers Search again.
+  view.control('spirit').props.onInput(inputEvent('220'))
+  submitCompare()
+  const req220 = requests.at(-1)
+  const res220 = compareMinionOptions(req220.journal, req220.research, req220.options)
+  workers.at(-1).onmessage({ data: { result: res220, requestId: req220.requestId } })
+  const fastCancelButton = view.nodes().find(n => n.type === 'button' && text(n) === 'Cancel search')
+  assert.ok(fastCancelButton, 'Cancel search stays available during the hold window after a fast reply')
+  fastCancelButton.props.onClick()
+  assert.equal(generatedStatus(), '', 'Cancelling after a fast reply during hold clears held rows')
+  assert.equal(text(footerCompare()), 'Compare')
+  assert.equal(statusText(), '')
+  assert.ok(view.nodes().find(n => n.type === 'button' && text(n) === 'Search again'), 'Cancelling after a fast reply during hold ends loading and shows Search again')
+  await new Promise(resolve => setTimeout(resolve, 85))
+  assert.equal(generatedStatus(), '', 'Held fast result never leaks after Cancel')
+  assert.equal(statusText(), '', 'Cancelled fast compare never announces completion')
+
+  // 5. Reset cleans up a pending feedback timer cleanly.
+  submitCompare()
+  assert.equal(text(footerCompare()), 'Comparing...')
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(text(footerCompare()), 'Compare')
+  assert.equal(statusText(), '')
+  await new Promise(resolve => setTimeout(resolve, 85))
+  assert.equal(statusText(), '', 'Cancelled pending timer never fires after Reset')
 })

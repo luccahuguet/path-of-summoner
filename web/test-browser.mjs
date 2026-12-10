@@ -98,16 +98,35 @@ async function checkPage() {
     }))
     report.inputSections = {
       stepHeadings: [...form.querySelectorAll('.planner-step > .step-heading h2')].map(h2 => h2.textContent),
-      coreVisible: ['spirit', 'free-warriors-from-sceptre', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'require-full-supports'].every(name => {
+      coreVisible: ['spirit', 'free-warriors-from-sceptre', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'require-full-supports'].every(name => {
         const el = form.elements.namedItem(name)
         return Boolean(el?.checkVisibility()) && !el.closest('.generated-advanced')
       }),
-      movedInsideAdvanced: ['max-support-gems', 'enemy-level', 'warrior-level', 'warrior-follow-common'].every(name => {
+      ullrCollapsedInStep1: (() => {
+        const el = form.elements.namedItem('bones-of-ullr-efficiency')
+        const drawer = el?.closest('details.gear-reservation')
+        return Boolean(drawer && !drawer.open && !el.checkVisibility() && drawer.closest('[data-step="step1"]'))
+      })(),
+      movedInsideAdvanced: ['max-support-gems', 'enemy-level', 'warrior-level', 'warrior-follow-common', 'frost-wraith-base-spirit', 'lightning-wraith-base-spirit'].every(name => {
         const el = form.elements.namedItem(name)
         return Boolean(el?.closest('.generated-advanced')) && !el.checkVisibility()
       }),
       nested: [...advanced.querySelectorAll('details')].map(details => ({ title: details.querySelector('summary').textContent, closed: !details.open })),
       filePicker: Boolean(form.querySelector('input[type="file"]')),
+      svgIcons: ['spirit', 'free-warriors-from-sceptre', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets'].map(name => {
+        const el = form.elements.namedItem(name)
+        const svg = el?.closest('label')?.querySelector('svg.input-icon')
+        return {
+          name,
+          present: Boolean(svg),
+          width: svg?.getAttribute('width'),
+          height: svg?.getAttribute('height'),
+          stroke: svg?.getAttribute('stroke'),
+          fill: svg?.getAttribute('fill'),
+          strokeWidth: svg?.getAttribute('stroke-width'),
+          ariaHidden: svg?.getAttribute('aria-hidden'),
+        }
+      }),
     }
     const step1 = form.querySelector('[data-step="step1"]')
     const step2 = form.querySelector('[data-step="step2"]')
@@ -480,7 +499,7 @@ async function checkPage() {
       } finally { URL.createObjectURL = createObjectURL; HTMLAnchorElement.prototype.click = click }
       return exports
     }
-    report.validation = [['effective-level', '', ''], ['free-warriors-from-sceptre', '256', 'save-inputs'], ['warrior-level', '0', 'save-inputs'], ['max-support-gems', '1.5', 'save-inputs'], ['pack-targets', '0', 'save-inputs'], ['sniper-present', '101', ''], ['frost-mage-effective-level', '0', 'save-inputs'], ['frost-wraith-base-spirit', '1.5', '']].map(([name, value, submitter]) => {
+    report.validation = [['effective-level', '', ''], ['free-warriors-from-sceptre', '256', 'save-inputs'], ['bones-of-ullr-efficiency', '25.5', 'save-inputs'], ['warrior-level', '0', 'save-inputs'], ['max-support-gems', '1.5', 'save-inputs'], ['pack-targets', '0', 'save-inputs'], ['sniper-present', '101', ''], ['frost-mage-effective-level', '0', 'save-inputs'], ['frost-wraith-base-spirit', '1.5', '']].map(([name, value, submitter]) => {
       const input = form.elements.namedItem(name)
       const previous = input.value
       input.value = value
@@ -519,7 +538,7 @@ async function checkPage() {
     report.reservation.draft = document.querySelector('[aria-label="Current overrides"]').innerText
     report.numeric = [
       ['effective-level', '1e1'], ['gem-level-bonus', '1e0'], ['quality', '2e1'], ['spirit', '1e2'], ['free-warriors-from-sceptre', '2'], ['max-support-gems', '5'], ['enemy-level', '3e1'], ['warrior-level', '1e1'],
-      ['bones-of-ullr-efficiency', '25.5'], ['pack-targets', '7'], ['pack-radius', '2.5'],
+      ['bones-of-ullr-efficiency', '25'], ['pack-targets', '7'], ['pack-radius', '2.5'],
       ['melee-uptime', '29.5'], ['ranged-uptime', '57.5'], ['shock-uptime', '7.5'], ['freeze-window', '4.5'],
       ['freeze-threshold', '2093.5'], ['enemy-armour', '250.5'], ['enemy-life', '600.5'],
       ['enemy-cold-resistance', '-25.5'], ['enemy-fire-resistance', '-10.5'], ['enemy-lightning-resistance', '12.5'],
@@ -543,7 +562,7 @@ async function checkPage() {
     document.execCommand('insertText', false, '4.5')
     const ullrSlider = form.elements.namedItem('bones-of-ullr-slider')
     if (ullrSlider) {
-      ullrSlider.value = '22.5'
+      ullrSlider.value = '22'
       ullrSlider.dispatchEvent(new Event('input', { bubbles: true }))
     }
     report.externalNumber = form.elements.namedItem('bones-of-ullr-efficiency').value
@@ -586,25 +605,30 @@ async function checkPage() {
     wolfIcon.loading = 'eager'
     await wolfIcon.decode()
     report.level20.wolfIconWidth = wolfIcon.naturalWidth
-    // Spectre base Spirit sub-rows sit under their rows, wrap cleanly and drive the live badge.
+    // Spectre base Spirit inputs sit inside Advanced assumptions and drive live badges in the pool.
     const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     const inside = (inner, outer) => { const a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1 }
+    const spectrePanel = document.querySelector('.generated-advanced .spectre-base-spirit')
+    const wasAdvancedOpenForSpectre = advanced.open
+    advanced.open = true
+    spectrePanel.open = true
+    await frame()
     report.spectreBaseSpirit = {
-      names: [...form.querySelectorAll('.minion-pool input[name$="-base-spirit"]')].map(input => input.name),
-      caption: document.querySelector('.minion-pool-caption')?.innerText ?? '',
-      captionLegend: document.querySelector('.minion-pool-caption')?.closest('fieldset')?.querySelector('legend')?.innerText ?? '',
+      inlinePoolInputs: form.querySelectorAll('.minion-pool input[name$="-base-spirit"]').length,
+      names: [...spectrePanel.querySelectorAll('input[name$="-base-spirit"]')].map(input => input.name),
+      summary: spectrePanel.querySelector('summary')?.innerText ?? '',
+      caption: spectrePanel.querySelector('p')?.innerText ?? '',
       rows: ['frost-wraith', 'lightning-wraith'].map(id => {
-        const input = form.elements.namedItem(`${id}-base-spirit`), setting = input.closest('.minion-pool-setting'), row = setting.previousElementSibling
-        const pin = row.querySelector('.minion-pin')
+        const input = form.elements.namedItem(`${id}-base-spirit`)
         return {
-          id, visible: input.checkVisibility(), placeholder: input.placeholder, underRow: row.classList.contains('minion-pool-row') && Boolean(row.querySelector(`[name="${id}-presence"]`)),
-          below: setting.getBoundingClientRect().top >= row.getBoundingClientRect().bottom - 1, inputInside: inside(input, setting), settingInside: inside(setting, document.querySelector('.minion-pool')),
-          overflow: setting.scrollWidth - setting.clientWidth, rowOverflow: row.scrollWidth - row.clientWidth, pinInside: inside(pin, row), pinWidth: pin.getBoundingClientRect().width,
-          checkboxWidth: row.querySelector('input[type="checkbox"]').getBoundingClientRect().width,
+          id, visible: input.checkVisibility(), placeholder: input.placeholder,
+          inputInside: inside(input, spectrePanel),
+          overflow: spectrePanel.scrollWidth - spectrePanel.clientWidth,
         }
       }),
     }
     const frostCost = form.elements.namedItem('frost-wraith-base-spirit')
+    const frostRow = form.elements.namedItem('frost-wraith-presence').closest('.minion-pool-row')
     frostCost.focus()
     frostCost.select()
     if (!document.execCommand('insertText', false, '-')) throw new Error('Native Spectre base Spirit editing failed')
@@ -621,14 +645,17 @@ async function checkPage() {
     frostCost.value = '42'
     frostCost.dispatchEvent(new Event('input', { bubbles: true }))
     await frame()
-    report.spectreBaseSpirit.customBadge = frostCost.closest('.minion-pool-setting').previousElementSibling.querySelector('.minion-cost-badge')?.innerText ?? ''
+    report.spectreBaseSpirit.customBadge = frostRow.querySelector('.minion-cost-badge')?.innerText ?? ''
+    report.spectreBaseSpirit.customSummary = spectrePanel.querySelector('summary')?.innerText ?? ''
     frostCost.value = ''
     frostCost.dispatchEvent(new Event('input', { bubbles: true }))
     frostCost.dispatchEvent(new Event('blur'))
     await frame()
-    report.spectreBaseSpirit.clearedBadge = frostCost.closest('.minion-pool-setting').previousElementSibling.querySelector('.minion-cost-badge')?.innerText ?? ''
+    report.spectreBaseSpirit.clearedBadge = frostRow.querySelector('.minion-cost-badge')?.innerText ?? ''
     report.spectreBaseSpirit.poolOverflow = document.querySelector('.minion-pool').scrollWidth - document.querySelector('.minion-pool').clientWidth
     report.spectreBaseSpirit.pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+    spectrePanel.open = false
+    advanced.open = wasAdvancedOpenForSpectre
     // The per-skill level panel opens inside Advanced assumptions without overflow.
     const perSkill = document.querySelector('.generated-advanced .per-skill-levels')
     const wasAdvancedOpen = advanced.open
@@ -701,23 +728,42 @@ async function checkPage() {
       await new Promise(resolve => setTimeout(resolve, 25))
     }
     const isWide = window.innerWidth >= 1500
+    window.scrollTo(0, 0)
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     const sidebar = document.querySelector('.setup-sidebar')
     const sidebarStatusEl = sidebar?.querySelector('.setup-sidebar-status')
     const sidebarCompare = sidebar?.querySelector('.setup-sidebar-buttons button[type="submit"]:not([name])')
     const sidebarSave = sidebar?.querySelector('.setup-sidebar-buttons button[type="submit"][name="save-inputs"]')
+    const footerCompare = document.querySelector('.planner-actions-bar button[type="submit"]:not([name])')
+    const topPageRect = document.querySelector('.page')?.getBoundingClientRect()
+    const topStep1Rect = step1?.getBoundingClientRect()
+    const topSidebarRect = sidebar?.getBoundingClientRect()
+    const topMainColRect = document.querySelector('.calculator-main')?.getBoundingClientRect()
+    const sidebarCompositionList = sidebar?.querySelector('ul.setup-sidebar-composition')
     const sidebarInitial = {
       exists: Boolean(sidebar),
       visible: Boolean(sidebar?.checkVisibility()),
       ariaLabel: sidebar?.getAttribute('aria-label') ?? '',
+      position: sidebar ? getComputedStyle(sidebar).position : '',
       statusRole: sidebarStatusEl?.getAttribute('role') ?? '',
       statusLive: sidebarStatusEl?.getAttribute('aria-live') ?? '',
       statusText: sidebarStatusEl?.innerText ?? '',
       summaryText: sidebar?.querySelector('.setup-sidebar-summary')?.innerText ?? '',
       topText: sidebar?.querySelector('.setup-sidebar-top')?.innerText ?? '',
+      compositionIsList: Boolean(sidebarCompositionList),
+      compositionItems: [...(sidebarCompositionList?.querySelectorAll('li') ?? [])].map(li => li.innerText),
       jumpHref: sidebar?.querySelector('.setup-sidebar-jump')?.getAttribute('href') ?? '',
       overflow: sidebar ? sidebar.scrollWidth - sidebar.clientWidth : -1,
       pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       hasSemicolon: (sidebar?.innerText ?? '').includes(';'),
+      pageLeft: topPageRect ? Math.round(topPageRect.left) : -1,
+      pageRightMargin: topPageRect ? Math.round(document.documentElement.clientWidth - topPageRect.right) : -1,
+      pageRight: topPageRect ? Math.round(topPageRect.right) : -1,
+      mainColRight: topMainColRect ? Math.round(topMainColRect.right) : -1,
+      step1Top: topStep1Rect ? Math.round(topStep1Rect.top) : -1,
+      sidebarTop: topSidebarRect ? Math.round(topSidebarRect.top) : -1,
+      sidebarLeft: topSidebarRect ? Math.round(topSidebarRect.left) : -1,
+      sidebarRight: topSidebarRect ? Math.round(topSidebarRect.right) : -1,
     }
     const spiritForFloat = form.elements.namedItem('spirit')
     spiritForFloat.value = '150'
@@ -740,9 +786,11 @@ async function checkPage() {
     const statusRole = floatingStatus?.getAttribute('role') ?? ''
     const statusLive = floatingStatus?.getAttribute('aria-live') ?? ''
     const statusText = floatingStatus?.innerText ?? ''
+    const floatingHasCompare = Boolean(floatingCompare)
+    const floatingSaveText = floatingSave?.innerText ?? ''
     const pageOverflowWithBar = document.documentElement.scrollWidth - document.documentElement.clientWidth
     const barOverflow = floatingBar ? floatingBar.scrollWidth - floatingBar.clientWidth : -1
-    const activeCompare = isWide ? sidebarCompare : floatingCompare
+    const activeCompare = isWide ? sidebarCompare : footerCompare
     const activeSave = isWide ? sidebarSave : floatingSave
     activeCompare?.focus()
     const compareFocused = document.activeElement === activeCompare
@@ -815,7 +863,7 @@ async function checkPage() {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     const barRect = activeOverlay?.getBoundingClientRect()
     const pageRect = document.querySelector('.page')?.getBoundingClientRect()
-    const mainRect = document.querySelector('main')?.getBoundingClientRect()
+    const mainColRect = document.querySelector('.calculator-main')?.getBoundingClientRect()
     const statusElForRect = isWide ? sidebarStatusEl : floatingStatus
     const buttonsElForRect = isWide ? sidebar?.querySelector('.setup-sidebar-buttons') : floatingBar?.querySelector('.floating-action-buttons')
     const statusRect = statusElForRect?.getBoundingClientRect()
@@ -825,12 +873,13 @@ async function checkPage() {
     const footerRect = document.querySelector('footer')?.getBoundingClientRect()
     const assumptionsRect = document.querySelector('.assumptions-panel')?.getBoundingClientRect()
     const lastCardRect = [...document.querySelectorAll('#generated-minion-options .army-card')].at(-1)?.getBoundingClientRect()
-    const floatingBarGeometry = barRect && pageRect && mainRect && statusRect && buttonsRect && compareRect && saveRect ? {
+    const floatingBarGeometry = barRect && pageRect && mainColRect && statusRect && buttonsRect && compareRect && saveRect ? {
       clientWidth: document.documentElement.clientWidth,
       innerWidth: window.innerWidth,
       innerHeight: window.innerHeight,
+      pageLeft: pageRect.left,
       pageRight: pageRect.right,
-      mainRight: mainRect.right,
+      mainColRight: mainColRect.right,
       barLeft: barRect.left,
       barRight: barRect.right,
       barTop: barRect.top,
@@ -851,13 +900,40 @@ async function checkPage() {
       saveRadius: getComputedStyle(activeSave).borderTopLeftRadius,
     } : null
     const beforeCompareSubmits = submitted
+    const feedbackEl = document.querySelector('.compare-feedback-status')
+    const compareStartedAt = performance.now()
     activeCompare?.click()
-    await new Promise(resolve => setTimeout(resolve, 25))
+    await new Promise(resolve => setTimeout(resolve, 40))
+    const compareWorking = {
+      text: activeCompare?.innerText ?? '',
+      disabled: Boolean(activeCompare?.disabled),
+      ariaBusy: activeCompare?.getAttribute('aria-busy') ?? '',
+      feedbackDuring: feedbackEl?.innerText ?? '',
+    }
+    for (let attempt = 0; attempt < 200 && activeCompare?.disabled; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    const compareElapsedMs = Math.round(performance.now() - compareStartedAt)
+    const feedbackAfterUpdate = feedbackEl?.innerText ?? ''
     if (isWide) {
       for (let attempt = 0; attempt < 200 && !document.querySelector('.setup-sidebar-spirit')?.innerText.includes('/ 150 Spirit'); attempt++) {
         await new Promise(resolve => setTimeout(resolve, 25))
       }
     }
+    // Second Compare click on unchanged inputs also shows >=1s working state and announces unchanged.
+    const unchangedStartedAt = performance.now()
+    activeCompare?.click()
+    await new Promise(resolve => setTimeout(resolve, 40))
+    const unchangedWorking = {
+      text: activeCompare?.innerText ?? '',
+      disabled: Boolean(activeCompare?.disabled),
+      ariaBusy: activeCompare?.getAttribute('aria-busy') ?? '',
+    }
+    for (let attempt = 0; attempt < 200 && activeCompare?.disabled; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    const unchangedElapsedMs = Math.round(performance.now() - unchangedStartedAt)
+    const feedbackAfterUnchanged = feedbackEl?.innerText ?? ''
     const barAfterCompare = document.querySelector('.floating-action-bar')
     const overlayAfterCompare = isWide ? sidebar : barAfterCompare
     const barAfterCompareRect = overlayAfterCompare?.getBoundingClientRect()
@@ -868,6 +944,13 @@ async function checkPage() {
       sidebarStillVisible: Boolean(sidebar?.checkVisibility()),
       sidebarStatusText: sidebarStatusEl?.innerText ?? '',
       sidebarTopText: sidebar?.querySelector('.setup-sidebar-top')?.innerText ?? '',
+      sidebarFeedbackText: sidebar?.querySelector('.setup-sidebar-feedback')?.innerText ?? '',
+      compareWorking,
+      compareElapsedMs,
+      feedbackAfterUpdate,
+      unchangedWorking,
+      unchangedElapsedMs,
+      feedbackAfterUnchanged,
       barLeft: barAfterCompareRect?.left ?? -1,
       barRight: barAfterCompareRect?.right ?? -1,
       barOverflow: overlayAfterCompare ? overlayAfterCompare.scrollWidth - overlayAfterCompare.clientWidth : -1,
@@ -905,6 +988,8 @@ async function checkPage() {
       statusRole,
       statusLive,
       statusText,
+      floatingHasCompare,
+      floatingSaveText,
       compareFocused,
       saveFocused,
       pageOverflowWithBar,
@@ -985,8 +1070,9 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.equal(shell.hasNav, false, 'Public root renders the calculator directly without personal nav tabs')
   assert.equal(shell.hasJournalError, false, 'Public shell never renders a missing-journal error')
   assert.equal(shell.patchBadge.visible, true, 'Patch provenance badge is visible on first load')
-  assert.ok(shell.patchBadge.text.includes(`Patch ${research.planning_catalog.source.game_patch}`))
-  assert.ok(shell.patchBadge.text.includes(`Checked ${research.checked_on}`))
+  assert.equal(shell.patchBadge.text, 'Updated for 1.0 patch notes. Some values are estimates.', 'Hero patch badge uses plain player wording')
+  assert.ok(shell.assumptions.text.toLowerCase().includes(`patch ${research.planning_catalog.source.game_patch.toLowerCase()}`), 'Exact patch provenance remains in assumptions panel')
+  assert.ok(shell.assumptions.text.toLowerCase().includes(`checked ${research.checked_on.toLowerCase()}`), 'Checked date remains in assumptions panel')
   const expectedScopeNote = "Scores count only the minions' own automatic attacks. Command skills you trigger are not included."
   assert.deepEqual(shell.heroScope, { visible: true, text: expectedScopeNote, aboveFold: true, overflow: 0 }, 'Hero states automatic-attacks-only scope above the fold without scrolling')
   assert.deepEqual(shell.step3Scope, { visible: true, text: expectedScopeNote, withinFirstScreenOfResults: true, overflow: 0 }, 'Step 3 echoes automatic-attacks-only scope within the first screen of results')
@@ -1022,10 +1108,14 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.deepEqual(inputSections, {
     stepHeadings: ['1. Your Spirit', '2. Your unlocked minions and options'],
     coreVisible: true,
+    ullrCollapsedInStep1: true,
     movedInsideAdvanced: true,
     filePicker: false,
-    nested: ['Per-skill effective levels', 'Spirit reservation efficiency', 'Pack coverage', 'Target defenses & combat uptime', 'Minion presence & ability'].map(title => ({ title, closed: true })),
-  }, 'Step 1 and Step 2 core controls stay open while secondary controls and nested assumptions stay collapsed in Advanced')
+    nested: ['Per-skill effective levels', 'Custom Spectre base Spirit', 'Spirit reservation efficiency', 'Pack coverage', 'Target defenses & combat uptime', 'Minion presence & ability'].map(title => ({ title, closed: true })),
+    svgIcons: ['spirit', 'free-warriors-from-sceptre', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets'].map(name => ({
+      name, present: true, width: '15', height: '15', stroke: 'currentColor', fill: 'none', strokeWidth: '1.75', ariaHidden: 'true',
+    })),
+  }, 'Step 1 and Step 2 core controls stay open with inline SVG icons while niche inputs stay collapsed')
   assert.equal(step2Grid.cellCount, 4, 'Step 2 core grid renders exactly 4 inputs')
   assert.ok(Math.abs(step2Grid.toggleBarWidth - step2Grid.gridWidth) <= 2, 'Require full support sets spans the full grid width without floating')
   if (width >= 1000) {
@@ -1165,7 +1255,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.equal(priority.followsRanking, true, 'Priority sits right after Rank for')
   assert.equal(priority.insideToolbar, true, 'Priority stays inside the Step 3 toolbar')
   assert.deepEqual([priority.overflow, priority.toolbarOverflow, priority.pageOverflow], [0, 0, 0], 'Priority adds zero horizontal overflow')
-  assert.equal(sandbox.initiallyClosed, true, 'Compare my current army starts collapsed')
+  assert.equal(sandbox.initiallyClosed, true, 'Check my current army starts collapsed')
   assert.equal(sandbox.aboveCards, true, 'The sandbox sits above the ranked cards')
   assert.deepEqual(sandbox.loadButton, { visible: true, inSummary: false, insideCard: true }, 'Load into sandbox sits in the card action bar, outside the collapsed header')
   assert.equal(sandbox.loaded.open, true, 'Load into sandbox opens the sandbox')
@@ -1230,21 +1320,22 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     assert.match(badge.text, /^(\d+ free \+ )?\d+(–\d+)? Spirit( · max \d+)?$/)
   }
   assert.equal(level20.badges.find(b => b.minion === 'wolf-pack-presence')?.text, '60 Spirit · max 1')
-  assert.deepEqual(spectreBaseSpirit.names, ['frost-wraith-base-spirit', 'lightning-wraith-base-spirit'], 'Only Spectres get a base Spirit input')
+  assert.equal(spectreBaseSpirit.inlinePoolInputs, 0, 'Minion pool no longer renders inline Spectre base Spirit inputs')
+  assert.deepEqual(spectreBaseSpirit.names, ['frost-wraith-base-spirit', 'lightning-wraith-base-spirit'], 'Only Spectres get a base Spirit input inside Advanced assumptions')
+  assert.equal(spectreBaseSpirit.summary, 'Custom Spectre base Spirit')
   assert.equal(spectreBaseSpirit.caption, 'PoE2 1.0.0 adjusted Spectre Spirit costs by monster stats. Enter the base cost shown on your gem if different.')
-  assert.equal(spectreBaseSpirit.captionLegend, 'Spectres')
   for (const row of spectreBaseSpirit.rows) {
-    assert.deepEqual([row.visible, row.underRow, row.below, row.inputInside, row.settingInside, row.overflow, row.rowOverflow, row.pinInside], [true, true, true, true, true, 0, 0, true], `${row.id} base Spirit sub-row wraps cleanly under its row`)
-    assert.ok(row.pinWidth >= 60 && row.checkboxWidth >= 12, `${row.id} checkbox and Pin button keep their size`)
+    assert.deepEqual([row.visible, row.inputInside, row.overflow], [true, true, 0], `${row.id} base Spirit input renders cleanly inside Advanced assumptions`)
   }
   assert.deepEqual(spectreBaseSpirit.rows.map(row => row.placeholder), ['59', '71'])
-  // Bones of Ullr is 22.5% here: round(42 / 1.225) = 34 and round(59 / 1.225) = 48.
+  // Bones of Ullr is 22% here: round(42 / 1.22) = 34 and round(59 / 1.22) = 48.
   assert.equal(level20.badges.find(b => b.minion === 'frost-wraith-presence')?.text, '48 Spirit · max 2')
   assert.equal(spectreBaseSpirit.badInput.badInput, true, 'Typing a minus sign keeps native badInput state instead of wiping the field')
   assert.equal(spectreBaseSpirit.badInput.placeholder, '59', 'badInput preserves the catalog placeholder instead of NaN–NaN')
   assert.ok(!spectreBaseSpirit.badInput.overridesText.includes('NaN'), 'Current overrides never renders NaN–NaN')
   assert.deepEqual(spectreBaseSpirit.afterDelete, { badInput: false, value: '' }, 'Deleting the partial sign recovers cleanly')
   assert.equal(spectreBaseSpirit.customBadge, '34 Spirit · max 2', 'A typed gem cost updates the live badge')
+  assert.equal(spectreBaseSpirit.customSummary, 'Custom Spectre base Spirit · 1 custom', 'Summary shows count of custom Spectre overrides')
   assert.equal(spectreBaseSpirit.clearedBadge, '48 Spirit · max 2', 'Clearing returns to the catalog cost')
   assert.deepEqual([spectreBaseSpirit.poolOverflow, spectreBaseSpirit.pageOverflow], [0, 0])
   assert.deepEqual(perSkillLevels, {
@@ -1272,10 +1363,10 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     assert.equal(valid, true, `${name} remains valid`)
   }
   assert.deepEqual(badNumber, { badInput: true, exports: 0, submitted: 0, saved: null }, 'Incomplete optional numbers cannot apply, save or export default values')
-  assert.equal(externalNumber, '22.5', 'Slider changes synchronize an edited number control')
+  assert.equal(externalNumber, '22', 'Slider changes synchronize an edited number control')
   assert.equal(typedSave.free_warriors_from_sceptre, 2)
   assert.equal(typedSave.max_support_gems, 5)
-  assert.equal(typedSave.bones_of_ullr_efficiency_percent, 22.5)
+  assert.equal(typedSave.bones_of_ullr_efficiency_percent, 22)
   assert.equal(typedSave.target.cold_resistance, -25.5)
   assert.equal(typedSave.combat.freeze_window, 4.5)
   assert.equal(typedSave.combat.ranged_firing_uptime, .575)
@@ -1290,9 +1381,10 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.equal(floatingBarFlow.sidebarInitial.jumpHref, '#generated-minion-options')
   assert.equal(floatingBarFlow.sidebarInitial.hasSemicolon, false, 'Sidebar text contains no semicolons')
   assert.equal(floatingBarFlow.role, 'region')
-  assert.equal(floatingBarFlow.ariaLabel, 'Pending input changes')
+  assert.equal(floatingBarFlow.ariaLabel, 'Unsaved input changes')
   assert.equal(floatingBarFlow.statusRole, 'status')
   assert.equal(floatingBarFlow.statusLive, 'polite')
+  assert.equal(floatingBarFlow.floatingHasCompare, false, 'Floating action bar is Save-only with no redundant Compare button')
   assert.equal(floatingBarFlow.compareFocused, true, 'Active Compare button accepts keyboard focus')
   assert.equal(floatingBarFlow.saveFocused, true, 'Active Save button accepts keyboard focus')
   assert.equal(floatingBarFlow.pageOverflowWithBar, 0, 'Page has zero horizontal overflow with active overlay visible')
@@ -1305,6 +1397,12 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.equal(geometry.barRadius, width <= 720 ? '0px' : '10px', 'Overlay uses --radius-lg on desktop/wide and 0px on mobile')
   if (width >= 1500) {
     assert.equal(floatingBarFlow.sidebarInitial.visible, true, 'Wide viewport shows the sticky setup sidebar on first load')
+    assert.equal(floatingBarFlow.sidebarInitial.position, 'sticky', 'Wide setup sidebar uses CSS sticky positioning, not fixed')
+    assert.ok(Math.abs(floatingBarFlow.sidebarInitial.pageLeft - floatingBarFlow.sidebarInitial.pageRightMargin) <= 2, `Wide main+sidebar group is horizontally centered with equal outer margins (left=${floatingBarFlow.sidebarInitial.pageLeft}, right=${floatingBarFlow.sidebarInitial.pageRightMargin})`)
+    assert.ok(Math.abs(floatingBarFlow.sidebarInitial.sidebarTop - floatingBarFlow.sidebarInitial.step1Top) <= 2, `Wide setup sidebar starts aligned with Step 1 card top (sidebarTop=${floatingBarFlow.sidebarInitial.sidebarTop}, step1Top=${floatingBarFlow.sidebarInitial.step1Top})`)
+    assert.equal(floatingBarFlow.sidebarInitial.compositionIsList, true, 'Sidebar Current #1 renders a semantic <ul> list')
+    assert.ok(floatingBarFlow.sidebarInitial.compositionItems.length >= 1, 'Sidebar Current #1 lists at least one minion group')
+    assert.ok(floatingBarFlow.sidebarInitial.compositionItems.every(item => !item.includes(' + ')), 'Sidebar Current #1 renders one minion group per line with no + joiners')
     assert.equal(floatingBarFlow.sidebarInitial.overflow, 0, 'Wide setup sidebar has zero internal overflow initially')
     assert.equal(floatingBarFlow.sidebarInitial.pageOverflow, 0, 'Wide page has zero overflow with setup sidebar')
     assert.equal(floatingBarFlow.sidebarInitial.statusText, 'Default setup')
@@ -1325,9 +1423,8 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     assert.equal(floatingBarFlow.sidebarOnEdit.statusText, 'Inputs changed')
     assert.match(floatingBarFlow.sidebarOnEdit.summaryText, /150 Spirit/)
     assert.match(floatingBarFlow.sidebarOnEdit.topText, /Pending changes/)
-    assert.ok(geometry.barLeft >= geometry.pageRight - 1, `Wide setup sidebar never overlaps .page (sidebarLeft=${geometry.barLeft}, pageRight=${geometry.pageRight})`)
-    assert.ok(geometry.barLeft >= geometry.pageRight + 12, `Wide setup sidebar sits in right gutter with >=12px clearance from .page (sidebarLeft=${geometry.barLeft}, pageRight=${geometry.pageRight})`)
-    assert.ok(geometry.barLeft >= geometry.mainRight + 12, `Wide setup sidebar sits in right gutter with >=12px clearance from main (sidebarLeft=${geometry.barLeft}, mainRight=${geometry.mainRight})`)
+    assert.ok(geometry.barLeft >= geometry.mainColRight + 20, `Wide setup sidebar sits beside calculator-main with >=20px gap (sidebarLeft=${geometry.barLeft}, mainColRight=${geometry.mainColRight})`)
+    assert.ok(geometry.barRight <= geometry.pageRight + 1, `Wide setup sidebar stays inside centered .page group (sidebarRight=${geometry.barRight}, pageRight=${geometry.pageRight})`)
     assert.ok(geometry.barRight <= width && geometry.barRight <= geometry.clientWidth, `Wide setup sidebar fits inside viewport right edge (sidebarRight=${geometry.barRight}, clientWidth=${geometry.clientWidth}, width=${width})`)
     assert.ok(geometry.buttonsTop >= geometry.statusBottom - 1, `Wide setup sidebar stacks status above buttons (buttonsTop=${geometry.buttonsTop}, statusBottom=${geometry.statusBottom})`)
     assert.ok(Math.abs(geometry.compareTop - geometry.saveTop) <= 2 && geometry.saveLeft >= geometry.compareRight, 'Wide setup sidebar keeps Compare and Save cleanly side-by-side')
@@ -1335,7 +1432,8 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     assert.equal(floatingBarFlow.afterCompare.sidebarStillVisible, true, 'Wide setup sidebar remains visible after Compare')
     assert.equal(floatingBarFlow.afterCompare.sidebarStatusText, 'Applied, not saved')
     assert.match(floatingBarFlow.afterCompare.sidebarTopText, /\/ 150 Spirit/)
-    assert.ok(floatingBarFlow.afterCompare.barLeft >= geometry.pageRight + 12, 'Wide setup sidebar stays clear of .page after Compare')
+    assert.match(floatingBarFlow.afterCompare.sidebarFeedbackText, /^Compared \d{2}:\d{2} · results unchanged$/)
+    assert.ok(floatingBarFlow.afterCompare.barLeft >= geometry.mainColRight + 20, 'Wide setup sidebar stays clear of calculator-main after Compare')
     assert.ok(floatingBarFlow.afterCompare.barRight <= geometry.clientWidth, 'Wide setup sidebar stays within viewport after Compare')
     assert.equal(floatingBarFlow.afterCompare.barOverflow, 0, 'Wide setup sidebar has zero internal overflow after Compare')
     assert.equal(floatingBarFlow.afterCompare.pageOverflow, 0, 'Page has zero horizontal overflow after Compare')
@@ -1351,9 +1449,10 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     assert.equal(floatingBarFlow.afterCompare.sidebarStillVisible, false, 'Setup sidebar stays hidden below 1500px after Compare')
     assert.equal(floatingBarFlow.afterSave.sidebarVisible, false, 'Setup sidebar stays hidden below 1500px after Save')
     assert.equal(floatingBarFlow.sidebarAfterReset.visible, false, 'Setup sidebar stays hidden below 1500px after reset')
-    assert.equal(floatingBarFlow.visibleOnEdit, true, 'Floating action bar appears when draft changes below 1500px')
-    assert.match(floatingBarFlow.statusText, /Inputs changed/)
-    assert.equal(floatingBarFlow.afterCompare.stillVisible, true, 'Floating action bar stays visible when applied but not yet saved')
+    assert.equal(floatingBarFlow.visibleOnEdit, true, 'Save-only floating bar appears when draft is unsaved below 1500px')
+    assert.equal(floatingBarFlow.statusText, 'Unsaved changes')
+    assert.equal(floatingBarFlow.floatingSaveText, 'Save inputs')
+    assert.equal(floatingBarFlow.afterCompare.stillVisible, true, 'Save-only floating bar stays visible while changes remain unsaved')
     if (width > 720) {
       const barCenter = (geometry.barLeft + geometry.barRight) / 2
       assert.ok(Math.abs(barCenter - geometry.clientWidth / 2) <= 2, `Medium floating pill stays horizontally centered (barCenter=${barCenter}, halfViewport=${geometry.clientWidth / 2})`)
@@ -1366,7 +1465,13 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     assert.equal(floatingBarFlow.clearsAssumptions, true, 'Floating action bar never covers the assumptions panel when scrolled to bottom')
     assert.equal(floatingBarFlow.clearsLastCard, true, 'Floating action bar never covers the last lineup card when scrolled to bottom')
   }
-  assert.equal(floatingBarFlow.afterCompare.submittedDelta, 1, 'Compare button submits the planning form')
+  assert.equal(floatingBarFlow.afterCompare.submittedDelta, 2, 'Both Compare clicks submit the planning form')
+  assert.deepEqual(floatingBarFlow.afterCompare.compareWorking, { text: 'Comparing...', disabled: true, ariaBusy: 'true', feedbackDuring: '' }, 'Compare enters Comparing... busy state without prematurely showing feedback')
+  assert.ok(floatingBarFlow.afterCompare.compareElapsedMs >= 950, `First Compare click lasts at least 1s (got ${floatingBarFlow.afterCompare.compareElapsedMs}ms)`)
+  assert.match(floatingBarFlow.afterCompare.feedbackAfterUpdate, /^Compared \d{2}:\d{2} · results updated$/)
+  assert.deepEqual(floatingBarFlow.afterCompare.unchangedWorking, { text: 'Comparing...', disabled: true, ariaBusy: 'true' }, 'Second Compare click on unchanged inputs also shows Comparing... working state')
+  assert.ok(floatingBarFlow.afterCompare.unchangedElapsedMs >= 950, `Unchanged Compare click also lasts at least 1s (got ${floatingBarFlow.afterCompare.unchangedElapsedMs}ms)`)
+  assert.match(floatingBarFlow.afterCompare.feedbackAfterUnchanged, /^Compared \d{2}:\d{2} · results unchanged$/)
   assert.equal(floatingBarFlow.afterCompare.saved, null, 'Compare does not save inputs')
   assert.equal(floatingBarFlow.afterSave.submittedDelta, 1, 'Save button submits the planning form')
   assert.equal(floatingBarFlow.afterSave.saved.spirit, 150, 'Save persists the edited Spirit value')
@@ -1447,7 +1552,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   const qualitySlider = html.match(/<input\b[^>]*name="gem-quality-slider"[^>]*>/)?.[0] ?? ''
   for (const attribute of ['type="range"', 'min="0"', 'max="23"', 'step="1"', 'aria-label="Common gem quality slider"']) assert.ok(qualitySlider.includes(attribute), `Native quality slider includes ${attribute}`)
   const ullrSlider = html.match(/<input\b[^>]*name="bones-of-ullr-slider"[^>]*>/)?.[0] ?? ''
-  for (const attribute of ['type="range"', 'min="0"', 'max="30"', 'step="0.1"', 'aria-label="Bones of Ullr efficiency slider"']) assert.ok(ullrSlider.includes(attribute), `Native Ullr slider includes ${attribute}`)
+  for (const attribute of ['type="range"', 'min="0"', 'max="30"', 'step="1"', 'aria-label="Bones of Ullr efficiency slider"']) assert.ok(ullrSlider.includes(attribute), `Native Ullr slider includes ${attribute}`)
   assert.doesNotMatch(html, /Hardcore \/ Campaign|Character observations|data\/build\.yml|data\/progression\.yml/)
   const freeWarriors = html.match(/<input\b[^>]*name="free-warriors-from-sceptre"[^>]*>/)?.[0] ?? ''
   for (const attribute of ['type="number"', 'min="0"', 'max="255"', 'step="1"', 'placeholder="2"']) assert.ok(freeWarriors.includes(attribute), `Free Warriors control includes ${attribute}`)
@@ -1534,9 +1639,16 @@ async function checkShareFlow() {
       go('malformed', '/?v=1&spirit=abc')
       return
     }
-    await until(() => document.querySelector('#generated-minion-options .army-card'), 'fallback results')
-    const alert = document.querySelector('[role="alert"].share-link-error')
-    report.malformed = { alertText: alert?.innerText ?? '', alertVisible: Boolean(alert?.checkVisibility()), spirit: field('spirit').value, steps: steps(), savedInputs: localStorage.getItem('path-of-summoner:inputs:v1') }
+    if (state.phase === 'malformed') {
+      await until(() => document.querySelector('#generated-minion-options .army-card'), 'fallback results')
+      const alert = document.querySelector('[role="alert"].share-link-error')
+      report.malformed = { alertText: alert?.innerText ?? '', alertVisible: Boolean(alert?.checkVisibility()), spirit: field('spirit').value, steps: steps(), savedInputs: localStorage.getItem('path-of-summoner:inputs:v1') }
+      go('fractionalUllr', '/?v=1&ullr=25.5')
+      return
+    }
+    await until(() => document.querySelector('#generated-minion-options .army-card'), 'fractional ullr fallback results')
+    const ullrAlert = document.querySelector('[role="alert"].share-link-error')
+    report.fractionalUllr = { alertText: ullrAlert?.innerText ?? '', alertVisible: Boolean(ullrAlert?.checkVisibility()), spirit: field('spirit').value }
     ;[...document.querySelectorAll('button')].find(button => button.innerText === 'Reset default assumptions').click()
     await wait(20)
     report.reset = { pathname: location.pathname, search: location.search }
@@ -1572,7 +1684,7 @@ test('a copied share link restores the same inputs, results and open cards in na
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting the share flow (${code})`)))
-  const { auto, start, shared, malformed, reset, savedInputs, savedSteps, error } = await rendered.promise
+  const { auto, start, shared, malformed, fractionalUllr, reset, savedInputs, savedSteps, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(auto.typingSearch, '', 'Keystrokes leave the address bar alone')
   assert.equal(auto.midPauseSearch, '', 'The address bar waits for the quiet period')
@@ -1606,6 +1718,9 @@ test('a copied share link restores the same inputs, results and open cards in na
   assert.equal(malformed.spirit, '77', 'A malformed link falls back to saved inputs')
   assert.deepEqual(malformed.steps, { step1: false, step2: false }, 'Saved card state applies when the link is not loaded')
   assert.equal(malformed.savedInputs, savedInputs)
+  assert.equal(fractionalUllr.alertText, 'Shared link could not be loaded. Bones of Ullr efficiency must be a whole number. Showing your saved inputs instead.')
+  assert.equal(fractionalUllr.alertVisible, true)
+  assert.equal(fractionalUllr.spirit, '77', 'Fractional Bones of Ullr share link falls back to saved inputs cleanly')
   assert.deepEqual(reset, { pathname: '/', search: '' }, 'Reset returns to the clean pathname')
 })
 

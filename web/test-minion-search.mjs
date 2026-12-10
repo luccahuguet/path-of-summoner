@@ -332,7 +332,7 @@ test('reservation uses scoped efficiency and per-minion rounding, without discou
   const undead = normalizeMinionPlanning(b, r, { groups: { 'frost-mage': { base_spirit: [3, 3] } } })
   const proposal = evaluateMinionCandidate(undead, r.damage_assumptions, [allocation('frost-mage', 2)]).candidate
   assert.equal(proposal.resources.spirit.max, 4, 'round(3 / 1.22) × 2')
-  for (const [efficiency, cost] of [[0, 6], [22.5, 4]]) {
+  for (const [efficiency, cost] of [[0, 6], [25, 4]]) {
     const snapshot = normalizeMinionPlanning(b, r, { spirit: 6, bones_of_ullr_efficiency_percent: efficiency, groups: { 'frost-mage': { base_spirit: [3, 3] } } })
     const changed = evaluateMinionCandidate(snapshot, r.damage_assumptions, [allocation('frost-mage', 2)]).candidate
     assert.equal(changed.resources.spirit.max, cost)

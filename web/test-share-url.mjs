@@ -25,8 +25,8 @@ test('default inputs and view options encode to a clean empty query', () => {
 })
 
 test('common inputs round-trip through short readable parameters', () => {
-  const query = roundTrip(state({ ...publicDefaultInputs, spirit: 250, free_warriors_from_sceptre: 0, effective_level: 12, gem_level_bonus: 2, quality: 20, support_sockets: 3, max_support_gems: 9, require_full_supports: false, loyal_pack: true, bones_of_ullr_efficiency_percent: 22.5, groups: { hound: { summoned: true }, warrior: { effective_level: 14 } } }, { metric: 'singleTarget', case: 'conservative', includeSupportVariants: true }))
-  assert.equal(query, '?v=1&spirit=250&fw=0&lvl=12&bonus=2&qual=20&sock=3&maxsup=9&full=0&loyal=1&ullr=22.5&on=hound&metric=singleTarget&case=conservative&variants=1')
+  const query = roundTrip(state({ ...publicDefaultInputs, spirit: 250, free_warriors_from_sceptre: 0, effective_level: 12, gem_level_bonus: 2, quality: 20, support_sockets: 3, max_support_gems: 9, require_full_supports: false, loyal_pack: true, bones_of_ullr_efficiency_percent: 22, groups: { hound: { summoned: true }, warrior: { effective_level: 14 } } }, { metric: 'singleTarget', case: 'conservative', includeSupportVariants: true }))
+  assert.equal(query, '?v=1&spirit=250&fw=0&lvl=12&bonus=2&qual=20&sock=3&maxsup=9&full=0&loyal=1&ullr=22&on=hound&metric=singleTarget&case=conservative&variants=1')
   for (const sockets of [2, 3, 5]) roundTrip(state({ ...publicDefaultInputs, support_sockets: sockets }))
   assert.equal(roundTrip(state({ ...publicDefaultInputs, warrior_follows_common_level: false, groups: { warrior: { effective_level: 11 } } })), '?v=1&wfollow=0&wlvl=11')
   assert.equal(roundTrip(state({ ...publicDefaultInputs, warrior_follows_common_level: false })), '?v=1&wfollow=0', 'A manual Warrior level equal to the common level is implied')
@@ -75,7 +75,7 @@ test('malformed, truncated, out-of-range and unknown-version links fail with a p
   const invalid = [
     '?spirit=150', '?v=2&spirit=150', '?v=abc', '?v=1&v=1',
     '?v=1&spirit=', '?v=1&spirit=abc', '?v=1&spirit=-5', '?v=1&spirit=1.5', '?v=1&spirit=Infinity', '?v=1&spirit=1e400', '?v=1&spirit=99999999999999999999', '?v=1&spirit=0x10', '?v=1&spirit=150&spirit=200',
-    '?v=1&lvl=0', '?v=1&sock=1', '?v=1&sock=6', '?v=1&fw=999', '?v=1&ullr=-1', '?v=1&ullr=NaN', '?v=1&full=2', '?v=1&loyal=yes', '?v=1&variants=true',
+    '?v=1&lvl=0', '?v=1&sock=1', '?v=1&sock=6', '?v=1&fw=999', '?v=1&ullr=-1', '?v=1&ullr=-0', '?v=1&ullr=25.5', '?v=1&ullr=NaN', '?v=1&full=2', '?v=1&loyal=yes', '?v=1&variants=true',
     '?v=1&wlvl=9', '?v=1&wfollow=0&wlvl=0',
     '?v=1&metric=maxDps', '?v=1&case=nightmare', '?v=1&case=toString', '?v=1&case=constructor',
     '?v=1&passives=1', '?v=1&passives=33240,33240', '?v=1&passives=33240,',
@@ -96,8 +96,8 @@ test('malformed, truncated, out-of-range and unknown-version links fail with a p
   }
   assert.equal(decodeShareUrl('?v=2', research).error, 'Shared link version is not supported.')
   assert.equal(decodeShareUrl('?spirit=150', research).error, 'Shared link is missing its version.')
-  const negZero = decodeShareUrl('?v=1&ullr=-0&target=armour:-0', research)
+  assert.equal(decodeShareUrl('?v=1&ullr=25.5', research).error, 'Bones of Ullr efficiency must be a whole number.')
+  const negZero = decodeShareUrl('?v=1&target=armour:-0', research)
   assert.equal(negZero.error, undefined)
-  assert.ok(Object.is(negZero.state.overrides.bones_of_ullr_efficiency_percent, 0), '-0 normalizes to +0')
   assert.ok(Object.is(negZero.state.overrides.target.armour, 0), '-0 target armour normalizes to +0')
 })

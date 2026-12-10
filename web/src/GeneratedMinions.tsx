@@ -24,7 +24,10 @@ export const savedInputsKey = 'path-of-summoner:inputs:v1'
 export const stepsOpenKey = 'path-of-summoner:steps-open:v1'
 // Quiet period after the last draft edit before valid, changed inputs apply automatically.
 export const autoCompareDelayMs = 500
+// Minimum visible feedback duration on every explicit Compare click.
+export const compareFeedbackMinMs = 1000
 export const downloadRevokeDelayMs = 1000
+const formatLocalTime = (date = new Date()) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 export const spectreEstimateChipLabel = 'Spectre · 1.0 estimate'
 export const spectreEstimateDetail = "Spell damage derived from GGG's stated 1.0 fix. Spirit cost is still pre-1.0."
 export const spectreEstimateCopyNote = `Note: ${spectreEstimateChipLabel}. ${spectreEstimateDetail}`
@@ -238,6 +241,16 @@ function tintMinion(image: HTMLImageElement) {
 }
 const GameIcon = (props: { name: string | undefined; tint?: boolean }) => <Show when={icons[props.name ?? '']}>{file => <img class="game-icon" src={`/icons/${file()}.webp`} alt="" width="24" height="24" loading="lazy" decoding="async" onLoad={props.tint ? event => tintMinion(event.currentTarget) : undefined} />}</Show>
 const StatIcon = (props: { path: string }) => <svg class="stat-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d={props.path} /></svg>
+const InputIcon = (props: { path: string }) => <svg class="input-icon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d={props.path} /></svg>
+const inputIconPaths = {
+  spirit: 'M12 3c.5 3.5-3 5.5-3 9a5 5 0 0 0 10 0c0-2.5-1.5-4.5-3-6-.2 1.8-1.2 2.8-2.3 3C14 7 13.5 4.8 12 3Z',
+  sceptre: 'M19 5l-2.5 2.5M14.5 9.5L4 20M14 4l6 6-4 1-3-3 1-4Z',
+  ullr: 'M7 4v9l-2 2.5V19h14v-2.5l-5-2.5V4H7Z',
+  gemLevel: 'M6 4h12l4 6-10 10L2 10l4-6ZM2 10h20M12 20l-4-10 4-6 4 6-4 10Z',
+  gemBonus: 'M12 19V6M7 11l5-5 5 5M18 16v4M16 18h4',
+  gemQuality: 'M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3Z',
+  sockets: 'M8 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Zm15 0a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM8 12h8',
+} as const
 const actorCountNote = (unit: MinionUnit) =>
   unit.actors_per_count ? ` (${minionActorCount(unit)} ${unit.damage_profile === 'wolf_pack' ? 'wolves' : unit.damage_profile === 'hound' ? 'hounds' : 'minions'})` : ''
 // Spectre species constants are pre-1.0 catalog costs. Players enter the cost printed on their gem instead.
@@ -251,7 +264,7 @@ const poolCommandNotes: Record<string, string> = {
   reaver: 'Enrage command and Rage not scored',
   brute: 'Basic attacks only · Shattering Roar command and stun payoff not scored',
 }
-function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pinned: string[]; groups: PlanningOverrides['groups']; onInclude: (id: string, included: boolean) => void; onLoyalPack: (enabled: boolean) => void; onPin: (id: string, pinned: boolean) => void; onBaseSpirit: (id: string, value: number | undefined) => void }) {
+function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pinned: string[]; onInclude: (id: string, included: boolean) => void; onLoyalPack: (enabled: boolean) => void; onPin: (id: string, pinned: boolean) => void }) {
   const [showUnavailable, setShowUnavailable] = createSignal(false)
   return <details class="minion-pool army-guidance" aria-labelledby="minion-pool-title" open>
     <summary id="minion-pool-title">Minion pool</summary>
@@ -262,17 +275,11 @@ function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pi
         const groups = () => snapshot().groups.filter(group => (group.species !== null) === spectres)
         const visible = () => groups().filter(group => group.eligible || showUnavailable() || props.pinned.includes(group.id)).map(group => group.id)
         return <fieldset><legend>{spectres ? 'Spectres' : 'Minions'}</legend>
-          <Show when={spectres}><p class="army-score-note minion-pool-caption">{spectreSpiritCaption}</p></Show>
           <Show when={visible().length} fallback={<p class="army-score-note">No available {spectres ? 'Spectres' : 'minions'} at these inputs.</p>}>
             <div><For each={visible()}>{id => {
               const group = () => groups().find(group => group.id === id)!
               const included = () => group().eligible && (group().inputs.summoned.value ?? (group().skill.grant !== 'ascendancy'))
               const pinned = () => props.pinned.includes(id)
-              // A single cost edits as one number (including NaN while typing a sign/exponent). An imported distinct range stays intact until the player types a cost.
-              const baseSpirit = () => props.groups?.[id]?.base_spirit
-              const singleBaseSpirit = () => { const base = baseSpirit(); return base && Object.is(base[0], base[1]) ? base[0] : '' }
-              const importedBaseRange = () => { const base = baseSpirit(); return base && Number.isFinite(base[0]) && Number.isFinite(base[1]) && base[0] !== base[1] ? base : null }
-              const baseSpiritPlaceholder = () => { const imported = importedBaseRange(); return imported ? range(...imported) : catalogBaseSpirit(group().skill) }
               return <>
                 <div class="minion-pool-row" classList={{ 'is-pinned': pinned() }}>
                 <label class="minion-pool-option" classList={{ 'is-unavailable': !group().eligible }}>
@@ -286,12 +293,6 @@ function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pi
                   <label class="minion-pool-option minion-pool-suboption">
                     <input name="loyal-pack" type="checkbox" form="minion-planning" aria-label="Loyal Pack (+2 Infernal Hounds)" checked={props.loyalPack} onChange={event => props.onLoyalPack(event.currentTarget.checked)} />
                     <span>Loyal Pack (+2 Infernal Hounds)<small>3 Infernal Hounds total · 0 Spirit · shares one support setup</small></span>
-                  </label>
-                </Show>
-                <Show when={spectres && group().eligible}>
-                  <label class="minion-pool-setting">
-                    <span>Base Spirit (in-game)<small>{importedBaseRange() ? 'Imported range · type a single cost to replace' : 'Blank uses the pre-1.0 cost'}</small></span>
-                    <NumberInput name={`${id}-base-spirit`} form="minion-planning" waitOnClear min="0" step="1" inputmode="numeric" aria-label={`${group().skill.name} base Spirit`} placeholder={baseSpiritPlaceholder()} value={singleBaseSpirit()} onValue={value => props.onBaseSpirit(id, value)} />
                   </label>
                 </Show>
               </>
@@ -401,7 +402,7 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
     return top() ? `Fit ${roundedFit(c.fitScore)} vs #1 ${roundedFit(top()!.fitScore)}` : `Fit ${roundedFit(c.fitScore)}`
   }
   return <details class="custom-army-sandbox army-guidance" ref={props.ref} open={props.open} onToggle={event => props.onOpen(event.currentTarget.open)}>
-    <summary><span class="sandbox-title">Compare my current army</span><Show when={badge()}>{text => <span class="sandbox-badge" classList={{ 'is-infeasible': comparison().status === 'infeasible' }}>{text()}</span>}</Show></summary>
+    <summary><span class="sandbox-title">Check my current army</span><Show when={badge()}>{text => <span class="sandbox-badge" classList={{ 'is-infeasible': comparison().status === 'infeasible' }}>{text()}</span>}</Show></summary>
     <div class="sandbox-body">
       <p class="army-score-note">Enter the minions and supports you run now, or load a ranked army and tweak it. Scores use the same inputs and reference as the ranked list. Edits stay in this panel and never rerun the search.</p>
       <Show when={props.rows.length} fallback={<p class="army-score-note">No minions yet. Add one or load a ranked army.</p>}>
@@ -538,7 +539,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'storm-mage' && g.inputs.summoned.value !== false)}><p class="generated-limit">{stormCoverageWarning}</p></Show>
         <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'cleric' && g.inputs.summoned.value !== false)}><p class="generated-limit">{clericCoverageWarning}</p></Show>
         <For each={result().diagnostics.filter(d => d.code === 'assumed-enemy-level' || d.code === 'muster-excluded')}>{d => <p class="generated-limit">{d.message}</p>}</For>
-        <Show when={lockedSkills().length}><p class="generated-limit">Requires higher engraving level: {lockedSkills().map(g => `${g.skill.name} (${g.skill.min_cut_level})`).join(', ')}.</p></Show>
+        <Show when={lockedSkills().length}><p class="generated-limit">Requires higher gem level: {lockedSkills().map(g => `${g.skill.name} (${g.skill.min_cut_level})`).join(', ')}.</p></Show>
         <Show when={result().snapshot.groups.some(g => g.missing.includes('ordinary attack/pool model'))}>
           <p class="generated-limit">Outside the modeled roster: {result().snapshot.groups.filter(g => g.missing.includes('ordinary attack/pool model')).map(g => g.skill.name).join(', ')}. Their damage, Durability and Muster types receive no assumed credit.</p>
         </Show>
@@ -549,7 +550,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         <p><strong>Timely control:</strong> {controlSummary()}. Pack control uses buildup and DPS divided by target count. Average mixes boss/pack control equally. Unknown threshold earns zero credit. Timing assumes constant average buildup, omitting hit timing, decay, immunity and repeated Freeze. It is not Freeze uptime.</p>
         <p><strong>Presence:</strong> Present is the mean fraction each selected minion exists. Able to act is a fraction of the whole encounter, bounded by presence. Firing multiplies acting only in conditional mode. Omitted presence assumes 100%. Omitted ability follows presence. Configured reviving types retain Muster credit while dead. Zero-present groups provide no automatic Shock. Shock reliability and correlation are unmodeled. Counts still reserve full Spirit.</p>
         <p><strong>Spirit:</strong> {result().snapshot.resources.spirit.value ?? 'Unknown'} ({result().snapshot.resources.spirit.kind}).</p>
-        <p><strong>Common engraving level:</strong> {result().commonGemLevel} before bonuses. Shared bonus: +{result().gemLevelBonus}. Combat-level overrides do not unlock skills.</p>
+        <p><strong>Common gem level:</strong> {result().commonGemLevel} before bonuses. Shared bonus: +{result().gemLevelBonus}. Combat-level overrides do not unlock skills.</p>
         <p><strong>Support sockets:</strong> {sockets().mixed ? `${sockets().min}–${sockets().max} per skill (per-skill overrides)` : `${sockets().max} per active skill`} (PoE2 range {supportSocketRange[0]}–{supportSocketRange[1]}).</p>
         <Show when={result().snapshot.resources.loyalPack && result().snapshot.eligibleGroups.some(g => g.id === 'hound' && g.inputs.summoned.value === true)}><p><strong>Loyal Pack:</strong> Allocated (+2 Infernal Hounds, 3 total sharing one skill setup at 0 Spirit).</p></Show>
         <p><strong>Reservation efficiency:</strong> {reservationSummary(result().snapshot).join(' · ')}.</p>
@@ -606,7 +607,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               `Gems: ${skillGems} skill gems · ${supportGems} support gems`,
               supportGemBudgetSummary(result().snapshot),
               ...(searchConstraintSummary(result().snapshot) ? [searchConstraintSummary(result().snapshot)!] : []),
-              `Gem levels: engraving ${result().commonGemLevel} + shared bonus ${result().gemLevelBonus}. Per-minion levels below include bonuses and overrides.`,
+              `Gem levels: common gem level ${result().commonGemLevel} + shared bonus ${result().gemLevelBonus}. Per-minion levels below include bonuses and overrides.`,
               `${encounterLabels[result().metric]}: ${number.format(candidate.metrics.damage[result().metric])} · Fit: ${fitScore}/100 · Safety: ${Math.round(row.safetyScore * 10) / 10}/100`,
               `Priority: ${rankingObjectiveLabel(result().objective)} · ${fitBreakdownLine(row, result().objective)}`,
               `Target: ${targetSummary()}`,
@@ -712,7 +713,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               <span role="status" aria-live="polite" classList={{ 'sr-only': copyStatus() !== 'Copy failed. Please try again.' }}>{copyStatus()}</span>
               <Show when={spectreIncluded}><button type="button" name="spectre-estimate" class="spectre-estimate-chip" title={spectreEstimateDetail} aria-expanded={spectreNoteOpen()} aria-controls={spectreNoteId} onClick={() => setSpectreNoteOpen(open => !open)}>{spectreEstimateChipLabel}</button></Show>
               <button type="button" name="copy-combination" class="journal-button" aria-label={`Copy combination ${index() + 1}`} title="Copy combination summary" disabled={copyStatus() === 'Copying…'} onClick={copy}><StatIcon path={copyStatus() === 'Copied to clipboard.' ? 'M5 12l4 4L19 6' : 'M9 9h12v12H9V9ZM5 15H3V3h12v2'} /><span class="copy-label">{copyStatus() === 'Copied to clipboard.' ? 'Copied' : 'Copy'}</span></button>
-              <button type="button" name="load-into-sandbox" class="journal-button" aria-label={`Load combination ${index() + 1} into sandbox`} title="Load into Compare my current army to tweak counts or supports" onClick={() => loadSandbox(candidate.allocations)}><StatIcon path="M12 3v12M7 10l5 5 5-5M5 21h14" /><span class="copy-label">Load into sandbox</span></button>
+              <button type="button" name="load-into-sandbox" class="journal-button" aria-label={`Load combination ${index() + 1} into sandbox`} title="Load into Check my current army to tweak counts or supports" onClick={() => loadSandbox(candidate.allocations)}><StatIcon path="M12 3v12M7 10l5 5 5-5M5 21h14" /><span class="copy-label">Load into sandbox</span></button>
             </div>
             <Show when={spectreIncluded}><p id={spectreNoteId} class="spectre-estimate-note" hidden={!spectreNoteOpen()}>{spectreEstimateDetail}</p></Show>
           </div>
@@ -731,6 +732,7 @@ export default function GeneratedMinions(props: {
   onCaseChange?: (scenario: MinionComparisonCase) => void
   forceStepsOpen?: boolean
   share?: ShareDecodeResult
+  compareFeedbackMinMs?: number
 }) {
   const shared = untrack(() => props.share?.state)
   const objective = () => props.objective ?? defaultRankingObjective
@@ -786,7 +788,29 @@ export default function GeneratedMinions(props: {
       ? inputKey(currentInputs()) !== inputKey(savedValues())
       : inputKey(currentInputs()) !== inputKey(initialDefaultInputs),
   )
-  const showFloatingActions = createMemo(() => hasUnapplied() || hasUnsaved())
+  const showFloatingActions = createMemo(() => hasUnsaved())
+  const minCompareFeedbackMs = () => props.compareFeedbackMinMs ?? compareFeedbackMinMs
+  const [comparing, setComparing] = createSignal(false)
+  const [compareFeedback, setCompareFeedback] = createSignal('')
+  interface PendingCompare {
+    timer?: ReturnType<typeof setTimeout>
+    minElapsed: boolean
+    searchDone: boolean
+    inputsChanged: boolean
+    previousResult: Comparison | undefined
+    pendingResult: Comparison | undefined
+    pendingError: string | undefined
+    hasPendingResult: boolean
+  }
+  let pendingCompare: PendingCompare | undefined
+  let compareEffectPending = false
+  const cancelCompareFeedback = (clearStatus = false) => {
+    if (pendingCompare?.timer !== undefined) clearTimeout(pendingCompare.timer)
+    pendingCompare = undefined
+    setComparing(false)
+    if (clearStatus) setCompareFeedback('')
+  }
+  onCleanup(() => cancelCompareFeedback())
   const [clearedFields, setClearedFields] = createSignal<ReadonlySet<object>>(new Set())
   const reportCleared = (field: object, cleared: boolean) => {
     if (untrack(clearedFields).has(field) === cleared) return
@@ -824,6 +848,9 @@ export default function GeneratedMinions(props: {
   const commonCombatLevel = () => gemLevel() + gemLevelBonus()
   const customSkillLevelCount = () => perSkillLevelSkills.filter(skill => draft().groups?.[skill.id]?.effective_level !== undefined).length
   const resetSkillLevels = () => setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, perSkillLevelSkills.map(skill => skill.id), 'effective_level') }))
+  const spectreSkills = minions.planning_catalog.skills.filter(s => s.species !== null)
+  const customSpectreSpiritCount = () => spectreSkills.filter(skill => draft().groups?.[skill.id]?.base_spirit !== undefined).length
+  const resetSpectreBaseSpirit = () => setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, spectreSkills.map(skill => skill.id), 'base_spirit') }))
   const setPresence = (id: string, field: 'present' | 'acting', value: number | undefined) => {
     const { evidence, ...presence } = draft().groups?.[id]?.presence ?? {}
     setGroup(id, { presence: { ...presence, [field]: value === undefined ? undefined : value / 100 } })
@@ -984,9 +1011,66 @@ export default function GeneratedMinions(props: {
     const focusable = target.querySelector<HTMLElement>('summary, button, a, [tabindex]')
     focusable?.focus?.({ preventScroll: true })
   }
+  const revealDetailsFor = (element: Element) => {
+    for (let details = element.closest('details'); details; details = details.parentElement?.closest('details') ?? null) {
+      details.open = true
+      const step = details.dataset?.step
+      if (step === 'step2') markStep2Interacted()
+      if (step === 'step1' || step === 'step2') setStepsOpen(previous => previous[step] ? previous : { ...previous, [step]: true })
+    }
+  }
+  const focusFirstInvalid = () => {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
+    const form = document.getElementById('minion-planning') as HTMLFormElement | null
+    if (!form || typeof form.querySelector !== 'function') return
+    const invalid = form.querySelector<HTMLElement>(':invalid')
+    if (invalid) {
+      revealDetailsFor(invalid)
+      invalid.focus?.()
+    }
+  }
+  const scrollResultsIntoViewIfNeeded = () => {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function' || typeof window === 'undefined') return
+    const target = document.getElementById('generated-minion-options')
+    if (!target || typeof target.getBoundingClientRect !== 'function') return
+    const rect = target.getBoundingClientRect()
+    const viewportHeight = window.innerHeight || document.documentElement?.clientHeight || 0
+    const visible = rect.top >= 0 && rect.top < viewportHeight * 0.85
+    if (!visible) {
+      const behavior = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+      target.scrollIntoView?.({ behavior, block: 'start' })
+    }
+  }
+  const tryCompletePendingCompare = (pending: PendingCompare) => {
+    if (pendingCompare !== pending || !pending.minElapsed || !pending.searchDone) return
+    pendingCompare = undefined
+    if (pending.timer !== undefined) clearTimeout(pending.timer)
+    batch(() => {
+      if (pending.pendingError !== undefined) {
+        setResult(undefined)
+        setError(pending.pendingError)
+        setLoading(false)
+        setComparing(false)
+        setCompareFeedback('')
+        return
+      }
+      const nextResult = pending.hasPendingResult ? pending.pendingResult : result()
+      if (pending.hasPendingResult) {
+        setResult(pending.pendingResult)
+        setError('')
+        setCancelled(false)
+        setProgress(undefined)
+        setLoading(false)
+      }
+      const updated = pending.inputsChanged || !pending.previousResult || pending.previousResult !== nextResult
+      setComparing(false)
+      setCompareFeedback(`Compared ${formatLocalTime()} · ${updated ? 'results updated' : 'results unchanged'}`)
+    })
+    scrollResultsIntoViewIfNeeded()
+  }
   // Explicit per-skill levels survive common level edits. Blank per-skill levels follow the common level + bonus.
   const setLevels = (change: Pick<PlanningOverrides, 'effective_level' | 'gem_level_bonus'>) => setDraft(previous => ({ ...previous, ...change }))
-  const apply = (next: PlanningOverrides, save = false) => {
+  const apply = (next: PlanningOverrides, save = false, explicitCompare = false) => {
     clearAutoCompare()
     try {
       next = withSavedDefaults(next)
@@ -996,6 +1080,43 @@ export default function GeneratedMinions(props: {
       if (save) {
         try { localStorage.setItem(savedInputsKey, serialized) }
         catch { setInputError('This browser could not save your inputs. Compare still works without saving.'); return }
+      }
+      if (explicitCompare) {
+        const inputsChanged = inputKey(overrides()) !== inputKey(next)
+        const previousResult = result()
+        const minMs = minCompareFeedbackMs()
+        cancelCompareFeedback(false)
+        const pending: PendingCompare = {
+          minElapsed: minMs <= 0,
+          searchDone: false,
+          inputsChanged,
+          previousResult,
+          pendingResult: undefined,
+          pendingError: undefined,
+          hasPendingResult: false,
+        }
+        pendingCompare = pending
+        if (minMs > 0) {
+          pending.timer = setTimeout(() => {
+            pending.timer = undefined
+            pending.minElapsed = true
+            if (pendingCompare === pending && !pending.searchDone) setResult(undefined)
+            tryCompletePendingCompare(pending)
+          }, minMs)
+        }
+        compareEffectPending = true
+        try {
+          batch(() => {
+            setComparing(true)
+            setCompareFeedback('')
+            if (clearedFields().size) setClearedFields(new Set<object>())
+            setInputError('')
+            setOverrides(applied)
+          })
+        } finally {
+          compareEffectPending = false
+        }
+        return
       }
       // One batch keeps the draft, cleared fields and applied inputs consistent before auto-compare reacts.
       batch(() => {
@@ -1008,7 +1129,11 @@ export default function GeneratedMinions(props: {
         setInputError('')
         if (!save || inputKey(overrides()) !== inputKey(next)) setOverrides(applied)
       })
-    } catch (e) { setInputError(e instanceof Error ? e.message : 'Invalid planning inputs.') }
+    } catch (e) {
+      if (explicitCompare) cancelCompareFeedback(true)
+      setInputError(e instanceof Error ? e.message : 'Invalid planning inputs.')
+      focusFirstInvalid()
+    }
   }
   // Some browsers cancel a download whose blob URL is revoked during the click, so revocation waits briefly.
   const pendingDownloads = new Map<ReturnType<typeof setTimeout>, string>()
@@ -1063,6 +1188,7 @@ export default function GeneratedMinions(props: {
   const reset = () => {
     try { globalThis.localStorage?.removeItem(savedInputsKey) }
     catch { setInputError('Saved inputs could not be cleared in this browser.'); return }
+    cancelCompareFeedback(true)
     batch(() => {
       setSavedInputs(undefined)
       setCorruptSavedInputs(false)
@@ -1151,6 +1277,9 @@ export default function GeneratedMinions(props: {
     lastSearchRun = run
     const options: MinionComparisonOptions = { metric: props.metric, objective: objective(), case: props.case, includeSupportVariants: includeSupportVariants(), overrides: overrides() }
     const cacheKey = comparisonCacheKey(options, defaultPublicJournal, minions)
+    const fromExplicitCompare = compareEffectPending
+    compareEffectPending = false
+    if (!fromExplicitCompare) cancelCompareFeedback(true)
     clearTimer()
     if (!bypassCache) {
       const cached = resultCache.get(cacheKey)
@@ -1158,6 +1287,13 @@ export default function GeneratedMinions(props: {
         activeRequestId = ++nextRequestId
         if (workerBusy) abortWorker()
         cancelSearch = () => {}
+        if (fromExplicitCompare && pendingCompare) {
+          pendingCompare.pendingResult = cached
+          pendingCompare.hasPendingResult = true
+          pendingCompare.searchDone = true
+          tryCompletePendingCompare(pendingCompare)
+          return
+        }
         setResult(cached)
         setError('')
         setCancelled(false)
@@ -1171,7 +1307,8 @@ export default function GeneratedMinions(props: {
     activeRequestId = requestId
     if (workerBusy) abortWorker()
     const request: ComparisonRequest = { journal: defaultPublicJournal, research: minions, options, requestId }
-    setResult(undefined)
+    const holdReveal = fromExplicitCompare && Boolean(pendingCompare) && !pendingCompare!.minElapsed
+    if (!holdReveal) setResult(undefined)
     setError('')
     setLoading(true)
     setCancelled(false)
@@ -1194,21 +1331,39 @@ export default function GeneratedMinions(props: {
           warmWorker.onmessageerror = null
         }
         resultCache.set(cacheKey, data.result)
+        if (fromExplicitCompare && pendingCompare) {
+          pendingCompare.pendingResult = data.result
+          pendingCompare.hasPendingResult = true
+          pendingCompare.searchDone = true
+          if (pendingCompare.minElapsed) tryCompletePendingCompare(pendingCompare)
+          return
+        }
         setResult(data.result)
       } else {
         activeRequestId = 0
         abortWorker()
+        if (fromExplicitCompare && pendingCompare) {
+          pendingCompare.pendingError = data.error
+          pendingCompare.searchDone = true
+          if (pendingCompare.minElapsed) tryCompletePendingCompare(pendingCompare)
+          return
+        }
         setError(data.error)
       }
       setLoading(false)
     }
     cancelSearch = () => {
       clearAutoCompare()
-      if (requestId !== activeRequestId) return
-      activeRequestId = 0
-      clearTimer()
-      abortWorker()
+      const hadHeldPending = holdReveal && Boolean(pendingCompare)
+      cancelCompareFeedback(true)
+      if (requestId !== activeRequestId && !hadHeldPending) return
+      if (requestId === activeRequestId) {
+        activeRequestId = 0
+        clearTimer()
+        abortWorker()
+      }
       batch(() => {
+        if (holdReveal) setResult(undefined)
         setElapsedMs(performance.now() - started)
         setCancelled(true)
         setLoading(false)
@@ -1243,61 +1398,65 @@ export default function GeneratedMinions(props: {
   const topLineupEmptyText = () => error() ? 'Search stopped' : loading() ? 'Searching…' : cancelled() ? 'Search cancelled' : 'No feasible lineup'
   return <ClearedFields.Provider value={{ report: reportCleared, has: field => clearedFields().has(field) }}><div class="generated-comparison" classList={{ 'has-floating-bar': showFloatingActions() }}>
     <Show when={shareError()}>{message => <p class="generated-limit share-link-error" role="alert">Shared link could not be loaded. {message()} Showing {savedInputs() === undefined ? 'the default setup' : 'your saved inputs'} instead.</p>}</Show>
-    <section class="mobile-top-shortcut" aria-label="Current #1 lineup">
-      <div class="mobile-top-shortcut-main">
-        <span class="eyebrow">Current #1</span>
-        <Show when={result()?.rows[0]} fallback={
-          <span class="mobile-top-shortcut-empty" classList={{ 'is-error': Boolean(error()) }}>{topLineupEmptyText()}</span>
-        }>{top => <>
-          <span class="mobile-top-shortcut-composition">{topLineupComposition()}</span>
-          <span class="mobile-top-shortcut-fit">Fit {roundedFit(top().fitScore)}</span>
-          <Show when={sidebarTopBadge()}>{badge => <span class="mobile-top-shortcut-badge">{badge()}</span>}</Show>
-        </>}</Show>
-      </div>
-      <Show when={result()?.rows[0]}>
-        <a class="mobile-top-shortcut-jump" href="#generated-minion-options" onClick={jumpToTopLineup}>Jump to #1</a>
-      </Show>
-    </section>
-    <form id="minion-planning" on:invalid={{ capture: true, handleEvent(event) {
-      for (let details = (event.target as HTMLElement).closest('details'); details; details = details.parentElement?.closest('details') ?? null) {
-        details.open = true
-        const step = details.dataset?.step
-        if (step === 'step2') markStep2Interacted()
-        if (step === 'step1' || step === 'step2') setStepsOpen(previous => previous[step] ? previous : { ...previous, [step]: true })
-      }
-    } }} onSubmit={event => {
-      event.preventDefault()
-      const save = (event.submitter as HTMLButtonElement | null)?.name === 'save-inputs'
-      apply(draft(), save)
-    }}>
-      <details class="planner-step planner-step-collapsible" data-step="step1" open={stepsOpen().step1} onToggle={event => toggleStep('step1', event.currentTarget.open)} aria-labelledby="step-spirit-title">
-        <summary class="step-heading step-summary">
-          <div class="step-heading-main">
-            <h2 id="step-spirit-title"><span class="step-number">1.</span> Your Spirit</h2>
-            <span class="step-collapsed-summary">{step1Summary()}</span>
+    <div class="calculator-layout">
+      <div class="calculator-main">
+        <section class="mobile-top-shortcut" aria-label="Current #1 lineup">
+          <div class="mobile-top-shortcut-main">
+            <span class="eyebrow">Current #1</span>
+            <Show when={result()?.rows[0]} fallback={
+              <span class="mobile-top-shortcut-empty" classList={{ 'is-error': Boolean(error()) }}>{topLineupEmptyText()}</span>
+            }>{top => <>
+              <span class="mobile-top-shortcut-composition">{topLineupComposition()}</span>
+              <span class="mobile-top-shortcut-fit">Fit {roundedFit(top().fitScore)}</span>
+              <Show when={sidebarTopBadge()}>{badge => <span class="mobile-top-shortcut-badge">{badge()}</span>}</Show>
+            </>}</Show>
           </div>
-        </summary>
-        <div class="step-body">
-          <p class="step-lede">Set your Spirit pool, free sceptre Warriors and Bones of Ullr efficiency, or sum Spirit from gear below.</p>
-          <div class="planning-fields planning-basics">
-            <label>Total Spirit
-              <NumberInput name="spirit" waitOnClear min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
-              <small>Your character's total Spirit available for minions.</small>
-              <Show when={Number.isFinite(draft().spirit) && draft().spirit! > 1000}><small class="spirit-high-hint" id="spirit-high-hint">High Spirit budgets above 1,000 can take longer to search. Narrowing the minion pool or pinning key minions keeps searches fast.</small></Show>
-            </label>
-            <label>Free Warriors from sceptre
-              <NumberInput name="free-warriors-from-sceptre" waitOnClear min="0" max="255" step="1" placeholder={String(defaultBudget.free_warriors_from_sceptre)} value={draft().free_warriors_from_sceptre ?? ''} onValue={value => setDraft(previous => ({ ...previous, free_warriors_from_sceptre: value }))} />
-              <small>Defaults to 2 from Rattling Sceptre while Warriors are enabled.</small>
-            </label>
-            <label>Bones of Ullr efficiency %
-              <span class="planning-slider-control">
-                <Show when={ullrEfficiency() >= 0 && ullrEfficiency() <= 30 && Number.isInteger(ullrEfficiency() * 10)}><input name="bones-of-ullr-slider" type="range" min="0" max="30" step="0.1" aria-label="Bones of Ullr efficiency slider" value={ullrEfficiency()} onInput={event => setDraft(previous => ({ ...previous, bones_of_ullr_efficiency_percent: Number(event.currentTarget.value) }))} /></Show>
-                <NumberInput name="bones-of-ullr-efficiency" waitOnClear min="0" step="any" aria-label="Bones of Ullr efficiency" placeholder={String(defaultBudget.bones_of_ullr_efficiency_percent)} value={draft().bones_of_ullr_efficiency_percent ?? ''} onValue={value => setDraft(previous => ({ ...previous, bones_of_ullr_efficiency_percent: value }))} />
-              </span>
-              <small>Optional Undead Spirit reservation efficiency. Leave at 0% if unequipped.</small>
-            </label>
-          </div>
-          <details class="spirit-helper army-guidance">
+          <Show when={result()?.rows[0]}>
+            <a class="mobile-top-shortcut-jump" href="#generated-minion-options" onClick={jumpToTopLineup}>Jump to #1</a>
+          </Show>
+        </section>
+        <form id="minion-planning" on:invalid={{ capture: true, handleEvent(event) {
+          revealDetailsFor(event.target as HTMLElement)
+        } }} onSubmit={event => {
+          event.preventDefault()
+          const save = (event.submitter as HTMLButtonElement | null)?.name === 'save-inputs'
+          apply(draft(), save, !save)
+        }}>
+          <details class="planner-step planner-step-collapsible" data-step="step1" open={stepsOpen().step1} onToggle={event => toggleStep('step1', event.currentTarget.open)} aria-labelledby="step-spirit-title">
+            <summary class="step-heading step-summary">
+              <div class="step-heading-main">
+                <h2 id="step-spirit-title"><span class="step-number">1.</span> Your Spirit</h2>
+                <span class="step-collapsed-summary">{step1Summary()}</span>
+              </div>
+            </summary>
+            <div class="step-body">
+              <p class="step-lede">Set your Spirit pool and free sceptre Warriors, or expand gear options below.</p>
+              <div class="planning-fields planning-basics">
+                <label><span class="field-label"><InputIcon path={inputIconPaths.spirit} />Total Spirit</span>
+                  <NumberInput name="spirit" waitOnClear min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
+                  <small>Your character's total Spirit available for minions.</small>
+                  <Show when={Number.isFinite(draft().spirit) && draft().spirit! > 1000}><small class="spirit-high-hint" id="spirit-high-hint">High Spirit budgets above 1,000 can take longer to search. Narrowing the minion pool or pinning key minions keeps searches fast.</small></Show>
+                </label>
+                <label><span class="field-label"><InputIcon path={inputIconPaths.sceptre} />Free Warriors from sceptre</span>
+                  <NumberInput name="free-warriors-from-sceptre" waitOnClear min="0" max="255" step="1" placeholder={String(defaultBudget.free_warriors_from_sceptre)} value={draft().free_warriors_from_sceptre ?? ''} onValue={value => setDraft(previous => ({ ...previous, free_warriors_from_sceptre: value }))} />
+                  <small>Defaults to 2 from Rattling Sceptre while Warriors are enabled.</small>
+                </label>
+              </div>
+              <details class="gear-reservation army-guidance">
+                <summary>Bones of Ullr & gear reservation<Show when={Number.isInteger(ullrEfficiency()) && ullrEfficiency() > 0}><span class="per-skill-count"> · {number.format(ullrEfficiency())}%</span></Show></summary>
+                <div class="generated-detail">
+                  <div class="planning-fields">
+                    <label><span class="field-label"><InputIcon path={inputIconPaths.ullr} />Bones of Ullr efficiency %</span>
+                      <span class="planning-slider-control">
+                        <Show when={ullrEfficiency() >= 0 && ullrEfficiency() <= 30 && Number.isInteger(ullrEfficiency())}><input name="bones-of-ullr-slider" type="range" min="0" max="30" step="1" aria-label="Bones of Ullr efficiency slider" value={ullrEfficiency()} onInput={event => setDraft(previous => ({ ...previous, bones_of_ullr_efficiency_percent: Number(event.currentTarget.value) }))} /></Show>
+                        <NumberInput name="bones-of-ullr-efficiency" waitOnClear min="0" step="1" inputmode="numeric" aria-label="Bones of Ullr efficiency" placeholder={String(defaultBudget.bones_of_ullr_efficiency_percent)} value={draft().bones_of_ullr_efficiency_percent ?? ''} onValue={value => setDraft(previous => ({ ...previous, bones_of_ullr_efficiency_percent: value }))} />
+                      </span>
+                      <small>Optional Undead Spirit reservation efficiency (20–30% roll). Leave at 0% if unequipped.</small>
+                    </label>
+                  </div>
+                </div>
+              </details>
+              <details class="spirit-helper army-guidance">
             <summary>Calculate Spirit from gear and campaign</summary>
             <div class="generated-detail">
               <p>Sum your flat Spirit sources, local Sceptre scaling and optional Infernalist Life conversion. Leave unused slots blank or at 0.</p>
@@ -1366,28 +1525,28 @@ export default function GeneratedMinions(props: {
         <div class="step-body" onFocusIn={markStep2Interacted} onPointerDown={markStep2Interacted}>
           <p class="step-lede">Set gem levels, support sockets and available minions. Lineups update once you pause editing or press Compare. Save inputs keeps them in this browser.</p>
           <div class="planning-fields planning-options-grid">
-            <label>Common gem level
+            <label><span class="field-label"><InputIcon path={inputIconPaths.gemLevel} />Common gem level</span>
               <span class="planning-slider-control">
                 <Show when={gemLevel() >= 1 && gemLevel() <= 20 && Number.isInteger(gemLevel())}><input name="gem-level-slider" type="range" min="1" max="20" step="1" aria-label="Common gem level slider" value={gemLevel()} onInput={event => setLevels({ effective_level: Number(event.currentTarget.value) })} /></Show>
                 <NumberInput name="effective-level" min="1" step="1" required aria-label="Common gem level" value={draft().effective_level ?? ''} onValue={value => setLevels({ effective_level: value })} />
               </span>
               <small>Base level 1–20 before bonuses. Sets skill unlocks and enemy level.<Show when={props.case === 'conservative'}> Conservative uses level 7 Spectres.</Show></small>
             </label>
-            <label>Gem level bonus
+            <label><span class="field-label"><InputIcon path={inputIconPaths.gemBonus} />Gem level bonus</span>
               <span class="planning-slider-control">
                 <Show when={gemLevelBonus() >= 0 && gemLevelBonus() <= 10 && Number.isInteger(gemLevelBonus())}><input name="gem-level-bonus-slider" type="range" min="0" max="10" step="1" aria-label="Gem level bonus slider" value={gemLevelBonus()} onInput={event => setLevels({ gem_level_bonus: Number(event.currentTarget.value) })} /></Show>
                 <NumberInput name="gem-level-bonus" waitOnClear min="0" step="1" aria-label="Gem level bonus" placeholder="0" value={draft().gem_level_bonus ?? ''} onValue={value => setLevels({ gem_level_bonus: value })} />
               </span>
               <small>Extra gem levels from gear or passives. Added to common level.</small>
             </label>
-            <label><span class="gem-slider-label">Common gem quality %<Show when={gemQuality() > 20 && gemQuality() <= 23 && Number.isInteger(gemQuality())}><span class="gem-corruption-label">Corrupt / bonus</span></Show></span>
+            <label><span class="gem-slider-label"><span class="field-label"><InputIcon path={inputIconPaths.gemQuality} />Common gem quality %</span><Show when={gemQuality() > 20 && gemQuality() <= 23 && Number.isInteger(gemQuality())}><span class="gem-corruption-label">Corrupt / bonus</span></Show></span>
               <span class="planning-slider-control" classList={{ 'is-corrupted': gemQuality() > 20 }}>
                 <Show when={gemQuality() >= 0 && gemQuality() <= 23 && Number.isInteger(gemQuality())}><input name="gem-quality-slider" type="range" min="0" max="23" step="1" aria-label="Common gem quality slider" value={gemQuality()} onInput={event => setDraft(previous => ({ ...previous, quality: Number(event.currentTarget.value) }))} /></Show>
                 <NumberInput name="quality" waitOnClear min="0" step="1" aria-label="Common gem quality" value={draft().quality ?? ''} fallback={defaultGemQuality} onValue={value => setDraft(previous => ({ ...previous, quality: value }))} />
               </span>
               <small>Applied to all minions. Values over 20% reflect corruption or bonuses.</small>
             </label>
-            <label>Support sockets per skill
+            <label><span class="field-label"><InputIcon path={inputIconPaths.sockets} />Support sockets per skill</span>
               <select name="support-sockets" value={String(supportSockets())} onChange={event => setDraft(previous => ({ ...previous, support_sockets: Number(event.currentTarget.value) }))}>
                 <option value="2">2 sockets (Uncut gem)</option>
                 <option value="3">3 sockets (Lesser Jeweller's)</option>
@@ -1401,7 +1560,7 @@ export default function GeneratedMinions(props: {
             <label class="planning-toggle"><input name="require-full-supports" type="checkbox" checked={draft().require_full_supports ?? true} onChange={event => setDraft(previous => ({ ...previous, require_full_supports: event.currentTarget.checked }))} /><span>Require full support sets ({supportSockets()} per skill)<small>Turn off to allow 0–{supportSockets()} supports per skill.</small></span></label>
           </div>
 
-          <MinionPool snapshot={poolSnapshot()} loyalPack={draft().loyal_pack ?? false} pinned={pinnedGroups()} groups={draft().groups} onBaseSpirit={(id, value) => setGroupValue(id, 'base_spirit', value === undefined ? undefined : [value, value])} onInclude={(id, included) => setDraft(previous => {
+          <MinionPool snapshot={poolSnapshot()} loyalPack={draft().loyal_pack ?? false} pinned={pinnedGroups()} onInclude={(id, included) => setDraft(previous => {
             let next: PlanningOverrides = { ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], summoned: included } } }
             if (id === 'hound' && !included) delete next.loyal_pack
             // An excluded minion cannot stay required.
@@ -1454,6 +1613,23 @@ export default function GeneratedMinions(props: {
                   </label>}</For>
                 </div>
                 <div class="planning-actions"><button type="button" name="reset-per-skill-levels" class="journal-button" disabled={!customSkillLevelCount()} onClick={resetSkillLevels}>Reset per-skill levels</button></div>
+              </details>
+              <details class="calibration-inputs spectre-base-spirit">
+                <summary>Custom Spectre base Spirit<Show when={customSpectreSpiritCount()}>{count => <span class="per-skill-count"> · {count()} custom</span>}</Show></summary>
+                <p>{spectreSpiritCaption}</p>
+                <div class="planning-fields">
+                  <For each={spectreSkills}>{skill => {
+                    const baseSpirit = () => draft().groups?.[skill.id]?.base_spirit
+                    const singleBaseSpirit = () => { const base = baseSpirit(); return base && Object.is(base[0], base[1]) ? base[0] : '' }
+                    const importedBaseRange = () => { const base = baseSpirit(); return base && Number.isFinite(base[0]) && Number.isFinite(base[1]) && base[0] !== base[1] ? base : null }
+                    const baseSpiritPlaceholder = () => { const imported = importedBaseRange(); return imported ? range(...imported) : catalogBaseSpirit(skill) }
+                    return <label>{skill.name}
+                      <NumberInput name={`${skill.id}-base-spirit`} form="minion-planning" waitOnClear min="0" step="1" inputmode="numeric" aria-label={`${skill.name} base Spirit`} placeholder={baseSpiritPlaceholder()} value={singleBaseSpirit()} onValue={value => setGroupValue(skill.id, 'base_spirit', value === undefined ? undefined : [value, value])} />
+                      <small>{importedBaseRange() ? 'Imported range · type a single cost to replace' : 'Blank uses the pre-1.0 cost'}</small>
+                    </label>
+                  }}</For>
+                </div>
+                <div class="planning-actions"><button type="button" name="reset-spectre-base-spirit" class="journal-button" disabled={!customSpectreSpiritCount()} onClick={resetSpectreBaseSpirit}>Reset Spectre costs</button></div>
               </details>
               <details class="calibration-inputs">
                 <summary>Spirit reservation efficiency</summary>
@@ -1524,8 +1700,9 @@ export default function GeneratedMinions(props: {
       <div class="planner-actions-bar">
         <Show when={inputError()}><p class="generated-limit" role="alert">{inputError()} Previous applied inputs remain active.</p></Show>
         <Show when={corruptSavedInputs()}><div class="planning-actions"><button type="button" name="clear-saved-inputs" class="journal-button" onClick={clearSavedInputs}>Clear saved inputs</button></div></Show>
-        <div class="planning-actions"><button type="submit" form="minion-planning" class="journal-button">Compare</button><button type="submit" form="minion-planning" name="save-inputs" class="journal-button">Save inputs</button><button type="button" class="journal-button" onClick={reset}>Reset default assumptions</button></div>
+        <div class="planning-actions"><button type="submit" form="minion-planning" class="journal-button" disabled={comparing()} aria-busy={comparing() ? true : undefined}>{comparing() ? 'Comparing...' : 'Compare'}</button><button type="submit" form="minion-planning" name="save-inputs" class="journal-button" disabled={comparing()}>Save inputs</button><button type="button" class="journal-button" onClick={reset}>Reset default assumptions</button></div>
         <Show when={savedInputs() !== undefined}><p class="army-score-note" role="status" aria-live="polite">{inputKey(currentInputs()) === inputKey(savedValues()) ? 'Inputs saved in this browser.' : 'Unsaved changes. Save inputs to keep them for future visits.'}</p></Show>
+        <span class="army-score-note compare-feedback-status" role="status" aria-live="polite">{compareFeedback()}</span>
       </div>
     </form>
     <section class="planner-step planner-results" aria-labelledby="step-lineups-title">
@@ -1596,77 +1773,78 @@ export default function GeneratedMinions(props: {
     </section>
 
     <form id="spirit-helper-form" hidden onSubmit={event => { event.preventDefault(); applySpiritHelper() }} />
-    <aside class="setup-sidebar" aria-label="Setup summary">
-      <section class="setup-sidebar-section" aria-label="Active setup">
-        <p class="eyebrow">Setup summary</p>
-        <dl class="setup-sidebar-summary">
-          <div>
-            <dt>Spirit</dt>
-            <dd>
-              <span>{sidebarSpirit().spiritText}</span>
-              <Show when={sidebarSpirit().freeText}>{free => <small>{free()}</small>}</Show>
-            </dd>
-          </div>
-          <div>
-            <dt>Gem level</dt>
-            <dd>{sidebarGemLevel()}</dd>
-          </div>
-          <div>
-            <dt>Sockets</dt>
-            <dd>{supportSockets()} sockets</dd>
-          </div>
-          <div>
-            <dt>Minions</dt>
-            <dd classList={{ 'is-invalid': enabledMinionCount() === null }}>{sidebarMinions()}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <div class="setup-sidebar-actions">
-        <span class="setup-sidebar-status" classList={{ 'is-dirty': hasUnapplied() || hasUnsaved() }} role="status" aria-live="polite">{sidebarStatus()}</span>
-        <div class="setup-sidebar-buttons">
-          <button type="submit" form="minion-planning" class="journal-button">Compare</button>
-          <button type="submit" form="minion-planning" name="save-inputs" class="journal-button floating-save-button">Save</button>
-        </div>
       </div>
-
-      <section class="setup-sidebar-top" aria-label="Current #1 lineup">
-        <div class="setup-sidebar-top-heading">
-          <p class="eyebrow">Current #1</p>
-          <span class="setup-sidebar-priority">{rankingObjectives[objective()].label}</span>
-        </div>
-        <Show when={sidebarTopBadge()}>{badge => <span class="setup-sidebar-badge">{badge()}</span>}</Show>
-        <Show when={result()?.rows[0]} fallback={
-          <p class="setup-sidebar-empty" classList={{ 'is-error': Boolean(error()) }}>
-            {topLineupEmptyText()}
-          </p>
-        }>{top => {
-          const current = () => result()!
-          const candidate = () => top().candidate
-          const totalSpirit = () => current().snapshot.resources.spirit.value ?? 0
-          return <>
-            <p class="setup-sidebar-composition">{topLineupComposition()}</p>
-            <div class="setup-sidebar-metrics">
-              <p class="setup-sidebar-metric"><strong>Fit {roundedFit(top().fitScore)}</strong></p>
-              <p class="setup-sidebar-metric">{encounterLabels[current().metric]} <strong>{number.format(candidate().metrics.damage[current().metric])}</strong></p>
-              <p class="setup-sidebar-spirit">{range(candidate().resources.spirit.min, candidate().resources.spirit.max)} / {number.format(totalSpirit())} Spirit</p>
+      <aside class="setup-sidebar" aria-label="Setup summary">
+        <section class="setup-sidebar-section" aria-label="Active setup">
+          <p class="eyebrow">Setup summary</p>
+          <dl class="setup-sidebar-summary">
+            <div>
+              <dt>Spirit</dt>
+              <dd>
+                <span>{sidebarSpirit().spiritText}</span>
+                <Show when={sidebarSpirit().freeText}>{free => <small>{free()}</small>}</Show>
+              </dd>
             </div>
-            <a class="setup-sidebar-jump" href="#generated-minion-options" onClick={jumpToTopLineup}>Jump to #1</a>
-          </>
-        }}</Show>
-      </section>
-    </aside>
+            <div>
+              <dt>Gem level</dt>
+              <dd>{sidebarGemLevel()}</dd>
+            </div>
+            <div>
+              <dt>Sockets</dt>
+              <dd>{supportSockets()} sockets</dd>
+            </div>
+            <div>
+              <dt>Minions</dt>
+              <dd classList={{ 'is-invalid': enabledMinionCount() === null }}>{sidebarMinions()}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <div class="setup-sidebar-actions">
+          <span class="setup-sidebar-status" classList={{ 'is-dirty': hasUnapplied() || hasUnsaved() }} role="status" aria-live="polite">{sidebarStatus()}</span>
+          <div class="setup-sidebar-buttons">
+            <button type="submit" form="minion-planning" class="journal-button" disabled={comparing()} aria-busy={comparing() ? true : undefined}>{comparing() ? 'Comparing...' : 'Compare'}</button>
+            <button type="submit" form="minion-planning" name="save-inputs" class="journal-button floating-save-button" disabled={comparing()}>Save</button>
+          </div>
+          <Show when={compareFeedback()}>{message => <span class="setup-sidebar-feedback">{message()}</span>}</Show>
+        </div>
+
+        <section class="setup-sidebar-top" aria-label="Current #1 lineup">
+          <div class="setup-sidebar-top-heading">
+            <p class="eyebrow">Current #1</p>
+            <span class="setup-sidebar-priority">{rankingObjectives[objective()].label}</span>
+          </div>
+          <Show when={sidebarTopBadge()}>{badge => <span class="setup-sidebar-badge">{badge()}</span>}</Show>
+          <Show when={result()?.rows[0]} fallback={
+            <p class="setup-sidebar-empty" classList={{ 'is-error': Boolean(error()) }}>
+              {topLineupEmptyText()}
+            </p>
+          }>{top => {
+            const current = () => result()!
+            const candidate = () => top().candidate
+            const totalSpirit = () => current().snapshot.resources.spirit.value ?? 0
+            return <>
+              <ul class="setup-sidebar-composition">
+                <For each={candidate().units} fallback={<li>No minions</li>}>{unit =>
+                  <li>{unit.count} × {unit.name}</li>
+                }</For>
+              </ul>
+              <div class="setup-sidebar-metrics">
+                <p class="setup-sidebar-metric"><strong>Fit {roundedFit(top().fitScore)}</strong></p>
+                <p class="setup-sidebar-metric">{encounterLabels[current().metric]} <strong>{number.format(candidate().metrics.damage[current().metric])}</strong></p>
+                <p class="setup-sidebar-spirit">{range(candidate().resources.spirit.min, candidate().resources.spirit.max)} / {number.format(totalSpirit())} Spirit</p>
+              </div>
+              <a class="setup-sidebar-jump" href="#generated-minion-options" onClick={jumpToTopLineup}>Jump to #1</a>
+            </>
+          }}</Show>
+        </section>
+      </aside>
+    </div>
     <Show when={showFloatingActions()}>
-      <div class="floating-action-bar" role="region" aria-label="Pending input changes">
-        <span class="floating-action-status" role="status" aria-live="polite">
-          Inputs changed
-          <Show when={!hasUnapplied() && hasUnsaved()}>
-            <span class="sr-only"> (applied, not saved yet)</span>
-          </Show>
-        </span>
+      <div class="floating-action-bar" role="region" aria-label="Unsaved input changes">
+        <span class="floating-action-status" role="status" aria-live="polite">Unsaved changes</span>
         <div class="floating-action-buttons">
-          <button type="submit" form="minion-planning" class="journal-button">Compare</button>
-          <button type="submit" form="minion-planning" name="save-inputs" class="journal-button floating-save-button">Save</button>
+          <button type="submit" form="minion-planning" name="save-inputs" class="journal-button floating-save-button" disabled={comparing()}>Save inputs</button>
         </div>
       </div>
     </Show>

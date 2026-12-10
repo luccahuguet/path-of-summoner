@@ -310,7 +310,7 @@ planning_catalog:
       "Spectre reservation uses the species constant, not the Bind Spectre
         summon placeholder. Quality is common to every minion. Level inputs
         can differ per skill group.",
-      "Common gem level before bonuses determines skill engraving availability:
+      "Common gem level before bonuses determines skill availability:
         Sniper 1, Arsonist 3, Frost Mage 5, Bind Spectre 7, Wolf Pack 8, Reaver 9, Storm Mage 11, Brute 13, Cleric 13 and Rhoa Companion 14. Effective-level
         overrides and the shared gem level bonus do not unlock skills. Personal gem inventory, finite cuts and
         support acquisition tiers are not constraints."

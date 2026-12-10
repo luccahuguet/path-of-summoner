@@ -198,7 +198,10 @@ test('quality defaults are planning assumptions; unknown Spirit stays distinct f
 })
 
 test('catalog and active planning inputs reject malformed identities, costs, coverage and controls', () => {
-  for (const value of [-1, null, NaN, Infinity, -Infinity, '22', false]) assert.throws(() => normalizeMinionPlanning(journal, research, { bones_of_ullr_efficiency_percent: value }), /Invalid assumed Bones of Ullr efficiency/)
+  for (const value of [-1, 0.1, 25.5, null, NaN, Infinity, -Infinity, '22', false]) assert.throws(() => normalizeMinionPlanning(journal, research, { bones_of_ullr_efficiency_percent: value }), /Bones of Ullr efficiency must be a nonnegative whole number/)
+  const badJournal = structuredClone(journal)
+  badJournal.reservation.bones_of_ullr_efficiency_percent = 25.5
+  assert.throws(() => normalizeMinionPlanning(badJournal, research), /Invalid observed Ullr efficiency/)
   for (const change of [
     c => c.version = 2,
     c => c.source.commit = 'a'.repeat(40),

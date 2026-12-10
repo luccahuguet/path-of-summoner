@@ -21,7 +21,7 @@ const unitCost = (snapshot, id) => {
 }
 
 test('affordability uses the exact search unit cost and count bound for every catalog skill', () => {
-  for (const overrides of [{}, { bones_of_ullr_efficiency_percent: 22 }, { reservation_efficiency: { passives: [33240] } }, { reservation_efficiency: { passives: [52971, 10315] } }, { bones_of_ullr_efficiency_percent: 17.5, reservation_efficiency: { passives: [33240, 52971, 10315] } }]) {
+  for (const overrides of [{}, { bones_of_ullr_efficiency_percent: 22 }, { reservation_efficiency: { passives: [33240] } }, { reservation_efficiency: { passives: [52971, 10315] } }, { bones_of_ullr_efficiency_percent: 25, reservation_efficiency: { passives: [33240, 52971, 10315], custom: [{ id: 'rune', name: 'Rune', percent: 2.5, scope: 'minion' }] } }]) {
     const snapshot = plan(overrides)
     for (const g of snapshot.groups) {
       const a = groupSpiritAffordability(snapshot, g)

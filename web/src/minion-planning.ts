@@ -353,9 +353,9 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   ensure(overrides.loyal_pack === undefined || typeof overrides.loyal_pack === 'boolean', 'Loyal Pack must be a boolean')
   const loyalPack = overrides.loyal_pack ?? false
   if (spirit.value === null) diagnostic('resources', 'unknown-spirit', 'Total Spirit must be supplied before affordability checks.')
-  ensure(Number.isFinite(journal.reservation.bones_of_ullr_efficiency_percent) && journal.reservation.bones_of_ullr_efficiency_percent >= 0, 'Invalid observed Ullr efficiency')
+  ensure(integer(journal.reservation.bones_of_ullr_efficiency_percent), 'Invalid observed Ullr efficiency')
   const ullr = overrides.bones_of_ullr_efficiency_percent
-  ensure(ullr === undefined || typeof ullr === 'number' && Number.isFinite(ullr) && ullr >= 0, 'Invalid assumed Bones of Ullr efficiency')
+  ensure(ullr === undefined || integer(ullr), 'Bones of Ullr efficiency must be a nonnegative whole number')
   const reservationModifiers: ReservationModifier[] = [{ id: 'bones-of-ullr', name: 'Bones of Ullr', scope: 'undead', percent: ullr ?? journal.reservation.bones_of_ullr_efficiency_percent, source: ullr === undefined ? 'journal.reservation.bones_of_ullr_efficiency_percent' : 'planning override: Bones of Ullr efficiency' }]
   const efficiency = overrides.reservation_efficiency
   keys(efficiency, ['passives', 'custom'], 'reservation efficiency')

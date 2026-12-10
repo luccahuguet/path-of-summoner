@@ -5,7 +5,7 @@ import type { MinionComparisonCase } from './minion-comparison'
 import GeneratedMinions, { automaticAttacksScopeNote } from './GeneratedMinions'
 import { decodeShareUrl } from './share-url'
 
-export default function MinionOptions() {
+export default function MinionOptions(props: { compareFeedbackMinMs?: number } = {}) {
   // A shared link sets the starting setup before the first search runs.
   const share = decodeShareUrl(globalThis.location?.search ?? '', minions)
   const [metric, setMetric] = createSignal<DamageMetric>(share.state?.metric ?? 'averageDps')
@@ -15,10 +15,8 @@ export default function MinionOptions() {
     <div class="minion-options">
       <div class="intro">
         <div>
-          <p class="patch-badge" aria-label="Patch data provenance">
-            <span>Patch {minions.planning_catalog.source.game_patch}</span>
-            <span class="patch-badge-sep" aria-hidden="true">·</span>
-            <span>Checked {minions.checked_on}</span>
+          <p class="patch-badge">
+            Updated for 1.0 patch notes. Some values are estimates.
           </p>
           <h1>Minion setup optimizer</h1>
           <p class="lede">Path of Summoner finds the best minion and companion lineups for your Spirit budget using level-scaled, sourced costs.</p>
@@ -27,7 +25,7 @@ export default function MinionOptions() {
       </div>
 
       <section class="army-comparison" aria-label="Minion setup calculator">
-        <GeneratedMinions metric={metric()} objective={objective()} case={scenario()} onMetricChange={setMetric} onObjectiveChange={setObjective} onCaseChange={setScenario} share={share} forceStepsOpen={Boolean(share.state)} />
+        <GeneratedMinions metric={metric()} objective={objective()} case={scenario()} onMetricChange={setMetric} onObjectiveChange={setObjective} onCaseChange={setScenario} share={share} forceStepsOpen={Boolean(share.state)} compareFeedbackMinMs={props.compareFeedbackMinMs} />
       </section>
 
       <section class="assumptions-panel" aria-labelledby="assumptions-title">
