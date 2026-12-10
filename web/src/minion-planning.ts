@@ -139,6 +139,54 @@ export function reservationGroupSummary(snapshot: PlanningSnapshot, group: Plann
   const cost = base && calculateArmy([{ name: group.skill.name, count: 1, base_spirit: base, role: 'Reservation summary' }], efficiency)
   return `${group.skill.name}: ${efficiency}% applicable efficiency · ${cost ? cost.min === cost.max ? cost.max : `${cost.min}–${cost.max}` : 'unknown'} Spirit per paid ${group.skill.pack ? 'pack' : 'allocation'}`
 }
+export type PlanningGroup = PlanningSnapshot['groups'][number]
+const spiritRange = (min: number, max: number) => min === max ? `${max}` : `${min}–${max}`
+// Live per-skill readout. Matches search: one calculateArmy row per paid allocation and max cost bounds the count.
+export function groupSpiritAffordability(snapshot: PlanningSnapshot, group: PlanningGroup, modifiers = snapshot.resources.reservationModifiers) {
+  const efficiency = reservationEfficiency(group.skill, modifiers)
+  const base = group.inputs.baseSpirit.value, freeCount = group.freeCount
+  if (base === null) return { minCost: null, maxCost: null, freeCount, maxAffordable: null, efficiency }
+  const { min: minCost, max: maxCost } = calculateArmy([{ name: group.skill.name, count: 1, base_spirit: base, role: 'Affordability' }], efficiency)
+  const spirit = snapshot.resources.spirit.value
+  const maxAffordable = maxCost === 0 ? group.skill.max_count : spirit === null ? null : Math.min(group.skill.max_count, freeCount + Math.floor(spirit / maxCost))
+  return { minCost, maxCost, freeCount, maxAffordable, efficiency }
+}
+export function formatGroupSpiritBadge(snapshot: PlanningSnapshot, group: PlanningGroup) {
+  const { minCost, maxCost, freeCount, maxAffordable } = groupSpiritAffordability(snapshot, group)
+  if (maxCost === null) return null
+  if (maxCost === 0) return '0 Spirit'
+  const cost = `${freeCount ? `${freeCount} free + ` : ''}${spiritRange(minCost!, maxCost)} Spirit`
+  return maxAffordable === null ? cost : `${cost} · max ${maxAffordable}`
+}
+const isCompanion = (group: PlanningGroup) => group.skill.tags.includes('companion')
+// Spirit-only readout for a ranked lineup. Adding a minion may change support or score trade-offs that this does not rerank.
+export function nextSpiritBreakpoints(snapshot: PlanningSnapshot, allocations: readonly { group: string; count: number }[], spareSpirit: number) {
+  const active = allocations.filter(a => a.count > 0).map(a => ({ count: a.count, group: snapshot.groups.find(g => g.id === a.group)! }))
+  const companions = active.reduce((n, a) => n + (isCompanion(a.group) ? a.count : 0), 0)
+  const expandable = active.filter(a => a.count < a.group.skill.max_count && !(isCompanion(a.group) && companions >= 1))
+  const additions = (modifiers: ReservationModifier[], spare: number) => expandable.flatMap(({ group }) => {
+    const { minCost, maxCost } = groupSpiritAffordability(snapshot, group, modifiers)
+    return maxCost ? [{ group: group.id, name: group.skill.name, minCost: minCost!, maxCost, extraSpiritNeeded: Math.max(0, maxCost - spare) }] : []
+  }).sort((a, b) => a.extraSpiritNeeded - b.extraSpiritNeeded || a.name.localeCompare(b.name))
+  const spent = (modifiers: ReservationModifier[]) => active.reduce((total, { count, group }) => total + calculateArmy([{ name: group.skill.name, count, free_count: group.freeCount, base_spirit: group.inputs.baseSpirit.value!, role: 'Breakpoint' }], reservationEfficiency(group.skill, modifiers)).max, 0)
+  const current = snapshot.resources.reservationModifiers, spentNow = spent(current)
+  const passives = reservationPassives.filter(p => !current.some(m => m.id === `passive:${p.node_id}`)).flatMap(p => {
+    const modifiers = [...current, { ...p, id: `passive:${p.node_id}`, source: `breakpoint check: ${p.name}` }]
+    const spiritSaved = spentNow - spent(modifiers)
+    if (spiritSaved <= 0) return []
+    const fits = additions(modifiers, spareSpirit + spiritSaved).filter(a => a.extraSpiritNeeded === 0).map(a => a.name)
+    return [{ nodeId: p.node_id, name: p.name, percent: p.percent, spiritSaved, fits }]
+  })
+  return { spare: spareSpirit, additions: additions(current, spareSpirit), passives }
+}
+export function formatSpiritBreakpoints(breakpoints: ReturnType<typeof nextSpiritBreakpoints>) {
+  const additions = breakpoints.additions.map(a => a.extraSpiritNeeded ? `+${a.extraSpiritNeeded} Spirit adds 1 ${a.name}` : `1 more ${a.name} fits now`)
+  const passives = breakpoints.passives.map(p => `${p.name} (+${p.percent}%) saves ${p.spiritSaved} Spirit${p.fits.length ? ` (fits +1 ${p.fits.join(' or ')})` : ''}`)
+  return {
+    additions: additions.length ? `Next Spirit breakpoints: ${breakpoints.spare} spare · ${additions.join(' · ')}` : null,
+    passives: passives.length ? `Efficiency check: ${passives.join(' · ')}` : null,
+  }
+}
 export interface PlanningInput<T> { value: T | null; kind: 'observed' | 'assumed' | 'override' | 'unknown'; source: string; evidence?: AssumptionEvidence }
 export type PlanningSnapshot = ReturnType<typeof normalizeMinionPlanning>
 export const defaultSupportSockets = 4

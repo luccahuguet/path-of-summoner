@@ -13,7 +13,7 @@ import solid from 'vite-plugin-solid'
 import { parse } from 'yaml'
 import { yamlJsonPlugin } from './vite.config.ts'
 import { attributionLine, attributionSummary, attributionTags, compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
-import { defaultPublicJournal, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
+import { defaultPublicJournal, formatSpiritBreakpoints, nextSpiritBreakpoints, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
 import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, rhoaCoverageWarning } from './src/minion-delivery.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
@@ -2142,7 +2142,8 @@ test('opt-in Wolf Pack proposals agree across worker, browser, Copy and CLI with
   const view = await clientView(t, class { constructor() { workers.push(this) } postMessage(request) { this.request = request } terminate() {} })
   assert.equal(view.control('wolf-pack-presence').props.checked, true)
   assert.equal(view.control('wolf-pack-presence').props.disabled, false)
-  assert.ok(view.nodes().some(n => n.type === 'small' && text(n).includes('5 wolves · 60 Spirit per pack')))
+  assert.ok(view.nodes().some(n => n.type === 'small' && text(n).includes('5 wolves per pack · Companion')))
+  assert.equal(text(view.nodes().find(n => n.props?.class === 'minion-cost-badge' && n.parent === view.control('wolf-pack-presence').parent.children.find(c => c.type === 'span'))), '60 Spirit · max 1', 'Wolf Pack shows its live cost once, in the badge')
   const request = workers.at(-1).request
   const response = await runWorker(request)
   assert.ok(response.result, response.error)
@@ -3409,4 +3410,48 @@ test('A saved pin on a locked minion stays visible and unpinnable', async t => {
   view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
   assert.equal(view.control('brute-pin').props['aria-pressed'], false)
   assert.equal(view.control('brute-pin').props.disabled, true)
+})
+
+test('MinionPool cost badges update live in the draft and breakpoints stay inside expanded army cards', async t => {
+  browserStorage(t)
+  const workers = []
+  const view = await clientView(t, class { constructor() { this.requests = []; workers.push(this) } postMessage(request) { this.request = request; this.requests.push(request) } terminate() {} })
+  const descendants = node => (node.children ?? []).flatMap(child => [child, ...descendants(child)])
+  const ancestors = node => node.parent ? [node.parent, ...ancestors(node.parent)] : []
+  const badge = id => { const found = descendants(view.control(`${id}-presence`).parent).find(n => n.props?.class === 'minion-cost-badge'); return found && text(found) }
+  const requests = () => workers.reduce((n, w) => n + w.requests.length, 0)
+  const response = await runWorker(workers.at(-1).request)
+  assert.ok(response.result, response.error)
+  workers.at(-1).onmessage({ data: response })
+  const { result } = response
+  const blocks = view.nodes().filter(n => n.props?.class === 'spirit-breakpoints')
+  const expected = result.rows.map(({ candidate }) => formatSpiritBreakpoints(nextSpiritBreakpoints(result.snapshot, candidate.allocations, candidate.resources.spirit.remaining))).filter(lines => lines.additions || lines.passives)
+  assert.ok(expected.length, 'Default lineups have an expandable paid minion')
+  assert.equal(blocks.length, expected.length)
+  for (const [i, block] of blocks.entries()) {
+    assert.equal(text(block), [expected[i].additions, expected[i].passives].filter(Boolean).join(''))
+    assert.match(text(block), /^Next Spirit breakpoints: \d+ spare · /)
+    assert.doesNotMatch(text(block), /;/)
+    assert.ok(ancestors(block).some(n => n.props?.class === 'generated-detail'), 'Breakpoints live in the expanded card body')
+    assert.ok(!ancestors(block).some(n => n.type === 'summary'), 'Collapsed summary headers stay clean')
+  }
+  for (const summary of view.nodes().filter(n => n.type === 'summary' && n.props?.class === 'list-heading army-heading')) assert.doesNotMatch(text(summary), /breakpoint|Efficiency check/)
+  const posted = requests()
+  // Public defaults: 100 Spirit, 2 free Warriors, level 7 (Warrior 23, Frost Mage 46, Sniper 35), no efficiency.
+  assert.equal(badge('warrior'), '2 free + 23 Spirit · max 6')
+  assert.equal(badge('frost-mage'), '46 Spirit · max 2')
+  assert.equal(badge('sniper'), '35 Spirit · max 2')
+  assert.equal(badge('hound'), '0 Spirit')
+  assert.ok(!descendants(view.control('hound-presence').parent).some(n => n.type === 'small' && text(n).includes('0 Spirit')), 'Hound states its cost once')
+  view.control('spirit').props.onInput(inputEvent('200'))
+  assert.equal(badge('frost-mage'), '46 Spirit · max 4', 'Spirit edits update before Compare')
+  view.control('bones-of-ullr-efficiency').props.onInput(inputEvent('22'))
+  assert.equal(badge('frost-mage'), '38 Spirit · max 5', 'round(46 / 1.22)')
+  assert.equal(badge('warrior'), '2 free + 19 Spirit · max 12', 'round(23 / 1.22)')
+  view.control('reservation-passive-33240').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(badge('frost-mage'), '34 Spirit · max 5', 'round(46 / 1.34)')
+  view.control('effective-level').props.onInput(inputEvent('10'))
+  assert.equal(badge('frost-mage'), '32 Spirit · max 6', 'Level 10 base 43, round(43 / 1.34)')
+  assert.equal(badge('warrior'), '2 free + 16 Spirit · max 14', 'Warrior follows the common level, round(22 / 1.34)')
+  assert.equal(requests(), posted, 'Badges are draft readouts and never start a search')
 })

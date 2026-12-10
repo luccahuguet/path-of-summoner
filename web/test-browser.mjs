@@ -230,7 +230,7 @@ async function checkPage() {
     }
     report.attribution = cards.map(card => {
       const details = card.querySelector(':scope > details')
-      const hiddenWhileCollapsed = [...card.querySelectorAll('.minion-attribution')].every(block => !block.checkVisibility())
+      const hiddenWhileCollapsed = [...card.querySelectorAll('.minion-attribution, .spirit-breakpoints')].every(block => !block.checkVisibility())
       details.open = true
       const cardRect = card.getBoundingClientRect()
       const blocks = [...card.querySelectorAll('.minion-attribution')].map(block => {
@@ -241,9 +241,13 @@ async function checkPage() {
           text: block.innerText, fillWidth: fill?.style.width ?? '', tagsOverflow: [...block.querySelectorAll('.attribution-tag')].map(tag => tag.getBoundingClientRect().right - cardRect.right),
         }
       })
+      const breakpoints = [...card.querySelectorAll('.spirit-breakpoints')].map(block => {
+        const rect = block.getBoundingClientRect()
+        return { visible: block.checkVisibility(), inSummary: Boolean(block.closest('summary')), inDetail: Boolean(block.closest('.generated-detail')), overflow: block.scrollWidth - block.clientWidth, insideCard: rect.left >= cardRect.left - 1 && rect.right <= cardRect.right + 1, text: block.innerText }
+      })
       const pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
       details.open = false
-      return { hiddenWhileCollapsed, summaryText: card.querySelector('summary').innerText, blocks, pageOverflow }
+      return { hiddenWhileCollapsed, summaryText: card.querySelector('summary').innerText, blocks, breakpoints, pageOverflow }
     })
     report.duplicateSummary = Boolean(document.querySelector('[aria-label="Saved values"]'))
     // Measure every .planning-toggle (Step 2, Advanced options, reservation passives, Pierce follow-up) for clean hint line breaks.
@@ -365,6 +369,10 @@ async function checkPage() {
       text: document.body.innerText,
       viewport: window.innerWidth,
       overflow: document.querySelector('.minion-pool').scrollWidth - document.querySelector('.minion-pool').clientWidth,
+      badges: [...document.querySelectorAll('.minion-pool .minion-cost-badge')].map(badge => {
+        const row = badge.closest('.minion-pool-row'), rect = badge.getBoundingClientRect(), pin = row.querySelector('.minion-pin').getBoundingClientRect()
+        return { minion: row.querySelector('input').name, text: badge.innerText, visible: badge.checkVisibility(), overflow: badge.scrollWidth - badge.clientWidth, insideRow: rect.left >= row.getBoundingClientRect().left - 1 && rect.right <= pin.left + 1 }
+      }),
     }
     const icon = document.querySelector('.minion-pool img[src="/icons/skeletal-storm-mage.webp"]')
     icon.loading = 'eager'
@@ -757,7 +765,14 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
       assert.match(block.fillWidth, /^\d+(?:\.\d+)?%$/)
       assert.doesNotMatch(block.text, /;/)
     }
+    assert.doesNotMatch(card.summaryText, /breakpoint|Efficiency check/, 'Breakpoints never enter collapsed headers')
+    for (const block of card.breakpoints) {
+      assert.deepEqual([block.visible, block.inSummary, block.inDetail, block.insideCard, block.overflow], [true, false, true, true, 0], 'Breakpoints render inside the expanded card body without overflow')
+      assert.match(block.text, /^Next Spirit breakpoints: \d+ spare · |^Efficiency check: /)
+      assert.doesNotMatch(block.text, /;/)
+    }
   }
+  assert.ok(attribution.some(card => card.breakpoints.length), 'At least one default lineup shows Spirit breakpoints')
   for (const bar of budgetBars.bars) {
     assert.equal(bar.visible, true, 'Spirit budget bar is visible on every lineup card')
     assert.equal(bar.total, 100)
@@ -782,6 +797,14 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.equal(level20.viewport, width, 'The browser uses the requested desktop or phone width')
   assert.ok(level20.pool.every(input => !input.disabled), 'All thirteen profiles remain eligible at effective level 20')
   assert.equal(level20.overflow, 0, 'The expanded minion pool fits the viewport')
+  assert.ok(level20.badges.length >= 10, 'Every visible eligible minion shows a live cost badge')
+  for (const badge of level20.badges) {
+    assert.deepEqual([badge.visible, badge.overflow, badge.insideRow], [true, 0, true], `${badge.minion} badge fits beside its Pin button`)
+    assert.match(badge.text, /^(\d+ free \+ )?\d+(–\d+)? Spirit( · max \d+)?$/)
+  }
+  assert.equal(level20.badges.find(b => b.minion === 'wolf-pack-presence')?.text, '60 Spirit · max 1')
+  const [, warriorCost, warriorMax] = level20.badges.find(b => b.minion === 'warrior-presence')?.text.match(/^2 free \+ (\d+) Spirit · max (\d+)$/) ?? []
+  assert.equal(Number(warriorMax), 2 + Math.floor(100 / Number(warriorCost)), 'Warrior max counts 2 sceptre-free Warriors plus paid ones within 100 Spirit')
   assert.deepEqual([constraints.pinPressed, constraints.pinText, constraints.pinInsideRow], ['true', 'Pinned', true], 'The Pin toggle presses and stays inside its minion row')
   assert.equal(constraints.supportCheckboxes, 19)
   assert.deepEqual(constraints.unchecked, ['support-deep-freeze', 'support-elemental-army', 'support-last-gasp', 'support-maim'])
@@ -894,7 +917,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.equal(level20.bruteIconWidth, 64, 'The local Brute icon loads')
   assert.equal(level20.wolfIconWidth, 64, 'The local Wolf Pack icon loads')
   assert.equal(level20.wolfChecked, false, 'Omitted Wolf Pack stays opt-in')
-  assert.match(level20.text, /7 wolves · 60 Spirit per pack/)
+  assert.match(level20.text, /7 wolves per pack · Companion/)
   assert.match(level20.text, /Basic attacks only · stun payoff unmodeled/)
   assert.match(level20.text, /Final level shown in your skill panel \(1–20\)/)
   assert.ok(/<h2 id="step-spirit-title"><span class="step-number">1\.<\/span> Your Spirit<\/h2>/.test(html), 'Native rendering mounts Step 1')

@@ -462,3 +462,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 }
 
 .minion-options .intro { grid-template-columns: 1fr; }
+.minion-cost-badge { display: inline-block; margin-left: 0.5rem; padding: 0 0.4rem; border: 1px solid #3a3528; border-radius: var(--radius-sm); background: #15140f; color: #d8c08c; font-size: 0.7rem; font-variant-numeric: tabular-nums; line-height: 1.5; vertical-align: 0.05em; overflow-wrap: normal; }
+.spirit-breakpoints { margin-bottom: 0.8rem; padding: 0.6rem 0.8rem; border-left: 2px solid #8b734b; background: #15140f; font-variant-numeric: tabular-nums; }
+.generated-detail .spirit-breakpoints p { margin-bottom: 0.3rem; }
+.generated-detail .spirit-breakpoints p:last-child { margin-bottom: 0; }
