@@ -861,6 +861,47 @@ export default function GeneratedMinions(props: {
     if (excludedSupports().length) parts.push(`${excludedSupports().length} ${excludedSupports().length === 1 ? 'support' : 'supports'} off`)
     return parts.join(' · ')
   })
+  const sidebarSpirit = createMemo(() => {
+    const inputs = currentInputs()
+    const spirit = inputs.spirit
+    const validSpirit = typeof spirit === 'number' && Number.isFinite(spirit) && spirit >= 0
+    const spiritText = validSpirit ? `${number.format(spirit)} Spirit` : 'Spirit unset'
+    const warriorEnabled = draft().groups?.warrior?.summoned !== false
+    const freeWarriors = inputs.free_warriors_from_sceptre
+    const freeText = validSpirit && warriorEnabled && typeof freeWarriors === 'number' && Number.isFinite(freeWarriors) && freeWarriors > 0
+      ? `${number.format(freeWarriors)} free ${freeWarriors === 1 ? 'Warrior' : 'Warriors'}`
+      : ''
+    return { spiritText, freeText }
+  })
+  const sidebarGemLevel = createMemo(() => {
+    const level = draft().effective_level
+    const bonus = gemLevelBonus()
+    if (typeof level !== 'number' || !Number.isFinite(level) || level < 1) return 'Unset'
+    return `Level ${number.format(level)}${Number.isFinite(bonus) && bonus > 0 ? ` +${number.format(bonus)}` : ''}`
+  })
+  const sidebarMinions = createMemo(() => {
+    const count = enabledMinionCount()
+    if (count === null) return 'Invalid inputs'
+    return `${count} enabled${pinnedGroups().length ? ` · ${pinnedGroups().length} pinned` : ''}`
+  })
+  const sidebarStatus = createMemo(() =>
+    hasUnapplied() ? 'Inputs changed'
+      : hasUnsaved() ? 'Applied, not saved'
+      : savedInputs() !== undefined ? 'Saved'
+      : 'Default setup',
+  )
+  const sidebarTopBadge = createMemo(() =>
+    loading() ? 'Updating…' : hasUnapplied() ? 'Pending changes' : '',
+  )
+  const jumpToTopLineup = (event: MouseEvent) => {
+    const target = typeof document !== 'undefined' ? document.getElementById('generated-minion-options') : null
+    if (!target) return
+    event.preventDefault()
+    const behavior = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    target.scrollIntoView?.({ behavior, block: 'start' })
+    const focusable = target.querySelector<HTMLElement>('summary, button, a, [tabindex]')
+    focusable?.focus?.({ preventScroll: true })
+  }
   // Explicit per-skill levels survive common level edits. Blank per-skill levels follow the common level + bonus.
   const setLevels = (change: Pick<PlanningOverrides, 'effective_level' | 'gem_level_bonus'>) => setDraft(previous => ({ ...previous, ...change }))
   const apply = (next: PlanningOverrides, save = false) => {
@@ -1431,6 +1472,69 @@ export default function GeneratedMinions(props: {
     </section>
 
     <form id="spirit-helper-form" hidden onSubmit={event => { event.preventDefault(); applySpiritHelper() }} />
+    <aside class="setup-sidebar" aria-label="Setup summary">
+      <section class="setup-sidebar-section" aria-label="Active setup">
+        <p class="eyebrow">Setup summary</p>
+        <dl class="setup-sidebar-summary">
+          <div>
+            <dt>Spirit</dt>
+            <dd>
+              <span>{sidebarSpirit().spiritText}</span>
+              <Show when={sidebarSpirit().freeText}>{free => <small>{free()}</small>}</Show>
+            </dd>
+          </div>
+          <div>
+            <dt>Gem level</dt>
+            <dd>{sidebarGemLevel()}</dd>
+          </div>
+          <div>
+            <dt>Sockets</dt>
+            <dd>{supportSockets()} sockets</dd>
+          </div>
+          <div>
+            <dt>Minions</dt>
+            <dd classList={{ 'is-invalid': enabledMinionCount() === null }}>{sidebarMinions()}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <div class="setup-sidebar-actions">
+        <span class="setup-sidebar-status" classList={{ 'is-dirty': hasUnapplied() || hasUnsaved() }} role="status" aria-live="polite">{sidebarStatus()}</span>
+        <div class="setup-sidebar-buttons">
+          <button type="submit" form="minion-planning" class="journal-button">Compare</button>
+          <button type="submit" form="minion-planning" name="save-inputs" class="journal-button floating-save-button">Save</button>
+        </div>
+      </div>
+
+      <section class="setup-sidebar-top" aria-label="Current #1 lineup">
+        <div class="setup-sidebar-top-heading">
+          <p class="eyebrow">Current #1</p>
+          <span class="setup-sidebar-priority">{rankingObjectives[objective()].label}</span>
+        </div>
+        <Show when={sidebarTopBadge()}>{badge => <span class="setup-sidebar-badge">{badge()}</span>}</Show>
+        <Show when={result()?.rows[0]} fallback={
+          <p class="setup-sidebar-empty" classList={{ 'is-error': Boolean(error()) }}>
+            {error() ? 'Search stopped' : loading() ? 'Searching…' : cancelled() ? 'Search cancelled' : 'No feasible lineup'}
+          </p>
+        }>{top => {
+          const current = () => result()!
+          const candidate = () => top().candidate
+          const totalSpirit = () => current().snapshot.resources.spirit.value ?? 0
+          const composition = () => candidate().units.length
+            ? candidate().units.map(unit => `${unit.count} × ${unit.name}`).join(' + ')
+            : 'No minions'
+          return <>
+            <p class="setup-sidebar-composition">{composition()}</p>
+            <div class="setup-sidebar-metrics">
+              <p class="setup-sidebar-metric"><strong>Fit {roundedFit(top().fitScore)}</strong></p>
+              <p class="setup-sidebar-metric">{encounterLabels[current().metric]} <strong>{number.format(candidate().metrics.damage[current().metric])}</strong></p>
+              <p class="setup-sidebar-spirit">{range(candidate().resources.spirit.min, candidate().resources.spirit.max)} / {number.format(totalSpirit())} Spirit</p>
+            </div>
+            <a class="setup-sidebar-jump" href="#generated-minion-options" onClick={jumpToTopLineup}>Jump to #1</a>
+          </>
+        }}</Show>
+      </section>
+    </aside>
     <Show when={showFloatingActions()}>
       <div class="floating-action-bar" role="region" aria-label="Pending input changes">
         <span class="floating-action-status" role="status" aria-live="polite">

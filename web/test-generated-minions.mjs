@@ -4318,3 +4318,150 @@ test('Per-skill effective levels follow the common level, survive level edits, n
   assert.equal(view.control('sniper-effective-level').props.placeholder, '7')
   assert.deepEqual(requests.at(-1).options.overrides, defaultInputs)
 })
+
+test('setup sidebar renders live setup summary, status transitions, Compare/Save buttons, and #1 lineup preview states', async t => {
+  const { items } = browserStorage(t)
+  const workers = [], requests = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { requests.push(request) } terminate() {} }
+  const view = await clientView(t, WorkerClass, 'default', {}, mod => mod.MinionOptions())
+  const descendants = node => (node?.children ?? []).flatMap(child => [child, ...descendants(child)])
+  const sidebar = () => view.nodes().find(n => n.type === 'aside' && n.props?.class === 'setup-sidebar')
+  const inSidebar = predicate => descendants(sidebar()).find(predicate)
+  const sidebarPairs = () => Object.fromEntries(
+    descendants(inSidebar(n => n.props?.class === 'setup-sidebar-summary'))
+      .filter(n => n.type === 'div')
+      .map(row => [text(row.children.find(c => c.type === 'dt')), text(row.children.find(c => c.type === 'dd'))]),
+  )
+  const statusNode = () => inSidebar(n => n.props?.class === 'setup-sidebar-status')
+  const topSection = () => inSidebar(n => n.props?.class === 'setup-sidebar-top')
+  const badgeNode = () => inSidebar(n => n.props?.class === 'setup-sidebar-badge')
+  const submit = (save = false) => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const edit = (name, value) => view.control(name).props.onInput(inputEvent(value))
+  const respond = (overrideResult) => {
+    const request = requests.at(-1)
+    const result = overrideResult ?? compareMinionOptions(request.journal, request.research, request.options)
+    workers.at(-1).onmessage({ data: { result, requestId: request.requestId } })
+    return result
+  }
+
+  // Initial mount: live defaults, Default setup status, Compare/Save wired to form, loading #1 preview.
+  assert.ok(sidebar(), 'Setup sidebar renders')
+  assert.equal(sidebar().props['aria-label'], 'Setup summary')
+  assert.deepEqual(sidebarPairs(), {
+    Spirit: '100 Spirit2 free Warriors',
+    'Gem level': 'Level 7',
+    Sockets: '4 sockets',
+    Minions: '6 enabled',
+  })
+  assert.equal(statusNode().props.role, 'status')
+  assert.equal(statusNode().props['aria-live'], 'polite')
+  assert.equal(text(statusNode()), 'Default setup')
+  const buttons = descendants(inSidebar(n => n.props?.class === 'setup-sidebar-buttons')).filter(n => n.type === 'button')
+  assert.deepEqual(buttons.map(b => [text(b), b.props.type, b.props.form, b.props.name ?? '', b.props.class]), [
+    ['Compare', 'submit', 'minion-planning', '', 'journal-button'],
+    ['Save', 'submit', 'minion-planning', 'save-inputs', 'journal-button floating-save-button'],
+  ])
+  assert.match(text(topSection()), /Current #1/)
+  assert.match(text(topSection()), /Balanced/)
+  assert.equal(text(badgeNode()), 'Updating…')
+  assert.match(text(topSection()), /Searching…/)
+
+  // Completing the search populates #1 composition, Fit, DPS, Spirit, and Jump to #1 link.
+  const firstResult = respond()
+  const top = firstResult.rows[0]
+  assert.ok(top, 'Default search yields a #1 lineup')
+  assert.equal(badgeNode(), undefined, 'Badge clears once search completes with no pending edits')
+  const expectedComposition = top.candidate.units.map(u => `${u.count} × ${u.name}`).join(' + ')
+  const expectedFit = Math.round(top.fitScore * 10) / 10
+  const expectedDps = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(top.candidate.metrics.damage.averageDps)
+  const expectedSpirit = top.candidate.resources.spirit.min === top.candidate.resources.spirit.max
+    ? `${top.candidate.resources.spirit.max} / 100 Spirit`
+    : `${top.candidate.resources.spirit.min}–${top.candidate.resources.spirit.max} / 100 Spirit`
+  assert.equal(text(inSidebar(n => n.props?.class === 'setup-sidebar-composition')), expectedComposition)
+  assert.match(text(topSection()), new RegExp(`Fit ${expectedFit}`))
+  assert.match(text(topSection()), new RegExp(`Average DPS ${expectedDps}`))
+  assert.match(text(topSection()), new RegExp(expectedSpirit))
+  const jump = inSidebar(n => n.type === 'a' && n.props?.class === 'setup-sidebar-jump')
+  assert.ok(jump)
+  assert.equal(jump.props.href, '#generated-minion-options')
+  assert.equal(text(jump), 'Jump to #1')
+  assert.doesNotMatch(text(sidebar()), /;/, 'Sidebar copy contains no semicolons')
+
+  // Live draft edits update summary, status, and Pending changes badge immediately.
+  edit('spirit', '150')
+  edit('gem-level-bonus', '2')
+  view.control('support-sockets').props.onChange({ currentTarget: { value: '5' } })
+  view.control('frost-mage-pin').props.onClick()
+  assert.deepEqual(sidebarPairs(), {
+    Spirit: '150 Spirit2 free Warriors',
+    'Gem level': 'Level 7 +2',
+    Sockets: '5 sockets',
+    Minions: '6 enabled · 1 pinned',
+  })
+  assert.equal(text(statusNode()), 'Inputs changed')
+  assert.equal(text(badgeNode()), 'Pending changes')
+
+  // Disabling Warriors drops free Warriors from the Spirit summary.
+  view.control('warrior-presence').props.onChange({ currentTarget: { checked: false } })
+  assert.equal(sidebarPairs().Spirit, '150 Spirit')
+  assert.equal(sidebarPairs().Minions, '5 enabled · 1 pinned')
+  view.control('warrior-presence').props.onChange({ currentTarget: { checked: true } })
+
+  // Invalid drafts display Unset / Spirit unset / Invalid inputs cleanly.
+  edit('effective-level', '')
+  assert.equal(sidebarPairs()['Gem level'], 'Unset')
+  assert.equal(sidebarPairs().Minions, 'Invalid inputs')
+  edit('effective-level', '7')
+  edit('spirit', '-5')
+  assert.equal(sidebarPairs().Spirit, 'Spirit unset')
+  assert.equal(sidebarPairs().Minions, 'Invalid inputs')
+  edit('spirit', '150')
+
+  // Status transitions: Inputs changed -> Applied, not saved -> Saved -> Default setup.
+  submit(false)
+  assert.equal(text(statusNode()), 'Applied, not saved')
+  assert.equal(text(badgeNode()), 'Updating…')
+  respond()
+  assert.equal(badgeNode(), undefined)
+  assert.equal(text(statusNode()), 'Applied, not saved')
+  assert.equal(items.has(savedInputsKey), false)
+
+  submit(true)
+  assert.equal(text(statusNode()), 'Saved')
+  assert.equal(JSON.parse(items.get(savedInputsKey)).spirit, 150)
+
+  // Priority and metric changes reflect in the #1 preview header and DPS label.
+  view.nodes().find(n => n.type === 'select' && n.props?.id === 'army-objective').props.onChange({ currentTarget: { value: 'dps' } })
+  assert.match(text(topSection()), /Pure DPS/)
+  respond()
+  view.nodes().find(n => n.type === 'select' && n.props?.id === 'army-ranking').props.onChange({ currentTarget: { value: 'singleTarget' } })
+  const bossResult = respond()
+  const bossDps = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(bossResult.rows[0].candidate.metrics.damage.singleTarget)
+  assert.match(text(topSection()), new RegExp(`Boss DPS ${bossDps}`))
+
+  // Worker error, empty rows, unavailable completion, and cancelled search states.
+  edit('spirit', '160')
+  submit(false)
+  workers.at(-1).onmessage({ data: { error: 'Worker crashed', requestId: requests.at(-1).requestId } })
+  assert.equal(text(inSidebar(n => n.props?.class === 'setup-sidebar-empty')), 'Search stopped')
+
+  edit('spirit', '170')
+  submit(false)
+  view.control('search-control').props.onClick()
+  assert.equal(text(inSidebar(n => n.props?.class === 'setup-sidebar-empty')), 'Search cancelled')
+
+  edit('spirit', '180')
+  submit(false)
+  respond({ ...firstResult, rows: [] })
+  assert.equal(text(inSidebar(n => n.props?.class === 'setup-sidebar-empty')), 'No feasible lineup')
+
+  edit('spirit', '190')
+  submit(false)
+  respond({ ...firstResult, completion: 'unavailable', rows: [] })
+  assert.equal(text(inSidebar(n => n.props?.class === 'setup-sidebar-empty')), 'No feasible lineup')
+
+  // Reset returns to Default setup.
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(text(statusNode()), 'Default setup')
+  assert.equal(sidebarPairs().Spirit, '100 Spirit2 free Warriors')
+})

@@ -572,6 +572,25 @@ async function checkPage() {
     for (let attempt = 0; attempt < 200 && !document.querySelector('#generated-minion-options .army-card'); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 25))
     }
+    const isWide = window.innerWidth >= 1500
+    const sidebar = document.querySelector('.setup-sidebar')
+    const sidebarStatusEl = sidebar?.querySelector('.setup-sidebar-status')
+    const sidebarCompare = sidebar?.querySelector('.setup-sidebar-buttons button[type="submit"]:not([name])')
+    const sidebarSave = sidebar?.querySelector('.setup-sidebar-buttons button[type="submit"][name="save-inputs"]')
+    const sidebarInitial = {
+      exists: Boolean(sidebar),
+      visible: Boolean(sidebar?.checkVisibility()),
+      ariaLabel: sidebar?.getAttribute('aria-label') ?? '',
+      statusRole: sidebarStatusEl?.getAttribute('role') ?? '',
+      statusLive: sidebarStatusEl?.getAttribute('aria-live') ?? '',
+      statusText: sidebarStatusEl?.innerText ?? '',
+      summaryText: sidebar?.querySelector('.setup-sidebar-summary')?.innerText ?? '',
+      topText: sidebar?.querySelector('.setup-sidebar-top')?.innerText ?? '',
+      jumpHref: sidebar?.querySelector('.setup-sidebar-jump')?.getAttribute('href') ?? '',
+      overflow: sidebar ? sidebar.scrollWidth - sidebar.clientWidth : -1,
+      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      hasSemicolon: (sidebar?.innerText ?? '').includes(';'),
+    }
     const spiritForFloat = form.elements.namedItem('spirit')
     spiritForFloat.value = '150'
     spiritForFloat.dispatchEvent(new Event('input', { bubbles: true }))
@@ -581,6 +600,13 @@ async function checkPage() {
     const floatingCompare = floatingBar?.querySelector('button[type="submit"]:not([name])')
     const floatingSave = floatingBar?.querySelector('button[type="submit"][name="save-inputs"]')
     const visibleOnEdit = Boolean(floatingBar?.checkVisibility())
+    const sidebarOnEdit = {
+      visible: Boolean(sidebar?.checkVisibility()),
+      statusText: sidebarStatusEl?.innerText ?? '',
+      summaryText: sidebar?.querySelector('.setup-sidebar-summary')?.innerText ?? '',
+      topText: sidebar?.querySelector('.setup-sidebar-top')?.innerText ?? '',
+      overflow: sidebar ? sidebar.scrollWidth - sidebar.clientWidth : -1,
+    }
     const role = floatingBar?.getAttribute('role') ?? ''
     const ariaLabel = floatingBar?.getAttribute('aria-label') ?? ''
     const statusRole = floatingStatus?.getAttribute('role') ?? ''
@@ -588,10 +614,12 @@ async function checkPage() {
     const statusText = floatingStatus?.innerText ?? ''
     const pageOverflowWithBar = document.documentElement.scrollWidth - document.documentElement.clientWidth
     const barOverflow = floatingBar ? floatingBar.scrollWidth - floatingBar.clientWidth : -1
-    floatingCompare?.focus()
-    const compareFocused = document.activeElement === floatingCompare
-    floatingSave?.focus()
-    const saveFocused = document.activeElement === floatingSave
+    const activeCompare = isWide ? sidebarCompare : floatingCompare
+    const activeSave = isWide ? sidebarSave : floatingSave
+    activeCompare?.focus()
+    const compareFocused = document.activeElement === activeCompare
+    activeSave?.focus()
+    const saveFocused = document.activeElement === activeSave
     advanced.open = false
     document.querySelector('.minion-pool').open = true
     const step1Heading = step1.querySelector(':scope > .step-heading')
@@ -604,7 +632,8 @@ async function checkPage() {
     const s1MidRect = step1Heading.getBoundingClientRect()
     const s2MidRect = step2Heading.getBoundingClientRect()
     const s2CardMidRect = step2.getBoundingClientRect()
-    const barMidRect = floatingBar.getBoundingClientRect()
+    const activeOverlay = isWide ? sidebar : floatingBar
+    const barMidRect = activeOverlay.getBoundingClientRect()
     const hitMidEl = document.elementFromPoint(Math.round(s2MidRect.left + 24), Math.round(s2MidRect.top + s2MidRect.height / 2))
     const stickyMidStep2 = {
       step2CardTop: Math.round(s2CardMidRect.top),
@@ -618,7 +647,7 @@ async function checkPage() {
       pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       step2Position: getComputedStyle(step2Heading).position,
       step2ZIndex: Number(getComputedStyle(step2Heading).zIndex),
-      floatingBarZIndex: Number(getComputedStyle(floatingBar).zIndex),
+      floatingBarZIndex: Number(getComputedStyle(activeOverlay).zIndex),
     }
     step2Heading.click()
     await new Promise(resolve => setTimeout(resolve, 25))
@@ -651,18 +680,20 @@ async function checkPage() {
         lg: rootStyle.getPropertyValue('--radius-lg').trim(),
         stepCardRadius: getComputedStyle(step2).borderTopLeftRadius,
         buttonRadius: getComputedStyle(document.querySelector('.planner-actions-bar .journal-button')).borderTopLeftRadius,
-        floatingBarRadius: getComputedStyle(floatingBar).borderTopLeftRadius,
+        floatingBarRadius: getComputedStyle(activeOverlay).borderTopLeftRadius,
       },
     }
     window.scrollTo(0, document.documentElement.scrollHeight)
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    const barRect = floatingBar?.getBoundingClientRect()
+    const barRect = activeOverlay?.getBoundingClientRect()
     const pageRect = document.querySelector('.page')?.getBoundingClientRect()
     const mainRect = document.querySelector('main')?.getBoundingClientRect()
-    const statusRect = floatingStatus?.getBoundingClientRect()
-    const buttonsRect = floatingBar?.querySelector('.floating-action-buttons')?.getBoundingClientRect()
-    const compareRect = floatingCompare?.getBoundingClientRect()
-    const saveRect = floatingSave?.getBoundingClientRect()
+    const statusElForRect = isWide ? sidebarStatusEl : floatingStatus
+    const buttonsElForRect = isWide ? sidebar?.querySelector('.setup-sidebar-buttons') : floatingBar?.querySelector('.floating-action-buttons')
+    const statusRect = statusElForRect?.getBoundingClientRect()
+    const buttonsRect = buttonsElForRect?.getBoundingClientRect()
+    const compareRect = activeCompare?.getBoundingClientRect()
+    const saveRect = activeSave?.getBoundingClientRect()
     const footerRect = document.querySelector('footer')?.getBoundingClientRect()
     const assumptionsRect = document.querySelector('.assumptions-panel')?.getBoundingClientRect()
     const lastCardRect = [...document.querySelectorAll('#generated-minion-options .army-card')].at(-1)?.getBoundingClientRect()
@@ -687,37 +718,60 @@ async function checkPage() {
       saveLeft: saveRect.left,
       saveRight: saveRect.right,
       saveTop: saveRect.top,
-      barRadius: getComputedStyle(floatingBar).borderTopLeftRadius,
-      compareRadius: getComputedStyle(floatingCompare).borderTopLeftRadius,
-      saveRadius: getComputedStyle(floatingSave).borderTopLeftRadius,
+      barRadius: getComputedStyle(activeOverlay).borderTopLeftRadius,
+      compareRadius: getComputedStyle(activeCompare).borderTopLeftRadius,
+      saveRadius: getComputedStyle(activeSave).borderTopLeftRadius,
     } : null
     const beforeCompareSubmits = submitted
-    floatingCompare?.click()
+    activeCompare?.click()
     await new Promise(resolve => setTimeout(resolve, 25))
+    if (isWide) {
+      for (let attempt = 0; attempt < 200 && !document.querySelector('.setup-sidebar-spirit')?.innerText.includes('/ 150 Spirit'); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+    }
     const barAfterCompare = document.querySelector('.floating-action-bar')
-    const barAfterCompareRect = barAfterCompare?.getBoundingClientRect()
+    const overlayAfterCompare = isWide ? sidebar : barAfterCompare
+    const barAfterCompareRect = overlayAfterCompare?.getBoundingClientRect()
     const afterCompare = {
       submittedDelta: submitted - beforeCompareSubmits,
       saved: localStorage.getItem('path-of-summoner:inputs:v1'),
       stillVisible: Boolean(barAfterCompare?.checkVisibility()),
+      sidebarStillVisible: Boolean(sidebar?.checkVisibility()),
+      sidebarStatusText: sidebarStatusEl?.innerText ?? '',
+      sidebarTopText: sidebar?.querySelector('.setup-sidebar-top')?.innerText ?? '',
       barLeft: barAfterCompareRect?.left ?? -1,
       barRight: barAfterCompareRect?.right ?? -1,
-      barOverflow: barAfterCompare ? barAfterCompare.scrollWidth - barAfterCompare.clientWidth : -1,
+      barOverflow: overlayAfterCompare ? overlayAfterCompare.scrollWidth - overlayAfterCompare.clientWidth : -1,
       pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     }
+    let jumpFocusedCard = false
+    if (isWide) {
+      sidebar?.querySelector('.setup-sidebar-jump')?.click()
+      await new Promise(resolve => setTimeout(resolve, 25))
+      jumpFocusedCard = Boolean(document.getElementById('generated-minion-options')?.contains(document.activeElement))
+    }
     const beforeSaveSubmits = submitted
-    document.querySelector('.floating-action-bar button[name="save-inputs"]')?.click()
+    const saveButtonNow = isWide
+      ? document.querySelector('.setup-sidebar button[name="save-inputs"]')
+      : document.querySelector('.floating-action-bar button[name="save-inputs"]')
+    saveButtonNow?.click()
     await new Promise(resolve => setTimeout(resolve, 25))
     const afterSave = {
       submittedDelta: submitted - beforeSaveSubmits,
       saved: JSON.parse(localStorage.getItem('path-of-summoner:inputs:v1') ?? 'null'),
       hidden: !document.querySelector('.floating-action-bar'),
+      sidebarVisible: Boolean(sidebar?.checkVisibility()),
+      sidebarStatusText: sidebarStatusEl?.innerText ?? '',
     }
     reset.click()
     await new Promise(resolve => setTimeout(resolve, 25))
     report.floatingBarFlow = {
       hiddenAfterReset,
       visibleOnEdit,
+      sidebarInitial,
+      sidebarOnEdit,
+      jumpFocusedCard,
       role,
       ariaLabel,
       statusRole,
@@ -726,7 +780,7 @@ async function checkPage() {
       compareFocused,
       saveFocused,
       pageOverflowWithBar,
-      barOverflow,
+      barOverflow: isWide ? (sidebar ? sidebar.scrollWidth - sidebar.clientWidth : -1) : barOverflow,
       barWithinViewport: Boolean(barRect && barRect.left >= -1 && barRect.right <= document.documentElement.clientWidth + 1 && barRect.right <= window.innerWidth + 1 && barRect.bottom <= window.innerHeight + 1),
       clearsFooter: Boolean(barRect && footerRect && footerRect.bottom <= barRect.top + 1),
       clearsAssumptions: Boolean(barRect && assumptionsRect && assumptionsRect.bottom <= barRect.top + 1),
@@ -735,6 +789,11 @@ async function checkPage() {
       afterCompare,
       afterSave,
       hiddenAfterFinalReset: !document.querySelector('.floating-action-bar'),
+      sidebarAfterReset: {
+        visible: Boolean(sidebar?.checkVisibility()),
+        statusText: sidebarStatusEl?.innerText ?? '',
+        summaryText: sidebar?.querySelector('.setup-sidebar-summary')?.innerText ?? '',
+      },
     }
   } catch (error) { report.error = String(error) }
   fetch('/__browser-check', { method: 'POST', body: JSON.stringify(report) })
@@ -1032,55 +1091,97 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.equal(typedSave.groups['frost-mage'].presence.acting, .305)
   assert.deepEqual(resetNumber, { value: '', badInput: false, saved: null }, 'Reset clears native incomplete input as well as the model and save')
   assert.equal(floatingBarFlow.hiddenAfterReset, true, 'Floating action bar starts hidden after reset')
-  assert.equal(floatingBarFlow.visibleOnEdit, true, 'Floating action bar appears when draft changes')
+  assert.equal(floatingBarFlow.sidebarInitial.exists, true, 'Setup sidebar renders in the DOM')
+  assert.equal(floatingBarFlow.sidebarInitial.ariaLabel, 'Setup summary')
+  assert.equal(floatingBarFlow.sidebarInitial.statusRole, 'status')
+  assert.equal(floatingBarFlow.sidebarInitial.statusLive, 'polite')
+  assert.equal(floatingBarFlow.sidebarInitial.jumpHref, '#generated-minion-options')
+  assert.equal(floatingBarFlow.sidebarInitial.hasSemicolon, false, 'Sidebar text contains no semicolons')
   assert.equal(floatingBarFlow.role, 'region')
   assert.equal(floatingBarFlow.ariaLabel, 'Pending input changes')
   assert.equal(floatingBarFlow.statusRole, 'status')
   assert.equal(floatingBarFlow.statusLive, 'polite')
-  assert.match(floatingBarFlow.statusText, /Inputs changed/)
-  assert.equal(floatingBarFlow.compareFocused, true, 'Floating Compare button accepts keyboard focus')
-  assert.equal(floatingBarFlow.saveFocused, true, 'Floating Save button accepts keyboard focus')
-  assert.equal(floatingBarFlow.pageOverflowWithBar, 0, 'Page has zero horizontal overflow with floating action bar visible')
-  assert.equal(floatingBarFlow.barOverflow, 0, 'Floating action bar itself has zero horizontal overflow')
-  assert.equal(floatingBarFlow.barWithinViewport, true, 'Floating action bar fits completely inside viewport')
+  assert.equal(floatingBarFlow.compareFocused, true, 'Active Compare button accepts keyboard focus')
+  assert.equal(floatingBarFlow.saveFocused, true, 'Active Save button accepts keyboard focus')
+  assert.equal(floatingBarFlow.pageOverflowWithBar, 0, 'Page has zero horizontal overflow with active overlay visible')
+  assert.equal(floatingBarFlow.barOverflow, 0, 'Active overlay has zero internal horizontal overflow')
+  assert.equal(floatingBarFlow.barWithinViewport, true, 'Active overlay fits completely inside viewport')
   const { geometry } = floatingBarFlow
-  assert.ok(geometry, 'Floating action bar geometry was captured')
-  assert.equal(geometry.compareRadius, '6px', 'Floating Compare button uses --radius-sm')
-  assert.equal(geometry.saveRadius, '6px', 'Floating Save button uses --radius-sm')
-  assert.equal(geometry.barRadius, width <= 720 ? '0px' : '10px', 'Floating action bar uses --radius-lg on desktop/wide and 0px on mobile')
+  assert.ok(geometry, 'Active overlay geometry was captured')
+  assert.equal(geometry.compareRadius, '6px', 'Compare button uses --radius-sm')
+  assert.equal(geometry.saveRadius, '6px', 'Save button uses --radius-sm')
+  assert.equal(geometry.barRadius, width <= 720 ? '0px' : '10px', 'Overlay uses --radius-lg on desktop/wide and 0px on mobile')
   if (width >= 1500) {
-    assert.ok(geometry.barLeft >= geometry.pageRight + 12, `Wide floating bar sits in right gutter with >=12px clearance from .page (barLeft=${geometry.barLeft}, pageRight=${geometry.pageRight})`)
-    assert.ok(geometry.barLeft >= geometry.mainRight + 12, `Wide floating bar sits in right gutter with >=12px clearance from main (barLeft=${geometry.barLeft}, mainRight=${geometry.mainRight})`)
-    assert.ok(geometry.barRight <= width && geometry.barRight <= geometry.clientWidth, `Wide floating bar fits inside viewport right edge (barRight=${geometry.barRight}, clientWidth=${geometry.clientWidth}, width=${width})`)
-    assert.ok(geometry.buttonsTop >= geometry.statusBottom - 1, `Wide floating bar stacks status above buttons (buttonsTop=${geometry.buttonsTop}, statusBottom=${geometry.statusBottom})`)
-    assert.ok(Math.abs(geometry.compareTop - geometry.saveTop) <= 2 && geometry.saveLeft >= geometry.compareRight, 'Wide floating bar keeps Compare and Save cleanly side-by-side')
-    assert.ok(floatingBarFlow.afterCompare.barLeft >= geometry.pageRight + 12, 'Wide floating bar stays clear of .page after Compare')
-    assert.ok(floatingBarFlow.afterCompare.barRight <= geometry.clientWidth, 'Wide floating bar stays within viewport after Compare')
-    assert.equal(floatingBarFlow.afterCompare.barOverflow, 0, 'Wide floating bar has zero internal overflow after Compare')
+    assert.equal(floatingBarFlow.sidebarInitial.visible, true, 'Wide viewport shows the sticky setup sidebar on first load')
+    assert.equal(floatingBarFlow.sidebarInitial.overflow, 0, 'Wide setup sidebar has zero internal overflow initially')
+    assert.equal(floatingBarFlow.sidebarInitial.pageOverflow, 0, 'Wide page has zero overflow with setup sidebar')
+    assert.equal(floatingBarFlow.sidebarInitial.statusText, 'Default setup')
+    assert.match(floatingBarFlow.sidebarInitial.summaryText, /100 Spirit/)
+    assert.match(floatingBarFlow.sidebarInitial.summaryText, /2 free Warriors/)
+    assert.match(floatingBarFlow.sidebarInitial.summaryText, /Level 7/)
+    assert.match(floatingBarFlow.sidebarInitial.summaryText, /4 sockets/)
+    assert.match(floatingBarFlow.sidebarInitial.summaryText, /6 enabled/)
+    assert.match(floatingBarFlow.sidebarInitial.topText, /Current #1/i)
+    assert.match(floatingBarFlow.sidebarInitial.topText, /Balanced/)
+    assert.match(floatingBarFlow.sidebarInitial.topText, /Fit [\d.]+/)
+    assert.match(floatingBarFlow.sidebarInitial.topText, /Average DPS [\d,]+/)
+    assert.match(floatingBarFlow.sidebarInitial.topText, /\/ 100 Spirit/)
+    assert.match(floatingBarFlow.sidebarInitial.topText, /Jump to #1/)
+    assert.equal(floatingBarFlow.visibleOnEdit, false, 'Wide viewport hides duplicate floating action bar when editing')
+    assert.equal(floatingBarFlow.sidebarOnEdit.visible, true, 'Wide setup sidebar stays visible on edit')
+    assert.equal(floatingBarFlow.sidebarOnEdit.overflow, 0, 'Wide setup sidebar has zero internal overflow on edit')
+    assert.equal(floatingBarFlow.sidebarOnEdit.statusText, 'Inputs changed')
+    assert.match(floatingBarFlow.sidebarOnEdit.summaryText, /150 Spirit/)
+    assert.match(floatingBarFlow.sidebarOnEdit.topText, /Pending changes/)
+    assert.ok(geometry.barLeft >= geometry.pageRight - 1, `Wide setup sidebar never overlaps .page (sidebarLeft=${geometry.barLeft}, pageRight=${geometry.pageRight})`)
+    assert.ok(geometry.barLeft >= geometry.pageRight + 12, `Wide setup sidebar sits in right gutter with >=12px clearance from .page (sidebarLeft=${geometry.barLeft}, pageRight=${geometry.pageRight})`)
+    assert.ok(geometry.barLeft >= geometry.mainRight + 12, `Wide setup sidebar sits in right gutter with >=12px clearance from main (sidebarLeft=${geometry.barLeft}, mainRight=${geometry.mainRight})`)
+    assert.ok(geometry.barRight <= width && geometry.barRight <= geometry.clientWidth, `Wide setup sidebar fits inside viewport right edge (sidebarRight=${geometry.barRight}, clientWidth=${geometry.clientWidth}, width=${width})`)
+    assert.ok(geometry.buttonsTop >= geometry.statusBottom - 1, `Wide setup sidebar stacks status above buttons (buttonsTop=${geometry.buttonsTop}, statusBottom=${geometry.statusBottom})`)
+    assert.ok(Math.abs(geometry.compareTop - geometry.saveTop) <= 2 && geometry.saveLeft >= geometry.compareRight, 'Wide setup sidebar keeps Compare and Save cleanly side-by-side')
+    assert.equal(floatingBarFlow.afterCompare.stillVisible, false, 'Wide viewport keeps floating action bar hidden after Compare')
+    assert.equal(floatingBarFlow.afterCompare.sidebarStillVisible, true, 'Wide setup sidebar remains visible after Compare')
+    assert.equal(floatingBarFlow.afterCompare.sidebarStatusText, 'Applied, not saved')
+    assert.match(floatingBarFlow.afterCompare.sidebarTopText, /\/ 150 Spirit/)
+    assert.ok(floatingBarFlow.afterCompare.barLeft >= geometry.pageRight + 12, 'Wide setup sidebar stays clear of .page after Compare')
+    assert.ok(floatingBarFlow.afterCompare.barRight <= geometry.clientWidth, 'Wide setup sidebar stays within viewport after Compare')
+    assert.equal(floatingBarFlow.afterCompare.barOverflow, 0, 'Wide setup sidebar has zero internal overflow after Compare')
     assert.equal(floatingBarFlow.afterCompare.pageOverflow, 0, 'Page has zero horizontal overflow after Compare')
-  } else if (width > 720) {
-    const barCenter = (geometry.barLeft + geometry.barRight) / 2
-    assert.ok(Math.abs(barCenter - geometry.clientWidth / 2) <= 2, `Medium floating pill stays horizontally centered (barCenter=${barCenter}, halfViewport=${geometry.clientWidth / 2})`)
-    assert.ok(Math.abs((geometry.statusTop + geometry.statusBottom) / 2 - (geometry.buttonsTop + geometry.buttonsBottom) / 2) <= 6, 'Medium floating pill stays on a single horizontal row')
-    assert.equal(floatingBarFlow.clearsFooter, true, 'Floating action bar never covers the footer when scrolled to bottom')
-    assert.equal(floatingBarFlow.clearsAssumptions, true, 'Floating action bar never covers the assumptions panel when scrolled to bottom')
-    assert.equal(floatingBarFlow.clearsLastCard, true, 'Floating action bar never covers the last lineup card when scrolled to bottom')
+    assert.equal(floatingBarFlow.jumpFocusedCard, true, 'Jump to #1 moves focus into ranked results')
+    assert.equal(floatingBarFlow.afterSave.sidebarVisible, true, 'Wide setup sidebar stays visible after Save')
+    assert.equal(floatingBarFlow.afterSave.sidebarStatusText, 'Saved')
+    assert.equal(floatingBarFlow.sidebarAfterReset.visible, true, 'Wide setup sidebar stays visible after final reset')
+    assert.equal(floatingBarFlow.sidebarAfterReset.statusText, 'Default setup')
+    assert.match(floatingBarFlow.sidebarAfterReset.summaryText, /100 Spirit/)
   } else {
-    assert.ok(geometry.barLeft <= 1 && geometry.barRight >= geometry.clientWidth - 1, `Mobile floating bar spans full viewport width (left=${geometry.barLeft}, right=${geometry.barRight}, clientWidth=${geometry.clientWidth})`)
-    assert.ok(Math.abs(geometry.barBottom - geometry.innerHeight) <= 1, `Mobile floating bar anchors flush to viewport bottom (bottom=${geometry.barBottom}, height=${geometry.innerHeight})`)
+    assert.equal(floatingBarFlow.sidebarInitial.visible, false, 'Setup sidebar stays hidden below 1500px')
+    assert.equal(floatingBarFlow.sidebarOnEdit.visible, false, 'Setup sidebar stays hidden below 1500px on edit')
+    assert.equal(floatingBarFlow.afterCompare.sidebarStillVisible, false, 'Setup sidebar stays hidden below 1500px after Compare')
+    assert.equal(floatingBarFlow.afterSave.sidebarVisible, false, 'Setup sidebar stays hidden below 1500px after Save')
+    assert.equal(floatingBarFlow.sidebarAfterReset.visible, false, 'Setup sidebar stays hidden below 1500px after reset')
+    assert.equal(floatingBarFlow.visibleOnEdit, true, 'Floating action bar appears when draft changes below 1500px')
+    assert.match(floatingBarFlow.statusText, /Inputs changed/)
+    assert.equal(floatingBarFlow.afterCompare.stillVisible, true, 'Floating action bar stays visible when applied but not yet saved')
+    if (width > 720) {
+      const barCenter = (geometry.barLeft + geometry.barRight) / 2
+      assert.ok(Math.abs(barCenter - geometry.clientWidth / 2) <= 2, `Medium floating pill stays horizontally centered (barCenter=${barCenter}, halfViewport=${geometry.clientWidth / 2})`)
+      assert.ok(Math.abs((geometry.statusTop + geometry.statusBottom) / 2 - (geometry.buttonsTop + geometry.buttonsBottom) / 2) <= 6, 'Medium floating pill stays on a single horizontal row')
+    } else {
+      assert.ok(geometry.barLeft <= 1 && geometry.barRight >= geometry.clientWidth - 1, `Mobile floating bar spans full viewport width (left=${geometry.barLeft}, right=${geometry.barRight}, clientWidth=${geometry.clientWidth})`)
+      assert.ok(Math.abs(geometry.barBottom - geometry.innerHeight) <= 1, `Mobile floating bar anchors flush to viewport bottom (bottom=${geometry.barBottom}, height=${geometry.innerHeight})`)
+    }
     assert.equal(floatingBarFlow.clearsFooter, true, 'Floating action bar never covers the footer when scrolled to bottom')
     assert.equal(floatingBarFlow.clearsAssumptions, true, 'Floating action bar never covers the assumptions panel when scrolled to bottom')
     assert.equal(floatingBarFlow.clearsLastCard, true, 'Floating action bar never covers the last lineup card when scrolled to bottom')
   }
-  assert.equal(floatingBarFlow.afterCompare.submittedDelta, 1, 'Floating Compare button submits the planning form')
-  assert.equal(floatingBarFlow.afterCompare.saved, null, 'Floating Compare does not save inputs')
-  assert.equal(floatingBarFlow.afterCompare.stillVisible, true, 'Floating action bar stays visible when applied but not yet saved')
-  assert.equal(floatingBarFlow.afterSave.submittedDelta, 1, 'Floating Save button submits the planning form')
-  assert.equal(floatingBarFlow.afterSave.saved.spirit, 150, 'Floating Save persists the edited Spirit value')
+  assert.equal(floatingBarFlow.afterCompare.submittedDelta, 1, 'Compare button submits the planning form')
+  assert.equal(floatingBarFlow.afterCompare.saved, null, 'Compare does not save inputs')
+  assert.equal(floatingBarFlow.afterSave.submittedDelta, 1, 'Save button submits the planning form')
+  assert.equal(floatingBarFlow.afterSave.saved.spirit, 150, 'Save persists the edited Spirit value')
   assert.equal(floatingBarFlow.afterSave.hidden, true, 'Floating action bar hides once applied and saved')
   assert.equal(floatingBarFlow.hiddenAfterFinalReset, true, 'Floating action bar stays hidden after final reset')
   assert.equal(stickyHeaders.midStep2.step2Position, 'sticky', 'Step 2 heading uses CSS sticky positioning')
-  assert.ok(stickyHeaders.midStep2.step2ZIndex < stickyHeaders.midStep2.floatingBarZIndex, 'Sticky step heading z-index stays strictly below floating action bar')
+  assert.ok(stickyHeaders.midStep2.step2ZIndex < stickyHeaders.midStep2.floatingBarZIndex, 'Sticky step heading z-index stays strictly below active overlay')
   assert.ok(stickyHeaders.midStep2.step2CardTop < -50, 'Scrolled meaningfully into Step 2 card')
   assert.ok(stickyHeaders.midStep2.step2Top >= -2 && stickyHeaders.midStep2.step2Top <= 2, `Step 2 sticky header pins near top (got ${stickyHeaders.midStep2.step2Top}px)`)
   assert.ok(stickyHeaders.midStep2.step1Bottom <= 0, `Step 1 header scrolls off without stacking (got bottom ${stickyHeaders.midStep2.step1Bottom}px)`)
@@ -1094,7 +1195,7 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
     assert.ok(stickyHeaders.midStep2.step2Height <= 64, `Mobile Step 2 sticky header stays slim (got ${stickyHeaders.midStep2.step2Height}px)`)
     assert.ok(stickyHeaders.midStep3.step3Height <= 64, `Mobile Step 3 sticky header stays slim (got ${stickyHeaders.midStep3.step3Height}px)`)
     assert.ok(stickyHeaders.midStep2.gapToFloatingBar >= 400, `Ample vertical gap between mobile sticky header and floating bar (got ${stickyHeaders.midStep2.gapToFloatingBar}px)`)
-  } else {
+  } else if (width < 1500) {
     assert.ok(stickyHeaders.midStep2.gapToFloatingBar >= 400, `Ample vertical gap between desktop sticky header and floating bar (got ${stickyHeaders.midStep2.gapToFloatingBar}px)`)
   }
   assert.deepEqual(stickyHeaders.radiusTokens, {
