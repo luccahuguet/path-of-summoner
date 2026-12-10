@@ -29,6 +29,7 @@ h1, h2, h3, h4, p { margin-top: 0; }
 h1, h2, h3, h4 { font-family: Georgia, Cambria, serif; font-weight: 500; }
 h1 { margin: 0.45rem 0 1rem; color: #f5eddb; font-size: clamp(2.8rem, 5vw, 4.4rem); line-height: 1.04; }
 .lede { max-width: 37rem; margin-bottom: 0; color: #a9aaa4; font-size: 1.02rem; line-height: 1.65; }
+.scope-note { max-width: 44rem; margin: 0.9rem 0 0; padding-left: 0.85rem; border-left: 2px solid #9c7a48; color: #d8c79f; font-size: 0.9rem; line-height: 1.55; }
 .market-note { max-width: 38rem; margin: 1.3rem 0 0; padding-left: 0.85rem; border-left: 2px solid #9c7a48; color: #cdbf9f; font-size: 0.85rem; line-height: 1.55; }
 .trade-note { max-width: 38rem; margin: 0.9rem 0 0; color: #a9aaa4; font-size: 0.85rem; line-height: 1.55; }
 .character { border-top: 2px solid #b99763; padding: 1.15rem 0 0.25rem; }
@@ -134,6 +135,19 @@ footer span { color: #655f55; }
 .assumptions-panel { margin-bottom: 2.2rem; border: 1px solid #49402f; border-radius: var(--radius-lg); background: #111416; }
 .assumptions-heading { padding: 1.25rem 1.8rem; border-bottom: 1px solid #393630; }
 .assumptions-heading h2 { margin: 0.25rem 0 0; color: #f5eddb; font-size: 1.5rem; line-height: 1.2; }
+.assumptions-summary { margin: 0; padding: 0.35rem 1.8rem; list-style: none; }
+.assumptions-summary li { position: relative; padding: 0.65rem 0 0.65rem 1.15rem; color: #d8d4c8; font-size: 0.86rem; line-height: 1.55; overflow-wrap: anywhere; }
+.assumptions-summary li + li { border-top: 1px solid #262a29; }
+.assumptions-summary li::before { position: absolute; left: 0; color: #cba76d; content: '•'; }
+.assumptions-summary strong { color: #f5eddb; font-weight: 600; }
+.assumptions-full { border-top: 1px solid #393630; }
+.assumptions-full > summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.9rem 1.8rem; border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px); color: #c7b58d; font-size: 0.82rem; cursor: pointer; list-style: none; }
+.assumptions-full > summary::-webkit-details-marker { display: none; }
+.assumptions-full > summary::after { content: ''; flex: none; width: 0.5rem; height: 0.5rem; margin: 0 0.1rem 0.2rem 0.2rem; border-right: 1.5px solid #cba76d; border-bottom: 1.5px solid #cba76d; transform: rotate(45deg); }
+.assumptions-full[open] > summary { border-bottom: 1px solid #393630; border-radius: 0; }
+.assumptions-full[open] > summary::after { margin: 0.2rem 0.1rem 0 0.2rem; transform: rotate(225deg); }
+.assumptions-full > summary:hover { background: #181b1c; }
+.assumptions-full > summary:focus-visible { outline: 2px solid #ead099; outline-offset: -3px; }
 .assumptions-list { margin: 0; padding: 0 1.8rem; list-style: none; }
 .assumptions-list li { position: relative; padding: 0.85rem 0 0.85rem 1.15rem; color: #b2b2a9; font-size: 0.84rem; line-height: 1.6; overflow-wrap: anywhere; }
 .assumptions-list li + li { border-top: 1px solid #262a29; }
@@ -152,6 +166,7 @@ details[open] > .step-summary::after { transform: rotate(225deg); }
 .step-heading h2 { margin: 0; color: #f5eddb; font-size: clamp(1.35rem, 2.3vw, 1.75rem); line-height: 1.25; }
 .step-number { margin-right: 0.35rem; color: #cba76d; font-variant-numeric: tabular-nums; }
 .step-lede { display: block; margin: 0 0 1.15rem; color: #a8aba4; font-size: 0.84rem; line-height: 1.55; }
+.scope-note-inline { margin: 0 0 1rem; padding-left: 0.75rem; border-left: 2px solid #8b734b; color: #d6c39a; }
 .step-collapsed-summary { display: block; margin: 0.35rem 0 0; color: #d6c39a; font-size: 0.84rem; line-height: 1.4; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 details[open] > .step-summary .step-collapsed-summary { display: none; }
 .step-body { min-width: 0; padding: 1.35rem 1.8rem 1.5rem; }
@@ -460,7 +475,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
   .planning-values dl, .minion-pool-columns, .minion-pool > .army-ranking, .minion-pool > .army-score-note, .support-pool > .army-score-note, .support-pool-actions, .support-pool-columns { margin-left: 1.1rem; margin-right: 1.1rem; }
   .minion-research { grid-template-columns: 1fr; }
   .minion-sources { padding-left: 2.3rem; padding-right: 1.1rem; }
-  .assumptions-heading, .assumptions-list { padding-left: 1.1rem; padding-right: 1.1rem; }
+  .assumptions-heading, .assumptions-summary, .assumptions-full > summary, .assumptions-list { padding-left: 1.1rem; padding-right: 1.1rem; }
   .step-heading { padding: 0.65rem 1rem; }
   .step-summary { gap: 0.6rem; }
   .step-heading h2 { font-size: clamp(0.95rem, 4.1vw, 1.25rem); line-height: 1.3; }

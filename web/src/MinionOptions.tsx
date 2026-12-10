@@ -2,7 +2,7 @@ import { createSignal, For } from 'solid-js'
 import { minions } from './data'
 import { defaultRankingObjective, type DamageMetric, type RankingObjective } from './minion-budget'
 import type { MinionComparisonCase } from './minion-comparison'
-import GeneratedMinions from './GeneratedMinions'
+import GeneratedMinions, { automaticAttacksScopeNote } from './GeneratedMinions'
 import { decodeShareUrl } from './share-url'
 
 export default function MinionOptions() {
@@ -22,6 +22,7 @@ export default function MinionOptions() {
           </p>
           <h1>Minion setup optimizer</h1>
           <p class="lede">Path of Summoner finds the best minion and companion lineups for your Spirit budget using level-scaled, sourced costs.</p>
+          <p class="scope-note">{automaticAttacksScopeNote}</p>
         </div>
       </div>
 
@@ -36,9 +37,17 @@ export default function MinionOptions() {
             <h2 id="assumptions-title">Honest assumptions & model limits</h2>
           </div>
         </div>
-        <ul class="assumptions-list">
-          <For each={minions.planning_catalog.limits}>{(limit) => <li>{limit}</li>}</For>
+        <ul class="assumptions-summary">
+          <li><strong>Automatic attacks only</strong> — triggered command skills (Gas Arrow, Explosive Demise, Ice Armour, Death Storm, Enrage, Shattering Roar, Instability) are not scored.</li>
+          <li><strong>Spectre estimates</strong> — Bind Spectre spell damage is a 1.0 estimate and default Spirit costs are pre-1.0 until 1.0 species data is extracted.</li>
+          <li><strong>Partial profiles</strong> — Brute stun payoff, Cleric healing and revival, Reaver Rage, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here.</li>
         </ul>
+        <details class="assumptions-full">
+          <summary>All {minions.planning_catalog.limits.length} model limits and data notes</summary>
+          <ul class="assumptions-list">
+            <For each={minions.planning_catalog.limits}>{(limit) => <li>{limit}</li>}</For>
+          </ul>
+        </details>
       </section>
 
       <section class="minion-research" aria-label="Reasoning and sources">

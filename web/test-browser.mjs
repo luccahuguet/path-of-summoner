@@ -16,17 +16,71 @@ async function checkPage() {
   try {
     const form = document.querySelector('#minion-planning')
     const patchBadge = document.querySelector('.patch-badge')
+    const heroScope = document.querySelector('.intro .scope-note')
+    const heroScopeRect = heroScope?.getBoundingClientRect()
+    const step3El = document.querySelector('.planner-results')
+    const step3Scope = step3El?.querySelector('.scope-note-inline')
+    const step3Rect = step3El?.getBoundingClientRect()
+    const step3ScopeRect = step3Scope?.getBoundingClientRect()
     const assumptions = document.querySelector('.assumptions-panel')
+    const assumptionsSummaryItems = [...assumptions?.querySelectorAll('.assumptions-summary li') ?? []].map(li => ({
+      visible: Boolean(li.checkVisibility()),
+      text: li.innerText,
+      overflow: li.scrollWidth - li.clientWidth,
+    }))
+    const assumptionsFull = assumptions?.querySelector('details.assumptions-full')
+    const assumptionsFullSummary = assumptionsFull?.querySelector(':scope > summary')
+    const assumptionsList = assumptionsFull?.querySelector('.assumptions-list')
+    const assumptionsInitiallyClosed = Boolean(assumptionsFull && !assumptionsFull.open)
+    const assumptionsListHiddenInitially = Boolean(assumptionsList && !assumptionsList.checkVisibility())
+    const assumptionsSummaryToggleText = assumptionsFullSummary?.innerText ?? ''
+    const assumptionsSummaryToggleVisible = Boolean(assumptionsFullSummary?.checkVisibility())
+    assumptionsFullSummary?.click()
+    const assumptionsOpenAfterClick = Boolean(assumptionsFull?.open)
+    const assumptionsListVisibleAfterClick = Boolean(assumptionsList?.checkVisibility())
+    const assumptionsExpandedText = assumptions?.innerText ?? ''
+    const assumptionsExpandedOverflow = assumptions ? assumptions.scrollWidth - assumptions.clientWidth : -1
+    const assumptionsExpandedPageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+    assumptionsFullSummary?.click()
+    const assumptionsClosedAfterSecondClick = Boolean(assumptionsFull && !assumptionsFull.open)
+    const assumptionsListHiddenAfterSecondClick = Boolean(assumptionsList && !assumptionsList.checkVisibility())
     report.shell = {
       title: document.title,
       brand: document.querySelector('.masthead')?.innerText ?? '',
       hasNav: Boolean(document.querySelector('.page-nav')),
       hasJournalError: Boolean(document.querySelector('.journal-error')),
       patchBadge: { visible: Boolean(patchBadge?.checkVisibility()), text: patchBadge?.innerText ?? '' },
+      heroScope: {
+        visible: Boolean(heroScope?.checkVisibility()),
+        text: heroScope?.innerText ?? '',
+        aboveFold: Boolean(heroScopeRect && heroScopeRect.top >= 0 && heroScopeRect.bottom <= window.innerHeight),
+        overflow: heroScope ? heroScope.scrollWidth - heroScope.clientWidth : -1,
+      },
+      step3Scope: {
+        visible: Boolean(step3Scope?.checkVisibility()),
+        text: step3Scope?.innerText ?? '',
+        withinFirstScreenOfResults: Boolean(step3Rect && step3ScopeRect && step3ScopeRect.top >= step3Rect.top && (step3ScopeRect.bottom - step3Rect.top) <= window.innerHeight),
+        overflow: step3Scope ? step3Scope.scrollWidth - step3Scope.clientWidth : -1,
+      },
       assumptions: {
         visible: Boolean(assumptions?.checkVisibility()),
         insideDetails: Boolean(assumptions?.closest('details')),
         text: assumptions?.innerText ?? '',
+        summaryItems: assumptionsSummaryItems,
+        fullDetails: {
+          exists: Boolean(assumptionsFull),
+          initiallyClosed: assumptionsInitiallyClosed,
+          listHiddenInitially: assumptionsListHiddenInitially,
+          summaryVisible: assumptionsSummaryToggleVisible,
+          summaryText: assumptionsSummaryToggleText,
+          openAfterClick: assumptionsOpenAfterClick,
+          listVisibleAfterClick: assumptionsListVisibleAfterClick,
+          expandedText: assumptionsExpandedText,
+          expandedOverflow: assumptionsExpandedOverflow,
+          expandedPageOverflow: assumptionsExpandedPageOverflow,
+          closedAfterSecondClick: assumptionsClosedAfterSecondClick,
+          listHiddenAfterSecondClick: assumptionsListHiddenAfterSecondClick,
+        },
         limitCount: assumptions?.querySelectorAll('.assumptions-list li').length ?? 0,
       },
       pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -438,6 +492,10 @@ async function checkPage() {
       warriorLevel: form.elements.namedItem('warrior-level').value,
       planningOverflow: form.scrollWidth - form.clientWidth,
       pool: [...document.querySelectorAll('.minion-pool input[type="checkbox"]')].filter(input => input.name.endsWith('-presence')).map(input => ({ name: input.name, disabled: input.disabled })),
+      commandNotes: Object.fromEntries([...document.querySelectorAll('.minion-pool .minion-pool-row')].map(row => {
+        const id = row.querySelector('input[type="checkbox"]')?.name?.replace(/-presence$/, '') ?? ''
+        return [id, { texts: [...row.querySelectorAll('small')].map(el => el.innerText), overflow: row.scrollWidth - row.clientWidth }]
+      })),
       text: document.body.innerText,
       viewport: window.innerWidth,
       overflow: document.querySelector('.minion-pool').scrollWidth - document.querySelector('.minion-pool').clientWidth,
@@ -859,11 +917,30 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.equal(shell.patchBadge.visible, true, 'Patch provenance badge is visible on first load')
   assert.ok(shell.patchBadge.text.includes(`Patch ${research.planning_catalog.source.game_patch}`))
   assert.ok(shell.patchBadge.text.includes(`Checked ${research.checked_on}`))
+  const expectedScopeNote = "Scores count only the minions' own automatic attacks. Command skills you trigger are not included."
+  assert.deepEqual(shell.heroScope, { visible: true, text: expectedScopeNote, aboveFold: true, overflow: 0 }, 'Hero states automatic-attacks-only scope above the fold without scrolling')
+  assert.deepEqual(shell.step3Scope, { visible: true, text: expectedScopeNote, withinFirstScreenOfResults: true, overflow: 0 }, 'Step 3 echoes automatic-attacks-only scope within the first screen of results')
   assert.equal(shell.assumptions.visible, true, 'Honest assumptions panel is visible on first load')
   assert.equal(shell.assumptions.insideDetails, false, 'Honest assumptions panel is not hidden in a disclosure')
   assert.match(shell.assumptions.text, /Honest assumptions & model limits/)
-  assert.equal((shell.assumptions.text.match(/Covenant of Beidat/g) ?? []).length, 1, 'Covenant line appears exactly once from catalog limits')
-  assert.ok(shell.assumptions.text.includes("Covenant of Beidat sacrifices all your Undead minions on cast. Covenant of K'Tash minion damage is unmodeled"))
+  assert.equal(shell.assumptions.summaryItems.length, 3, 'Assumptions panel shows the 3-line player summary by default')
+  assert.ok(shell.assumptions.summaryItems.every(item => item.visible && item.overflow === 0 && !item.text.includes(';')), 'All 3 player summary bullets are visible without overflow or semicolons')
+  assert.match(shell.assumptions.summaryItems[0].text, /^Automatic attacks only — triggered command skills \(Gas Arrow, Explosive Demise, Ice Armour, Death Storm, Enrage, Shattering Roar, Instability\) are not scored\.$/)
+  assert.match(shell.assumptions.summaryItems[1].text, /^Spectre estimates — Bind Spectre spell damage is a 1\.0 estimate and default Spirit costs are pre-1\.0 until 1\.0 species data is extracted\.$/)
+  assert.match(shell.assumptions.summaryItems[2].text, /^Partial profiles — Brute stun payoff, Cleric healing and revival, Reaver Rage, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\.$/)
+  assert.equal(shell.assumptions.fullDetails.exists, true, 'Full model limits live inside details.assumptions-full')
+  assert.equal(shell.assumptions.fullDetails.initiallyClosed, true, 'Full model limits disclosure starts collapsed')
+  assert.equal(shell.assumptions.fullDetails.listHiddenInitially, true, 'Full 17-bullet assumptions list is hidden while collapsed')
+  assert.equal(shell.assumptions.fullDetails.summaryVisible, true, 'Full model limits toggle summary is visible')
+  assert.equal(shell.assumptions.fullDetails.summaryText, `All ${research.planning_catalog.limits.length} model limits and data notes`)
+  assert.equal(shell.assumptions.fullDetails.openAfterClick, true, 'Clicking the summary opens the full limits disclosure')
+  assert.equal(shell.assumptions.fullDetails.listVisibleAfterClick, true, 'Clicking the summary reveals the full limits list')
+  assert.equal((shell.assumptions.fullDetails.expandedText.match(/Covenant of Beidat/g) ?? []).length, 1, 'Covenant line appears exactly once from catalog limits when expanded')
+  assert.ok(shell.assumptions.fullDetails.expandedText.includes("Covenant of Beidat sacrifices all your Undead minions on cast. Covenant of K'Tash minion damage is unmodeled"))
+  assert.equal(shell.assumptions.fullDetails.expandedOverflow, 0, 'Expanded full limits panel has zero internal horizontal overflow')
+  assert.equal(shell.assumptions.fullDetails.expandedPageOverflow, 0, 'Page has zero horizontal overflow when full limits panel is expanded')
+  assert.equal(shell.assumptions.fullDetails.closedAfterSecondClick, true, 'Second click closes the full limits disclosure')
+  assert.equal(shell.assumptions.fullDetails.listHiddenAfterSecondClick, true, 'Second click hides the full limits list again')
   assert.equal(shell.assumptions.limitCount, research.planning_catalog.limits.length)
   assert.equal(shell.pageOverflow, 0, 'Root page fits the viewport with zero horizontal overflow')
   assert.equal(shell.floatingBarInitiallyHidden, true, 'Floating action bar is hidden on untouched first visit')
@@ -1218,7 +1295,19 @@ for (const width of [1280, 1607, 390]) test(`the public root page renders Path o
   assert.equal(level20.wolfIconWidth, 64, 'The local Wolf Pack icon loads')
   assert.equal(level20.wolfChecked, false, 'Omitted Wolf Pack stays opt-in')
   assert.match(level20.text, /7 wolves per pack · Companion/)
-  assert.match(level20.text, /Basic attacks only · stun payoff unmodeled/)
+  assert.match(level20.text, /Basic attacks only · Shattering Roar command and stun payoff not scored/)
+  for (const [id, expectedNote] of Object.entries({
+    sniper: 'Gas Arrow command not scored',
+    arsonist: 'Explosive Demise command not scored',
+    'frost-mage': 'Ice Armour command not scored',
+    'storm-mage': 'Death Storm command not scored',
+    reaver: 'Enrage command and Rage not scored',
+    brute: 'Basic attacks only · Shattering Roar command and stun payoff not scored',
+    hound: '1 hound · Infernalist · Instability command and Ignite aura not scored',
+  })) {
+    assert.ok(level20.commandNotes[id]?.texts.includes(expectedNote), `${id} shows verified unscored command note in MinionPool`)
+    assert.equal(level20.commandNotes[id]?.overflow, 0, `${id} MinionPool row fits with zero horizontal overflow`)
+  }
   assert.match(level20.text, /Final level shown in your skill panel \(1–20\)/)
   assert.ok(/<h2 id="step-spirit-title"><span class="step-number">1\.<\/span> Your Spirit<\/h2>/.test(html), 'Native rendering mounts Step 1')
   assert.ok(/<h2 id="step-options-title"><span class="step-number">2\.<\/span> Your unlocked minions and options<\/h2>/.test(html), 'Native rendering mounts Step 2')

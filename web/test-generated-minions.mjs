@@ -2021,7 +2021,7 @@ test('basic-only Brute proposals agree across worker, browser, Copy and CLI with
   const view = await clientView(t, class { constructor() { workers.push(this) } postMessage(request) { this.request = request } terminate() {} })
   assert.equal(view.control('brute-presence').props.checked, true)
   assert.equal(view.control('brute-presence').props.disabled, false)
-  assert.ok(view.nodes().some(n => n.type === 'small' && text(n) === 'Basic attacks only · stun payoff unmodeled'))
+  assert.ok(view.nodes().some(n => n.type === 'small' && text(n) === 'Basic attacks only · Shattering Roar command and stun payoff not scored'))
   const request = workers.at(-1).request
   const response = await runWorker(request)
   assert.ok(response.result, response.error)
@@ -4464,4 +4464,55 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(text(statusNode()), 'Default setup')
   assert.equal(sidebarPairs().Spirit, '100 Spirit2 free Warriors')
+})
+
+test('automatic-attacks-only scope, command labels in MinionPool, and collapsed full limits render accurately', async t => {
+  const ssr = await views(t)
+  const expectedScope = "Scores count only the minions' own automatic attacks. Command skills you trigger are not included."
+  assert.equal(ssr.automaticAttacksScopeNote, expectedScope)
+  const page = render(() => ssr.MinionOptions())
+  assert.ok(page.includes('<p class="scope-note">Scores count only the minions&#39; own automatic attacks. Command skills you trigger are not included.</p>') || page.includes(`<p class="scope-note">${expectedScope}</p>`), 'Hero renders the plain automatic-attacks-only scope sentence')
+  assert.ok(page.includes('<p class="step-lede scope-note-inline">Scores count only the minions&#39; own automatic attacks. Command skills you trigger are not included.</p>') || page.includes(`<p class="step-lede scope-note-inline">${expectedScope}</p>`), 'Step 3 echoes the automatic-attacks-only scope sentence')
+  assert.match(page, /<ul class="assumptions-summary">/)
+  assert.match(page, /<strong>Automatic attacks only<\/strong> — triggered command skills \(Gas Arrow, Explosive Demise, Ice Armour, Death Storm, Enrage, Shattering Roar, Instability\) are not scored\./)
+  assert.match(page, /<strong>Spectre estimates<\/strong> — Bind Spectre spell damage is a 1\.0 estimate and default Spirit costs are pre-1\.0 until 1\.0 species data is extracted\./)
+  assert.match(page, /<strong>Partial profiles<\/strong> — Brute stun payoff, Cleric healing and revival, Reaver Rage, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\./)
+  assert.match(page, new RegExp(`<details class="assumptions-full"><summary>All ${research.planning_catalog.limits.length} model limits and data notes</summary><ul class="assumptions-list">`), 'Full catalog limits sit inside a collapsed-by-default disclosure')
+
+  browserStorage(t)
+  const view = await clientView(t, class { postMessage() {} terminate() {} })
+  view.control('effective-level').props.onInput(inputEvent('20'))
+  const rowSmalls = id => {
+    const input = view.control(`${id}-presence`)
+    assert.ok(input, `${id} checkbox renders at level 20`)
+    const out = []
+    const walk = node => {
+      if (node.type === 'small') out.push(text(node))
+      for (const child of node.children ?? []) walk(child)
+    }
+    walk(input.parent)
+    return out
+  }
+  const expectedCommands = {
+    sniper: 'Gas Arrow command not scored',
+    arsonist: 'Explosive Demise command not scored',
+    'frost-mage': 'Ice Armour command not scored',
+    'storm-mage': 'Death Storm command not scored',
+    reaver: 'Enrage command and Rage not scored',
+    brute: 'Basic attacks only · Shattering Roar command and stun payoff not scored',
+    hound: '1 hound · Infernalist · Instability command and Ignite aura not scored',
+  }
+  for (const [id, note] of Object.entries(expectedCommands)) {
+    assert.ok(rowSmalls(id).includes(note), `${id} displays verified unscored command note: ${note}`)
+    assert.ok(!note.includes(';'), `${id} note has no semicolons`)
+  }
+  view.control('hound-presence').props.onChange({ currentTarget: { checked: true } })
+  view.control('loyal-pack').props.onChange({ currentTarget: { checked: true } })
+  assert.ok(rowSmalls('hound').includes('3 hounds (Loyal Pack) · Infernalist · Instability command and Ignite aura not scored'), 'Hound keeps Loyal Pack count alongside Instability command note')
+  assert.ok(rowSmalls('wolf-pack').some(s => s.includes('wolves per pack · Companion · basic attacks only')))
+  assert.ok(rowSmalls('cleric').includes('Muster + capacity only · healing and revival unmodeled'))
+  assert.ok(rowSmalls('rhoa-companion').includes('Opt-in unmounted attacks · riding unmodeled · pre-1.0'))
+  for (const id of ['warrior', 'frost-wraith', 'lightning-wraith']) {
+    assert.equal(rowSmalls(id).some(s => /command/i.test(s)), false, `${id} has no player command skill label`)
+  }
 })

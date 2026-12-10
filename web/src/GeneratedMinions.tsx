@@ -27,6 +27,7 @@ export const downloadRevokeDelayMs = 1000
 export const spectreEstimateChipLabel = 'Spectre · 1.0 estimate'
 export const spectreEstimateDetail = "Spell damage derived from GGG's stated 1.0 fix. Spirit cost is still pre-1.0."
 export const spectreEstimateCopyNote = `Note: ${spectreEstimateChipLabel}. ${spectreEstimateDetail}`
+export const automaticAttacksScopeNote = "Scores count only the minions' own automatic attacks. Command skills you trigger are not included."
 export const hasBindSpectre = (candidate: Pick<Comparison['rows'][number]['candidate'], 'allocations'>, snapshot: PlanningSnapshot) =>
   candidate.allocations.some(a => a.count > 0 && snapshot.groups.find(g => g.id === a.group)?.species != null)
 type StepsOpenState = { step1: boolean; step2: boolean }
@@ -236,6 +237,14 @@ const actorCountNote = (unit: MinionUnit) =>
 // Spectre species constants are pre-1.0 catalog costs. Players enter the cost printed on their gem instead.
 const spectreSpiritCaption = 'PoE2 1.0.0 adjusted Spectre Spirit costs by monster stats. Enter the base cost shown on your gem if different.'
 const catalogBaseSpirit = (skill: PlanningSnapshot['groups'][number]['skill']) => skill.reservation.constant ? range(...skill.reservation.constant) : ''
+const poolCommandNotes: Record<string, string> = {
+  sniper: 'Gas Arrow command not scored',
+  arsonist: 'Explosive Demise command not scored',
+  'frost-mage': 'Ice Armour command not scored',
+  'storm-mage': 'Death Storm command not scored',
+  reaver: 'Enrage command and Rage not scored',
+  brute: 'Basic attacks only · Shattering Roar command and stun payoff not scored',
+}
 function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pinned: string[]; groups: PlanningOverrides['groups']; onInclude: (id: string, included: boolean) => void; onLoyalPack: (enabled: boolean) => void; onPin: (id: string, pinned: boolean) => void; onBaseSpirit: (id: string, value: number | undefined) => void }) {
   const [showUnavailable, setShowUnavailable] = createSignal(false)
   return <details class="minion-pool army-guidance" aria-labelledby="minion-pool-title" open>
@@ -262,7 +271,7 @@ function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pi
                 <div class="minion-pool-row" classList={{ 'is-pinned': pinned() }}>
                 <label class="minion-pool-option" classList={{ 'is-unavailable': !group().eligible }}>
                   <input name={`${id}-presence`} type="checkbox" form="minion-planning" aria-label={`Allow ${group().skill.name}`} aria-describedby={!group().eligible ? `${id}-requirements` : undefined} checked={included()} disabled={!group().eligible} onChange={event => props.onInclude(id, event.currentTarget.checked)} />
-                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={group().eligible && formatGroupSpiritBadge(snapshot(), group())}>{badge => <span class="minion-cost-badge" title={reservationGroupSummary(snapshot(), group())}>{badge()}</span>}</Show><Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · Infernalist</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves per pack`} · Companion · basic attacks only</small></Show><Show when={id === 'brute'}><small>Basic attacks only · stun payoff unmodeled</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled · pre-1.0</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show><Show when={pinned() && !included()}><small class="minion-pin-warning" id={`${id}-pin-warning`}>Pinned but not available. Unpin it or enable it to get lineups.</small></Show></span>
+                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={group().eligible && formatGroupSpiritBadge(snapshot(), group())}>{badge => <span class="minion-cost-badge" title={reservationGroupSummary(snapshot(), group())}>{badge()}</span>}</Show><Show when={poolCommandNotes[id]}>{note => <small>{note()}</small>}</Show><Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · Infernalist · Instability command and Ignite aura not scored</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves per pack`} · Companion · basic attacks only</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled · pre-1.0</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show><Show when={pinned() && !included()}><small class="minion-pin-warning" id={`${id}-pin-warning`}>Pinned but not available. Unpin it or enable it to get lineups.</small></Show></span>
                 </label>
                 {/* A pinned minion stays unpinnable even when locked, so a stale pin never blocks editing. */}
                 <button type="button" name={`${id}-pin`} class="minion-pin" aria-pressed={pinned()} aria-label={`${pinned() ? 'Unpin' : 'Pin'} ${group().skill.name}`} aria-describedby={pinned() && !included() ? `${id}-pin-warning` : undefined} title="Require at least one in every ranked lineup" disabled={!pinned() && !included()} onClick={() => props.onPin(id, !pinned())}>{pinned() ? 'Pinned' : 'Pin'}</button>
@@ -1416,6 +1425,7 @@ export default function GeneratedMinions(props: {
         <h2 id="step-lineups-title"><span class="step-number">3.</span> Your best lineups</h2>
       </div>
       <div class="step-body">
+        <p class="step-lede scope-note-inline">{automaticAttacksScopeNote}</p>
         <div class="lineups-toolbar">
           <div class="army-controls">
             <label class="army-ranking" for="army-ranking">Rank for
