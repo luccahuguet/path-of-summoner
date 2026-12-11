@@ -163,7 +163,7 @@ export function fitBreakdownLine(row: Pick<ReturnType<typeof scoreArmyMetrics>, 
   const parts = ([['DPS', row.dpsScore, weights.damage], ['Durability', row.durabilityScore, weights.durability], ['Control', row.controlScore, weights.timelyControl]] as const)
     .filter(([, , weight]) => weight > 0)
     .map(([label, score, weight]) => `${label} ${fitNumber(score)} × ${Math.round(weight * 100)}%`)
-  return `Fit ${fitNumber(row.fitScore)} = ${parts.join(' + ')}`
+  return `Score ${fitNumber(row.fitScore)} = ${parts.join(' + ')}`
 }
 export function rankingObjectiveLabel(objective: RankingObjective = defaultRankingObjective) {
   const { label, description } = rankingObjectiveWeights(objective)

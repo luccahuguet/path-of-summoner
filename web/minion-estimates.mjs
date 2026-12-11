@@ -24,7 +24,7 @@ const generated = compareMinionOptions(build, research, { metric, objective: val
 const sockets = supportSocketSummary(generated.snapshot)
 const socketSummary = sockets.mixed ? `${sockets.min}–${sockets.max} support sockets per active group (per-skill overrides)` : `${sockets.max} support sockets per active group`
 console.log(`Generated top ten for ${metric}, ${generated.case}; ${socketSummary}:`)
-console.log(`Priority: ${rankingObjectiveLabel(generated.objective)}. Fit weights are user ranking preferences, not measured survival probabilities.`)
+console.log(`Priority: ${rankingObjectiveLabel(generated.objective)}. Score weights are user ranking preferences, not measured survival probabilities.`)
 console.log(`Common engraving level before bonuses: ${generated.commonGemLevel}. Shared gem level bonus: +${generated.gemLevelBonus}. Effective-level overrides do not unlock skills.`)
 console.log(supportGemBudgetSummary(generated.snapshot))
 const constraints = searchConstraintSummary(generated.snapshot)
@@ -60,7 +60,7 @@ console.table(generated.rows.map(({ candidate, fitScore, safetyScore, controlSco
   'Before defenses / Shock': Math.round(rawDamage.singleTarget),
   'Boss DPS': Math.round(candidate.metrics.damage.singleTarget), 'Pack DPS': Math.round(candidate.metrics.damage.multipleMobs),
   'Average DPS': Math.round(candidate.metrics.damage.averageDps), Freeze: Math.round(candidate.metrics.freezePressure[metric]),
-  'Raw capacity': Math.round(capacity.raw), 'Available capacity': Math.round(capacity.available), Safety: Math.round(safetyScore * 10) / 10, Fit: Math.round(fitScore * 10) / 10,
+  'Raw capacity': Math.round(capacity.raw), 'Available capacity': Math.round(capacity.available), Safety: Math.round(safetyScore * 10) / 10, Score: Math.round(fitScore * 10) / 10,
   'First Freeze (s)': firstFreeze?.seconds == null ? 'No estimate' : Math.round(firstFreeze.seconds * 100) / 100,
   'Pack Freeze (s/target)': freezeControl.multipleMobs.firstFreeze?.seconds == null ? 'No estimate' : Math.round(freezeControl.multipleMobs.firstFreeze.seconds * 100) / 100,
   'Control /100': Math.round(controlScore),

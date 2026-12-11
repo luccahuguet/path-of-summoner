@@ -171,12 +171,12 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
   }] : [])
   const durability: TraceSection = { title: 'Durability', summary: `Available minion HP pool ${traceNumber(metrics.durability)}`, lines: [...poolLines, { label: 'Available minion HP pool', value: traceNumber(metrics.durability) }] }
   const weights = rankingObjectiveWeights(context.objective)
-  const fit: TraceSection = { title: 'Fit', summary: `Fit ${fine.format(scores.fitScore)}`, lines: [
+  const fit: TraceSection = { title: 'Score', summary: `Score ${fine.format(scores.fitScore)}`, lines: [
     { label: 'DPS score', value: `100 × ${traceNumber(metrics.damage[metric])} / best ${traceNumber(context.reference.damage)} (capped at 100) = ${traceNumber(scores.dpsScore)}` },
     { label: 'Durability score', value: `100 × ${traceNumber(metrics.durability)} / best ${traceNumber(context.reference.durability)} (capped at 100) = ${traceNumber(scores.durabilityScore)}` },
     { label: 'Control score', value: traceNumber(scores.controlScore) },
     { label: `Priority · ${weights.label}`, value: `DPS ${pct(weights.damage)} · Durability ${pct(weights.durability)} · Control ${pct(weights.timelyControl)}`, sources: one(src.scope('fit_weights', 'Priority weights')) },
-    { label: 'Fit', value: `${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)} = ${fine.format(scores.fitScore)}` },
+    { label: 'Score', value: `${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)} = ${fine.format(scores.fitScore)}` },
   ] }
   return [{ title: 'Damage per minion type', lines: [], sections: unitSections }, army, freezeSection, durability, fit]
 }
@@ -223,7 +223,7 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
   return [
     `Lineup #${rank} (${code}) · ranked for ${metricLabels[context.metric]} · Priority ${weights.label}`,
     `Boss DPS ${traceNumber(metrics.damage.singleTarget)} · Pack DPS ${traceNumber(metrics.damage.multipleMobs)} · Average ${traceNumber(metrics.damage.averageDps)} · Shock ${factor(shock)}`,
-    `Fit ${fine.format(scores.fitScore)} = DPS ${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + Durability ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + Control ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)}`,
+    `Score ${fine.format(scores.fitScore)} = DPS ${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + Durability ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + Control ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)}`,
     `First Freeze boss ${seconds(freeze.singleTarget.firstFreeze?.seconds)} vs threshold ${freeze.singleTarget.threshold === null ? 'unknown' : traceNumber(freeze.singleTarget.threshold)} · pack ${seconds(freeze.multipleMobs.firstFreeze?.seconds)} vs ${freeze.multipleMobs.threshold === null ? 'unknown' : traceNumber(freeze.multipleMobs.threshold)}`,
     `Available minion HP pool ${traceNumber(metrics.durability)}`,
     ...trace.units.map(({ unit, contribution }) => {

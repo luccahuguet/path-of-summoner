@@ -432,8 +432,8 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
     const c = comparison()
     if (c.status === 'infeasible') return 'Not feasible'
     if (c.status === 'empty') return ''
-    if (c.matchedRank) return `Matches #${c.matchedRank} · Fit ${roundedFit(c.fitScore)}`
-    return top() ? `Fit ${roundedFit(c.fitScore)} vs #1 ${roundedFit(top()!.fitScore)}` : `Fit ${roundedFit(c.fitScore)}`
+    if (c.matchedRank) return `Matches #${c.matchedRank} · Score ${roundedFit(c.fitScore)}`
+    return top() ? `Score ${roundedFit(c.fitScore)} vs #1 ${roundedFit(top()!.fitScore)}` : `Score ${roundedFit(c.fitScore)}`
   }
   return <details class="custom-army-sandbox army-guidance" ref={props.ref} open={props.open} onToggle={event => props.onOpen(event.currentTarget.open)}>
     <summary><span class="sandbox-title">Check my current army</span><Show when={badge()}>{text => <span class="sandbox-badge" classList={{ 'is-infeasible': comparison().status === 'infeasible' }}>{text()}</span>}</Show></summary>
@@ -474,7 +474,7 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
       <div class="sandbox-result" role="status" aria-live="polite">
         <Show when={feasible()}>{c => <>
           <dl class="sandbox-stats">
-            <div><dt>Fit</dt><dd><strong>{roundedFit(c().fitScore)}</strong><small>{c().matchedRank ? `Matches #${c().matchedRank}` : top() ? `vs #1 ${roundedFit(top()!.fitScore)}` : 'No ranked #1'}</small></dd></div>
+            <div><dt>Score</dt><dd><strong>{roundedFit(c().fitScore)}</strong><small>{c().matchedRank ? `Matches #${c().matchedRank}` : top() ? `vs #1 ${roundedFit(top()!.fitScore)}` : 'No ranked #1'}</small></dd></div>
             <div><dt>Boss DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.singleTarget)}</strong><small>{percentVsTop(c().vsTop?.bossDpsPercent)}</small></dd></div>
             <div><dt>Pack DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.multipleMobs)}</strong><small>{percentVsTop(c().vsTop?.packDpsPercent)}</small></dd></div>
             <Show when={props.result.metric === 'averageDps'}><div><dt>Average DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.averageDps)}</strong><small>{percentVsTop(c().vsTop?.averageDpsPercent)}</small></dd></div></Show>
@@ -483,14 +483,14 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
             <div><dt>Available minion HP pool</dt><dd><strong>{number.format(c().capacity.available)}</strong><small>{c().vsTop ? `${signed(c().vsTop!.capacityDelta)} vs #1` : 'No ranked #1'}</small></dd></div>
             <div><dt>Muster</dt><dd><strong>{c().candidate.scenario.supportedGroups.length ? `+${Math.round((c().candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</strong><small>{c().candidate.scenario.supportedGroups.length ? `${c().candidate.scenario.revivingTypes.length} Undead ${c().candidate.scenario.revivingTypes.length === 1 ? 'type' : 'types'}` : 'No Muster bonus'}</small></dd></div>
           </dl>
-          <p class="army-score-note">Feasible under current inputs. Fit uses the ranked list's reference and the {rankingObjectives[props.result.objective ?? defaultRankingObjective].label} priority, so it compares directly with the cards below.</p>
+          <p class="army-score-note">Feasible under current inputs. Score uses the ranked list's reference and the {rankingObjectives[props.result.objective ?? defaultRankingObjective].label} priority, so it compares directly with the cards below.</p>
           <p class="army-score-note fit-breakdown">{fitBreakdownLine(c(), props.result.objective)}</p>
         </>}</Show>
         <Show when={infeasible()}>{c => <div class="sandbox-infeasible">
           <p><strong>Not feasible under current inputs</strong></p>
           <ul><For each={c().messages}>{message => <li>{message}</li>}</For></ul>
           <Show when={c().preview}>{preview => <>
-            <p class="army-score-note">Unranked preview. No Fit score because this army cannot rank under current inputs.</p>
+            <p class="army-score-note">Unranked preview. No score because this army cannot rank under current inputs.</p>
             <dl class="sandbox-stats is-preview">
               <div><dt>Spirit</dt><dd><strong>{range(preview().spirit.min, preview().spirit.max)} / {preview().spirit.budget === null ? 'unknown' : number.format(preview().spirit.budget!)}</strong><small>{preview().spirit.remaining === null ? 'Budget unknown' : preview().spirit.remaining! < 0 ? `${number.format(-preview().spirit.remaining!)} over budget` : `${number.format(preview().spirit.remaining!)} spare`}</small></dd></div>
               <div><dt>Boss DPS</dt><dd><strong>{number.format(preview().damage.singleTarget)}</strong><small>Unranked</small></dd></div>
@@ -565,7 +565,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
       <div class="generated-detail">
         {props.completedProgress}
         <p class="army-score-note">{socketRulesNote()}</p>
-        <p class="army-score-note">Target-adjusted hits. Fit combines modeled DPS, Durability (minion HP pools) and timely first Freeze. Player survival and Freeze uptime remain unmeasured.</p>
+        <p class="army-score-note">Target-adjusted hits. Score combines modeled DPS, Durability (minion HP pools) and timely first Freeze. Player survival and Freeze uptime remain unmeasured.</p>
         <p class="army-score-note">{result().snapshot.resources.requireFullSupports ? `Every selected skill has ${sockets().mixed ? `${sockets().min}–${sockets().max}` : sockets().max} supports. Utility effects remain unscored.` : 'Numeric supports determine ranking. Utility fills spare slots afterward. Its benefits are unscored.'}</p>
         <Show when={searchConstraintSummary(result().snapshot)}>{summary => <p class="army-score-note search-constraints">{summary()}.</p>}</Show>
         <p class="army-score-note">{supportGemBudgetSummary(result().snapshot)}</p>
@@ -581,7 +581,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
           <p class="generated-limit">Outside the modeled roster: {result().snapshot.groups.filter(g => g.missing.includes('ordinary attack/pool model')).map(g => g.skill.name).join(', ')}. Their damage, Durability and Muster types receive no assumed credit.</p>
         </Show>
         <p><strong>Active case:</strong> {comparisonCaseLabels[result().case]} · {encounterLabels[result().metric]} · Priority {rankingObjectiveLabel(result().objective)} · {combatSummary()}.</p>
-        <p>Presets rerun the full search. Damage and capacity use each case's own maxima, so compare compositions and raw DPS across cases, not Fit numbers.</p>
+        <p>Presets rerun the full search. Damage and capacity use each case's own maxima, so compare compositions and raw DPS across cases, not scores.</p>
         <p><strong>Target:</strong> {targetSummary()}. Pack totals assume every target shares these defenses.</p>
         <p><strong>Pack coverage:</strong> {packCoverageSummary(result().assumptions)}. Boss/pack average mixes one-target DPS and combined pack DPS equally.</p>
         <p><strong>Timely control:</strong> {controlSummary()}. Pack control uses buildup and DPS divided by target count, against the pack threshold. A supplied Freeze threshold applies to boss and pack. Average mixes boss/pack control equally. Unknown threshold earns zero credit. Timing assumes constant average buildup, omitting hit timing, decay, immunity and repeated Freeze. It is not Freeze uptime.</p>
@@ -645,7 +645,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               supportGemBudgetSummary(result().snapshot),
               ...(searchConstraintSummary(result().snapshot) ? [searchConstraintSummary(result().snapshot)!] : []),
               `Gem levels: common gem level ${result().commonGemLevel} + shared bonus ${result().gemLevelBonus}. Per-minion levels below include bonuses and overrides.`,
-              `${encounterLabels[result().metric]}: ${number.format(candidate.metrics.damage[result().metric])} · Fit: ${fitScore}/100 · Safety: ${Math.round(row.safetyScore * 10) / 10}/100`,
+              `${encounterLabels[result().metric]}: ${number.format(candidate.metrics.damage[result().metric])} · Score: ${fitScore}/100 · Safety: ${Math.round(row.safetyScore * 10) / 10}/100`,
               `Priority: ${rankingObjectiveLabel(result().objective)} · ${fitBreakdownLine(row, result().objective)}`,
               `Target: ${targetSummary()}`,
               `Combat: ${combatSummary()}`,
@@ -675,7 +675,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         return <article class="army-card generated-card" classList={{ 'top-scored': index() === 0 }} data-candidate-id={candidate.id} data-score={row.fitScore}>
           <details>
             <summary class="list-heading army-heading">
-              <div class="army-position"><span class="army-rank">#{String(index() + 1).padStart(2, '0')}<span class="sr-only"> generated option</span></span><div class="army-score" aria-label={`Fit ${fitScore} out of 100`}><span class="army-score-label">Fit</span><strong>{fitScore}</strong></div></div>
+              <div class="army-position"><span class="army-rank">#{String(index() + 1).padStart(2, '0')}<span class="sr-only"> generated option</span></span><div class="army-score" aria-label={`Score ${fitScore} out of 100`}><span class="army-score-label">Score</span><strong>{fitScore}</strong></div></div>
               <div class="army-overview">
                 <div class="army-identity"><span class="generated-mechanic">{candidate.scenario.supportedGroups.length ? `Muster +${Math.round((candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</span></div>
                 <h4 class="army-mix"><For each={lineup}>{entry => {
@@ -1487,7 +1487,7 @@ export default function GeneratedMinions(props: {
               <span class="mobile-top-shortcut-empty" classList={{ 'is-error': Boolean(error()) }}>{topLineupEmptyText()}</span>
             }>{top => <>
               <span class="mobile-top-shortcut-composition">{topLineupComposition()}</span>
-              <span class="mobile-top-shortcut-fit">Fit {roundedFit(top().fitScore)}</span>
+              <span class="mobile-top-shortcut-fit">Score {roundedFit(top().fitScore)}</span>
               <Show when={sidebarTopBadge()}>{badge => <span class="mobile-top-shortcut-badge">{badge()}</span>}</Show>
             </>}</Show>
           </div>
@@ -1858,7 +1858,7 @@ export default function GeneratedMinions(props: {
               }</For>
             </ul>
             <div class="setup-sidebar-metrics">
-              <p class="setup-sidebar-metric"><strong>Fit {roundedFit(top().fitScore)}</strong></p>
+              <p class="setup-sidebar-metric"><strong>Score {roundedFit(top().fitScore)}</strong></p>
               <p class="setup-sidebar-metric">{encounterLabels[current().metric]} <strong>{number.format(candidate().metrics.damage[current().metric])}</strong></p>
               <p class="setup-sidebar-spirit">{range(candidate().resources.spirit.min, candidate().resources.spirit.max)} / {number.format(totalSpirit())} Spirit</p>
             </div>
@@ -1887,8 +1887,8 @@ export default function GeneratedMinions(props: {
                 <option value="multipleMobs">Nearby pack · Multiple mobs</option>
               </select>
             </label>
-            <label class="army-ranking" for="army-objective" title="Fit weights are your ranking preference, not measured survival.">Priority
-              <select id="army-objective" aria-label="Priority for Fit score" value={objective()} onChange={event => props.onObjectiveChange?.(event.currentTarget.value as RankingObjective)}>
+            <label class="army-ranking" for="army-objective" title="Score weights are your ranking preference, not measured survival.">Priority
+              <select id="army-objective" aria-label="Priority for score" value={objective()} onChange={event => props.onObjectiveChange?.(event.currentTarget.value as RankingObjective)}>
                 <For each={Object.entries(rankingObjectives)}>{([value, weights]) => <option value={value} title={weights.description}>{weights.label}</option>}</For>
               </select>
             </label>

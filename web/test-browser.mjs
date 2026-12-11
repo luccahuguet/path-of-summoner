@@ -1410,17 +1410,18 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.match(calculationTrace.text, /Base hit at gem level \d+/)
   assert.match(calculationTrace.text, /Boss DPS/)
   assert.match(calculationTrace.text, /First Freeze|Control/)
-  assert.match(calculationTrace.text, /Fit/)
+  assert.match(calculationTrace.text, /Score/)
+  assert.doesNotMatch(calculationTrace.text, /\bFit\b/)
   assert.doesNotMatch(calculationTrace.text, /;/)
   assert.ok(calculationTrace.overflow <= 0, `Calculation trace has no internal horizontal overflow (${calculationTrace.overflow})`)
   assert.equal(calculationTrace.pageOverflow, 0, 'Opened calculation trace never widens the page')
   for (const card of attribution) {
-    assert.equal(card.formulas.length, 1, 'Every expanded card shows one Fit formula line')
-    assert.doesNotMatch(card.summaryText, /Fit [\d.]+ = /, 'The Fit formula never enters collapsed headers')
+    assert.equal(card.formulas.length, 1, 'Every expanded card shows one Score formula line')
+    assert.doesNotMatch(card.summaryText, /Score [\d.]+ = /, 'The Score formula never enters collapsed headers')
     assert.equal(card.hasArmyCode, false, 'Card face omits internal 3-letter army code')
-    assert.equal(card.fitLabel.visible, true, 'Fit label is visible on .army-score')
-    assert.match(card.fitLabel.text, /^Fit$/i)
-    assert.match(card.fitLabel.ariaLabel, /^Fit [\d.]+ out of 100$/)
+    assert.equal(card.fitLabel.visible, true, 'Score label is visible on .army-score')
+    assert.match(card.fitLabel.text, /^Score$/i)
+    assert.match(card.fitLabel.ariaLabel, /^Score [\d.]+ out of 100$/)
     assert.equal(card.statChips.length, 5, 'Every card face shows all 5 labeled stat chips')
     for (const chip of card.statChips) {
       assert.deepEqual([chip.visible, chip.overflow, chip.insideCard], [true, 0, true], `Stat chip "${chip.text}" renders visibly without overflow`)
@@ -1428,7 +1429,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     }
     assert.match(card.statChips[0].text, /^[\d,]+ Avg DPS$/)
     const [, formulaDurability] = card.formulas[0].text.match(/Durability ([\d.]+) ×/) ?? []
-    assert.equal(card.statChips[1].text, `${formulaDurability} /100 Durability`, 'Durability chip matches Fit formula Durability 1-to-1')
+    assert.equal(card.statChips[1].text, `${formulaDurability} /100 Durability`, 'Durability chip matches Score formula Durability 1-to-1')
     assert.match(card.statChips[2].text, /^\d+ minions?$/)
     assert.match(card.statChips[3].text, /^\d+ skill gems$/)
     assert.match(card.statChips[4].text, /^\d+ support gems$/)
@@ -1445,13 +1446,13 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.match(card.theorycrafter.bodyText, /Raw minion HP pool/)
     assert.match(card.theorycrafter.bodyText, /Available minion HP pool/)
     assert.match(card.theorycrafter.bodyText, /DPS \/ Durability scores/)
-    assert.doesNotMatch(card.fullCardText, /\{"present":|"acting":|frost-mage\.presence:|warrior\.presence:|lightning-wraith\.presence:|DPS \/ Protection|Safety|;/, 'Card UI omits raw JSON assumptions, mixed Safety/Protection labels, and semicolons')
+    assert.doesNotMatch(card.fullCardText, /\{"present":|"acting":|frost-mage\.presence:|warrior\.presence:|lightning-wraith\.presence:|DPS \/ Protection|Safety|\bFit\b|;/, 'Card UI omits raw JSON assumptions, mixed Safety/Protection labels, Fit labels, and semicolons')
     for (const block of card.formulas) {
-      assert.deepEqual([block.visible, block.inSummary, block.inDetail, block.insideCard, block.overflow], [true, false, true, true, 0], 'The Fit formula renders inside the expanded card body without overflow')
-      assert.match(block.text, /^Fit [\d.]+ = DPS [\d.]+ × 60% \+ Durability [\d.]+ × 20% \+ Control [\d.]+ × 20%$/)
+      assert.deepEqual([block.visible, block.inSummary, block.inDetail, block.insideCard, block.overflow], [true, false, true, true, 0], 'The Score formula renders inside the expanded card body without overflow')
+      assert.match(block.text, /^Score [\d.]+ = DPS [\d.]+ × 60% \+ Durability [\d.]+ × 20% \+ Control [\d.]+ × 20%$/)
     }
   }
-  assert.deepEqual([priority.exists, priority.visible, priority.value, priority.labelText, priority.accessibleName], [true, true, 'balanced', 'Priority', 'Priority for Fit score'], 'Priority renders with a clear label')
+  assert.deepEqual([priority.exists, priority.visible, priority.value, priority.labelText, priority.accessibleName], [true, true, 'balanced', 'Priority', 'Priority for score'], 'Priority renders with a clear label')
   assert.deepEqual(priority.options, ['Balanced', 'Pure DPS', 'DPS + Freeze control', 'Defensive'])
   assert.equal(priority.sameControls, true, 'Priority shares the Rank for controls group')
   assert.equal(priority.followsRanking, true, 'Priority sits right after Rank for')
@@ -1476,13 +1477,13 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
       assert.deepEqual(label, { text: `Support ${idx + 1}`, visible: true, overflow: 0, inside: true }, `Sandbox support label Support ${idx + 1} renders visibly without overflow`)
     })
   }
-  assert.match(sandbox.loaded.badge, /^Matches #1 · Fit [\d.]+$/)
+  assert.match(sandbox.loaded.badge, /^Matches #1 · Score [\d.]+$/)
   assert.match(sandbox.loaded.result, /Matches #1/)
   assert.match(sandbox.loaded.result, /Available minion HP pool/)
-  assert.doesNotMatch(sandbox.loaded.result, /Available capacity|Safety|Protection/)
+  assert.doesNotMatch(sandbox.loaded.result, /Available capacity|Safety|Protection|\bFit\b/)
   assert.match(sandbox.infeasible.result, /^Not feasible under current inputs/)
   assert.match(sandbox.infeasible.result, /Spirit budget/)
-  assert.doesNotMatch(sandbox.infeasible.result, /vs #1|Matches/, 'Infeasible armies never show a comparable Fit')
+  assert.doesNotMatch(sandbox.infeasible.result, /vs #1|Matches|\bFit\b/, 'Infeasible armies never show a comparable Score')
   assert.equal(sandbox.infeasible.badge, 'Not feasible')
   assert.equal(sandbox.cleared.rows, 0)
   for (const state of ['loaded', 'infeasible', 'cleared']) {
@@ -1657,7 +1658,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.match(floatingBarFlow.sidebarInitial.summaryText, /6 enabled/)
     assert.match(floatingBarFlow.sidebarInitial.topText, /Current #1/i)
     assert.match(floatingBarFlow.sidebarInitial.topText, /Balanced/)
-    assert.match(floatingBarFlow.sidebarInitial.topText, /Fit [\d.]+/)
+    assert.match(floatingBarFlow.sidebarInitial.topText, /Score [\d.]+/)
     assert.match(floatingBarFlow.sidebarInitial.topText, /Average DPS [\d,]+/)
     assert.match(floatingBarFlow.sidebarInitial.topText, /\/ 100 Spirit/)
     assert.match(floatingBarFlow.sidebarInitial.topText, /Jump to #1/)
@@ -2105,7 +2106,7 @@ if (!hasSmokeUrlFlag) for (const [width, height] of [[1607, 900], [1280, 900], [
     if (expectMobileShortcut) {
       assert.equal(fresh.mobileShortcut.overflow, 0, 'Mobile #1 shortcut has no horizontal overflow')
       assert.ok(fresh.mobileShortcut.composition.length > 0, 'Mobile #1 shortcut shows #1 composition')
-      assert.match(fresh.mobileShortcut.fit, /^Fit \d+(\.\d+)?$/)
+      assert.match(fresh.mobileShortcut.fit, /^Score \d+(\.\d+)?$/)
       assert.equal(fresh.mobileShortcut.jumpHref, '#generated-minion-options')
       assert.equal(fresh.mobileShortcut.focusedAfterJump, true, 'Clicking Jump to #1 moves focus to results')
     }

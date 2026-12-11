@@ -1673,7 +1673,7 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
     assert.match(html, /Available minion HP pool/)
     assert.match(html, /DPS \/ Durability scores/)
     assert.doesNotMatch(html, /class="army-code"/)
-    assert.match(html, /<span class="army-score-label">Fit<\/span>/)
+    assert.match(html, /<span class="army-score-label">Score<\/span>/)
     assert.doesNotMatch(html, /"present":\s*[\d.]+|"acting":\s*[\d.]+|frost-mage\.presence:|warrior\.presence:/)
     assert.match(html, /Omitted presence assumes 100%\. Omitted ability follows presence/)
     assert.match(html, selectedCase === 'default' ? /present 0%, able to act 0%/ : /present 80%, able to act 60%/)
@@ -1717,7 +1717,7 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
     assert.equal(supportLists.reduce((n, [, , slots]) => n + (slots.match(/Empty slot/g) ?? []).length, 0), result.rows.reduce((n, row) => n + row.candidate.allocations.reduce((n, a) => n + 4 - a.supports.length, 0), 0))
     for (const row of result.rows) {
       assert.ok(html.includes(`data-score="${row.fitScore}"`))
-      assert.ok(html.includes(`aria-label="Fit ${Math.round(row.fitScore * 10) / 10} out of 100"`), 'Only presentation rounds the ordering score')
+      assert.ok(html.includes(`aria-label="Score ${Math.round(row.fitScore * 10) / 10} out of 100"`), 'Only presentation rounds the ordering score')
       assert.ok(html.includes(new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(row.candidate.metrics.damage[metric])))
       for (const allocation of row.candidate.allocations) for (const support of allocation.supports) assert.ok(html.includes(support))
     }
@@ -1819,7 +1819,7 @@ test('each combination copies only essential lineup information with independent
   const stats = view.nodes().find(node => node.props?.class === 'generated-stats')
   const gemCounts = stats.children.slice(-2).map(card => text(card.children.find(node => node.type === 'dd').children.find(node => node.type === 'strong')))
   assert.ok(writes[0].includes(`Gems: ${gemCounts[0]} skill gems · ${gemCounts[1]} support gems`), 'Copy includes the displayed setup costs')
-  assert.ok(writes[0].includes(`Fit: ${Math.round(row.fitScore * 10) / 10}/100`))
+  assert.ok(writes[0].includes(`Score: ${Math.round(row.fitScore * 10) / 10}/100`))
   assert.ok(writes[0].includes(`Safety: ${Math.round(row.safetyScore * 10) / 10}/100`))
   assert.ok(writes[0].includes(`Average DPS: ${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(row.candidate.metrics.damage.averageDps)}`))
   assert.match(writes[0], /Target: Generic campaign boss \(assumption\).*enemy level 38 \(supplied\).*armour 250\.5.*Cold \/ Fire \/ Lightning -25% \/ 0% \/ 100%/)
@@ -4078,9 +4078,9 @@ test('Check my current army sandbox loads ranked armies, compares locally and ne
     assert.equal(view.control('sandbox-support-0-0').props.value, 'Muster', 'Muster lands in Support 1 when card #1 shows Muster in slot 1')
   }
   const fit = score => Math.round(score * 10) / 10
-  assert.equal(badge(), `Check my current armyMatches #1 · Fit ${fit(top.fitScore)}`)
+  assert.equal(badge(), `Check my current armyMatches #1 · Score ${fit(top.fitScore)}`)
   const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
-  assert.ok(panel().includes(`Fit${fit(top.fitScore)}Matches #1`), panel())
+  assert.ok(panel().includes(`Score${fit(top.fitScore)}Matches #1`), panel())
   assert.ok(panel().includes(`Boss DPS${whole.format(top.candidate.metrics.damage.singleTarget)}0% vs #1`), panel())
   assert.ok(panel().includes(`Pack DPS${whole.format(top.candidate.metrics.damage.multipleMobs)}0% vs #1`), panel())
   assert.ok(panel().includes(`Available minion HP pool${whole.format(top.capacity.available)}0 vs #1`), panel())
@@ -4097,10 +4097,10 @@ test('Check my current army sandbox loads ranked armies, compares locally and ne
     assert.equal(expected.status, 'feasible')
     const rank = result.rows.findIndex(row => row.fitScore === expected.fitScore && row.candidate.id === expected.candidate.id)
     assert.equal(expected.matchedRank, rank < 0 ? null : rank + 1)
-    assert.ok(panel().includes(`Fit${fit(expected.fitScore)}${expected.matchedRank ? `Matches #${expected.matchedRank}` : `vs #1 ${fit(top.fitScore)}`}`), panel())
+    assert.ok(panel().includes(`Score${fit(expected.fitScore)}${expected.matchedRank ? `Matches #${expected.matchedRank}` : `vs #1 ${fit(top.fitScore)}`}`), panel())
     assert.ok(panel().includes(`Boss DPS${whole.format(expected.candidate.metrics.damage.singleTarget)}${percentText(expected.vsTop.bossDpsPercent)}`), panel())
     assert.ok(panel().includes(`Pack DPS${whole.format(expected.candidate.metrics.damage.multipleMobs)}${percentText(expected.vsTop.packDpsPercent)}`), panel())
-    assert.equal(badge(), expected.matchedRank ? `Check my current armyMatches #${expected.matchedRank} · Fit ${fit(expected.fitScore)}` : `Check my current armyFit ${fit(expected.fitScore)} vs #1 ${fit(top.fitScore)}`)
+    assert.equal(badge(), expected.matchedRank ? `Check my current armyMatches #${expected.matchedRank} · Score ${fit(expected.fitScore)}` : `Check my current armyScore ${fit(expected.fitScore)} vs #1 ${fit(top.fitScore)}`)
     return expected
   }
   // Public default #1 pairs Frost Mages with Warriors. One fewer Frost Mage stays feasible and leaves the ranked list.
@@ -4133,9 +4133,9 @@ test('Check my current army sandbox loads ranked armies, compares locally and ne
   view.control(`sandbox-count-${warriorIndex}`).props.onInput(inputEvent(20))
   assert.match(panel(), /^Not feasible under current inputs/)
   assert.match(panel(), /Spirit budget: reserves more than 100 Spirit/)
-  assert.match(panel(), /Unranked preview\. No Fit score/)
+  assert.match(panel(), /Unranked preview\. No score/)
   assert.match(panel(), /\d+ over budget/)
-  assert.doesNotMatch(panel(), /Fit\d|vs #1|Matches/)
+  assert.doesNotMatch(panel(), /Score\d|vs #1|Matches/)
   assert.equal(badge(), 'Check my current armyNot feasible')
   assert.equal(view.nodes().find(node => node.props?.class === 'sandbox-result').props.role, 'status')
 
@@ -4175,7 +4175,7 @@ test('Priority selector reruns the worker and syncs the Fit formula, Copy text, 
   assert.match(text(priority.parent), /^Priority/)
   assertSameNode(priority.parent.parent, select('army-ranking').parent.parent, 'Priority sits beside Rank for')
   assert.equal(priority.parent.parent.children.indexOf(priority.parent), priority.parent.parent.children.indexOf(select('army-ranking').parent) + 1)
-  assert.equal(priority.props['aria-label'], 'Priority for Fit score')
+  assert.equal(priority.props['aria-label'], 'Priority for score')
   assert.equal(priority.props.value, 'balanced')
   assert.deepEqual(priority.children.filter(n => n.type === 'option').map(n => [n.props.value, text(n)]), [['balanced', 'Balanced'], ['dps', 'Pure DPS'], ['dpsControl', 'DPS + Freeze control'], ['defensive', 'Defensive']])
   assert.equal(requests.at(-1).options.objective, 'balanced', 'The first search uses Balanced')
@@ -4203,7 +4203,7 @@ test('Priority selector reruns the worker and syncs the Fit formula, Copy text, 
     // Expanded cards explain the active formula. Collapsed headers stay compact.
     cards().forEach((card, i) => {
       assert.equal(formula(card), fitBreakdownLine(result.rows[i], objective), `${objective} card ${i + 1} formula`)
-      assert.doesNotMatch(text(card.children.find(n => n.type === 'details').children.find(n => n.type === 'summary')), /Fit \d.* = /)
+      assert.doesNotMatch(text(card.children.find(n => n.type === 'details').children.find(n => n.type === 'summary')), /Score \d.* = /)
     })
     assert.equal(/Durability/.test(formula(cards()[0])), rankingObjectives[objective].durability > 0)
     assert.equal(/Control/.test(formula(cards()[0])), rankingObjectives[objective].timelyControl > 0)
@@ -4532,7 +4532,7 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   const expectedSpirit = top.candidate.resources.spirit.min === top.candidate.resources.spirit.max
     ? `${top.candidate.resources.spirit.max} / 100 Spirit`
     : `${top.candidate.resources.spirit.min}–${top.candidate.resources.spirit.max} / 100 Spirit`
-  assert.match(text(topSection()), new RegExp(`Fit ${expectedFit}`))
+  assert.match(text(topSection()), new RegExp(`Score ${expectedFit}`))
   assert.match(text(topSection()), new RegExp(`Average DPS ${expectedDps}`))
   assert.match(text(topSection()), new RegExp(expectedSpirit))
   const jump = inSidebar(n => n.type === 'a' && n.props?.class === 'setup-sidebar-jump')
@@ -4826,7 +4826,7 @@ test('mobile #1 shortcut, decluttered Step 3 header, collapsed Inputs and model 
   const top = result.rows[0]
   const expectedComp = top.candidate.units.map(u => `${u.count} × ${u.name}`).join(' + ')
   assert.equal(text(descendants(mobileBar()).find(n => n.props?.class === 'mobile-top-shortcut-composition')), expectedComp)
-  assert.equal(text(descendants(mobileBar()).find(n => n.props?.class === 'mobile-top-shortcut-fit')), `Fit ${Math.round(top.fitScore * 10) / 10}`)
+  assert.equal(text(descendants(mobileBar()).find(n => n.props?.class === 'mobile-top-shortcut-fit')), `Score ${Math.round(top.fitScore * 10) / 10}`)
   const mobileJump = descendants(mobileBar()).find(n => n.type === 'a' && n.props?.class === 'mobile-top-shortcut-jump')
   assert.equal(mobileJump?.props.href, '#generated-minion-options')
   assert.equal(text(mobileJump), 'Jump to #1')
@@ -4897,13 +4897,13 @@ test('mobile #1 shortcut, decluttered Step 3 header, collapsed Inputs and model 
   assert.match(text(node(n => n.props?.class === 'generated-status')), /^No feasible lineups for these inputs$/)
 })
 
-test('lineup cards label Fit and chips with Durability, collapse theorycrafter details without raw JSON, and keep sandbox order synced', async t => {
+test('lineup cards label Score and chips with Durability, collapse theorycrafter details without raw JSON, and keep sandbox order synced', async t => {
   const view = await views(t)
   for (const [metric, shortLabel] of [['averageDps', 'Avg DPS'], ['singleTarget', 'Boss DPS'], ['multipleMobs', 'Pack DPS']]) {
     const result = compareMinionOptions(defaultPublicJournal, research, { metric, overrides: publicDefaultInputs })
     const html = render(() => view.GeneratedResults({ result }))
     assert.doesNotMatch(html, /class="army-code"/, `${metric} cards omit 3-letter army codes`)
-    assert.equal((html.match(/<span class="army-score-label">Fit<\/span>/g) ?? []).length, result.rows.length, `${metric} every card labels Fit`)
+    assert.equal((html.match(/<span class="army-score-label">Score<\/span>/g) ?? []).length, result.rows.length, `${metric} every card labels Score`)
     const statLists = [...html.matchAll(/<dl class="generated-stats">([\s\S]*?)<\/dl>/g)].map(m => m[1])
     assert.equal(statLists.length, result.rows.length)
     result.rows.forEach((row, i) => {
@@ -4911,7 +4911,7 @@ test('lineup cards label Fit and chips with Durability, collapse theorycrafter d
       const durability = Math.round(row.durabilityScore * 10) / 10
       const minionCount = row.candidate.units.reduce((n, unit) => n + unit.count * (unit.actors_per_count ?? 1), 0)
       assert.ok(stats.includes(`<span class="army-stat-unit">${shortLabel}</span>`), `${metric} card ${i + 1} labels DPS chip`)
-      assert.ok(stats.includes(`<strong>${durability}</strong><span class="army-stat-unit">/100 Durability</span>`), `${metric} card ${i + 1} shows Durability chip matching Fit formula`)
+      assert.ok(stats.includes(`<strong>${durability}</strong><span class="army-stat-unit">/100 Durability</span>`), `${metric} card ${i + 1} shows Durability chip matching Score formula`)
       assert.ok(stats.includes(`<strong>${minionCount}</strong><span class="army-stat-unit">${minionCount === 1 ? 'minion' : 'minions'}</span>`), `${metric} card ${i + 1} labels minion count chip`)
       assert.ok(stats.includes('skill gems') && stats.includes('support gems'))
       assert.doesNotMatch(stats, /Safety|Protection/)

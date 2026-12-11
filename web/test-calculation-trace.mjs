@@ -96,7 +96,8 @@ test('lineup issue link carries rank and compact trace within the URL budget', (
   assert.equal(params.get('lineup'), '#10 (ZZZ)')
   assert.equal(params.get('calculation-trace'), trace.join('\n'))
   assert.match(trace[0], /^Lineup #10 \(ZZZ\)/)
-  assert.ok(trace.some(line => line.startsWith('Fit ')) && trace.some(line => line.startsWith('First Freeze')))
+  assert.ok(trace.some(line => line.startsWith('Score ')) && trace.some(line => line.startsWith('First Freeze')))
+  assert.ok(trace.every(line => !/\bFit\b/.test(line)))
 
   // Worst case: a long share link, a long browser string and a much longer trace still fit, trimming from the end.
   const longShare = `https://pathofsummoner.example/?v=1&${'g=frost-mage.l20.q20.s5.p100.a100&'.repeat(110)}`

@@ -66,7 +66,7 @@ test('planning files reproduce the shared comparison, validate configurable supp
     for (const [i, row] of expected.rows.entries()) {
       const cells = table.find(cells => cells[columns.indexOf('Rank')] === String(i + 1))
       assert.ok(cells)
-      assert.equal(cells[columns.indexOf('Fit')], String(Math.round(row.fitScore * 10) / 10))
+      assert.equal(cells[columns.indexOf('Score')], String(Math.round(row.fitScore * 10) / 10))
       assert.equal(cells[columns.indexOf('Safety')], String(Math.round(row.safetyScore * 10) / 10))
       assert.equal(cells[columns.indexOf('Control /100')], String(Math.round(row.controlScore)))
     }
@@ -80,7 +80,7 @@ test('planning files reproduce the shared comparison, validate configurable supp
   }
   // --objective shares the web Priority contract: Balanced by default, validated, printed and applied to every Fit.
   writeFileSync(path, JSON.stringify(overrides))
-  assert.match(execFileSync(process.execPath, [cli, '--planning', path], { encoding: 'utf8' }), /^Priority: Balanced \(60% DPS · 20% durability · 20% Freeze\)\. Fit weights are user ranking preferences/m)
+  assert.match(execFileSync(process.execPath, [cli, '--planning', path], { encoding: 'utf8' }), /^Priority: Balanced \(60% DPS · 20% durability · 20% Freeze\)\. Score weights are user ranking preferences/m)
   for (const objective of ['dps', 'dpsControl', 'defensive']) {
     const output = execFileSync(process.execPath, [cli, '10', '0.5', 'singleTarget', '--objective', objective, '--planning', path], { encoding: 'utf8' })
     const expected = compareMinionOptions(b, r, { overrides, metric: 'singleTarget', objective, damageOverrides: { spectre_effective_level: 10, shock_uptime: .5 } })
