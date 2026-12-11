@@ -4,7 +4,7 @@ import { minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjectiv
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
-import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, formatGroupSpiritBadge, formatSpiritBreakpoints, isUndeadMinion, nextSpiritBreakpoints, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, searchConstraintSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
+import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, formatGroupSpiritBadge, formatSpiritBreakpoints, isUndeadMinion, nextSpiritBreakpoints, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, spectreAttackCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
@@ -102,7 +102,12 @@ function planningValues(inputs: object, path: string[] = []): { label: string; v
     if (key === 'reservation_efficiency') {
       const efficiency = value as NonNullable<PlanningOverrides['reservation_efficiency']>
       return [
-        ...(efficiency.passives ?? []).map(id => ({ label: 'Reservation passive', value: reservationModifierText({ ...reservationPassives.find(p => p.node_id === id)!, id: `passive:${id}` }) })),
+        ...(efficiency.passives ?? []).map(id => {
+          const preset = reservationPassives.find(p => p.node_id === id)
+          if (preset) return { label: 'Reservation passive', value: reservationModifierText({ ...preset, id: `passive:${id}` }) }
+          const retired = retiredReservationPassives.find(p => p.node_id === id)
+          return { label: 'Reservation passive (inactive in 1.0.0)', value: `${retired?.name ?? `Node ${id}`}: 0% for modeled minions (non-Minion Skills only in 1.0.0)` }
+        }),
         ...(efficiency.custom ?? []).map(row => ({ label: 'Custom reservation', value: reservationModifierText(row) })),
       ]
     }
@@ -518,6 +523,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
     return `${socketText} Full support sets are required by default. Copies of the same minion share one set. The support gem limit counts filled slots across all skills. ${poolText} Personal gem inventory is ignored. Attribute limits are ignored.`
   }
   const pinDiagnostics = () => result().diagnostics.filter(d => d.scope === 'pins')
+  const retiredReservationDiagnostics = () => result().diagnostics.filter(d => d.code === 'retired-reservation-passive')
   const emptyDomainDiagnostics = () => result().completion === 'complete' && !result().rows.length
     ? result().diagnostics.filter(d => d.code === 'empty-domain')
     : []
@@ -549,6 +555,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
       </Show>
     </p>
     <For each={pinDiagnostics()}>{d => <p class="generated-limit">{d.message}</p>}</For>
+    <For each={retiredReservationDiagnostics()}>{d => <p class="generated-limit" role="status">{d.message}</p>}</For>
     <For each={emptyDomainDiagnostics()}>{d => <p class="generated-limit">{d.message}</p>}</For>
     <Show when={result().completion === 'complete' && !result().rows.length && !pinDiagnostics().length && !emptyDomainDiagnostics().length}>
       <p class="generated-limit">No feasible proposals with these inputs. Check Inputs and model coverage below.</p>
@@ -896,7 +903,16 @@ export default function GeneratedMinions(props: {
     return values.length ? { ...rest, [key]: [...new Set(values)].sort() } : rest
   }
   const setCombat = (change: NonNullable<PlanningOverrides['combat']>) => setDraft(previous => ({ ...previous, combat: { ...previous.combat, ...change } }))
-  const setReservation = (change: NonNullable<PlanningOverrides['reservation_efficiency']>) => setDraft(previous => ({ ...previous, reservation_efficiency: { ...previous.reservation_efficiency, ...change } }))
+  const setReservation = (change: NonNullable<PlanningOverrides['reservation_efficiency']>) => setDraft(previous => {
+    const next = { ...previous.reservation_efficiency, ...change }
+    if (!next.passives?.length) delete next.passives
+    if (!next.custom?.length) delete next.custom
+    if (!next.passives && !next.custom) {
+      const { reservation_efficiency: _removed, ...rest } = previous
+      return rest
+    }
+    return { ...previous, reservation_efficiency: next }
+  })
   const editReservation = (id: string, change: Partial<CustomReservationModifier>) => setReservation({ custom: draft().reservation_efficiency!.custom!.map(row => row.id === id ? { ...row, ...change } : row) })
   const addReservation = () => {
     const rows = draft().reservation_efficiency?.custom ?? []
@@ -1551,7 +1567,7 @@ export default function GeneratedMinions(props: {
                 </label>
                 <label>Beidat's Will (Max Life)
                   <NumberInput form="spirit-helper-form" name="spirit-helper-beidats-will" min="0" step="1" placeholder="0" value={spiritHelper().beidatsWillMaxLife ?? ''} onValue={value => setSpiritField('beidatsWillMaxLife', value)} />
-                  <small>Pre-1.0 rate: 1 Spirit per 25 max Life. Reserves 33% max Life in 1.0.0.</small>
+                  <small>1.0.0 preview rate: 1 Spirit per 25 max Life. Reserves 33% max Life.</small>
                 </label>
                 <label>Other Spirit
                   <NumberInput form="spirit-helper-form" name="spirit-helper-other" min="0" step="1" placeholder="0" value={spiritHelper().other ?? ''} onValue={value => setSpiritField('other', value)} />
@@ -1715,7 +1731,11 @@ export default function GeneratedMinions(props: {
                   <input name={`reservation-passive-${preset.node_id}`} type="checkbox" checked={draft().reservation_efficiency?.passives?.includes(preset.node_id) ?? false} onChange={event => setReservation({ passives: event.currentTarget.checked ? [...(draft().reservation_efficiency?.passives ?? []), preset.node_id] : (draft().reservation_efficiency?.passives ?? []).filter(id => id !== preset.node_id) })} />
                   <span>{preset.name}<small>+{preset.percent}% · {reservationScopeLabels[preset.scope]}</small></span>
                 </label>}</For></div>
-                <p class="army-score-note">Only the stated efficiency effect is included. Other node effects and prerequisites are unmodeled.</p>
+                <For each={retiredReservationPassives.filter(p => draft().reservation_efficiency?.passives?.includes(p.node_id))}>{retired => <p class="generated-limit" role="status">
+                  <span>{retired.name} (node {retired.node_id}): {retired.reason}</span>{' '}
+                  <button type="button" name={`remove-retired-passive-${retired.node_id}`} class="journal-button" onClick={() => setReservation({ passives: (draft().reservation_efficiency?.passives ?? []).filter(id => id !== retired.node_id) })}>Remove</button>
+                </p>}</For>
+                <p class="army-score-note">Only the stated efficiency effect is included. Other node effects and prerequisites are unmodeled. In 1.0.0, The Soul Meridian affects non-Minion Skills only and gives modeled minions 0%.</p>
                 <div class="reservation-custom"><Index each={draft().reservation_efficiency?.custom ?? []}>{(row, index) => <fieldset class="reservation-row">
                   <legend>Custom modifier {index + 1}</legend>
                   <div class="planning-fields">

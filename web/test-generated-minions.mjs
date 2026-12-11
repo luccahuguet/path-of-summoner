@@ -756,7 +756,8 @@ test('reservation checkboxes and multiple custom rows preserve drafts, saves, ex
   const edit = (name, value, event = 'onInput') => view.control(name).props[event](inputEvent(value))
   const check = (id, checked) => view.control(`reservation-passive-${id}`).props.onChange({ currentTarget: { checked } })
   const submit = save => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
-  for (const id of [33240, 52971, 10315]) { assert.equal(view.control(`reservation-passive-${id}`).props.checked, false); check(id, true) }
+  assertAbsent(view.control('reservation-passive-52971'))
+  for (const id of [33240, 10315]) { assert.equal(view.control(`reservation-passive-${id}`).props.checked, false); check(id, true) }
   view.control('add-reservation-modifier').props.onClick()
   const sourceControl = view.control('reservation-custom-1-name')
   edit('reservation-custom-1-name', 'Rune source')
@@ -774,7 +775,7 @@ test('reservation checkboxes and multiple custom rows preserve drafts, saves, ex
   submit(false)
   assert.equal(items.has(savedInputsKey), false, 'Compare does not save')
   const applied = structuredClone(requests.at(-1).options.overrides)
-  assert.deepEqual(applied.reservation_efficiency, { passives: [33240, 52971, 10315], custom: [
+  assert.deepEqual(applied.reservation_efficiency, { passives: [33240, 10315], custom: [
     { id: 'custom-1', name: 'Rune source', percent: -2.25, scope: 'group', group: 'wolf-pack' },
     { id: 'custom-2', name: 'Rune source', percent: 5.5, scope: 'minion', group: undefined },
   ].map(row => JSON.parse(JSON.stringify(row))) })
@@ -826,7 +827,7 @@ test('reservation checkboxes and multiple custom rows preserve drafts, saves, ex
   assert.equal(items.get(savedInputsKey), saved)
   assert.match(text(view.nodes().find(n => n.props?.role === 'alert')), /greater than -100/)
   view = await reloadSavedInputs(t, view, items, JSON.parse(saved), WorkerClass)
-  check(52971, false)
+  check(10315, false)
   view.control('remove-reservation-custom-1').props.onClick()
   assertAbsent(view.control('reservation-custom-1-name'))
   assert.equal(view.control('reservation-custom-2-percent').value, '5.5')
@@ -838,20 +839,41 @@ test('reservation checkboxes and multiple custom rows preserve drafts, saves, ex
   storage.setItem = originalSave
   submit(true)
   const reduced = JSON.parse(items.get(savedInputsKey))
-  assert.deepEqual(reduced.reservation_efficiency.passives, [33240, 10315])
+  assert.deepEqual(reduced.reservation_efficiency.passives, [33240])
   assert.equal(reduced.reservation_efficiency.custom.length, 1)
   view.dispose()
   view = await clientView(t, WorkerClass)
   assert.equal(view.control('reservation-custom-2-percent').value, '5.5')
-  assert.equal(view.control('reservation-passive-52971').props.checked, false)
+  assert.equal(view.control('reservation-passive-10315').props.checked, false)
   const reorder = { ...reduced, reservation_efficiency: { ...applied.reservation_efficiency, custom: [...applied.reservation_efficiency.custom].reverse() } }
   view = await reloadSavedInputs(t, view, items, reorder, WorkerClass)
   submit(false)
   assert.deepEqual(requests.at(-1).options.overrides.reservation_efficiency.custom, reorder.reservation_efficiency.custom)
+  // Legacy saved inputs that ticked retired node 52971 (The Soul Meridian) load cleanly with 0% efficiency and a removable notice.
+  const legacySaved = { ...reduced, reservation_efficiency: { passives: [33240, 52971] } }
+  view = await reloadSavedInputs(t, view, items, legacySaved, WorkerClass)
+  assertAbsent(view.nodes().find(n => n.props?.role === 'alert'), 'Legacy Soul Meridian save restores without an error')
+  assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /The Soul Meridian: 0% for modeled minions/)
+  const legacyResponse = await runWorker(requests.at(-1))
+  workers.at(-1).onmessage({ data: legacyResponse })
+  assert.equal(legacyResponse.result.snapshot.resources.reservationModifiers.filter(m => m.id.startsWith('passive:')).length, 1)
+  assert.ok(view.nodes().some(n => n.props?.class === 'generated-limit' && /The Soul Meridian \(node 52971\).*0%/.test(text(n))), 'Retired Soul Meridian notice renders visibly')
+  view.control('remove-retired-passive-52971').props.onClick()
+  assertAbsent(view.control('remove-retired-passive-52971'))
+  submit(true)
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).reservation_efficiency, { passives: [33240] })
+  // Legacy share link with retired node 52971 loads cleanly without error, gives minions 0% and surfaces the notice.
+  view.dispose()
+  view = await clientView(t, WorkerClass, 'default', { share: decodeShareUrl('?v=1&passives=52971', research) })
+  assertAbsent(view.nodes().find(n => n.props?.role === 'alert'), 'Legacy Soul Meridian share link loads without an error')
+  const shareResponse = await runWorker(requests.at(-1))
+  workers.at(-1).onmessage({ data: shareResponse })
+  assert.equal(shareResponse.result.snapshot.resources.reservationModifiers.filter(m => m.id.startsWith('passive:')).length, 0)
+  assert.ok(view.nodes().some(n => n.props?.class === 'generated-limit' && /The Soul Meridian \(node 52971\).*0%/.test(text(n))), 'Retired Soul Meridian notice renders on legacy share link')
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(items.has(savedInputsKey), false)
   assertAbsent(view.control('reservation-custom-2-percent'))
-  for (const id of [33240, 52971, 10315]) assert.equal(view.control(`reservation-passive-${id}`).props.checked, false)
+  for (const id of [33240, 10315]) assert.equal(view.control(`reservation-passive-${id}`).props.checked, false)
   assert.equal(requests.at(-1).options.overrides.reservation_efficiency, undefined)
   assert.equal(readFileSync(researchPath, 'utf8'), source.research)
 })
@@ -2428,7 +2450,7 @@ test('planning controls, public shell copy, patch badge, assumptions panel, and 
   assert.match(page, /2\.<\/span> Your unlocked minions and options/)
   assert.match(page, /3\.<\/span> Your best lineups/)
   assert.match(page, /Calculate Spirit from gear and campaign/)
-  assert.match(page, /Pre-1\.0 rate: 1 Spirit per 25 max Life\. Reserves 33% max Life in 1\.0\.0\./)
+  assert.match(page, /1\.0\.0 preview rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
   assert.match(page, /Path of Summoner finds the best minion and companion lineups for your Spirit budget using level-scaled, sourced costs/)
   assert.ok(page.includes(`Patch ${research.planning_catalog.source.game_patch}`))
   assert.ok(page.includes(`Checked ${research.checked_on}`))
@@ -2734,7 +2756,7 @@ test("Spirit helper sums gear, campaign, Sceptre % and Beidat's Will without uns
     assert.equal(input.props.max, undefined, `${name} must not invent an unsourced maximum`)
     assert.equal(input.props.form, 'spirit-helper-form')
   }
-  assert.match(text(view.control('spirit-helper-beidats-will').parent), /Beidat's Will \(Max Life\)Pre-1\.0 rate: 1 Spirit per 25 max Life\. Reserves 33% max Life in 1\.0\.0\./)
+  assert.match(text(view.control('spirit-helper-beidats-will').parent), /Beidat's Will \(Max Life\)1\.0\.0 preview rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
   view.control('spirit-helper-campaign').props.onInput(inputEvent('100'))
   view.control('spirit-helper-sceptre-base').props.onInput(inputEvent('100'))
   view.control('spirit-helper-sceptre-increased').props.onInput(inputEvent('15'))

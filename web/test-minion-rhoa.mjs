@@ -77,8 +77,9 @@ test('Rhoa reserves a flat 100 Spirit with Companion and general minion efficien
       [{}, 0, 100],
       [{ bones_of_ullr_efficiency_percent: 30 }, 0, 100],
       [{ reservation_efficiency: { passives: [10315] } }, 25, 80],
-      [{ reservation_efficiency: { passives: [33240, 52971] } }, 22, 82],
-      [{ bones_of_ullr_efficiency_percent: 40, reservation_efficiency: { passives: [33240, 52971, 10315] } }, 47, 68],
+      [{ reservation_efficiency: { passives: [52971] } }, 0, 100],
+      [{ reservation_efficiency: { passives: [33240, 52971] } }, 12, 89],
+      [{ bones_of_ullr_efficiency_percent: 40, reservation_efficiency: { passives: [33240, 52971, 10315] } }, 37, 73],
     ]) {
       const { snapshot, assumptions: a } = prepareMinionComparison(journal, research, { overrides: { effective_level: level, spirit: 100, ...overrides, groups: { 'rhoa-companion': { summoned: true } } } })
       const group = snapshot.groups.find(g => g.id === 'rhoa-companion')

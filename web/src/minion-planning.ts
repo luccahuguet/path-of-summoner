@@ -105,12 +105,16 @@ export interface CustomReservationModifier {
 }
 interface ReservationModifier extends CustomReservationModifier { source: string; evidence?: AssumptionEvidence }
 export const orderReservationModifiers = (modifiers: ReservationModifier[]) => [...modifiers].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-const reservationTreeSource = 'https://github.com/grindinggear/poe2-skilltree-export/blob/1e9eb2d8c1946398c3aaaacfbaead5c75c0d1fa6/data.json'
+const reservationTreeSource = 'https://github.com/grindinggear/poe2-skilltree-export/blob/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json'
 export const reservationPassives = [
   { node_id: 33240, name: 'Lord of Horrors', percent: 12, scope: 'minion' },
-  { node_id: 52971, name: 'The Soul Meridian', percent: 10, scope: 'minion' },
   { node_id: 10315, name: 'Easy Going', percent: 25, scope: 'companion' },
 ] as const
+export const retiredReservationPassives = [
+  { node_id: 52971, name: 'The Soul Meridian', reason: 'Changed in Content Update 1.0.0 to non-Minion Skills only, so it gives modeled minions 0%.' },
+] as const
+export const isKnownReservationPassive = (id: number) =>
+  reservationPassives.some(p => p.node_id === id) || retiredReservationPassives.some(p => p.node_id === id)
 export const reservationScopeLabel = (modifier: CustomReservationModifier) => modifier.scope === 'group' ? modifier.group ?? 'Select a skill' : reservationScopeLabels[modifier.scope]
 export const reservationModifierText = (modifier: CustomReservationModifier) => `${modifier.name}: ${Number.isFinite(modifier.percent) ? `${modifier.percent}%` : 'Invalid percentage'} ${modifier.scope === 'undead' ? 'undead reservation efficiency' : `reservation efficiency · ${reservationScopeLabel(modifier)}`}`
 export const isUndeadMinion = (skill: Pick<PlanningCatalog['skills'][number], 'tags'>) => skill.tags.includes('undead')
@@ -369,9 +373,12 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   const efficiency = overrides.reservation_efficiency
   keys(efficiency, ['passives', 'custom'], 'reservation efficiency')
   const passives = efficiency?.passives ?? []
-  ensure(efficiency?.passives === undefined || Array.isArray(efficiency.passives) && [...passives].every(id => reservationPassives.some(p => p.node_id === id)) && new Set(passives).size === passives.length, 'Invalid or duplicate reservation passive IDs')
+  ensure(efficiency?.passives === undefined || Array.isArray(efficiency.passives) && [...passives].every(id => isKnownReservationPassive(id)) && new Set(passives).size === passives.length, 'Invalid or duplicate reservation passive IDs')
   for (const preset of reservationPassives.filter(p => passives.includes(p.node_id))) {
-    reservationModifiers.push({ ...preset, id: `passive:${preset.node_id}`, source: `planning override: ${preset.name}`, evidence: { source: reservationTreeSource, patch: 'pre-1.0 0.5.2 skill tree export, checked vs 1.0.0 notes', confidence: 'low', note: 'Declared efficiency effect only. Exported pre-1.0 value has high confidence for 0.5.x, unverified for 1.0.0 until the 1.0.0 passive tree JSON is published. Allocation, prerequisites and other node effects are not verified.' } })
+    reservationModifiers.push({ ...preset, id: `passive:${preset.node_id}`, source: `planning override: ${preset.name}`, evidence: { source: reservationTreeSource, patch: '1.0.0 preview skill tree export (73854d1d)', confidence: 'medium', note: 'Declared efficiency effect only. Verified in GGG 1.0.0 preview skill tree JSON export (commit 73854d1d, 2026-12-11), preview status until launch release confirmation. Allocation, prerequisites and other node effects are not verified.' } })
+  }
+  for (const retired of retiredReservationPassives.filter(p => passives.includes(p.node_id))) {
+    diagnostic('reservation', 'retired-reservation-passive', `${retired.name} (node ${retired.node_id}) no longer affects Minion Skills in Content Update 1.0.0 (non-Minion Skills only). This saved or shared selection applies 0% efficiency to modeled minions.`)
   }
   ensure(efficiency?.custom === undefined || Array.isArray(efficiency.custom), 'Custom reservation modifiers must be an array')
   const ids = new Set<string>(), nodes = new Set<number>()

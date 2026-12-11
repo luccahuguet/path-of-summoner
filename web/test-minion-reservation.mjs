@@ -20,9 +20,9 @@ test('reservation presets and declared scopes use one additive bucket with per-p
   const cases = [
     [{}, [0, 0, 0, 0]],
     [{ passives: [33240] }, [12, 12, 12, 12]],
-    [{ passives: [52971] }, [10, 10, 10, 10]],
+    [{ passives: [52971] }, [0, 0, 0, 0]],
     [{ passives: [10315] }, [0, 0, 25, 0]],
-    [{ passives: [33240, 52971, 10315] }, [22, 22, 47, 22]],
+    [{ passives: [33240, 52971, 10315] }, [12, 12, 37, 12]],
     [{ custom: [custom('a', 7.5), custom('b', -2.25, 'undead'), custom('c', 8, 'companion'), custom('d', 5.25, 'group', 'frost-mage')] }, [5.25, 10.5, 15.5, 7.5]],
   ]
   for (const [reservation_efficiency, expected] of cases) {
@@ -33,8 +33,9 @@ test('reservation presets and declared scopes use one additive bucket with per-p
     assert.deepEqual(overrides, before, 'Normalization owns its rows without mutating input')
   }
   const snapshot = normalizeMinionPlanning(journal, research, { effective_level: 8, bones_of_ullr_efficiency_percent: 25, reservation_efficiency: { passives: [33240, 52971, 10315] } })
-  assert.equal(reservationEfficiency(group(snapshot, 'warrior').skill, snapshot.resources.reservationModifiers), 47)
-  assert.equal(reservationEfficiency(group(snapshot, 'wolf-pack').skill, snapshot.resources.reservationModifiers), 47, 'Ullr never discounts the non-undead pack')
+  assert.equal(reservationEfficiency(group(snapshot, 'warrior').skill, snapshot.resources.reservationModifiers), 37, 'Soul Meridian gives minions 0% in 1.0.0')
+  assert.equal(reservationEfficiency(group(snapshot, 'wolf-pack').skill, snapshot.resources.reservationModifiers), 37, 'Ullr never discounts the non-undead pack and Soul Meridian gives minions 0%')
+  assert.ok(snapshot.diagnostics.some(d => d.code === 'retired-reservation-passive' && /The Soul Meridian.*52971.*0%/.test(d.message)), 'Retired Soul Meridian emits a visible diagnostic')
   assert.equal(calculateArmy([unit(50)], 12).max, 45)
   assert.equal(calculateArmy([unit(50)], 37).max, 36)
   assert.equal(calculateArmy([unit(50, 5, 2)], 37).max, 108, 'Three paid summons cost 3 × 36, not round(150 / 1.37)')
@@ -73,8 +74,8 @@ test('scoped reservation matches an independent count domain, exhaustive referen
   const groups = Object.fromEntries(r.planning_catalog.skills.map(skill => [skill.id, { summoned: names.includes(skill.id), base_spirit: [skill.id === 'hound' ? 0 : skill.id === 'wolf-pack' ? 60 : 50, skill.id === 'hound' ? 0 : skill.id === 'wolf-pack' ? 60 : 50], ...(skill.id === 'warrior' ? { presence: { present: 0 } } : {}) }]))
   const configurations = [
     [{ passives: [33240] }, { warrior: 36, 'frost-mage': 36, 'wolf-pack': 54, hound: 0 }],
-    [{ passives: [52971, 10315] }, { warrior: 37, 'frost-mage': 37, 'wolf-pack': 44, hound: 0 }],
-    [{ passives: [33240, 52971, 10315], custom: [custom('a', 2.5), custom('b', -5, 'companion'), custom('c', -2.25, 'group', 'frost-mage')] }, { warrior: 33, 'frost-mage': 34, 'wolf-pack': 42, hound: 0 }],
+    [{ passives: [52971, 10315] }, { warrior: 40, 'frost-mage': 40, 'wolf-pack': 48, hound: 0 }],
+    [{ passives: [33240, 52971, 10315], custom: [custom('a', 2.5), custom('b', -5, 'companion'), custom('c', -2.25, 'group', 'frost-mage')] }, { warrior: 36, 'frost-mage': 36, 'wolf-pack': 45, hound: 0 }],
   ]
   for (const [reservation_efficiency, costs] of configurations) {
     const overrides = { require_full_supports: false, effective_level: 8, spirit: 120, bones_of_ullr_efficiency_percent: 25, groups, reservation_efficiency }
@@ -161,7 +162,7 @@ test('distinct Unicode source identities retain the same costs and candidate IDs
   }
 })
 
-test('1.0.0 Spirit, Spectre, Beidat, passive and Covenant provenance stays explicit and pre-1.0 labeled', () => {
+test('1.0.0 Spirit, Spectre, Beidat, passive and Covenant provenance stays explicit and re-pinned to 1.0.0 preview tree', () => {
   assert.equal(research.checked_on, '2026-12-09')
   assert.equal(research.planning_catalog.source.game_patch, '1.0.0 notes (0.5.5 base tables)')
   assert.equal(research.planning_catalog.source.commit, '2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1')
@@ -170,14 +171,18 @@ test('1.0.0 Spirit, Spectre, Beidat, passive and Covenant provenance stays expli
   const urls = new Set(research.sources.map(s => s.url))
   assert.ok(urls.has('https://www.pathofexile.com/forum/view-thread/4023062'))
   assert.ok(urls.has('https://pathofexile2.com/community/post/683'))
+  assert.ok(urls.has('https://github.com/grindinggear/poe2-skilltree-export/blob/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json'))
   const limitsText = research.planning_catalog.limits.join(' ')
-  assert.match(limitsText, /Beidat's Will.*1 maximum Spirit per 25 maximum Life.*pre-1\.0/)
-  assert.match(limitsText, /33% of maximum Life/)
+  assert.match(limitsText, /Beidat's Will.*1 maximum Spirit per 25 maximum Life.*1\.0\.0 preview/)
+  assert.match(limitsText, /reserves 33% of Life/)
+  assert.match(limitsText, /The Soul Meridian.*52971.*non-Minion Skills only.*0%/)
   assert.match(limitsText, /Bind Spectre.*pre-1\.0 0\.5\.5.*up to 35%/)
   assert.match(limitsText, /Covenant of Beidat sacrifices all your Undead minions on cast/)
   assert.match(limitsText, /Covenant of K'Tash minion damage is unmodeled/)
   const snapshot = normalizeMinionPlanning(journal, research, { reservation_efficiency: { passives: [33240, 52971, 10315] } })
   const passiveModifiers = snapshot.resources.reservationModifiers.filter(m => m.id.startsWith('passive:'))
-  assert.equal(passiveModifiers.length, 3)
-  assert.ok(passiveModifiers.every(m => m.evidence?.patch === 'pre-1.0 0.5.2 skill tree export, checked vs 1.0.0 notes'))
+  assert.deepEqual(passiveModifiers.map(m => m.node_id), [10315, 33240], 'Only active 1.0.0 minion/companion presets emit modifiers')
+  assert.ok(passiveModifiers.every(m => m.evidence?.patch === '1.0.0 preview skill tree export (73854d1d)'))
+  assert.ok(passiveModifiers.every(m => m.evidence?.source === 'https://github.com/grindinggear/poe2-skilltree-export/blob/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json'))
+  assert.ok(snapshot.diagnostics.some(d => d.code === 'retired-reservation-passive' && d.message.includes('The Soul Meridian')))
 })

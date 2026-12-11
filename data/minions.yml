@@ -168,8 +168,8 @@ sources:
     url: https://www.pathofexile.com/forum/view-thread/4023062
   - label: Official PoE2 Content Update 1.0.0 full release patch notes (2026-12-07)
     url: https://pathofexile2.com/community/post/683
-  - label: GGG passive skill tree export — pre-1.0 0.5.2 tag (reservation passives and Beidat's Will)
-    url: https://github.com/grindinggear/poe2-skilltree-export/blob/1e9eb2d8c1946398c3aaaacfbaead5c75c0d1fa6/data.json
+  - label: GGG passive skill tree export — 1.0.0 preview (reservation passives and Beidat's Will)
+    url: https://github.com/grindinggear/poe2-skilltree-export/blob/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json
   - label: Freeze buildup formula and mitigated Cold — pinned PoB
     url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua
   - label: Enemy Poise thresholds — pinned PoB
@@ -294,7 +294,7 @@ planning_catalog:
       "Bind Spectre Spirit costs use pre-1.0 0.5.5 species constants (Frost Wraith 59, Lightning Wraith 71, Vaal Guard 50, Gargantuan Wasp 84) because Content Update 1.0.0 reduces Spectre Spirit by up to 35% for lower life and damage monsters without publishing per-species numbers.",
       "Frost Wraith and Lightning Wraith spell damage uses a 1.0 estimate derived from GGG's stated fix (removing base Physical Attack scaling while keeping the 1.25 modifier, matching about 25% less at gem level 10 and 55% less at gem level 20) until 1.0.0 datamined GGPK tables are published.",
       "Vaal Guard and Gargantuan Wasp are opt-in Bind Spectre attack estimates from pre-1.0 0.5.5 actor tables. GGG's 1.0 fix targets Spectre spells and flat added attack damage, so their base attack hits keep the pinned Spectre attack scaling and flat added attack Cold is not applied to them. Vaal Guard scores Explosive Grenade only, one grenade per 2 s cooldown with 20% Physical converted to Fire. Its basic attacks and Oil Grenade Exposure are unscored. Its grenade carries the Projectile and ProjectileNumber skill types, so the game allows Multishot II and Pierce I. The calculator excludes both by model convention because cooldown-bound Multishot timing, extra-grenade overlap and Pierce on a bouncing area grenade are unmodeled. Gargantuan Wasp's combo attack is not exported, so it is scored as one full hit every 1.755 s. Its Dash and Life Leech are unscored. Both are non-Undead monsters. Their Muster eligibility rests on the Summon Spectre Undead skill type (medium confidence), and every Spectre species shares one Undead reviving type.",
-      "Passive reservation nodes (Lord of Horrors +12%, The Soul Meridian +10%, Easy Going +25% Companion) and Beidat's Will (+1 maximum Spirit per 25 maximum Life) use pre-1.0 passive tree values until the 1.0.0 tree JSON export is published. In 1.0.0, Beidat's Will is confirmed to reserve 33% of maximum Life (up from 25%).",
+      "Passive reservation presets (Lord of Horrors +12% Minion, Easy Going +25% Companion) and Beidat's Will (+1 maximum Spirit per 25 maximum Life, reserves 33% of Life) are pinned to GGG's 1.0.0 preview passive tree export (commit 73854d1d, preview status until launch release confirmation). In 1.0.0, The Soul Meridian (node 52971) affects non-Minion Skills only and gives modeled minions 0%.",
       "Covenant of Beidat sacrifices all your Undead minions on cast. Covenant of K'Tash minion damage is unmodeled (no number in 1.0.0 notes).",
       "Only automatic attacks/hits and native minion pools from the campaign
         calculator are scored. Commands, aggro, actual survival, correlated uptime are excluded. DPS uses typed target mitigation. Freeze uses target Cold

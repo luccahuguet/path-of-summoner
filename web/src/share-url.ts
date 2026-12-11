@@ -1,7 +1,7 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
 import { defaultRankingObjective, isRankingObjective, type DamageMetric, type RankingObjective } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
-import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, reservationPassives, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides } from './minion-planning.ts'
+import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides } from './minion-planning.ts'
 
 export interface ShareState {
   overrides: PlanningOverrides
@@ -234,7 +234,7 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     const efficiency: NonNullable<PlanningOverrides['reservation_efficiency']> = {}
     if (raw('passives') !== undefined) efficiency.passives = parseList(raw('passives')!, 'Reservation passives').map(id => {
       const node = parseInteger(id, 'Reservation passive')
-      if (!reservationPassives.some(passive => passive.node_id === node)) fail('Reservation passives name an unknown passive.')
+      if (!isKnownReservationPassive(node)) fail('Reservation passives name an unknown passive.')
       return node
     })
     if (raw('custom') !== undefined) {

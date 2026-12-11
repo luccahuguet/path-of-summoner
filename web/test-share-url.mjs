@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { parse } from 'yaml'
 import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
+import { defaultPublicJournal, normalizeMinionPlanning, reservationEfficiency } from './src/minion-planning.ts'
 
 const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
 const base = { metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }
@@ -37,7 +38,7 @@ test('common inputs round-trip through short readable parameters', () => {
 test('advanced overrides round-trip losslessly', () => {
   const advanced = {
     ...publicDefaultInputs, effective_level: 13,
-    reservation_efficiency: { passives: [52971, 33240], custom: [{ id: 'custom-2', name: 'Jewel: 5% (minions), "rare" & more', percent: -5.25, scope: 'group', group: 'sniper' }, { id: 'custom-1', name: 'Ring', percent: 8, scope: 'undead', node_id: 123 }] },
+    reservation_efficiency: { passives: [10315, 33240], custom: [{ id: 'custom-2', name: 'Jewel: 5% (minions), "rare" & more', percent: -5.25, scope: 'group', group: 'sniper' }, { id: 'custom-1', name: 'Ring', percent: 8, scope: 'undead', node_id: 123 }] },
     target: { level: 70, armour: 1500, cold_resistance: -25.5, fire_resistance: 40, lightning_resistance: 75, freeze_threshold: 9000, life: 250000 },
     combat: { uptime_basis: 'conditional', warrior_attack_uptime: 0.8, ranged_firing_uptime: 0.575, lightning_firing_uptime: 0.575, shock_uptime: 0.25, pack_targets: 7, pack_formation: 'spread', pack_radius_metres: 3.5, unknown_pack_coverage: 'all', pierce_followthrough: true, freeze_window: 4.5 },
     groups: {
@@ -48,7 +49,7 @@ test('advanced overrides round-trip losslessly', () => {
     },
   }
   const query = roundTrip(state(advanced))
-  assert.match(query, /&passives=33240,52971&on=wolf-pack&off=sniper,warrior&custom=/, 'Passive IDs and pool IDs are sorted and readable')
+  assert.match(query, /&passives=10315,33240&on=wolf-pack&off=sniper,warrior&custom=/, 'Passive IDs and pool IDs are sorted and readable')
   assert.match(query, /&target=armour:1500,cold_resistance:-25.5,fire_resistance:40,freeze_threshold:9000,level:70,life:250000,lightning_resistance:75&/)
   assert.match(query, /&combat=freeze_window:4.5,lightning_firing_uptime:0.575,pack_formation:spread,/)
   assert.doesNotMatch(query, /[;()'!*\s]/, 'Unusual modifier names stay escaped in the query')
@@ -78,7 +79,7 @@ test('malformed, truncated, out-of-range and unknown-version links fail with a p
     '?v=1&lvl=0', '?v=1&sock=1', '?v=1&sock=6', '?v=1&fw=999', '?v=1&ullr=-1', '?v=1&ullr=-0', '?v=1&ullr=25.5', '?v=1&ullr=NaN', '?v=1&full=2', '?v=1&loyal=yes', '?v=1&variants=true',
     '?v=1&wlvl=9', '?v=1&wfollow=0&wlvl=0',
     '?v=1&metric=maxDps', '?v=1&case=nightmare', '?v=1&case=toString', '?v=1&case=constructor',
-    '?v=1&passives=1', '?v=1&passives=33240,33240', '?v=1&passives=33240,',
+    '?v=1&passives=1', '?v=1&passives=33240,33240', '?v=1&passives=52971,52971', '?v=1&passives=33240,',
     '?v=1&on=ghost', '?v=1&on=hound&off=hound', '?v=1&off=,',
     '?v=1&target=level:90', '?v=1&target=level', '?v=1&target=speed:3', '?v=1&target=level:70,level:71', '?v=1&target=armour:abc', '?v=1&target=constructor:1',
     '?v=1&combat=pack_formation:diamond', '?v=1&combat=shock_uptime:2', '?v=1&combat=pierce_followthrough:yes', '?v=1&combat=pack_targets:0', '?v=1&combat=constructor:1',
@@ -100,4 +101,22 @@ test('malformed, truncated, out-of-range and unknown-version links fail with a p
   const negZero = decodeShareUrl('?v=1&target=armour:-0', research)
   assert.equal(negZero.error, undefined)
   assert.ok(Object.is(negZero.state.overrides.target.armour, 0), '-0 target armour normalizes to +0')
+})
+
+test('legacy share links with retired The Soul Meridian (52971) load cleanly with 0% minion efficiency and a notice', () => {
+  for (const [search, expectedPassives, expectedEfficiency] of [
+    ['?v=1&passives=52971', [52971], 0],
+    ['?v=1&spirit=200&passives=33240,52971', [33240, 52971], 12],
+  ]) {
+    const decoded = decodeShareUrl(search, research)
+    assert.equal(decoded.error, undefined, `${search} loads without error`)
+    assert.equal(decoded.hasParams, true)
+    assert.deepEqual(decoded.state.overrides.reservation_efficiency?.passives, expectedPassives)
+    const snapshot = normalizeMinionPlanning(defaultPublicJournal, research, decoded.state.overrides)
+    const warrior = snapshot.groups.find(g => g.id === 'warrior')
+    const wolf = snapshot.groups.find(g => g.id === 'wolf-pack')
+    assert.equal(reservationEfficiency(warrior.skill, snapshot.resources.reservationModifiers), expectedEfficiency)
+    assert.equal(reservationEfficiency(wolf.skill, snapshot.resources.reservationModifiers), expectedEfficiency)
+    assert.ok(snapshot.diagnostics.some(d => d.code === 'retired-reservation-passive' && /The Soul Meridian.*52971.*0%/.test(d.message)))
+  }
 })

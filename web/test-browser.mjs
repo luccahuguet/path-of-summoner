@@ -1334,7 +1334,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   for (const { selector, initial, focused, opened, collapsed } of disclosures) assert.deepEqual({ initial, focused, opened, collapsed }, { initial: true, focused: true, opened: true, collapsed: true }, `${selector} matches its first-load state and supports native focus and toggling`)
   assert.equal(spiritHelper.inputCount, 8, 'Spirit helper exposes all 8 gear/campaign/Beidat inputs')
   assert.equal(spiritHelper.hasUnsourcedMax, false, 'Spirit helper omits unsourced slot maxima')
-  assert.match(spiritHelper.text, /Pre-1\.0 rate: 1 Spirit per 25 max Life\. Reserves 33% max Life in 1\.0\.0\./)
+  assert.match(spiritHelper.text, /1\.0\.0 preview rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
   assert.match(spiritHelper.summaryText, /297 Spirit/)
   assert.match(spiritHelper.summaryText, /Sceptre: 115 Spirit/)
   assert.match(spiritHelper.summaryText, /Beidat's Will: \+32 Spirit/)

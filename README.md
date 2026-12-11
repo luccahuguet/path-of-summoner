@@ -8,7 +8,7 @@ Path of Summoner runs an exact Spirit-budget search across modeled minions, comp
 
 - **Exact Spirit-budget search**: Evaluates feasible minion counts and support loadouts across 15 modeled minion, companion, and Spectre profiles (effective levels 1–20) and 19 support gems without heuristic shortlists.
 - **Three-step web workflow**: Set your Spirit pool (with an optional gear, campaign, and Beidat's Will Spirit helper), configure your unlocked minions, levels, quality, support limits, and assumptions, then inspect your top ten lineups with per-lineup Spirit budget bars and one-click text summaries. Wide screens also pin a right-gutter summary with live setup stats, Compare and Save buttons, and the current #1 lineup.
-- **Level-scaled costs and scoped reservation**: Applies level-scaled base Spirit costs with per-allocation rounding for Bones of Ullr (Undead skills only), passive presets (Lord of Horrors, The Soul Meridian, Easy Going), and custom reservation efficiency modifiers.
+- **Level-scaled costs and scoped reservation**: Applies level-scaled base Spirit costs with per-allocation rounding for Bones of Ullr (Undead skills only), passive presets (Lord of Horrors, Easy Going), and custom reservation efficiency modifiers.
 - **Flexible ranking and sensitivity cases**: Switch between `averageDps`, `singleTarget`, and `multipleMobs` metrics, pick a Fit priority (Balanced, Pure DPS, DPS + Freeze control, or Defensive) that every ranked card explains as a weighted formula, compare five uptime and Shock sensitivity presets, cap total filled support gems, or toggle full vs. partial support sets.
 - **Honest model assumptions**: Surfaces active data provenance, partial-profile warnings (such as Skeletal Brute basic attacks, Storm Mage base Arc, Skeletal Cleric capacity and Muster credit without healing or revival, Wolf Pack basic attacks, and unmounted Rhoa Companion attacks without riding), and explicit exclusions (commands, aggro, actual survival, and unrecorded passives or gear) beside every result.
 - **In-game cost and level overrides**: Enter the base Spirit shown on any modeled minion, companion, or Spectre gem before reservation efficiency under Custom base Spirit on your gems in Advanced assumptions to replace the pre-1.0 table cost. Bones of Ullr and passive reservation efficiency apply on top. Set per-skill effective levels for gear or gem bonuses in Advanced assumptions. Blank levels follow the common gem level and bonus, and a higher combat level never unlocks a skill above your common gem level. Planning files and share links store both as `groups` settings.
@@ -26,7 +26,7 @@ Confirmed Content Update 1.0.0 updates applied in the calculator:
 - **Skeletal Brute**: +20% general damage on modeled basic attacks.
 - **Infernal Hound and Loyal Pack**: Infernal Hound is a non-Companion minion (coexists with Wolf Pack and rejects Loyalty), with an optional Loyal Pack toggle for 3 total Infernal Hounds sharing one skill setup at 0 Spirit.
 - **Rhoa Companion**: Opt-in at gem level 14 for 100 Spirit. Scores unmounted beak attacks and native Life with quality and Loyalty. Riding stays unmodeled. Wolf Pack and Rhoa share the default limit of one Companion.
-- **Beidat's Will (noted in Spirit helper)**: Reserves 33% of maximum Life in 1.0.0 (Spirit helper notes the confirmed 33% Life reservation alongside the pre-1.0 1-per-25 conversion rate).
+- **Passive reservation presets and Beidat's Will (1.0.0 preview tree export `73854d1d`)**: Lord of Horrors (+12% Minion) and Easy Going (+25% Companion) are active presets. The Soul Meridian (node 52971) now affects non-Minion Skills only in 1.0.0 and gives modeled minions 0% (legacy saves and share links load cleanly with a notice). Beidat's Will reserves 33% of maximum Life and grants +1 maximum Spirit per 25 maximum Life in the Spirit helper.
 - **Controlled Destruction**: 30% more Spell hit damage.
 - **Brutality I**: Gains 25% of damage as extra Physical damage and deals 50% less Elemental damage, preserving Cold Freeze buildup and native Lightning Shock.
 - **Muster**: Supports Undead minions only and counts Undead reviving minion types only (excludes Infernal Hound, Wolf Pack and Rhoa Companion).
@@ -40,7 +40,7 @@ Base tables not exported in the 1.0.0 patch notes stay explicitly labeled as pre
 
 - Per-level minion attack, Life, and base reservation tables.
 - Bind Spectre Spirit costs (up to 35% lower in 1.0.0 depending on monster species).
-- Passive-tree reservation node values and Beidat's Will Spirit-per-Life conversion rate.
+- Passive-tree reservation node values and Beidat's Will Spirit-per-Life rate are pinned to GGG's `1.0.0 preview` tree export (`73854d1d`, preview status until final launch confirmation).
 
 ## Quick start
 

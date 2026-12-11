@@ -42,7 +42,7 @@ test('Cleric reservation follows the pinned table with Undead and general minion
   const costs = [60, 44, 33, 27, 25, 25, 23, 23, 23, 22, 22, 22, 21, 21, 21, 21, 20, 20, 20, 20]
   assert.deepEqual(research.planning_catalog.skills.find(s => s.id === 'cleric').reservation.costs, costs)
   for (const [level, cost] of [[13, 21], [20, 20]]) {
-    for (const [overrides, efficiency] of [[{}, 0], [{ bones_of_ullr_efficiency_percent: 30 }, 30], [{ reservation_efficiency: { passives: [33240, 52971] } }, 22], [{ bones_of_ullr_efficiency_percent: 20, reservation_efficiency: { passives: [33240, 52971, 10315] } }, 42]]) {
+    for (const [overrides, efficiency] of [[{}, 0], [{ bones_of_ullr_efficiency_percent: 30 }, 30], [{ reservation_efficiency: { passives: [52971] } }, 0], [{ reservation_efficiency: { passives: [33240, 52971] } }, 12], [{ bones_of_ullr_efficiency_percent: 20, reservation_efficiency: { passives: [33240, 52971, 10315] } }, 32]]) {
       const { snapshot } = prepareMinionComparison(journal, research, { overrides: { effective_level: level, ...overrides } })
       const group = snapshot.groups.find(g => g.id === 'cleric')
       assert.equal(group.eligible, true)
