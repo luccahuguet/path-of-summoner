@@ -18,14 +18,15 @@ const key = rows => JSON.stringify(rows.filter(a => a.count > 0).map(a => [a.gro
 const composition = rows => JSON.stringify(rows.filter(a => a.count > 0).map(a => [a.group, a.count]).sort())
 
 // Independent score oracle: pressure reaches threshold at threshold / (2.1 × pressure).
+// Ordinary pack monsters use their own base-Poise threshold when one is set.
 function timelyControl(metrics, assumptions, metric) {
-  const score = (key, targets) => {
+  const score = (key, targets, threshold) => {
     const pressure = metrics.freezePressure[key] / targets, dps = metrics.damage[key] / targets
-    if (!pressure || assumptions.freeze_threshold === undefined) return 0
+    if (!pressure || threshold === undefined) return 0
     const horizon = Math.min(assumptions.freeze_window ?? 5, assumptions.enemy_life !== undefined && dps ? assumptions.enemy_life / dps : Infinity)
-    return Math.min(100, Math.max(0, 200 - 200 * assumptions.freeze_threshold / (2.1 * pressure * horizon)))
+    return Math.min(100, Math.max(0, 200 - 200 * threshold / (2.1 * pressure * horizon)))
   }
-  const boss = score('singleTarget', 1), pack = score('multipleMobs', assumptions.pack_targets)
+  const boss = score('singleTarget', 1, assumptions.freeze_threshold), pack = score('multipleMobs', assumptions.pack_targets, assumptions.pack_freeze_threshold ?? assumptions.freeze_threshold)
   return metric === 'averageDps' ? (boss + pack) / 2 : metric === 'singleTarget' ? boss : pack
 }
 

@@ -29,7 +29,7 @@ test('loading #1 reproduces its exact scores with matchedRank 1 and zero deltas 
   assert.deepEqual(custom.unitBreakdowns, top.unitBreakdowns)
   assert.equal(custom.matchedRank, 1)
   assert.deepEqual(custom.reasons, [])
-  assert.deepEqual(custom.vsTop, { bossDpsDelta: 0, bossDpsPercent: 0, packDpsDelta: 0, packDpsPercent: 0, averageDpsDelta: 0, averageDpsPercent: 0, fitDelta: 0, spareSpiritDelta: 0, firstFreezeDelta: null, capacityDelta: 0 })
+  assert.deepEqual(custom.vsTop, { bossDpsDelta: 0, bossDpsPercent: 0, packDpsDelta: 0, packDpsPercent: 0, averageDpsDelta: 0, averageDpsPercent: 0, fitDelta: 0, spareSpiritDelta: 0, firstFreezeDelta: top.firstFreeze?.seconds == null ? null : 0, capacityDelta: 0 })
   // Allocation order and support order do not change the match.
   const shuffled = [...top.candidate.allocations].reverse().map(a => ({ ...a, supports: [...a.supports].reverse() }))
   assert.equal(compareCustomArmy(result, shuffled).matchedRank, 1)
@@ -84,7 +84,8 @@ test('a weaker feasible army reports exact signed deltas against #1, including M
   const [freezeTop, other] = freezing.rows
   const freezeCompare = compareCustomArmy(freezing, other.candidate.allocations)
   near(freezeCompare.vsTop.firstFreezeDelta, other.firstFreeze.seconds - freezeTop.firstFreeze.seconds)
-  assert.equal(compareCustomArmy(result, other.candidate.allocations).vsTop.firstFreezeDelta, null, 'The real #1 has no modeled Freeze, so there is no shared baseline')
+  const noFreezeTop = { ...result, rows: [{ ...result.rows[0], firstFreeze: { ...result.rows[0].firstFreeze, seconds: null } }, ...result.rows.slice(1)] }
+  assert.equal(compareCustomArmy(noFreezeTop, other.candidate.allocations).vsTop.firstFreezeDelta, null, 'A #1 without modeled Freeze has no shared baseline')
 })
 
 test('infeasible armies return structured reasons with no Fit score', () => {
@@ -141,4 +142,20 @@ test('empty or zero-count sandboxes are empty, not errors', () => {
   }
   // Zero-count rows are dropped, so they cannot hide a feasible army.
   assert.equal(compareCustomArmy(result, [...result.rows[0].candidate.allocations, { group: 'sniper', count: 0, supports: ['Heft'] }]).matchedRank, 1)
+})
+
+test('public defaults credit Frost Mage pack Freeze against ordinary-monster Poise', () => {
+  // Level-24 default: boss 791 × 6 = 4746, pack 791 (REFERENCES.md, Freeze).
+  assert.equal(result.assumptions.freeze_threshold, 4746)
+  assert.equal(result.assumptions.pack_freeze_threshold, 791)
+  const mages = result.rows.filter(row => row.candidate.allocations.some(a => a.group === 'frost-mage'))
+  assert.ok(mages.length > 0)
+  for (const row of mages) {
+    const { singleTarget, multipleMobs } = row.freezeControl
+    // Per-target pressure differs, so compare against the shared-threshold projection of the same pack pressure.
+    const shared = multipleMobs.firstFreeze.seconds * 4746 / 791
+    assert.ok(Math.abs(shared - 4746 / (2.1 * row.candidate.metrics.freezePressure.multipleMobs / result.assumptions.pack_targets)) < 1e-9)
+    assert.ok(multipleMobs.score >= singleTarget.score || multipleMobs.firstFreeze.seconds < singleTarget.firstFreeze.seconds)
+  }
+  assert.ok(result.rows[0].candidate.allocations.some(a => a.group === 'frost-mage') && result.rows[0].controlScore > 0, 'A Frost Mage army with pack control ranks first')
 })

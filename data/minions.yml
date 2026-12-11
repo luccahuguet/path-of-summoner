@@ -1,7 +1,7 @@
 checked_on: '2026-12-09'
 context: Automatic minion attacks. No player damage skills or minion commands. Incidental equipment Thorns is acceptable and stays outside minion estimates. Common gem level is required in the form and defaults to 7. Planning files can supply per-group exceptions. Reservation efficiency and free Warriors use planning overrides or journal inputs. Common quality is a planning input for every minion, defaulting to 0%. Personal gem inventory and historical army selections do not constrain or score proposals.
 score_note: Fit weights follow the selected Priority. Balanced is the default with 60% damage, 20% minion durability and 20% timely Freeze control (equivalent to 40% DPS and 60% composite Safety, where Safety is (Protection / Control + 50% DPS) / 1.5 and rounds only for display). Pure DPS uses 100% damage. DPS + Freeze control uses 75% damage and 25% timely Freeze control. Defensive uses 40% damage, 35% minion durability and 25% timely Freeze control. Damage and durability use feasible-domain maxima. Timely control is absolute against the declared window and target, never normalized against a Freeze maximum. Every Priority is an explicit user preference describing modeled potential, not measured survival probabilities. Fit scores cannot be compared across different Priorities or encounter cases, and small Fit differences are weaker evidence than practical minion survival.
-coverage_note: Protection / Control averages army durability potential and timely first-Freeze credit. Durability uses native minion pools and Meat Shield. Freeze uses supported Cold weighted by native buildup bonuses, including Frost Mages' 100% more buildup, with assumed Shock and target Cold resistance. First-Freeze estimates use a configurable enemy threshold and constant average buildup. Control saturates in the first half of the useful window and fades to zero at its end. Known target Life shortens that window to modeled kill time. Pack scoring divides combined damage/buildup among homogeneous average targets. Aggro, actual survival, repeated Freeze uptime and personal defenses remain unscored.
+coverage_note: Protection / Control averages army durability potential and timely first-Freeze credit. Durability uses native minion pools and Meat Shield. Freeze uses supported Cold weighted by native buildup bonuses, including Frost Mages' 100% more buildup, with assumed Shock and target Cold resistance. First-Freeze estimates use constant average buildup against Poise thresholds. The boss uses level Poise × 6 (the Unique modifier). Pack targets are modeled as Normal monsters and use base level Poise. Datamined Magic (×1.26) and Rare (×2.25) Poise multipliers are unmodeled. A supplied threshold applies to both. Control saturates in the first half of the useful window and fades to zero at its end. Known target Life shortens that window to modeled kill time. Pack scoring divides combined damage/buildup among homogeneous average targets. Aggro, actual survival, repeated Freeze uptime, buildup decay, Freeze duration and personal defenses remain unscored.
 
 budget_note: Predicted reservation divides each skill's base Spirit cost by (1 + applicable reservation efficiency / 100) and rounds each paid summon to the nearest integer, following PoB2. Free Warriors granted by a sceptre reserve 0 Spirit. Base Spirit costs come from pre-1.0 0.5.5 tables checked against the Content Update 1.0.0 patch notes. Bind Spectre costs may be up to 35% lower in 1.0.0 depending on monster species and still need 1.0.0 verification. Standard gem quality adds damage or other non-reservation bonuses rather than reservation efficiency.
 damage_assumptions:
@@ -64,10 +64,15 @@ assumption_evidence:
     confidence: low
     note: False grants no unverified aligned follow-up. True assumes a distinct second target behind each Mage or Sniper projectile within its unknown travel reach. Pierce I allows one additional direct hit at 20% less damage. No extra explosion or Arsonist direct hit is invented.
   freeze_threshold:
-    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Misc.lua
-    patch: '0.5.5'
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/ConfigOptions.lua#L2015-L2025
+    patch: '1.0.0 notes (0.5.5 base tables)'
     confidence: low
-    note: Provisional target is level 38 base Poise 2093 times a generic Unique multiplier of 6 (12558). This excludes map and named-boss modifiers and is not verified for a particular campaign boss. Change the threshold to match a tested target.
+    note: Boss target is level base Poise times the Unique modifier of 6 (level 38 gives 2093 × 6 = 12558). PoB also applies a Map Boss modifier (×3.13) to standard bosses. Whether campaign bosses carry it is unresolved, so it is excluded, as are named-boss modifiers. Not verified for a particular boss. Change the threshold to match a tested target. A supplied threshold also replaces the pack default.
+  pack_freeze_threshold:
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Misc.lua#L14
+    patch: '1.0.0 notes (0.5.5 base tables)'
+    confidence: low
+    note: Pack targets are modeled as Normal monsters with base level Poise and no rarity multiplier (level 38 gives 2093). Datamined pre-1.0 rarity stats give Magic ×1.26, Rare ×2.25 and Unique ×6. PoB models none for non-boss enemies. The Magic and Rare multipliers are unmodeled, so packs with them freeze more slowly than shown. Legacy targets without a level share the boss threshold.
   freeze_window:
     source: data/minions.yml
     patch: '0.5.5 model preference'
@@ -90,13 +95,13 @@ model_assumptions:
     source: https://www.reddit.com/r/pathofexile2builds/comments/1nseb5n/freeze_testing_data_t1_xesht/
     patch: '0.5.5 projection. September 2025 experiment, patch unspecified'
     confidence: low
-    note: Player testing supports measuring buildup against a named target and checking modifiers. Its Xesht numbers are not used here. Average-rate timing omits hit timing, buildup decay, immunity, target switching and repeat-Freeze resistance. It is not actual Freeze uptime.
+    note: Player testing supports measuring buildup against a named target and checking modifiers. Its Xesht numbers are not used here. Average-rate timing omits hit timing, buildup decay, immunity, target switching and repeat-Freeze resistance. GGG confirms buildup is reduced after a Freeze, but its size and duration are unsourced. Imported Poise decay constants (8 s delay, 5% per second) have unconfirmed semantics. Repeated Freeze is not modeled. It is not actual Freeze uptime.
   first_freeze_timeliness:
     value: { default_window_seconds: 5, full_credit_window_fraction: 0.5, boss_pack_mix: [0.5, 0.5], known_life_limits_window: true }
     source: data/minions.yml
     patch: '0.5.5 model preference'
     confidence: low
-    note: 'Control = 100 × clamp(2 × (1 - first-Freeze seconds / useful window), 0, 1). Useful window is the declared window, limited by Life / per-target DPS only when Life is supplied. Unknown threshold earns zero control. Unknown Life leaves kill-before-Freeze unmodeled. Pack uses combined damage and pressure divided by target count. Average mixes boss/pack control equally. Rounding is for display only. Deep Freeze duration remains unscored.'
+    note: 'Control = 100 × clamp(2 × (1 - first-Freeze seconds / useful window), 0, 1). Useful window is the declared window, limited by Life / per-target DPS only when Life is supplied. Unknown threshold earns zero control. Unknown Life leaves kill-before-Freeze unmodeled. Pack uses combined damage and pressure divided by target count, against the pack threshold. Average mixes boss/pack control equally. Rounding is for display only. Deep Freeze duration remains unscored.'
   fit_weights:
     value: { damage: 0.6, durability: 0.2, timely_control: 0.2 }
     source: data/minions.yml
@@ -138,7 +143,7 @@ model_assumptions:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/ConfigOptions.lua
     patch: '0.5.5'
     confidence: low
-    note: Generic campaign boss assumption with fixed elemental resistance and level-based armour/Poise. Armour uses A/(A+10*Physical hit), separately for crit/noncrit means, capped at 75%. See pinned CalcDefence.lua, Modules/Data.lua and monster constants in Misc.lua. Poise uses the generic Unique multiplier only, excluding map and named modifiers. Every pack target is assumed to share these defenses. This is not a verified named boss fixture.
+    note: Generic campaign boss assumption with fixed elemental resistance and level-based armour/Poise. Armour uses A/(A+10*Physical hit), separately for crit/noncrit means, capped at 75%. See pinned CalcDefence.lua, Modules/Data.lua and monster constants in Misc.lua. Boss Poise uses the Unique multiplier only, excluding Map Boss and named modifiers. Pack targets share the armour and resistances but use base Poise as Normal monsters. This is not a verified named boss fixture.
   progression_estimate:
     value: midpoint of the common gem character-level requirement band
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcTools.lua
@@ -292,7 +297,7 @@ planning_catalog:
       "Covenant of Beidat sacrifices all your Undead minions on cast. Covenant of K'Tash minion damage is unmodeled (no number in 1.0.0 notes).",
       "Only automatic attacks/hits and native minion pools from the campaign
         calculator are scored. Commands, aggro, actual survival, correlated uptime are excluded. DPS uses typed target mitigation. Freeze uses target Cold
-        resistance. Timely control uses a declared window, limited by kill time only when Life is supplied. Pack control assumes homogeneous average targets. First-Freeze timing omits decay and repeated-Freeze resistance. Deep Freeze duration stays unscored.",
+        resistance. Timely control uses a declared window, limited by kill time only when Life is supplied. Pack control assumes homogeneous Normal targets with base Poise. First-Freeze timing omits decay and repeated-Freeze resistance. Deep Freeze duration stays unscored.",
       "Brute scores basic attacks only, a partial automatic gameplay profile. Bonebreaker initial strike/shockwave, Stun, quality effects and Shattering Roar are unmodeled. Rankings may undervalue Brutes, and are not a verified lower bound.",
       "Skeletal Cleric scores native Life and ES capacity and its Undead reviving Muster type only. Healing, skeleton resurrection, revived-skeleton immunity quality, alternate quality and Umbral Souls are unmodeled. Its Spirit and Life tables are pre-1.0 0.5.5 values.",
       "Storm Mage scores base Arc and standard-quality extra ES. Shocked-target pulses, alternate cast-speed quality and Death Storm are unmodeled.",

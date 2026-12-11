@@ -111,3 +111,28 @@ test('higher engraving uses real requirement bands or an explicit assumed target
   assert.equal(supplied.target.levelSource, 'supplied')
   assert.equal(supplied.assumptions.freeze_threshold, 12558)
 })
+
+test('default targets split boss Unique Poise from ordinary pack Poise, and supplied thresholds cover both', () => {
+  for (const [options, level] of [[{ overrides: { effective_level: 20 } }, 80], [{ overrides: { effective_level: 20 }, damageOverrides: { enemy_level: 38 } }, 38]]) {
+    const { assumptions, snapshot } = prepareMinionComparison(journal, research, options)
+    const poise = { 80: 213635, 38: 2093 }[level]
+    assert.equal(assumptions.freeze_threshold, poise * 6, 'Boss keeps the Unique ×6 Poise modifier')
+    assert.equal(assumptions.pack_freeze_threshold, poise, 'Pack targets are Normal monsters with base Poise')
+    assert.match(snapshot.assumptionEvidence.freeze_threshold.note, /Poise × 6 \(Unique modifier\)\. Excludes the Map Boss ×3\.13/)
+    assert.match(snapshot.assumptionEvidence.pack_freeze_threshold.note, /Normal monsters.*Magic ×1\.26 and Rare ×2\.25 Poise multipliers are unmodeled/)
+  }
+  // A supplied threshold declares the encounter target, so the pack default no longer applies.
+  for (const overrides of [{ effective_level: 20, target: { freeze_threshold: 900 } }, { effective_level: 20, combat: { freeze_threshold: 900 } }]) {
+    const { assumptions, snapshot } = prepareMinionComparison(journal, research, { overrides })
+    assert.equal(assumptions.freeze_threshold, 900)
+    assert.equal(assumptions.pack_freeze_threshold, undefined)
+    assert.equal(snapshot.assumptionEvidence.pack_freeze_threshold, undefined, 'No stale pack-default evidence once a threshold is supplied')
+  }
+  const viaDamage = prepareMinionComparison(journal, research, { overrides: { effective_level: 20 }, damageOverrides: { freeze_threshold: 900 } })
+  assert.equal(viaDamage.assumptions.pack_freeze_threshold, undefined)
+  // Legacy Cold-only targets have no level-based Poise, so pack and boss share the declared threshold.
+  const legacy = prepareMinionComparison(journal, research, { overrides: { effective_level: 20, combat: { enemy_cold_resistance: 0, freeze_threshold: 300 } } })
+  assert.equal(legacy.assumptions.pack_freeze_threshold, undefined)
+  assert.equal(legacy.snapshot.assumptionEvidence.pack_freeze_threshold, undefined)
+  assert.equal(legacy.assumptions.freeze_threshold, 300)
+})

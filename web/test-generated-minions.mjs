@@ -1662,7 +1662,7 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
       assert.ok(row.capacity.raw >= row.capacity.available)
     }
     assert.match(html, /First Freeze · one target/)
-    assert.match(html, /threshold 2093\.5 ·/, 'Show the actual calibration without rounding it to an integer')
+    assert.match(html, /Freeze threshold 2093\.5 for boss and pack ·/, 'Show the actual calibration without rounding it, shared by boss and pack when supplied')
     assert.match(html, /not Freeze uptime/)
     assert.match(html, /4\.5s declared window/)
     assert.match(html, /Life limits the window to estimated kill time/)
@@ -2003,7 +2003,7 @@ test('saved level-20 inputs agree across the worker, browser, Copy and CLI', asy
   await view.control('copy-combination').props.onClick()
   assert.match(writes[0], /Skeletal Sniper · level 20 · quality 20%/)
   assert.match(writes[0], /enemy level 80 \(assumed default\)/)
-  assert.match(writes[0], /Freeze threshold 1281810/)
+  assert.match(writes[0], /Boss Freeze threshold 1281810 · pack 213635 \(Normal monsters, Magic ×1\.26 and Rare ×2\.25 Poise unmodeled\)/)
   assert.doesNotMatch(writes[0], /;/)
   const directory = mkdtempSync(join(tmpdir(), 'poe2-level20-planning-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
@@ -2013,7 +2013,7 @@ test('saved level-20 inputs agree across the worker, browser, Copy and CLI', asy
   assert.match(cli, /sniper\.effectiveLevel=20/)
   assert.match(cli, /assumed enemy level 80/)
   assert.match(cli, /enemy level 80 \(assumed default\)/)
-  assert.match(cli, /Freeze calibration: threshold 1281810/)
+  assert.match(cli, /Freeze calibration: Boss Freeze threshold 1281810 · pack 213635 /)
   for (const [i, row] of result.rows.entries()) assert.ok(cli.includes(`#${i + 1} supports: ${row.candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`))
   view.control('enemy-level').props.onInput(inputEvent('85'))
   view.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} })
@@ -4081,14 +4081,20 @@ test('Check my current army sandbox loads ranked armies, compares locally and ne
     assert.equal(badge(), expected.matchedRank ? `Check my current armyMatches #${expected.matchedRank} · Fit ${fit(expected.fitScore)}` : `Check my current armyFit ${fit(expected.fitScore)} vs #1 ${fit(top.fitScore)}`)
     return expected
   }
-  edited[warriorIndex].count = 2
+  // Public default #1 pairs Frost Mages with Warriors. One fewer Frost Mage stays feasible and leaves the ranked list.
+  const mageIndex = card1Rows.findIndex(r => r.group === 'frost-mage')
+  assert.ok(mageIndex >= 0 && edited[mageIndex].count > 1, 'Public default #1 has at least two Frost Mages')
+  edited[mageIndex].count -= 1
   let started = performance.now()
-  view.control(`sandbox-count-${warriorIndex}`).props.onInput(inputEvent(2))
+  view.control(`sandbox-count-${mageIndex}`).props.onInput(inputEvent(edited[mageIndex].count))
   const editMs = performance.now() - started
   assert.ok(editMs < 50, `A sandbox edit updates synchronously (${editMs} ms)`)
   const fewer = expectPanel()
   assert.ok(fewer.vsTop.bossDpsPercent < 0 && fewer.vsTop.spareSpiritDelta > 0)
-  assert.equal(fewer.matchedRank, 3, 'Two Warriors with the Lightning Wraith is the ranked #3 army')
+  assert.equal(fewer.matchedRank, null, 'One fewer Frost Mage is not a ranked top-ten army')
+  edited[mageIndex].count += 1
+  view.control(`sandbox-count-${mageIndex}`).props.onInput(inputEvent(edited[mageIndex].count))
+  assert.equal(expectPanel().matchedRank, 1, 'Restoring the count matches #1 again')
   const slot = edited[warriorIndex].supports.indexOf('Heavy Swing')
   const swap = view.control(`sandbox-support-${warriorIndex}-${slot}`)
   const options = swap.children.filter(node => node.type === 'option').map(node => node.props.value)

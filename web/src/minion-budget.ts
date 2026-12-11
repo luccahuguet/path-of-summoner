@@ -78,6 +78,8 @@ export interface DamageAssumptions {
   unknown_pack_coverage?: 'primary' | 'all'
   pierce_followthrough?: boolean
   freeze_threshold?: number
+  // Ordinary pack monsters: base level Poise without the Unique multiplier. Falls back to freeze_threshold.
+  pack_freeze_threshold?: number
   enemy_cold_resistance?: number
   enemy_fire_resistance?: number
   enemy_lightning_resistance?: number
@@ -89,11 +91,11 @@ export interface DamageAssumptions {
   added_attack_cold?: HitRange
 }
 
-export type FreezeCalibration = Partial<Pick<DamageAssumptions, 'freeze_threshold' | 'freeze_window' | 'enemy_life' | 'pack_targets'>>
+export type FreezeCalibration = Partial<Pick<DamageAssumptions, 'freeze_threshold' | 'pack_freeze_threshold' | 'freeze_window' | 'enemy_life' | 'pack_targets'>>
 export const defaultFreezeWindow = 5
 export function validateFreezeCalibration(calibration: FreezeCalibration) {
   if (!calibration || typeof calibration !== 'object' || Array.isArray(calibration)) throw new Error('Freeze calibration must be an object')
-  for (const [value, label] of [[calibration.freeze_threshold, 'Freeze threshold'], [calibration.freeze_window, 'Freeze window'], [calibration.enemy_life, 'Enemy Life']] as const) {
+  for (const [value, label] of [[calibration.freeze_threshold, 'Freeze threshold'], [calibration.pack_freeze_threshold, 'Pack Freeze threshold'], [calibration.freeze_window, 'Freeze window'], [calibration.enemy_life, 'Enemy Life']] as const) {
     if (value !== undefined && (!Number.isFinite(value) || value <= 0)) throw new Error(`${label} must be positive`)
   }
   if (calibration.pack_targets !== undefined && (!Number.isSafeInteger(calibration.pack_targets) || calibration.pack_targets < 1)) throw new Error('Pack targets must be a positive integer')
@@ -203,6 +205,14 @@ function packCoverageInputs(assumptions: DamageAssumptions) {
   return { radius, unknown }
 }
 
+// One wording for the page, Copy and CLI. Shows the exact calibration values.
+export function freezeThresholdSummary(assumptions: Pick<DamageAssumptions, 'freeze_threshold' | 'pack_freeze_threshold'>) {
+  const show = (value: number | undefined) => value === undefined ? 'unknown' : String(value)
+  return assumptions.pack_freeze_threshold === undefined
+    ? `Freeze threshold ${show(assumptions.freeze_threshold)} for boss and pack`
+    : `Boss Freeze threshold ${show(assumptions.freeze_threshold)} · pack ${show(assumptions.pack_freeze_threshold)} (Normal monsters, Magic ×1.26 and Rare ×2.25 Poise unmodeled)`
+}
+
 export function packCoverageSummary(assumptions: DamageAssumptions) {
   const { radius, unknown } = packCoverageInputs(assumptions)
   return `${radius === undefined ? 'Ideal area' : `${radius} m pack disk`} · Wraiths / wide Arc chains: ${unknown === 'all' ? 'all targets (Storm Mage max 3, Lightning Wraith max 11)' : 'first target'} · aligned Pierce: ${assumptions.pierce_followthrough ? 'yes' : 'no'}`
@@ -240,8 +250,9 @@ function spellHit(level: number, base: number, incremental: number, growth: numb
 
 export function campaignTarget(level: number) {
   if (!Number.isSafeInteger(level) || level < 1 || level > 85) throw new Error('Enemy level must be an integer between 1 and 85')
-  // Generic campaign Unique assumption: base Poise × 6; no Map Boss or named modifiers.
-  return { enemy_level: level, enemy_armour: enemyArmour[level], freeze_threshold: enemyPoise[level] * 6 }
+  // Pinned PoB ConfigOptions: Unique enemies get Poise MORE 500 (×6, MonsterUnique2). The pack is modeled as Normal monsters
+  // with base Poise. Datamined Magic ×1.26 / Rare ×2.25, PoB's Map Boss ×3.13 and named-boss modifiers stay excluded (REFERENCES.md, Freeze).
+  return { enemy_level: level, enemy_armour: enemyArmour[level], freeze_threshold: enemyPoise[level] * 6, pack_freeze_threshold: enemyPoise[level] }
 }
 
 function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: number): TypedHit {
@@ -497,11 +508,13 @@ export function calculateFirstFreeze(pressure: number, threshold: number) {
 }
 
 // ponytail: homogeneous average pack target; measured delivery can replace this projection.
+// The pack case uses pack_freeze_threshold when set (Normal monsters), otherwise the shared target threshold.
 export function calculateFreezeControl(metrics: Pick<ReturnType<typeof calculateArmyMetrics>, 'damage' | 'freezePressure'>, calibration: FreezeCalibration = {}) {
   validateFreezeCalibration(calibration)
   const targets = calibration.pack_targets ?? 1
   const project = (metric: 'singleTarget' | 'multipleMobs', targets: number) => {
-    const firstFreeze = calibration.freeze_threshold === undefined ? null : calculateFirstFreeze(metrics.freezePressure[metric] / targets, calibration.freeze_threshold)
+    const threshold = metric === 'multipleMobs' ? calibration.pack_freeze_threshold ?? calibration.freeze_threshold : calibration.freeze_threshold
+    const firstFreeze = threshold === undefined ? null : calculateFirstFreeze(metrics.freezePressure[metric] / targets, threshold)
     const killSeconds = calibration.enemy_life === undefined || metrics.damage[metric] <= 0 ? null : calibration.enemy_life / (metrics.damage[metric] / targets)
     const window = Math.min(calibration.freeze_window ?? defaultFreezeWindow, killSeconds ?? Infinity)
     // Preference: full credit in the first half, linearly fading to zero at the end.

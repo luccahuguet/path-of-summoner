@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { armyCode, calculateArmyCapacity, minionFiringUptime, normalizeMinionPresence, calculateArmy, calculateArmyDamage, calculateArmyHits, calculateArmyMetrics, campaignTarget, calculateFirstFreeze, calculateFreezeControl, scoreArmyMetrics, spectreSpellMultiplier } from './src/minion-budget.ts'
+import { armyCode, calculateArmyCapacity, minionFiringUptime, normalizeMinionPresence, calculateArmy, calculateArmyDamage, calculateArmyHits, calculateArmyMetrics, campaignTarget, freezeThresholdSummary, calculateFirstFreeze, calculateFreezeControl, scoreArmyMetrics, spectreSpellMultiplier } from './src/minion-budget.ts'
 
 // Independent calculator inputs, separate from the character journal.
 const lightning = { name: 'Lightning Wraith', spectre: true, base_spirit: [71, 71], damage_profile: 'lightning_wraith', role: 'Fixture' }
@@ -435,6 +435,29 @@ test('the shared scorer preserves full precision and zero-reference behavior', (
   assert.equal(scoreArmyMetrics(metrics, { damage: 1, freezePressure: 1, durability: 1 }, 'multipleMobs', { freeze_threshold: 1 }).fitScore, 100)
 })
 
+test('boss and pack Freeze use their own Poise thresholds, falling back to the shared threshold', () => {
+  // Pinned PoB: Unique bosses get Poise MORE 500 (×6) and ordinary enemies none (REFERENCES.md, Freeze).
+  const target = campaignTarget(80)
+  assert.equal(target.freeze_threshold, 213635 * 6)
+  assert.equal(target.pack_freeze_threshold, 213635)
+  // Same per-target buildup on boss and pack: 2.1 × 21 / 210 = 21% per second against the boss.
+  const metrics = { damage: { singleTarget: 100, multipleMobs: 300, averageDps: 200 }, freezePressure: { singleTarget: 20, multipleMobs: 60, averageDps: 40 }, durability: 1 }
+  const shared = calculateFreezeControl(metrics, { freeze_threshold: 210, freeze_window: 5, pack_targets: 3 })
+  assert.equal(shared.singleTarget.firstFreeze.seconds, 5)
+  assert.equal(shared.multipleMobs.firstFreeze.seconds, 5, 'Without a pack threshold the pack shares the boss threshold')
+  const split = calculateFreezeControl(metrics, { freeze_threshold: 210, pack_freeze_threshold: 35, freeze_window: 5, pack_targets: 3 })
+  assert.equal(split.singleTarget.firstFreeze.seconds, 5, 'The boss keeps its own threshold')
+  assert.ok(Math.abs(split.multipleMobs.firstFreeze.seconds - 5 / 6) < 1e-12, 'A six times lower pack threshold freezes six times sooner')
+  assert.deepEqual([split.singleTarget.score, split.multipleMobs.score, split.averageDps], [0, 100, 50])
+  assert.equal(calculateFreezeControl(metrics, { pack_freeze_threshold: 35, pack_targets: 3 }).singleTarget.firstFreeze, null, 'A pack threshold never invents a boss threshold')
+  for (const value of [0, -1, NaN, Infinity, null, '5']) {
+    assert.throws(() => calculateFreezeControl(metrics, { freeze_threshold: 210, pack_freeze_threshold: value }), /Pack Freeze threshold must be positive/)
+  }
+  assert.equal(freezeThresholdSummary({ freeze_threshold: 1281810, pack_freeze_threshold: 213635 }), 'Boss Freeze threshold 1281810 · pack 213635 (Normal monsters, Magic ×1.26 and Rare ×2.25 Poise unmodeled)')
+  assert.equal(freezeThresholdSummary({ freeze_threshold: 2093.5 }), 'Freeze threshold 2093.5 for boss and pack')
+  assert.equal(freezeThresholdSummary({}), 'Freeze threshold unknown for boss and pack')
+})
+
 test('absolute first-Freeze credit saturates, expires, respects lifetime and averages per-target pack control', () => {
   // Explicit assumed fixture: threshold 210, 5 s window, three homogeneous targets.
   // At 2.1 buildup scale, pressure 40 freezes in 2.5 s; pack pressure 60 / 3 in 5 s.
@@ -652,7 +675,7 @@ test('typed endpoints apply resistance and hit-size armour separately to crit/no
   const shocked = calculateArmyHits([unit('arsonist'), unit('lightning_wraith')], 10, { ...assumptions, shock_uptime: .5 }, {})[0]
   near(shocked.nonCritical.raw.fire[0], 16.8)
   near(shocked.nonCritical.mitigated.fire[0], 16.8 * .8 * 1.1)
-  assert.deepEqual(campaignTarget(38), { enemy_level: 38, enemy_armour: 364, freeze_threshold: 12558 })
+  assert.deepEqual(campaignTarget(38), { enemy_level: 38, enemy_armour: 364, freeze_threshold: 12558, pack_freeze_threshold: 2093 })
   for (const field of ['enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_armour', 'enemy_level']) for (const value of [null, NaN, Infinity, '30', -101]) assert.throws(() => calculateArmyMetrics([], 1, { ...assumptions, [field]: value }, {}))
 })
 

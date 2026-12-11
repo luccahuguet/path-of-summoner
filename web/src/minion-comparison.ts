@@ -202,8 +202,11 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   const level = suppliedLevel ?? inferredLevel ?? 80
   // Old Cold-only files explicitly retain unmitigated assumptions for missing defenses.
   const legacyTarget = combat.enemy_cold_resistance !== undefined && !Object.keys(targetInputs).some(key => !['freeze_threshold', 'life'].includes(key)) && !['enemy_level', 'enemy_armour', 'enemy_fire_resistance', 'enemy_lightning_resistance'].some(key => Object.hasOwn(damage, key))
+  // A supplied Freeze threshold declares the whole encounter's target, like supplied armour, so it also replaces the pack default.
+  const suppliedThreshold = [targetInputs, combat, damage, inputs?.damage_overrides].some(source => source !== undefined && Object.hasOwn(source, 'freeze_threshold'))
+  const { pack_freeze_threshold: packThreshold, ...campaign } = campaignTarget(level)
   const targetDefaults = {
-    ...(legacyTarget ? { enemy_armour: 0 } : campaignTarget(level)),
+    ...(legacyTarget ? { enemy_armour: 0 } : suppliedThreshold ? campaign : { ...campaign, pack_freeze_threshold: packThreshold }),
     enemy_cold_resistance: legacyTarget ? 0 : 30,
     enemy_fire_resistance: legacyTarget ? 0 : 30,
     enemy_lightning_resistance: legacyTarget ? 0 : 30,
@@ -227,7 +230,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   const assumptionEvidence = { ...snapshot.assumptionEvidence }
   for (const [key, value] of Object.entries(targetDefaults)) {
     assumptionEvidence[key] = { value, source: key === 'enemy_level' && assumedLevel ? 'Default target assumption' : snapshot.catalog.source.files[key === 'enemy_level' ? 'skill_requirements' : key.endsWith('_resistance') ? 'target_config' : 'misc'], patch: snapshot.catalog.source.game_patch, confidence: 'low',
-      note: legacyTarget ? 'Legacy Cold-only target: missing defenses are explicitly unmitigated assumptions, not verified zero defenses.' : key.endsWith('_resistance') ? 'Generic standard-boss model: fixed 30% effective elemental resistance, not a universal campaign monster stat.' : key === 'enemy_level' ? assumedLevel ? 'Assumed enemy level 80 because progression has no supported requirement-band estimate. Not measured or inferred progression. Supply Enemy level to override.' : 'Estimated from the midpoint of the common gem-level requirement band. Delayed upgrades can invalidate this progression proxy.' : key === 'freeze_threshold' ? 'Generic campaign Unique assumption: level-based Poise × 6, excluding map/named modifiers. Not verified for a particular boss.' : 'Generic level-based monster armour. Not verified for a particular boss.' }
+      note: legacyTarget ? 'Legacy Cold-only target: missing defenses are explicitly unmitigated assumptions, not verified zero defenses.' : key.endsWith('_resistance') ? 'Generic standard-boss model: fixed 30% effective elemental resistance, not a universal campaign monster stat.' : key === 'enemy_level' ? assumedLevel ? 'Assumed enemy level 80 because progression has no supported requirement-band estimate. Not measured or inferred progression. Supply Enemy level to override.' : 'Estimated from the midpoint of the common gem-level requirement band. Delayed upgrades can invalidate this progression proxy.' : key === 'freeze_threshold' ? 'Generic Unique boss assumption: level-based Poise × 6 (Unique modifier). Excludes the Map Boss ×3.13 and named-boss modifiers. Not verified for a particular boss.' : key === 'pack_freeze_threshold' ? 'Pack targets are modeled as Normal monsters: level-based Poise with no rarity multiplier. Datamined Magic ×1.26 and Rare ×2.25 Poise multipliers are unmodeled, so packs with them freeze more slowly than shown.' : 'Generic level-based monster armour. Not verified for a particular boss.' }
   }
   for (const key of [...Object.keys(combat), ...Object.keys(damage)]) {
     assumptionEvidence[key] = { value: assumptions[key as keyof DamageAssumptions], source: 'Planning / caller override', patch: snapshot.catalog.source.game_patch, confidence: 'low', note: 'User-selected modeling input. Not measured combat behavior.' }
@@ -236,6 +239,8 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
     if (key.endsWith('_quality')) continue
     assumptionEvidence[key] = { value: assumptions[key as keyof DamageAssumptions], source: 'data/minions.yml', patch: snapshot.catalog.source.game_patch, confidence: 'low', note: inputs!.note }
   }
+  // No pack default applies to supplied or legacy thresholds, so drop its catalog evidence too.
+  if (assumptions.pack_freeze_threshold === undefined) delete assumptionEvidence.pack_freeze_threshold
   for (const key of Object.keys(targetOverrides)) assumptionEvidence[key] = { value: assumptions[key as keyof DamageAssumptions], source: 'Planning target override', patch: snapshot.catalog.source.game_patch, confidence: 'low', note: 'User-selected target assumption. Not independently measured.' }
   assumptionEvidence.uptime_basis = { value: assumptions.uptime_basis, source: 'Declared firing basis', patch: snapshot.catalog.source.game_patch, confidence: 'low', note: (assumptions.uptime_basis === 'encounter' ? 'Whole-encounter firing already includes inability to act and is not multiplied by acting again.' : 'Firing is conditional on ability to act. Omitted basis declares an unmeasured assumption. Aggregate observations must explicitly choose encounter basis.') + ' Shock uptime remains a whole-encounter assumption, without presence correlation.' }
   const diagnostics = [...snapshot.diagnostics]
