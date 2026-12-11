@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
@@ -911,24 +911,30 @@ async function checkPage() {
         await new Promise(resolve => setTimeout(resolve, 25))
       }
     }
-    const isWide = window.innerWidth >= 1500
+    const isWide = window.innerWidth >= 1280
     window.scrollTo(0, 0)
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     const sidebar = document.querySelector('.setup-sidebar')
     const sidebarStatusEl = sidebar?.querySelector('.setup-sidebar-status')
     const sidebarCompare = sidebar?.querySelector('.setup-sidebar-buttons button[type="submit"]:not([name])')
     const sidebarSave = sidebar?.querySelector('.setup-sidebar-buttons button[type="submit"][name="save-inputs"]')
-    const footerCompare = document.querySelector('.planner-actions-bar button[type="submit"]:not([name])')
     const topPageRect = document.querySelector('.page')?.getBoundingClientRect()
     const topStep1Rect = step1?.getBoundingClientRect()
     const topSidebarRect = sidebar?.getBoundingClientRect()
-    const topMainColRect = document.querySelector('.calculator-main')?.getBoundingClientRect()
+    const topMainColRect = form.getBoundingClientRect()
+    const topResultsRect = document.querySelector('.planner-results')?.getBoundingClientRect()
     const sidebarCompositionList = sidebar?.querySelector('ul.setup-sidebar-composition')
     const sidebarInitial = {
       exists: Boolean(sidebar),
       visible: Boolean(sidebar?.checkVisibility()),
       ariaLabel: sidebar?.getAttribute('aria-label') ?? '',
       position: sidebar ? getComputedStyle(sidebar).position : '',
+      hasResetButton: [...(sidebar?.querySelectorAll('button') ?? [])].some(button => button.innerText === 'Reset default assumptions'),
+      oldCardPresent: Boolean(document.querySelector('.planner-actions-bar')),
+      instances: document.querySelectorAll('.setup-sidebar').length,
+      formBottom: Math.round(topMainColRect.bottom),
+      resultsTop: topResultsRect ? Math.round(topResultsRect.top) : -1,
+      sidebarBottom: topSidebarRect ? Math.round(topSidebarRect.bottom) : -1,
       statusRole: sidebarStatusEl?.getAttribute('role') ?? '',
       statusLive: sidebarStatusEl?.getAttribute('aria-live') ?? '',
       statusText: sidebarStatusEl?.innerText ?? '',
@@ -974,7 +980,7 @@ async function checkPage() {
     const floatingSaveText = floatingSave?.innerText ?? ''
     const pageOverflowWithBar = document.documentElement.scrollWidth - document.documentElement.clientWidth
     const barOverflow = floatingBar ? floatingBar.scrollWidth - floatingBar.clientWidth : -1
-    const activeCompare = isWide ? sidebarCompare : footerCompare
+    const activeCompare = sidebarCompare
     const activeSave = isWide ? sidebarSave : floatingSave
     activeCompare?.focus()
     const compareFocused = document.activeElement === activeCompare
@@ -1039,7 +1045,7 @@ async function checkPage() {
         sm: rootStyle.getPropertyValue('--radius-sm').trim(),
         lg: rootStyle.getPropertyValue('--radius-lg').trim(),
         stepCardRadius: getComputedStyle(step2).borderTopLeftRadius,
-        buttonRadius: getComputedStyle(document.querySelector('.planner-actions-bar .journal-button')).borderTopLeftRadius,
+        buttonRadius: getComputedStyle(document.querySelector('.setup-sidebar-buttons .journal-button')).borderTopLeftRadius,
         floatingBarRadius: getComputedStyle(activeOverlay).borderTopLeftRadius,
       },
     }
@@ -1047,7 +1053,7 @@ async function checkPage() {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     const barRect = activeOverlay?.getBoundingClientRect()
     const pageRect = document.querySelector('.page')?.getBoundingClientRect()
-    const mainColRect = document.querySelector('.calculator-main')?.getBoundingClientRect()
+    const mainColRect = form.getBoundingClientRect()
     const statusElForRect = isWide ? sidebarStatusEl : floatingStatus
     const buttonsElForRect = isWide ? sidebar?.querySelector('.setup-sidebar-buttons') : floatingBar?.querySelector('.floating-action-buttons')
     const statusRect = statusElForRect?.getBoundingClientRect()
@@ -1208,7 +1214,7 @@ if (!hasSmokeUrlFlag) test('the native browser checker reports missing forms or 
   }
 })
 
-if (!hasSmokeUrlFlag) for (const width of [1280, 1607, 390]) test(`the public root page renders Path of Summoner and reveals invalid planning inputs in a native Chrome ${width}px viewport`, { timeout: 60000 }, async t => {
+if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the public root page renders Path of Summoner and reveals invalid planning inputs in a native Chrome ${width}px viewport`, { timeout: 60000 }, async t => {
   if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
   const directory = mkdtempSync(join(tmpdir(), 'poe2-browser-'))
   const rendered = Promise.withResolvers()
@@ -1597,7 +1603,10 @@ if (!hasSmokeUrlFlag) for (const width of [1280, 1607, 390]) test(`the public ro
   assert.equal(geometry.compareRadius, '6px', 'Compare button uses --radius-sm')
   assert.equal(geometry.saveRadius, '6px', 'Save button uses --radius-sm')
   assert.equal(geometry.barRadius, width <= 720 ? '0px' : '10px', 'Overlay uses --radius-lg on desktop/wide and 0px on mobile')
-  if (width >= 1500) {
+  assert.equal(floatingBarFlow.sidebarInitial.instances, 1, 'Exactly one setup card renders at every width')
+  assert.equal(floatingBarFlow.sidebarInitial.oldCardPresent, false, 'The old in-form actions card is gone at every width')
+  assert.equal(floatingBarFlow.sidebarInitial.hasResetButton, true, 'Reset default assumptions lives in the setup card')
+  if (width >= 1280) {
     assert.equal(floatingBarFlow.sidebarInitial.visible, true, 'Wide viewport shows the sticky setup sidebar on first load')
     assert.equal(floatingBarFlow.sidebarInitial.position, 'sticky', 'Wide setup sidebar uses CSS sticky positioning, not fixed')
     assert.ok(Math.abs(floatingBarFlow.sidebarInitial.pageLeft - floatingBarFlow.sidebarInitial.pageRightMargin) <= 2, `Wide main+sidebar group is horizontally centered with equal outer margins (left=${floatingBarFlow.sidebarInitial.pageLeft}, right=${floatingBarFlow.sidebarInitial.pageRightMargin})`)
@@ -1625,7 +1634,7 @@ if (!hasSmokeUrlFlag) for (const width of [1280, 1607, 390]) test(`the public ro
     assert.equal(floatingBarFlow.sidebarOnEdit.statusText, 'Inputs changed')
     assert.match(floatingBarFlow.sidebarOnEdit.summaryText, /150 Spirit/)
     assert.match(floatingBarFlow.sidebarOnEdit.topText, /Pending changes/)
-    assert.ok(geometry.barLeft >= geometry.mainColRight + 20, `Wide setup sidebar sits beside calculator-main with >=20px gap (sidebarLeft=${geometry.barLeft}, mainColRight=${geometry.mainColRight})`)
+    assert.ok(geometry.barLeft >= geometry.mainColRight + 20, `Wide setup sidebar sits beside the inputs column with >=20px gap (sidebarLeft=${geometry.barLeft}, mainColRight=${geometry.mainColRight})`)
     assert.ok(geometry.barRight <= geometry.pageRight + 1, `Wide setup sidebar stays inside centered .page group (sidebarRight=${geometry.barRight}, pageRight=${geometry.pageRight})`)
     assert.ok(geometry.barRight <= width && geometry.barRight <= geometry.clientWidth, `Wide setup sidebar fits inside viewport right edge (sidebarRight=${geometry.barRight}, clientWidth=${geometry.clientWidth}, width=${width})`)
     assert.ok(geometry.buttonsTop >= geometry.statusBottom - 1, `Wide setup sidebar stacks status above buttons (buttonsTop=${geometry.buttonsTop}, statusBottom=${geometry.statusBottom})`)
@@ -1635,7 +1644,7 @@ if (!hasSmokeUrlFlag) for (const width of [1280, 1607, 390]) test(`the public ro
     assert.equal(floatingBarFlow.afterCompare.sidebarStatusText, 'Applied, not saved')
     assert.match(floatingBarFlow.afterCompare.sidebarTopText, /\/ 150 Spirit/)
     assert.match(floatingBarFlow.afterCompare.sidebarFeedbackText, /^Compared \d{2}:\d{2} · results unchanged$/)
-    assert.ok(floatingBarFlow.afterCompare.barLeft >= geometry.mainColRight + 20, 'Wide setup sidebar stays clear of calculator-main after Compare')
+    assert.ok(floatingBarFlow.afterCompare.barLeft >= geometry.mainColRight + 20, 'Wide setup sidebar stays clear of the inputs column after Compare')
     assert.ok(floatingBarFlow.afterCompare.barRight <= geometry.clientWidth, 'Wide setup sidebar stays within viewport after Compare')
     assert.equal(floatingBarFlow.afterCompare.barOverflow, 0, 'Wide setup sidebar has zero internal overflow after Compare')
     assert.equal(floatingBarFlow.afterCompare.pageOverflow, 0, 'Page has zero horizontal overflow after Compare')
@@ -1646,12 +1655,19 @@ if (!hasSmokeUrlFlag) for (const width of [1280, 1607, 390]) test(`the public ro
     assert.equal(floatingBarFlow.sidebarAfterReset.statusText, 'Default setup')
     assert.match(floatingBarFlow.sidebarAfterReset.summaryText, /100 Spirit/)
   } else {
-    assert.equal(floatingBarFlow.sidebarInitial.visible, false, 'Setup sidebar stays hidden below 1500px')
-    assert.equal(floatingBarFlow.sidebarOnEdit.visible, false, 'Setup sidebar stays hidden below 1500px on edit')
-    assert.equal(floatingBarFlow.afterCompare.sidebarStillVisible, false, 'Setup sidebar stays hidden below 1500px after Compare')
-    assert.equal(floatingBarFlow.afterSave.sidebarVisible, false, 'Setup sidebar stays hidden below 1500px after Save')
-    assert.equal(floatingBarFlow.sidebarAfterReset.visible, false, 'Setup sidebar stays hidden below 1500px after reset')
-    assert.equal(floatingBarFlow.visibleOnEdit, true, 'Save-only floating bar appears when draft is unsaved below 1500px')
+    assert.equal(floatingBarFlow.sidebarInitial.visible, true, 'Setup card renders in-column below 1280px')
+    assert.equal(floatingBarFlow.sidebarInitial.position, 'static', 'In-column setup card is static, not sticky')
+    assert.ok(floatingBarFlow.sidebarInitial.sidebarTop >= floatingBarFlow.sidebarInitial.formBottom, `In-column setup card follows the inputs (cardTop=${floatingBarFlow.sidebarInitial.sidebarTop}, formBottom=${floatingBarFlow.sidebarInitial.formBottom})`)
+    assert.ok(floatingBarFlow.sidebarInitial.sidebarBottom <= floatingBarFlow.sidebarInitial.resultsTop, `In-column setup card sits before the results (cardBottom=${floatingBarFlow.sidebarInitial.sidebarBottom}, resultsTop=${floatingBarFlow.sidebarInitial.resultsTop})`)
+    assert.equal(floatingBarFlow.sidebarInitial.overflow, 0, 'In-column setup card has zero internal overflow')
+    assert.equal(floatingBarFlow.sidebarOnEdit.visible, true, 'In-column setup card stays visible on edit')
+    assert.equal(floatingBarFlow.sidebarOnEdit.statusText, 'Inputs changed')
+    assert.equal(floatingBarFlow.afterCompare.sidebarStillVisible, true, 'In-column setup card stays visible after Compare')
+    assert.equal(floatingBarFlow.afterCompare.sidebarStatusText, 'Applied, not saved')
+    assert.equal(floatingBarFlow.afterSave.sidebarVisible, true, 'In-column setup card stays visible after Save')
+    assert.equal(floatingBarFlow.afterSave.sidebarStatusText, 'Saved')
+    assert.equal(floatingBarFlow.sidebarAfterReset.statusText, 'Default setup')
+    assert.equal(floatingBarFlow.visibleOnEdit, true, 'Save-only floating bar appears when draft is unsaved below 1280px')
     assert.equal(floatingBarFlow.statusText, 'Unsaved changes')
     assert.equal(floatingBarFlow.floatingSaveText, 'Save inputs')
     assert.equal(floatingBarFlow.afterCompare.stillVisible, true, 'Save-only floating bar stays visible while changes remain unsaved')
@@ -1694,7 +1710,7 @@ if (!hasSmokeUrlFlag) for (const width of [1280, 1607, 390]) test(`the public ro
     assert.ok(stickyHeaders.midStep2.step2Height <= 64, `Mobile Step 2 sticky header stays slim (got ${stickyHeaders.midStep2.step2Height}px)`)
     assert.ok(stickyHeaders.midStep3.step3Height <= 64, `Mobile Step 3 sticky header stays slim (got ${stickyHeaders.midStep3.step3Height}px)`)
     assert.ok(stickyHeaders.midStep2.gapToFloatingBar >= 400, `Ample vertical gap between mobile sticky header and floating bar (got ${stickyHeaders.midStep2.gapToFloatingBar}px)`)
-  } else if (width < 1500) {
+  } else if (width < 1280) {
     assert.ok(stickyHeaders.midStep2.gapToFloatingBar >= 400, `Ample vertical gap between desktop sticky header and floating bar (got ${stickyHeaders.midStep2.gapToFloatingBar}px)`)
   }
   assert.deepEqual(stickyHeaders.radiusTokens, {
@@ -1805,7 +1821,7 @@ async function checkShareFlow() {
       setValue(field('support-sockets'), '3', 'change')
       field('hound-presence').click()
       const typedSearch = location.search
-      document.querySelector('.planner-actions-bar button[type="submit"]:not([name])').click()
+      document.querySelector('.setup-sidebar-buttons button[type="submit"]:not([name])').click()
       await wait(20)
       setValue(document.querySelector('#army-ranking'), 'singleTarget', 'change')
       setValue(document.querySelector('#army-scenario'), 'reducedUptime', 'change')
@@ -1982,7 +1998,7 @@ async function checkFastLineupFlow() {
     const previousLevel = levelInput.value
     levelInput.value = ''
     levelInput.dispatchEvent(new Event('input', { bubbles: true }))
-    document.querySelector('.planner-actions-bar button[type="submit"]:not([name])').click()
+    document.querySelector('.setup-sidebar-buttons button[type="submit"]:not([name])').click()
     await wait(20)
     report.invalidCollapsedStep2 = {
       step2Reopened: step2.open,
@@ -1999,7 +2015,7 @@ async function checkFastLineupFlow() {
     const spiritInput = form.elements.namedItem('spirit')
     spiritInput.value = '130'
     spiritInput.dispatchEvent(new Event('input', { bubbles: true }))
-    document.querySelector('.planner-actions-bar button[type="submit"]:not([name])').click()
+    document.querySelector('.setup-sidebar-buttons button[type="submit"]:not([name])').click()
     await until(() => location.search.includes('spirit=130') && document.querySelector('#generated-minion-options .army-card'), 'subsequent search')
     report.manualReopen = {
       step2StillOpen: step2.open,
@@ -2026,8 +2042,8 @@ async function checkFastLineupFlow() {
   fetch('/__browser-check', { method: 'POST', body: JSON.stringify(report) })
 }
 
-if (!hasSmokeUrlFlag) for (const [width, height] of [[1607, 900], [1280, 900], [390, 844]]) {
-  test(`fresh visit auto-collapses Step 2, shows #1 shortcut below 1500px, and keeps card #1 within one screen at ${width}px`, { timeout: 60000 }, async t => {
+if (!hasSmokeUrlFlag) for (const [width, height] of [[1607, 900], [1280, 900], [1279, 800], [390, 844]]) {
+  test(`fresh visit auto-collapses Step 2, shows #1 shortcut below 1280px, and keeps card #1 within one screen at ${width}px`, { timeout: 60000 }, async t => {
     if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
     const directory = mkdtempSync(join(tmpdir(), 'poe2-fast-lineup-'))
     const rendered = Promise.withResolvers()
@@ -2050,9 +2066,9 @@ if (!hasSmokeUrlFlag) for (const [width, height] of [[1607, 900], [1280, 900], [
     assert.equal(fresh.storedSteps, null, 'Auto-collapse does not write to localStorage')
     assert.ok(fresh.h3ToCard1Px > 0 && fresh.h3ToCard1Px <= fresh.viewport.height, `Card #1 starts within one viewport of Step 3 heading (${fresh.h3ToCard1Px}px vs ${fresh.viewport.height}px)`)
     assert.equal(fresh.pageOverflow, 0, 'No horizontal overflow on fresh visit')
-    const expectMobileShortcut = width < 1500
-    assert.equal(fresh.mobileShortcut.visible, expectMobileShortcut, `Mobile #1 shortcut visibility matches < 1500px rule at ${width}px`)
-    assert.equal(fresh.sidebarVisible, !expectMobileShortcut, `Desktop sidebar visibility matches >= 1500px rule at ${width}px`)
+    const expectMobileShortcut = width < 1280
+    assert.equal(fresh.mobileShortcut.visible, expectMobileShortcut, `Mobile #1 shortcut visibility matches < 1280px rule at ${width}px`)
+    assert.equal(fresh.sidebarVisible, true, `Setup card is visible at ${width}px, sticky beside the inputs from 1280px and in-column below`)
     if (expectMobileShortcut) {
       assert.equal(fresh.mobileShortcut.overflow, 0, 'Mobile #1 shortcut has no horizontal overflow')
       assert.ok(fresh.mobileShortcut.composition.length > 0, 'Mobile #1 shortcut shows #1 composition')
@@ -2083,6 +2099,238 @@ if (!hasSmokeUrlFlag) for (const [width, height] of [[1607, 900], [1280, 900], [
     assert.equal(preset.pageOverflow, 0, 'Zero horizontal overflow after opening Advanced assumptions and switching preset')
   })
 }
+
+// One setup card at every width (pos-qelt): a sticky sidebar from 1280px, in-column between inputs and results below.
+// Set BROWSER_SCREENSHOT_DIR to save one viewport screenshot per width.
+async function openCdpChrome(directory) {
+  const browser = spawn(chrome, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--remote-debugging-port=0', `--user-data-dir=${directory}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
+  const wsUrl = await new Promise((resolve, reject) => {
+    let stderr = ''
+    const timer = setTimeout(() => reject(new Error(`Timed out waiting for Chrome DevTools. stderr:\n${stderr}`)), 15000)
+    browser.stderr.on('data', chunk => {
+      stderr += chunk
+      const match = stderr.match(/DevTools listening on (ws:\/\/\S+)/)
+      if (match) { clearTimeout(timer); browser.stderr.resume(); resolve(match[1]) }
+    })
+    browser.once('exit', code => { clearTimeout(timer); reject(new Error(`Chrome exited before DevTools opened (${code})`)) })
+  })
+  const ws = new WebSocket(wsUrl)
+  await new Promise((resolve, reject) => { ws.addEventListener('open', resolve, { once: true }); ws.addEventListener('error', reject, { once: true }) })
+  let nextId = 1
+  const pending = new Map()
+  ws.addEventListener('message', event => {
+    const message = JSON.parse(String(event.data))
+    const entry = message.id && pending.get(message.id)
+    if (!entry) return
+    pending.delete(message.id)
+    if (message.error) entry.reject(new Error(`CDP ${message.error.message}`))
+    else entry.resolve(message.result)
+  })
+  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    const id = nextId++
+    pending.set(id, { resolve, reject })
+    ws.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }))
+  })
+  const evaluate = async (sessionId, expression) => {
+    const response = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId)
+    if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text)
+    return response.result?.value
+  }
+  const until = async (sessionId, expression, label, timeoutMs = 30000) => {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (await evaluate(sessionId, expression)) return
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    throw new Error(`Timed out waiting for ${label}`)
+  }
+  const openPage = async (url, { width, height, mobile }) => {
+    const { browserContextId } = await send('Target.createBrowserContext')
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId })
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
+    await send('Page.enable', {}, sessionId)
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }, sessionId)
+    await send('Page.navigate', { url }, sessionId)
+    await until(sessionId, `document.readyState === 'complete' && Boolean(document.querySelector('#minion-planning'))`, `page load at ${width}px`)
+    return { sessionId, close: () => send('Target.disposeBrowserContext', { browserContextId }).catch(() => {}) }
+  }
+  const close = async () => { try { ws.close() } catch {} browser.kill(); await exited }
+  return { send, evaluate, until, openPage, close }
+}
+
+const searchSettled = `document.querySelector('.search-progress-heading strong')?.textContent === 'Search complete' && document.querySelectorAll('#generated-minion-options .army-card').length >= 1 && !document.querySelector('.setup-sidebar-buttons button')?.disabled`
+
+// Runs in the page. Reports layout facts for one viewport.
+const measureSetupLayout = `(() => {
+  const visible = element => Boolean(element?.checkVisibility())
+  const rect = element => { const r = element.getBoundingClientRect(); return { top: Math.round(r.top + scrollY), bottom: Math.round(r.bottom + scrollY), left: Math.round(r.left), right: Math.round(r.right) } }
+  const card = document.querySelector('.setup-sidebar')
+  const form = document.querySelector('#minion-planning')
+  const results = document.querySelector('.planner-results')
+  const buttons = [...card.querySelectorAll('button')].filter(visible).map(button => button.innerText.trim())
+  const style = getComputedStyle(card)
+  const overflowing = [...document.querySelectorAll('.planner-step, .planner-step .step-body, .planning-fields, #generated-minion-options, #generated-minion-options .army-card, .lineups-toolbar')]
+    .filter(element => visible(element) && element.scrollWidth - element.clientWidth > 0).map(element => element.className || element.id)
+  return {
+    cards: document.querySelectorAll('.setup-sidebar').length,
+    oldCard: Boolean(document.querySelector('.planner-actions-bar')),
+    cardVisible: visible(card),
+    position: style.position,
+    maxHeight: style.maxHeight,
+    buttons,
+    shortcutVisible: visible(document.querySelector('.mobile-top-shortcut')),
+    pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    overflowing,
+    card: rect(card),
+    form: rect(form),
+    sectionRights: Object.fromEntries(['.masthead', '.minion-options > .intro', '.assumptions-panel', '.minion-research', '.page > footer', '#minion-planning', '.planner-results']
+      .map(selector => [selector, document.querySelector(selector)]).filter(([, element]) => visible(element)).map(([selector, element]) => [selector, Math.round(element.getBoundingClientRect().right)])),
+    results: rect(results),
+  }
+})()`
+
+if (!hasSmokeUrlFlag) test('one setup card is a sticky sidebar from 1280px and sits in-column between inputs and results below, with working controls and no horizontal scroll', { timeout: 180000 }, async t => {
+  if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+  const directory = mkdtempSync(join(tmpdir(), 'poe2-setup-card-'))
+  const server = await serveDist()
+  const cdp = await openCdpChrome(directory)
+  t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+  const screenshotDir = process.env.BROWSER_SCREENSHOT_DIR
+  if (screenshotDir) mkdirSync(screenshotDir, { recursive: true })
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 1470, height: 900 }, { width: 1600, height: 900 }, { width: 1279, height: 800 }, { width: 390, height: 844, mobile: true }]) {
+    const { width } = viewport
+    const wide = width >= 1280
+    const page = await cdp.openPage(`${server.origin}/`, { mobile: false, ...viewport })
+    const run = expression => cdp.evaluate(page.sessionId, expression)
+    try {
+      await cdp.until(page.sessionId, searchSettled, `first results at ${width}px`)
+      const layout = await run(measureSetupLayout)
+      assert.equal(layout.cards, 1, `${width}px: exactly one setup card`)
+      assert.equal(layout.oldCard, false, `${width}px: the old actions card is gone`)
+      assert.equal(layout.cardVisible, true, `${width}px: the setup card is visible`)
+      assert.deepEqual(layout.buttons, ['Compare', 'Save', 'Reset default assumptions'], `${width}px: the setup card holds Compare, Save and Reset`)
+      assert.equal(layout.pageOverflow, 0, `${width}px: no horizontal page scroll`)
+      assert.deepEqual(layout.overflowing, [], `${width}px: inputs grid and ranked lineups fit their columns`)
+      assert.equal(layout.shortcutVisible, !wide, `${width}px: the top #1 shortcut shows only below 1280px`)
+      if (wide) {
+        assert.equal(layout.position, 'sticky', `${width}px: the setup card is a sticky sidebar`)
+        assert.ok(layout.card.left >= layout.form.right + 20, `${width}px: the sidebar sits beside the inputs (cardLeft=${layout.card.left}, formRight=${layout.form.right})`)
+        assert.ok(Math.abs(layout.card.top - layout.form.top) <= 2, `${width}px: the sidebar starts level with Step 1`)
+        assert.ok(layout.card.right <= width, `${width}px: the sidebar fits inside the viewport`)
+        const rights = Object.values(layout.sectionRights)
+        assert.ok(rights.length >= 6 && rights.every(right => Math.abs(right - layout.form.right) <= 1), `${width}px: page sections share the main column's right edge and stay clear of the sidebar (${JSON.stringify(layout.sectionRights)})`)
+        if (width === 1280) assert.ok(layout.form.right - layout.form.left >= 900, `1280px: the main column keeps about 930px (got ${layout.form.right - layout.form.left})`)
+        // Sticky: deep in the results the sidebar stays pinned near the top of the viewport.
+        const pinned = await run(`(async () => {
+          const results = document.querySelector('.planner-results')
+          scrollTo(0, results.getBoundingClientRect().top + scrollY + 400)
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const r = document.querySelector('.setup-sidebar').getBoundingClientRect()
+          return { top: Math.round(r.top), bottom: Math.round(r.bottom), innerHeight }
+        })()`)
+        assert.ok(pinned.top >= 0 && pinned.top <= 20 && pinned.bottom <= pinned.innerHeight, `${width}px: the sidebar stays pinned in view while scrolling the results (${JSON.stringify(pinned)})`)
+      } else {
+        assert.equal(layout.position, 'static', `${width}px: the in-column card is static`)
+        assert.equal(layout.maxHeight, 'none', `${width}px: the in-column card has no max-height scroll`)
+        assert.ok(layout.card.top >= layout.form.bottom && layout.card.bottom <= layout.results.top, `${width}px: the card sits after the inputs and before the results (${JSON.stringify(layout)})`)
+      }
+      if (screenshotDir) {
+        await run(wide
+          ? `scrollTo(0, document.querySelector('.planner-results').getBoundingClientRect().top + scrollY - 200)`
+          : `document.querySelector('.setup-sidebar').scrollIntoView({ block: 'center' })`)
+        await new Promise(resolve => setTimeout(resolve, 150))
+        const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }, page.sessionId)
+        writeFileSync(join(screenshotDir, `${width}.png`), Buffer.from(data, 'base64'))
+      }
+      // Controls: an edit shows the floating Save bar only below 1280px, Enter submits through the outside Compare button,
+      // Save persists and Reset restores the defaults.
+      const edited = await run(`(async () => {
+        const spirit = document.querySelector('#minion-planning').elements.namedItem('spirit')
+        spirit.scrollIntoView({ block: 'center' })
+        spirit.focus()
+        spirit.value = '150'
+        spirit.dispatchEvent(new Event('input', { bubbles: true }))
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        return { floating: Boolean(document.querySelector('.floating-action-bar')?.checkVisibility()), status: document.querySelector('.setup-sidebar-status').innerText, focused: document.activeElement === spirit }
+      })()`)
+      assert.equal(edited.focused, true)
+      assert.equal(edited.floating, !wide, `${width}px: the floating Save bar shows only below 1280px`)
+      assert.equal(edited.status, 'Inputs changed')
+      for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }, page.sessionId)
+      assert.equal(await run(`document.querySelector('.setup-sidebar-buttons button:not([name])').innerText`), 'Comparing...', `${width}px: Enter in an input submits like Compare`)
+      await cdp.until(page.sessionId, `${searchSettled} && new URL(location.href).searchParams.get('spirit') === '150'`, `Enter compare at ${width}px`)
+      assert.equal(await run(`document.querySelector('.setup-sidebar-status').innerText`), 'Applied, not saved')
+      await run(`document.querySelector('.setup-sidebar button[name="save-inputs"]').click()`)
+      await cdp.until(page.sessionId, `JSON.parse(localStorage.getItem('path-of-summoner:inputs:v1') ?? 'null')?.spirit === 150 && document.querySelector('.setup-sidebar-status').innerText === 'Saved'`, `Save at ${width}px`)
+      assert.equal(await run(`Boolean(document.querySelector('.floating-action-bar'))`), false, `${width}px: Save hides the floating bar`)
+      await run(`[...document.querySelectorAll('.setup-sidebar button')].find(button => button.innerText === 'Reset default assumptions').click()`)
+      await cdp.until(page.sessionId, `localStorage.getItem('path-of-summoner:inputs:v1') === null && document.querySelector('.setup-sidebar-status').innerText === 'Default setup'`, `Reset at ${width}px`)
+    } finally { await page.close() }
+  }
+
+  // Worst case at 1280x720: unreadable saved inputs (Clear), a failed save (input error) and a long #1 lineup.
+  const page = await cdp.openPage(`${server.origin}/`, { width: 1280, height: 720, mobile: false })
+  const run = expression => cdp.evaluate(page.sessionId, expression)
+  try {
+    await run(`localStorage.setItem('path-of-summoner:inputs:v1', '{'), location.reload()`)
+    await cdp.until(page.sessionId, `document.readyState === 'complete' && Boolean(document.querySelector('.setup-sidebar button[name="clear-saved-inputs"]'))`, 'corrupt saved inputs')
+    await run(`(() => {
+      const spirit = document.querySelector('#minion-planning').elements.namedItem('spirit')
+      spirit.value = '1500'
+      spirit.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('.setup-sidebar-buttons button:not([name])').click()
+    })()`)
+    await cdp.until(page.sessionId, `${searchSettled} && document.querySelector('.setup-sidebar-spirit')?.innerText.includes('/ 1,500 Spirit')`, 'long #1 lineup', 60000)
+    await run(`(() => {
+      const setItem = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) { if (key === 'path-of-summoner:inputs:v1') throw new Error('denied'); return setItem.call(this, key, value) }
+      document.querySelector('.setup-sidebar button[name="save-inputs"]').click()
+    })()`)
+    await cdp.until(page.sessionId, `Boolean(document.querySelector('.setup-sidebar [role="alert"]'))`, 'save error')
+    const worst = await run(`(async () => {
+      scrollTo(0, 600)
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const card = document.querySelector('.setup-sidebar')
+      const cardRect = card.getBoundingClientRect()
+      const order = [...card.querySelectorAll('[role="alert"], button[name="clear-saved-inputs"], .setup-sidebar-top')].map(element => element.className || element.getAttribute('role'))
+      const controls = [...card.querySelectorAll('button, a')]
+      const reachable = []
+      for (const control of controls) {
+        control.scrollIntoView({ block: 'nearest' })
+        await new Promise(resolve => requestAnimationFrame(resolve))
+        const r = control.getBoundingClientRect(), c = card.getBoundingClientRect()
+        const x = r.left + Math.min(8, r.width / 2), y = r.top + r.height / 2
+        reachable.push({ label: control.innerText.trim(), inside: r.top >= c.top - 1 && r.bottom <= c.bottom + 1 && r.bottom <= innerHeight, hit: control.contains(document.elementFromPoint(x, y)) })
+      }
+      return {
+        alert: card.querySelector('[role="alert"]').innerText,
+        alerts: document.querySelectorAll('[role="alert"]').length,
+        order,
+        compositionLines: card.querySelectorAll('.setup-sidebar-composition li').length,
+        cardTop: Math.round(cardRect.top),
+        cardBottom: Math.round(cardRect.bottom),
+        scrolls: card.scrollHeight > card.clientHeight,
+        innerHeight,
+        reachable,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+    })()`)
+    if (screenshotDir) {
+      await run(`document.querySelector('.setup-sidebar').scrollTop = 0`)
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }, page.sessionId)
+      writeFileSync(join(screenshotDir, '1280-worst-case.png'), Buffer.from(data, 'base64'))
+    }
+    assert.match(worst.alert, /could not save your inputs.*Previous applied inputs remain active\./)
+    assert.equal(worst.alerts, 1, 'The input error renders once')
+    assert.deepEqual(worst.order, ['generated-limit setup-sidebar-error', 'journal-button setup-sidebar-clear', 'setup-sidebar-top'], 'Input error and Clear saved inputs sit above Current #1')
+    assert.ok(worst.compositionLines >= 3, `The #1 lineup is long (${worst.compositionLines} lines)`)
+    assert.ok(worst.cardTop >= 0 && worst.cardBottom <= worst.innerHeight, `The sticky card fits the 720px viewport (${worst.cardTop}-${worst.cardBottom})`)
+    assert.ok(worst.reachable.length >= 5 && worst.reachable.every(control => control.inside && control.hit), `Every sidebar control scrolls into reach and takes clicks: ${JSON.stringify(worst.reachable)}`)
+    assert.equal(worst.scrolls, true, 'The worst case overflows the 720px sticky card, so its internal scroll is exercised')
+    assert.equal(worst.pageOverflow, 0)
+  } finally { await page.close() }
+})
 
 const EXPECTED_PATCH_BADGE = 'Updated for 1.0 patch notes. Some values are estimates.'
 const SMOKE_VIEWPORTS = [
@@ -2343,7 +2591,7 @@ export async function runDeployedSmoke(rawUrl, options = {}) {
         const spiritSet = await evalValue(initialPage.sessionId, `(() => {
           const form = document.querySelector('#minion-planning')
           const input = form?.elements?.namedItem('spirit')
-          const compareBtn = document.querySelector('.planner-actions-bar button[type="submit"]:not([name])')
+          const compareBtn = document.querySelector('button[type="submit"][form="minion-planning"]:not([name])')
           if (!input || !input.checkVisibility() || !compareBtn) return null
           input.value = '150'
           input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -2355,7 +2603,7 @@ export async function runDeployedSmoke(rawUrl, options = {}) {
         await waitUntil(
           initialPage.sessionId,
           `(() => {
-            const compareBtn = document.querySelector('.planner-actions-bar button[type="submit"]:not([name])')
+            const compareBtn = document.querySelector('button[type="submit"][form="minion-planning"]:not([name])')
             const searchDone = document.querySelector('.search-progress-heading strong')?.textContent === 'Search complete'
             const spiritTotal = document.querySelector('#generated-minion-options .army-card .spirit-budget-bar')?.getAttribute('data-spirit-total')
             return new URL(location.href).searchParams.get('spirit') === '150' && Boolean(compareBtn && !compareBtn.disabled) && searchDone && spiritTotal === '150'

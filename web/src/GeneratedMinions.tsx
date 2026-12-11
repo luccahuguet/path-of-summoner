@@ -1448,7 +1448,6 @@ export default function GeneratedMinions(props: {
   return <ClearedFields.Provider value={{ report: reportCleared, has: field => clearedFields().has(field) }}><div class="generated-comparison" classList={{ 'has-floating-bar': showFloatingActions() }}>
     <Show when={shareError()}>{message => <p class="generated-limit share-link-error" role="alert">Shared link could not be loaded. {message()} Showing {savedInputs() === undefined ? 'the default setup' : 'your saved inputs'} instead.</p>}</Show>
     <div class="calculator-layout">
-      <div class="calculator-main">
         <section class="mobile-top-shortcut" aria-label="Current #1 lineup">
           <div class="mobile-top-shortcut-main">
             <span class="eyebrow">Current #1</span>
@@ -1759,14 +1758,84 @@ export default function GeneratedMinions(props: {
         </div>
       </details>
 
-      <div class="planner-actions-bar">
-        <Show when={inputError()}><p class="generated-limit" role="alert">{inputError()} Previous applied inputs remain active.</p></Show>
-        <Show when={corruptSavedInputs()}><div class="planning-actions"><button type="button" name="clear-saved-inputs" class="journal-button" onClick={clearSavedInputs}>Clear saved inputs</button></div></Show>
-        <div class="planning-actions"><button type="submit" form="minion-planning" class="journal-button" disabled={comparing()} aria-busy={comparing() ? true : undefined}>{comparing() ? 'Comparing...' : 'Compare'}</button><button type="submit" form="minion-planning" name="save-inputs" class="journal-button" disabled={comparing()}>Save inputs</button><button type="button" class="journal-button" onClick={reset}>Reset default assumptions</button></div>
-        <Show when={savedInputs() !== undefined}><p class="army-score-note" role="status" aria-live="polite">{inputKey(currentInputs()) === inputKey(savedValues()) ? 'Inputs saved in this browser.' : 'Unsaved changes. Save inputs to keep them for future visits.'}</p></Show>
-        <span class="army-score-note compare-feedback-status" role="status" aria-live="polite">{compareFeedback()}</span>
-      </div>
     </form>
+    <aside class="setup-sidebar" aria-label="Setup summary">
+      <section class="setup-sidebar-section" aria-label="Active setup">
+        <p class="eyebrow">Setup summary</p>
+        <dl class="setup-sidebar-summary">
+          <div>
+            <dt>Spirit</dt>
+            <dd>
+              <span>{sidebarSpirit().spiritText}</span>
+              <Show when={sidebarSpirit().freeText}>{free => <small>{free()}</small>}</Show>
+            </dd>
+          </div>
+          <div>
+            <dt>Gem level</dt>
+            <dd>{sidebarGemLevel()}</dd>
+          </div>
+          <div>
+            <dt>Sockets</dt>
+            <dd>{supportSockets()} sockets</dd>
+          </div>
+          <div>
+            <dt>Minions</dt>
+            <dd classList={{ 'is-invalid': enabledMinionCount() === null }}>{sidebarMinions()}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <div class="setup-sidebar-actions">
+        <div class="setup-sidebar-state">
+          <span class="setup-sidebar-status" classList={{ 'is-dirty': hasUnapplied() || hasUnsaved() }} role="status" aria-live="polite">{sidebarStatus()}</span>
+          <span class="setup-sidebar-feedback compare-feedback-status" role="status" aria-live="polite">{compareFeedback()}</span>
+        </div>
+        <div class="setup-sidebar-buttons">
+          <button type="submit" form="minion-planning" class="journal-button" disabled={comparing()} aria-busy={comparing() ? true : undefined}>{comparing() ? 'Comparing...' : 'Compare'}</button>
+          <button type="submit" form="minion-planning" name="save-inputs" class="journal-button floating-save-button" disabled={comparing()}>Save</button>
+        </div>
+        <Show when={inputError()}><p class="generated-limit setup-sidebar-error" role="alert">{inputError()} Previous applied inputs remain active.</p></Show>
+        <Show when={corruptSavedInputs()}><button type="button" name="clear-saved-inputs" class="journal-button setup-sidebar-clear" onClick={clearSavedInputs}>Clear saved inputs</button></Show>
+        <div class="setup-sidebar-reset-row">
+          <button type="button" class="journal-button setup-sidebar-reset" onClick={reset}>Reset default assumptions</button>
+        </div>
+      </div>
+
+      <section class="setup-sidebar-top" aria-label="Current #1 lineup">
+        <div class="setup-sidebar-top-heading">
+          <p class="eyebrow">Current #1</p>
+          <span class="setup-sidebar-priority">{rankingObjectives[objective()].label}</span>
+        </div>
+        <Show when={sidebarTopBadge()}>{badge => <span class="setup-sidebar-badge">{badge()}</span>}</Show>
+        <Show when={result()?.rows[0]} fallback={
+          <p class="setup-sidebar-empty" classList={{ 'is-error': Boolean(error()) }}>
+            {topLineupEmptyText()}
+          </p>
+        }>{top => {
+          const current = () => result()!
+          const candidate = () => top().candidate
+          const totalSpirit = () => current().snapshot.resources.spirit.value ?? 0
+          return <>
+            <ul class="setup-sidebar-composition">
+              <For each={candidate().units} fallback={<li>No minions</li>}>{unit =>
+                <li>{unit.count} × {unit.name}</li>
+              }</For>
+            </ul>
+            <div class="setup-sidebar-metrics">
+              <p class="setup-sidebar-metric"><strong>Fit {roundedFit(top().fitScore)}</strong></p>
+              <p class="setup-sidebar-metric">{encounterLabels[current().metric]} <strong>{number.format(candidate().metrics.damage[current().metric])}</strong></p>
+              <p class="setup-sidebar-spirit">{range(candidate().resources.spirit.min, candidate().resources.spirit.max)} / {number.format(totalSpirit())} Spirit</p>
+            </div>
+            <a class="setup-sidebar-jump" href="#generated-minion-options" onClick={jumpToTopLineup}>Jump to #1</a>
+          </>
+        }}</Show>
+      </section>
+      <Show when={wrongNumberIssueUrl()}>{href =>
+        <div class="setup-sidebar-footer">
+          <a class="setup-sidebar-issue-link" href={href()} target="_blank" rel="noopener noreferrer">Number looks wrong</a>
+        </div>
+      }</Show>
+    </aside>
     <section class="planner-step planner-results" aria-labelledby="step-lineups-title">
       <div class="step-heading">
         <h2 id="step-lineups-title"><span class="step-number">3.</span> Your best lineups</h2>
@@ -1836,77 +1905,6 @@ export default function GeneratedMinions(props: {
     </section>
 
     <form id="spirit-helper-form" hidden onSubmit={event => { event.preventDefault(); applySpiritHelper() }} />
-      </div>
-      <aside class="setup-sidebar" aria-label="Setup summary">
-        <section class="setup-sidebar-section" aria-label="Active setup">
-          <p class="eyebrow">Setup summary</p>
-          <dl class="setup-sidebar-summary">
-            <div>
-              <dt>Spirit</dt>
-              <dd>
-                <span>{sidebarSpirit().spiritText}</span>
-                <Show when={sidebarSpirit().freeText}>{free => <small>{free()}</small>}</Show>
-              </dd>
-            </div>
-            <div>
-              <dt>Gem level</dt>
-              <dd>{sidebarGemLevel()}</dd>
-            </div>
-            <div>
-              <dt>Sockets</dt>
-              <dd>{supportSockets()} sockets</dd>
-            </div>
-            <div>
-              <dt>Minions</dt>
-              <dd classList={{ 'is-invalid': enabledMinionCount() === null }}>{sidebarMinions()}</dd>
-            </div>
-          </dl>
-        </section>
-
-        <div class="setup-sidebar-actions">
-          <span class="setup-sidebar-status" classList={{ 'is-dirty': hasUnapplied() || hasUnsaved() }} role="status" aria-live="polite">{sidebarStatus()}</span>
-          <div class="setup-sidebar-buttons">
-            <button type="submit" form="minion-planning" class="journal-button" disabled={comparing()} aria-busy={comparing() ? true : undefined}>{comparing() ? 'Comparing...' : 'Compare'}</button>
-            <button type="submit" form="minion-planning" name="save-inputs" class="journal-button floating-save-button" disabled={comparing()}>Save</button>
-          </div>
-          <Show when={compareFeedback()}>{message => <span class="setup-sidebar-feedback">{message()}</span>}</Show>
-        </div>
-
-        <section class="setup-sidebar-top" aria-label="Current #1 lineup">
-          <div class="setup-sidebar-top-heading">
-            <p class="eyebrow">Current #1</p>
-            <span class="setup-sidebar-priority">{rankingObjectives[objective()].label}</span>
-          </div>
-          <Show when={sidebarTopBadge()}>{badge => <span class="setup-sidebar-badge">{badge()}</span>}</Show>
-          <Show when={result()?.rows[0]} fallback={
-            <p class="setup-sidebar-empty" classList={{ 'is-error': Boolean(error()) }}>
-              {topLineupEmptyText()}
-            </p>
-          }>{top => {
-            const current = () => result()!
-            const candidate = () => top().candidate
-            const totalSpirit = () => current().snapshot.resources.spirit.value ?? 0
-            return <>
-              <ul class="setup-sidebar-composition">
-                <For each={candidate().units} fallback={<li>No minions</li>}>{unit =>
-                  <li>{unit.count} × {unit.name}</li>
-                }</For>
-              </ul>
-              <div class="setup-sidebar-metrics">
-                <p class="setup-sidebar-metric"><strong>Fit {roundedFit(top().fitScore)}</strong></p>
-                <p class="setup-sidebar-metric">{encounterLabels[current().metric]} <strong>{number.format(candidate().metrics.damage[current().metric])}</strong></p>
-                <p class="setup-sidebar-spirit">{range(candidate().resources.spirit.min, candidate().resources.spirit.max)} / {number.format(totalSpirit())} Spirit</p>
-              </div>
-              <a class="setup-sidebar-jump" href="#generated-minion-options" onClick={jumpToTopLineup}>Jump to #1</a>
-            </>
-          }}</Show>
-        </section>
-        <Show when={wrongNumberIssueUrl()}>{href =>
-          <div class="setup-sidebar-footer">
-            <a class="setup-sidebar-issue-link" href={href()} target="_blank" rel="noopener noreferrer">Number looks wrong</a>
-          </div>
-        }</Show>
-      </aside>
     </div>
     <Show when={showFloatingActions()}>
       <div class="floating-action-bar" role="region" aria-label="Unsaved input changes">
