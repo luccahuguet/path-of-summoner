@@ -104,3 +104,9 @@ Diagnostic scripts in `web/` include `node benchmark-minions.mjs --help` for opt
 - [docs/minion-options.md](docs/minion-options.md) — Calculation formulas, exact-search contracts, support compatibility, planning overrides schema, and modeled limits.
 - [REFERENCES.md](REFERENCES.md) — Official patch notes, imported game-data snapshots, confidence levels, and open mechanics questions.
 - [AGENTS.md](AGENTS.md) — Repository contribution workflow and mandatory references gate.
+
+## Licence
+
+The code is released under the [MIT License](LICENSE).
+
+Path of Exile, its game data, skill and monster names and icons belong to Grinding Gear Games. Path of Summoner is a free fan project and is not affiliated with or endorsed by Grinding Gear Games.
