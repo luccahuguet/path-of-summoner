@@ -1,5 +1,5 @@
-import { armyShockMultiplier, cappedPoison, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, rankingObjectiveWeights } from './minion-budget.ts'
-import type { ArmyMetricBound, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit } from './minion-budget.ts'
+import { armyShockMultiplier, cappedPoison, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, rankingObjectiveWeights } from './minion-budget.ts'
+import type { ArmyMetricBound, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SupportProfiles } from './minion-budget.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
 import { isUndeadMinion, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, supportSocketRange } from './minion-planning.ts'
 
@@ -153,9 +153,14 @@ function resourcesFor(snapshot: PlanningSnapshot, allocations: MinionAllocation[
 
 const suppliesType = (g: Group | undefined, type: string, undeadOnly = false) => g !== undefined && g.revivingType === type && (!undeadOnly || isUndeadMinion(g.skill))
 
+// One summon without Shock. Army metrics scale these by count, then apply the army's Shock (metricsFor).
+export function contributionInputs(unit: MinionUnit, assumptions: DamageAssumptions): [MinionUnit[], number, DamageAssumptions, SupportProfiles, number] {
+  return [[{ ...unit, count: 1 }], 1, { ...assumptions, shock_uptime: 0 }, {}, 0]
+}
+
 function contributionFor(unit: MinionUnit, assumptions: DamageAssumptions, cache: Map<string, Metrics>) {
   // Key the exact calculator arguments so changing an input cannot reuse stale metrics.
-  const inputs: Parameters<typeof calculateArmyMetrics> = [[{ ...unit, count: 1 }], 1, { ...assumptions, shock_uptime: 0 }, {}, 0]
+  const inputs = contributionInputs(unit, assumptions)
   const key = JSON.stringify(inputs)
   let contribution = cache.get(key)
   if (!contribution) {
@@ -215,7 +220,7 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
 // Linear in counts except Poison, whose sources share each target's cap. A contribution's damage holds its own
 // capped Poison, which is at least its share of any joint capped total (min(a + b, cap) <= min(a, cap) + min(b, cap)).
 // Summing those linear values therefore stays an admissible bound, while metricsFor recombines resolved sources exactly.
-function metricsFor(contributions: Metrics[], counts: number[], shock: number) {
+export function metricsFor(contributions: Metrics[], counts: number[], shock: number) {
   if (contributions.some(c => c.poison)) return poisonMetricsFor(contributions, counts, shock)
   const metrics = emptyMetrics()
   for (let i = 0; i < counts.length; i++) {
@@ -474,7 +479,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   }
   report(0, true)
   const loadoutSets: string[][][] = []
-  const potentialShock = groups.some(g => g.skill.profiles.some(hasNativeLightningHit)) ? 1 + 0.2 * assumptions.shock_uptime : 1
+  const potentialShock = groups.some(g => g.skill.profiles.some(hasNativeLightningHit)) ? shockMultiplierFor(assumptions.shock_uptime) : 1
   const loadoutFit = scoreReference && boundMetric ? (c: Metrics) => damageCapacityFit(c, boundMetric, scoreReference, potentialShock, weights) : undefined
   // Ranking collapses each equivalent-loadout class to one traversal representative.
   // Shared mode emits each class product's smallest ID. Variant mode emits only the
@@ -503,7 +508,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     if (!ordering) {
       let sets = [...loadouts.keys()]
       if (canImprove && loadoutFit) sets.sort((a, b) => loadoutFit(contribution(b)) - loadoutFit(contribution(a)) || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
-      const fitUpper = new Map([1, 1 + 0.2 * assumptions.shock_uptime].map(shock => [shock, scoreReference && boundMetric ? Math.max(0, ...[...loadouts.values()].map(c => damageCapacityFit(c.contribution, boundMetric, scoreReference, shock, weights))) : 0]))
+      const fitUpper = new Map([1, shockMultiplierFor(assumptions.shock_uptime)].map(shock => [shock, scoreReference && boundMetric ? Math.max(0, ...[...loadouts.values()].map(c => damageCapacityFit(c.contribution, boundMetric, scoreReference, shock, weights))) : 0]))
       const equivalents = new Map<string[], string[][]>()
       if (alternatives) {
         // A class fixes group inputs, costs and Muster status, preserving multiplier/evidence.
@@ -584,7 +589,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     loadouts++
     const vector: MinionAllocation[] = []
     const contributions = selected.map(a => preparedGroups.get(a.group)!.contribution(a.supports))
-    const shock = selected.some(a => preparedGroups.get(a.group)!.shock(a.supports) > 1) ? 1 + .2 * assumptions.shock_uptime : 1
+    const shock = selected.some(a => preparedGroups.get(a.group)!.shock(a.supports) > 1) ? shockMultiplierFor(assumptions.shock_uptime) : 1
     const costs = selected.map(a => preparedGroups.get(a.group)!.cost)
     // Ordering only: leave Spirit for a later group that can use it at a better rate.
     const value = referenceObjective
@@ -641,7 +646,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   const searchGroups = searchIndices.map(i => groups[i])
   const searchPerGroup = searchIndices.map(i => perGroup[i])
   const searchLoadoutSets = searchIndices.map(i => loadoutSets[i])
-  const searchPotentialShock = searchGroups.some(g => g.skill.profiles.some(hasNativeLightningHit)) ? 1 + 0.2 * assumptions.shock_uptime : 1
+  const searchPotentialShock = searchGroups.some(g => g.skill.profiles.some(hasNativeLightningHit)) ? shockMultiplierFor(assumptions.shock_uptime) : 1
   // Exact lower bound on what unsatisfied pins and required types still cost from
   // groups at or after index. Each group supplies one reviving type, so distinct
   // uncovered types need distinct groups that are not suffix pins, and minimums add.
@@ -695,7 +700,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const contributions = searchGroups.map((g, i) => active.has(g.id) ? searchPerGroup[i].contribution(active.get(g.id)!.supports) : searchPerGroup[i].upper)
       const minimums = searchGroups.map((g, i) => active.has(g.id) || i >= index && context.required.has(g.id) ? Math.max(1, g.freeCount) : 0)
       const maxima = searchGroups.map((g, i) => possible[i] ? g.skill.max_count : 0)
-      const shock = possible.some((yes, i) => yes && searchGroups[i].skill.profiles.some(hasNativeLightningHit)) ? 1 + .2 * assumptions.shock_uptime : 1
+      const shock = possible.some((yes, i) => yes && searchGroups[i].skill.profiles.some(hasNativeLightningHit)) ? shockMultiplierFor(assumptions.shock_uptime) : 1
       const supportUpper = scoreReference && boundMetric ? searchGroups.map((g, i) => active.has(g.id) ? damageCapacityFit(contributions[i], boundMetric, scoreReference, shock, weights) : searchPerGroup[i].fitUpper.get(shock)!) : undefined
       const bound = prepareCountUpper(contributions, searchPerGroup.map(g => g.cost.max), searchGroups.map(g => g.freeCount), snapshot.resources.spirit.value!, shock, boundMetric, scoreReference, supportUpper, assumptions, weights)
       const upper = bound(minimums, maxima)

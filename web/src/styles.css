@@ -601,3 +601,31 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
   .sandbox-remove { grid-column: 1 / -1; justify-content: center; }
   .sandbox-supports { grid-row: auto; }
 }
+
+/* Calculation trace (per lineup, inside Details for theorycrafters). Wraps at 390px without horizontal scroll. */
+.generated-detail .calculation-trace { margin-top: 1rem; padding-top: 0.2rem; }
+.generated-detail .calculation-trace > summary, .generated-detail .trace-section > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; padding: 0.45rem 0; font-weight: 500; list-style: none; }
+.calculation-trace > summary::-webkit-details-marker, .trace-section > summary::-webkit-details-marker { display: none; }
+.calculation-trace > summary::before, .trace-section > summary::before { content: ''; flex: none; align-self: center; width: 0.4rem; height: 0.4rem; border-right: 1.5px solid #cba76d; border-bottom: 1.5px solid #cba76d; transform: rotate(-45deg); transition: transform 120ms ease; }
+.calculation-trace[open] > summary::before, .trace-section[open] > summary::before { transform: rotate(45deg); }
+.calculation-trace > summary:hover, .trace-section > summary:hover { color: #ead099; }
+.generated-detail .trace-section > summary small { display: inline; color: #989d96; font-weight: 400; font-variant-numeric: tabular-nums; }
+.trace-body { min-width: 0; padding-top: 0.3rem; }
+.generated-detail .trace-section { min-width: 0; margin: 0.2rem 0 0; padding-left: 0.7rem; border-top: 0; border-left: 1px solid #302f2b; }
+.trace-lines { margin: 0.3rem 0 0.5rem; }
+.trace-line { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); gap: 0.1rem 0.8rem; padding: 0.2rem 0; border-bottom: 1px solid #22211e; }
+.trace-line dt { color: #989d96; font-size: 0.78rem; overflow-wrap: anywhere; }
+.trace-line dd { margin: 0; color: #f3e6c8; font-size: 0.82rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.trace-value { margin-right: 0.35rem; }
+.trace-tag { display: inline-block; margin: 0.1rem 0.25rem 0.1rem 0; padding: 0 0.35rem; border: 1px solid #3b3a35; border-radius: 0.6rem; color: #c9c3b3; font-size: 0.68rem; white-space: nowrap; }
+.trace-tag[data-kind="imported"] { border-color: #3f5a4b; color: #a7d0b6; }
+.trace-tag[data-kind="patch-note"] { border-color: #5a4f33; color: #e1c98d; }
+.trace-tag[data-kind="input"] { border-color: #3d4d63; color: #a9c2e2; }
+.trace-tag[data-kind="assumption"] { border-color: #5e3f3a; color: #e3ada3; }
+.trace-source-list ol { margin: 0.4rem 0; padding-left: 1.4rem; font-size: 0.8rem; overflow-wrap: anywhere; }
+.trace-source-list li { margin-bottom: 0.4rem; }
+.generated-detail .trace-issue { margin: 0.6rem 0 0; }
+@media (max-width: 34rem) {
+  .trace-line { grid-template-columns: minmax(0, 1fr); }
+  .generated-detail .trace-section { padding-left: 0.45rem; }
+}

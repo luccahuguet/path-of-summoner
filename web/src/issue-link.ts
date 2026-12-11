@@ -46,16 +46,33 @@ export function formatBrowserContext(
   return 'unknown'
 }
 
+// Conservative budget for the whole prefilled URL. Long issue URLs can be refused before the form opens
+// (REFERENCES.md, Calculation trace). The share link always reproduces the full trace.
+export const maxIssueUrlLength = 8000
+export const traceTrimmedNote = 'Trace trimmed to fit the issue link. The share link reproduces the full trace.'
+
 export function buildWrongNumberIssueUrl(
   issuesUrl: string | null | undefined,
-  details: { shareLink: string; gamePatch: string; browser: string },
+  details: { shareLink: string; gamePatch: string; browser: string; lineup?: string; trace?: readonly string[] },
 ): string | null {
   const base = resolveIssuesUrl(issuesUrl)
   if (!base) return null
-  const url = new URL(base)
-  url.searchParams.set('template', WRONG_NUMBER_ISSUE_TEMPLATE)
-  url.searchParams.set('share-link', details.shareLink)
-  url.searchParams.set('game-patch', details.gamePatch)
-  url.searchParams.set('browser', details.browser)
-  return url.toString()
+  const build = (trace: readonly string[]) => {
+    const url = new URL(base)
+    url.searchParams.set('template', WRONG_NUMBER_ISSUE_TEMPLATE)
+    url.searchParams.set('share-link', details.shareLink)
+    url.searchParams.set('game-patch', details.gamePatch)
+    url.searchParams.set('browser', details.browser)
+    if (details.lineup !== undefined) url.searchParams.set('lineup', details.lineup)
+    if (trace.length) url.searchParams.set('calculation-trace', trace.join('\n'))
+    return url.toString()
+  }
+  const lines = [...details.trace ?? []]
+  let url = build(lines)
+  // Drop trailing lines until the URL fits. Key lines come first in the trace.
+  while (url.length > maxIssueUrlLength && lines.length) {
+    lines.pop()
+    url = build(lines.length ? [...lines, traceTrimmedNote] : [])
+  }
+  return url
 }

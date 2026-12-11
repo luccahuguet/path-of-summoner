@@ -471,6 +471,28 @@ async function checkPage() {
         },
       }
     })
+    // Calculation trace: collapsed by default, rendered only when opened, and no wider than the viewport.
+    {
+      const card = cards[0], details = card.querySelector(':scope > details'), tc = card.querySelector('.theorycrafter-details')
+      details.open = true
+      tc.open = true
+      const trace = tc.querySelector('.calculation-trace')
+      const initiallyClosed = Boolean(trace && !trace.open), emptyWhileClosed = !trace?.querySelector('.trace-body')
+      if (trace) trace.open = true
+      await new Promise(resolve => setTimeout(resolve, 50))
+      for (const section of trace?.querySelectorAll('.trace-section') ?? []) section.open = true
+      await new Promise(resolve => setTimeout(resolve, 20))
+      report.calculationTrace = {
+        exists: Boolean(trace), initiallyClosed, emptyWhileClosed,
+        sections: trace?.querySelectorAll('.trace-section').length ?? 0, tags: trace?.querySelectorAll('.trace-tag').length ?? 0,
+        text: trace?.innerText ?? '', overflow: trace ? trace.scrollWidth - trace.clientWidth : -1,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+      for (const section of trace?.querySelectorAll('.trace-section') ?? []) section.open = false
+      if (trace) trace.open = false
+      tc.open = false
+      details.open = false
+    }
     // Priority sits beside Rank for in the Step 3 toolbar and never widens the page.
     {
       const priority = document.querySelector('#army-objective'), ranking = document.querySelector('#army-ranking')
@@ -1230,7 +1252,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting its rendered page (${code})`)))
-  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, priority, sandbox, duplicateSummary, validation, level20, spectreBaseSpirit, perSkillLevels, constraints, minionPoolBulk, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
+  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, calculationTrace, priority, sandbox, duplicateSummary, validation, level20, spectreBaseSpirit, perSkillLevels, constraints, minionPoolBulk, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
   assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
@@ -1381,6 +1403,17 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     }
   }
   assert.ok(attribution.some(card => card.breakpoints.length), 'At least one default lineup shows Spirit breakpoints')
+  assert.equal(calculationTrace.exists, true, 'Every lineup has a calculation trace inside Details for theorycrafters')
+  assert.equal(calculationTrace.initiallyClosed, true, 'Calculation trace starts collapsed')
+  assert.equal(calculationTrace.emptyWhileClosed, true, 'Calculation trace renders only when opened')
+  assert.ok(calculationTrace.sections >= 8 && calculationTrace.tags > 0, 'Opened trace shows nested steps with provenance tags')
+  assert.match(calculationTrace.text, /Base hit at gem level \d+/)
+  assert.match(calculationTrace.text, /Boss DPS/)
+  assert.match(calculationTrace.text, /First Freeze|Control/)
+  assert.match(calculationTrace.text, /Fit/)
+  assert.doesNotMatch(calculationTrace.text, /;/)
+  assert.ok(calculationTrace.overflow <= 0, `Calculation trace has no internal horizontal overflow (${calculationTrace.overflow})`)
+  assert.equal(calculationTrace.pageOverflow, 0, 'Opened calculation trace never widens the page')
   for (const card of attribution) {
     assert.equal(card.formulas.length, 1, 'Every expanded card shows one Fit formula line')
     assert.doesNotMatch(card.summaryText, /Fit [\d.]+ = /, 'The Fit formula never enters collapsed headers')

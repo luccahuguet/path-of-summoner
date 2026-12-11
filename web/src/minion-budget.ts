@@ -159,30 +159,86 @@ export interface HitComponent {
   impactRadiusMetres?: number
   freezeMultiplier: number
   poison?: HitPoison
+  trace?: HitTrace
 }
+export interface TraceFactor { label: string; value: number }
+export interface MitigationTrace { physicalReduction: number; factor: Record<keyof TypedHit, number>; shock: number }
+// Intermediate values recorded by calculateArmyHits while it computes a component. Never recomputed elsewhere.
+export interface HitTrace {
+  profile: string
+  gemLevel: number | null
+  base: TypedHit
+  supportSteps: SupportStep[]
+  factors: TraceFactor[]
+  baseCritChance: number
+  critChance: number
+  critMultiplier: number
+  mitigation: { nonCritical: MitigationTrace; critical: MitigationTrace }
+  timing: { baseInterval: number; speedFactors: TraceFactor[]; actionsPerSecond: number; uptime: number; uptimeScope: string | null; actors: number }
+}
+export interface PoolTrace {
+  unit: string
+  gemLevel: number
+  allyLife: number
+  lifeMultiplier: number
+  basePool: number
+  pool: number
+  poolRule: string | null
+  extraShield: number
+  damageTaken: number
+  actors: number
+  raw: number
+  present: number
+  available: number
+}
+export interface ArmyTrace { hits: HitComponent[]; pools: PoolTrace[] }
 
-function supportedHit(parts: TypedHit, supports: string[], spell: boolean) {
+// Support stat values. The scored hit and the calculation trace read the same constants.
+export const supportValues = Object.freeze({ attunementGain: 0.25, attunementOther: 0.5, brutalityGain: 0.25, brutalityElemental: 0.5, elementalArmament: 1.25, heftMaximum: 1.3, heavySwing: 1.35 })
+// MORE multipliers on the whole supported hit, and on action speed, in calculator order.
+const hitMoreFactors = [['Controlled Destruction', 1.3], ['Multishot II', 0.75], ['Meat Shield I', 0.65]] as const
+const actionSpeedFactors = [['Rapid Casting I', 1.15], ['Multishot II', 0.8], ['Heavy Swing', 0.9]] as const
+const presentFactors = (table: readonly (readonly [string, number])[], supports: string[]): TraceFactor[] => table.filter(([name]) => supports.includes(name)).map(([label, value]) => ({ label, value }))
+const product = (factors: TraceFactor[]) => factors.reduce((total, factor) => total * factor.value, 1)
+export interface SupportStep { label: string; effect: string; hit: TypedHit }
+
+// Applies damage-type supports one at a time. With record, each step keeps a copy of the hit after it.
+function supportedHit(parts: TypedHit, supports: string[], spell: boolean, record = false) {
   const has = (name: string) => supports.includes(name)
   if (supports.some(name => !modeledSupports.has(name))) throw new Error('Unsupported gem in campaign damage snapshot')
   const attunements = supports.filter(name => name.endsWith('Attunement'))
   if (attunements.length > 1) throw new Error('This snapshot supports one Attunement per skill')
   if (!spell && (has('Rapid Casting I') || has('Controlled Destruction'))) throw new Error('Spell support on an attack profile')
   if (spell && (has('Elemental Armament II') || has('Maim'))) throw new Error('Attack support on a spell profile')
-  const hit = structuredClone(parts)
-  for (const endpoint of [0, 1] as const) {
-    const total = hitEntries(parts).reduce((sum, [, range]) => sum + range[endpoint], 0)
-    for (const type of ['cold', 'fire', 'lightning'] as const) {
-      if (attunements[0] === `${type[0].toUpperCase()}${type.slice(1)} Attunement`) hit[type][endpoint] += total * 0.25
-      else if (attunements.length) hit[type][endpoint] *= 0.5
-      if (has('Brutality I')) hit[type][endpoint] *= 0.5
-      if (has('Elemental Armament II')) hit[type][endpoint] *= 1.25
-    }
-    // Conversion/gains precede type modifiers; Heft changes only Physical maximum.
-    if (has('Brutality I')) hit.physical[endpoint] += total * 0.25
-    hit.physical[endpoint] *= (endpoint === 1 && has('Heft') ? 1.3 : 1) * (has('Heavy Swing') ? 1.35 : 1)
+  const hit = structuredClone(parts), v = supportValues
+  // Gains use the pre-support total and precede type modifiers. Heft changes only Physical maximum.
+  const totals = ([0, 1] as const).map(endpoint => hitEntries(parts).reduce((sum, [, range]) => sum + range[endpoint], 0))
+  const elements = ['cold', 'fire', 'lightning'] as const
+  const steps: SupportStep[] = []
+  const step = (label: string, effect: string, apply: (endpoint: 0 | 1) => void) => {
+    apply(0); apply(1)
+    if (record) steps.push({ label, effect, hit: structuredClone(hit) })
   }
-  const damage = (has('Controlled Destruction') ? 1.3 : 1) * (has('Multishot II') ? 0.75 : 1) * (has('Meat Shield I') ? 0.65 : 1)
-  return { hit, damage }
+  if (attunements.length) {
+    const attuned = attunements[0].split(' ')[0]
+    step(attunements[0], `Adds ${100 * v.attunementGain}% of the pre-support hit as ${attuned}. Other elemental damage ×${v.attunementOther}`, endpoint => {
+      for (const type of elements) {
+        if (`${type[0].toUpperCase()}${type.slice(1)}` === attuned) hit[type][endpoint] += totals[endpoint] * v.attunementGain
+        else hit[type][endpoint] *= v.attunementOther
+      }
+    })
+  }
+  if (has('Brutality I')) step('Brutality I', `Elemental damage ×${v.brutalityElemental}. Adds ${100 * v.brutalityGain}% of the pre-support hit as Physical`, endpoint => {
+    for (const type of elements) hit[type][endpoint] *= v.brutalityElemental
+    hit.physical[endpoint] += totals[endpoint] * v.brutalityGain
+  })
+  if (has('Elemental Armament II')) step('Elemental Armament II', `Elemental damage ×${v.elementalArmament}`, endpoint => {
+    for (const type of elements) hit[type][endpoint] *= v.elementalArmament
+  })
+  if (has('Heft')) step('Heft', `Physical maximum ×${v.heftMaximum}`, endpoint => { if (endpoint === 1) hit.physical[endpoint] *= v.heftMaximum })
+  if (has('Heavy Swing')) step('Heavy Swing', `Physical damage ×${v.heavySwing}`, endpoint => { hit.physical[endpoint] *= v.heavySwing })
+  const factors = presentFactors(hitMoreFactors, supports)
+  return { hit, damage: product(factors), steps, factors }
 }
 
 // 1.0 Spectre spell estimate (REFERENCES.md, poe2-lln.15): GGG's L851–L853 fix removes the ally/monster damage ratio from
@@ -272,8 +328,8 @@ function areaCoverage(profile: string, unit: MinionUnit, supports: string[], ass
 export function minionActionTiming(profile: string, supports: string[] = []) {
   const baseInterval = meleeProfiles[profile]?.attackTime ?? actionIntervals[profile]
   if (typeof baseInterval !== 'number') throw new Error(`Missing damage profile for ${profile}`)
-  const speed = (supports.includes('Rapid Casting I') ? 1.15 : 1) * (supports.includes('Multishot II') ? 0.8 : 1) * (supports.includes('Heavy Swing') ? 0.9 : 1)
-  return { baseInterval, rate: speed / baseInterval }
+  const speedFactors = presentFactors(actionSpeedFactors, supports)
+  return { baseInterval, rate: product(speedFactors) / baseInterval, speedFactors }
 }
 
 function actorLevel(gemLevel: number) {
@@ -288,14 +344,16 @@ function spellHit(level: number, base: number, incremental: number, growth: numb
   return [Math.round(effectiveness * min), Math.round(effectiveness * max)]
 }
 
+// Unique enemies get Poise MORE 500 (×6, MonsterUnique2) in pinned PoB ConfigOptions.
+export const uniquePoiseMultiplier = 6
 export function campaignTarget(level: number) {
   if (!Number.isSafeInteger(level) || level < 1 || level > 85) throw new Error('Enemy level must be an integer between 1 and 85')
   // Pinned PoB ConfigOptions: Unique enemies get Poise MORE 500 (×6, MonsterUnique2). The pack is modeled as Normal monsters
   // with base Poise. Datamined Magic ×1.26 / Rare ×2.25, PoB's Map Boss ×3.13 and named-boss modifiers stay excluded (REFERENCES.md, Freeze).
-  return { enemy_level: level, enemy_armour: enemyArmour[level], freeze_threshold: enemyPoise[level] * 6, pack_freeze_threshold: enemyPoise[level] }
+  return { enemy_level: level, enemy_armour: enemyArmour[level], freeze_threshold: enemyPoise[level] * uniquePoiseMultiplier, pack_freeze_threshold: enemyPoise[level] }
 }
 
-function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: number): TypedHit {
+function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: number, record?: (trace: MitigationTrace) => void): TypedHit {
   const physicalMean = (hit.physical[0] + hit.physical[1]) / 2
   const armour = assumptions.enemy_armour ?? 0
   // Pinned CalcDefence/CalcOffence: A / (A + 10 × hit), capped at 75% for enemies.
@@ -303,7 +361,13 @@ function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: numbe
   const physicalReduction = physicalMean > 0 ? Math.min(0.75, armour / (armour + 10 * physicalMean)) : 0
   const factor = { physical: 1 - physicalReduction, cold: 1 - (assumptions.enemy_cold_resistance ?? 0) / 100,
     fire: 1 - (assumptions.enemy_fire_resistance ?? 0) / 100, lightning: 1 - (assumptions.enemy_lightning_resistance ?? 0) / 100, chaos: 1 - (assumptions.enemy_chaos_resistance ?? 0) / 100 }
+  record?.({ physicalReduction, factor, shock })
   return mapHit(hit, (type, value) => value * factor[type] * shock)
+}
+
+// The declared uptime input that governs a profile's firing. Units without modeled hits have none.
+export function firingUptimeScope(profile: string) {
+  return hasNoModeledHits(profile) ? null : profile === 'lightning_wraith' ? 'lightning_firing_uptime' : Object.hasOwn(meleeProfiles, profile) ? 'warrior_attack_uptime' : 'ranged_firing_uptime'
 }
 
 export function minionFiringUptime(profile: string, assumptions: DamageAssumptions, presence?: Partial<MinionPresence>) {
@@ -312,14 +376,16 @@ export function minionFiringUptime(profile: string, assumptions: DamageAssumptio
   if (!['conditional', 'encounter'].includes(basis)) throw new Error('Firing uptime basis must be conditional or encounter')
   if (hasNoModeledHits(profile)) return 0
   const { lightning_firing_uptime = 1, ranged_firing_uptime = 1 } = assumptions
-  const uptime = profile === 'lightning_wraith' ? lightning_firing_uptime : Object.hasOwn(meleeProfiles, profile) ? assumptions.warrior_attack_uptime : ranged_firing_uptime
+  const scope = firingUptimeScope(profile)
+  const uptime = scope === 'lightning_firing_uptime' ? lightning_firing_uptime : scope === 'warrior_attack_uptime' ? assumptions.warrior_attack_uptime : ranged_firing_uptime
   if (!Number.isFinite(uptime) || uptime < 0 || uptime > 1) throw new Error('Uptime must be between 0 and 1')
   if (basis === 'encounter' && uptime > acting) throw new Error('Whole-encounter firing uptime cannot exceed the acting fraction')
   return basis === 'encounter' ? uptime : uptime * acting
 }
 
 // Retain per-hit endpoints before/after defenses, with separate crit/noncrit rates.
-export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles): HitComponent[] {
+// With trace, each component also carries the intermediate values used to compute it.
+export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, trace = false): HitComponent[] {
   const mageQuality = assumptions.frost_mage_quality ?? 0
   if (!Number.isFinite(mageQuality) || mageQuality < 0) throw new Error('Frost Mage quality must be a nonnegative percentage')
   const spectreQuality = assumptions.bind_spectre_quality ?? 0
@@ -373,23 +439,33 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       continue
     }
     const uptime = minionFiringUptime(profile, assumptions, unit.presence)
-    const rate = minionActionTiming(profile, supports).rate * uptime * actors
+    const timing = minionActionTiming(profile, supports)
+    const rate = timing.rate * uptime * actors
+    let gemLevel: number | null = null
+    const actorFor = (gem: number) => { gemLevel = gem; return actorLevel(gem) }
     const add = (component: string, parts: TypedHit, critChance: number, spell: boolean, packTargets: number, qualityMultiplier = 1, freezeMultiplier = 1, delivery: { packOnly?: boolean; damage?: number; radius?: number } = {}) => {
-      const supported = supportedHit(parts, supports, spell)
+      const supported = supportedHit(parts, supports, spell, trace)
       const scale = (hit: TypedHit, factor: number) => mapHit(hit, (_, value) => value * factor)
       // ponytail: preserve fractional support endpoints; full game rounding needs a wider snapshot audit.
       const raw = scale(supported.hit, supported.damage * multiplier * qualityMultiplier * (delivery.damage ?? 1) * (unit.spectre ? 1 + quality / 100 : 1))
-      const critical = scale(raw, 2) // +100% crit damage: monster + player-minion intrinsic constants.
+      const critMultiplier = 2 // +100% crit damage: monster + player-minion intrinsic constants.
+      const critical = scale(raw, critMultiplier)
       const chance = supports.includes('Controlled Destruction') ? 0 : critChance
+      const mitigation = {} as HitTrace['mitigation']
       hits.push({ unit: unit.name, component, packTargets, freezeMultiplier, ...(delivery.packOnly ? { packOnly: true } : {}), ...(delivery.radius === undefined ? {} : { impactRadiusMetres: delivery.radius }), ...(poison ? { poison } : {}),
-        nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock), rate: rate * (1 - chance) },
-        critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock), rate: rate * chance },
+        nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock, trace ? record => { mitigation.nonCritical = record } : undefined), rate: rate * (1 - chance) },
+        critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock, trace ? record => { mitigation.critical = record } : undefined), rate: rate * chance },
+        ...(trace ? { trace: { profile, gemLevel, base: structuredClone(parts), supportSteps: supported.steps, baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
+          factors: [...supported.factors, ...(multiplier === 1 ? [] : [{ label: supports.includes('Muster') ? 'Muster' : 'Damage multiplier', value: multiplier }]),
+            ...(qualityMultiplier === 1 ? [] : [{ label: 'Gem quality', value: qualityMultiplier }]), ...(delivery.damage === undefined ? [] : [{ label: 'After Pierce', value: delivery.damage }]),
+            ...(unit.spectre && quality ? [{ label: 'Bind Spectre quality', value: 1 + quality / 100 }] : [])],
+          timing: { baseInterval: timing.baseInterval, speedFactors: timing.speedFactors, actionsPerSecond: timing.rate, uptime, uptimeScope: firingUptimeScope(profile), actors } } } : {}),
       })
     }
     const parts = (physical: HitRange = [0, 0], cold: HitRange = [0, 0], fire: HitRange = [0, 0], lightning: HitRange = [0, 0]): TypedHit => ({ physical, cold, fire, lightning })
     // ponytail: one hit per component per enemy; measured overlap can replace this cap.
     if (['mage_current', 'mage_boss', 'mage_clear'].includes(profile)) {
-      const actor = actorLevel(unit.effective_level ?? mageLevel)
+      const actor = actorFor(unit.effective_level ?? mageLevel)
       const qualityMultiplier = 1 + quality / 100
       const primary = supports.includes('Multishot II') ? Math.min(3, targets) : 1
       const projectile = parts(undefined, spellHit(actor, 1.05, 0.25, 0.0345))
@@ -400,14 +476,14 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const coverage = areaCoverage(profile, unit, supports, assumptions)
       add('Ice Shard explosion', parts(undefined, spellHit(actor, 0.85, 0.25, 0.0345)), .23, true, coverage.targets, qualityMultiplier, 2, { radius: coverage.radius })
     } else if (profile === 'storm_mage') {
-      const actor = actorLevel(unit.effective_level ?? NaN)
+      const actor = actorFor(unit.effective_level ?? NaN)
       if (supports.some(s => ['Multishot II', 'Pierce', 'Pierce I', 'Magnified Area I'].includes(s))) throw new Error('Projectile/area support is outside the base Arc profile')
       const { radius, unknown } = packCoverageInputs(assumptions)
       // A disk diameter within chain reach guarantees eligible jumps; wider layouts use a declared bound.
       const chainTargets = radius !== undefined && radius * 2 <= 3.5 || unknown === 'all' ? Math.min(targets, 3) : 1
       add('Arc', parts(undefined, undefined, undefined, spellHit(actor, 1.2, .25, .038, .1, 1.9)), .09, true, chainTargets)
     } else if (profile === 'frost_wraith' || profile === 'lightning_wraith') {
-      const actor = actorLevel(unit.effective_level ?? assumptions.spectre_effective_level)
+      const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       const lightning = profile === 'lightning_wraith'
       const hit = spellHit(actor, lightning ? 5 : 2.8, .1, .0175, lightning ? .5 : .8, lightning ? 1.5 : 1.2).map(value => value * spectreSpellMultiplier) as HitRange
       const coverage = areaCoverage(profile, unit, supports, assumptions)
@@ -417,7 +493,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       // Model convention (REFERENCES.md, pos-t206): the grenade allows Multishot II and Pierce I in game, but cooldown-bound
       // Multishot timing, grenade overlap and bouncing Pierce are unmodeled. The Wasp has no area hit for Magnified Area I.
       if (supports.some(s => ['Multishot II', 'Pierce', 'Pierce I'].includes(s)) || profile === 'gargantuan_wasp' && supports.includes('Magnified Area I')) throw new Error('Projectile or area support is outside the Spectre attack profile')
-      const actor = actorLevel(unit.effective_level ?? assumptions.spectre_effective_level)
+      const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       if (profile === 'gargantuan_wasp') {
         add('Combo attack as one hit', parts(spectreAttackHit(actor, 2, .2)), .05, false, 1)
       } else {
@@ -427,7 +503,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
         add('Explosive Grenade', parts(grenade.map(value => value * .8) as HitRange, undefined, grenade.map(value => value * .2) as HitRange), .05, false, coverage.targets, 1, 1, { radius: coverage.radius })
       }
     } else if (profile === 'sniper') {
-      const actor = actorLevel(unit.effective_level ?? NaN)
+      const actor = actorFor(unit.effective_level ?? NaN)
       const base = Math.floor(allyDamage[actor]) * 1.15
       const attack = parts([Math.floor(base * .7), Math.floor(base * 1.3)], [...addedAttackCold])
       const primary = supports.includes('Multishot II') ? Math.min(3, targets) : 1
@@ -437,7 +513,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       }
     } else if (Object.hasOwn(meleeProfiles, profile) || profile === 'arsonist') {
       const melee = meleeProfiles[profile]
-      const actor = actorLevel(unit.effective_level ?? (profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : NaN))
+      const actor = actorFor(unit.effective_level ?? (profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : NaN))
       const base = Math.floor(allyDamage[actor]) * (melee?.damage ?? .7)
       const spread = melee?.spread ?? .3
       const physical: HitRange = [Math.floor(base * (1 - spread)), Math.floor(base * (1 + spread))]
@@ -539,8 +615,11 @@ function firesNativeLightning(unit: MinionUnit, assumptions: DamageAssumptions) 
   return unit.count > 0 && hasNativeLightningHit(profile) && minionFiringUptime(profile, assumptions, unit.presence) > 0
 }
 
+// Assumed Shock: 20% more damage taken, scaled by the declared whole-encounter uptime.
+export const shockDamageTaken = 0.2
+export const shockMultiplierFor = (uptime: number) => 1 + shockDamageTaken * uptime
 export function armyShockMultiplier(units: MinionUnit[], assumptions: DamageAssumptions, _supportProfiles: SupportProfiles = {}) {
-  return units.some(unit => firesNativeLightning(unit, assumptions)) ? 1 + 0.2 * assumptions.shock_uptime : 1
+  return units.some(unit => firesNativeLightning(unit, assumptions)) ? shockMultiplierFor(assumptions.shock_uptime) : 1
 }
 
 // True when this unit alone would apply the army's assumed Shock multiplier.
@@ -548,7 +627,7 @@ export function unitEnablesShock(unit: MinionUnit, assumptions: DamageAssumption
   return assumptions.shock_uptime > 0 && firesNativeLightning(unit, assumptions)
 }
 
-function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield: number) {
+function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield: number, trace?: PoolTrace[]) {
   const { present } = normalizeMinionPresence(unit.presence)
   const actors = minionActorCount(unit)
   if (unit.count === 0) return { raw: 0, available: 0 }
@@ -564,34 +643,40 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   if (!Array.isArray(supports) || supports.some(name => !modeledSupports.has(name))) throw new Error(`Missing or unsupported capacity support profile for ${unit.name}`)
   if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
   if (unit.quality !== undefined && (!Number.isFinite(unit.quality) || unit.quality < 0)) throw new Error('Minion quality must be a nonnegative percentage')
-  let pool = basePool
+  let pool = basePool, poolRule: string | null = null
   if (nativeEs) {
+    poolRule = profile === 'storm_mage' && unit.quality ? `Native ES split 85% Life and 15% ES, ${unit.quality}% quality adds ES` : 'Native ES split 85% Life and 15% ES'
     // Storm Mage quality adds ES from final Life. Cleric quality has no pool effect.
     const life = Math.round(basePool * .85)
     pool = life + (Math.round(basePool * .15) + (profile === 'storm_mage' ? Math.round(life * (unit.quality ?? 0) / 100) : 0))
   } else if (profile === 'hound') {
+    poolRule = unit.quality ? `${unit.quality}% quality adds Life` : null
     pool = Math.max(1, Math.round(basePool * (1 + (unit.quality ?? 0) / 100)))
   } else if (profile === 'wolf_pack' && supports.includes('Loyalty')) {
+    poolRule = 'Loyalty 30% less Life'
     pool = Math.max(1, Math.round(basePool * .7))
   } else if (profile === 'rhoa_companion') {
     // Quality (+1% per point) and Loyalty (-30%) are both Life MORE mods. PoB ModDB rounds their product
     // to two decimals before it applies (REFERENCES.md, Rhoa Companion).
     const more = (1 + (unit.quality ?? 0) / 100) * (supports.includes('Loyalty') ? 1 + -30 / 100 : 1)
+    poolRule = [...(unit.quality ? [`${unit.quality}% quality adds Life`] : []), ...(supports.includes('Loyalty') ? ['Loyalty 30% less Life'] : [])].join(', ') || null
     pool = Math.max(1, Math.round(basePool * (Math.floor(more * 100 + .5) / 100)))
   }
   const damageTaken = supports.includes('Meat Shield I') ? 0.65 : 1
   const capacity = actors * (pool + extraShield) / damageTaken
-  return { raw: capacity, available: capacity * present }
+  const available = capacity * present
+  trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, extraShield, damageTaken, actors, raw: capacity, present, available })
+  return { raw: capacity, available }
 }
 
 // Aligned with units. Each entry sums to calculateArmyCapacity in the same order.
-export function calculateArmyCapacityByUnit(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0) {
-  return units.map(unit => unitCapacity(unit, mageLevel, assumptions, supportProfiles, extraShield))
+export function calculateArmyCapacityByUnit(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0, trace?: PoolTrace[]) {
+  return units.map(unit => unitCapacity(unit, mageLevel, assumptions, supportProfiles, extraShield, trace))
 }
 
-export function calculateArmyCapacity(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0) {
+export function calculateArmyCapacity(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0, trace?: PoolTrace[]) {
   const total = { raw: 0, available: 0 }
-  for (const capacity of calculateArmyCapacityByUnit(units, mageLevel, assumptions, supportProfiles, extraShield)) {
+  for (const capacity of calculateArmyCapacityByUnit(units, mageLevel, assumptions, supportProfiles, extraShield, trace)) {
     total.raw += capacity.raw
     total.available += capacity.available
   }
@@ -600,28 +685,31 @@ export function calculateArmyCapacity(units: MinionUnit[], mageLevel: number, as
 
 export type DamageMetric = 'averageDps' | 'singleTarget' | 'multipleMobs'
 
+// A trace sink receives the traced hit components and pools behind these exact metrics.
 // poison appears only when a selected source can Poison. It keeps the uncapped loads and the direct-hit part,
 // so exact search can combine several sources under the shared cap (REFERENCES.md#poison).
 export interface ArmyPoison extends PoisonTotals { direct: { singleTarget: number; multipleMobs: number } }
-export function calculateArmyMetrics(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0): { damage: { singleTarget: number; multipleMobs: number; averageDps: number }; freezePressure: { singleTarget: number; multipleMobs: number; averageDps: number }; durability: number; poison?: ArmyPoison } {
-  const hits = calculateArmyHits(units, mageLevel, assumptions, supportProfiles)
+export function calculateArmyMetrics(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0, trace?: ArmyTrace): { damage: { singleTarget: number; multipleMobs: number; averageDps: number }; freezePressure: { singleTarget: number; multipleMobs: number; averageDps: number }; durability: number; poison?: ArmyPoison } {
+  const hits = calculateArmyHits(units, mageLevel, assumptions, supportProfiles, trace !== undefined)
+  if (trace) trace.hits = hits
   const poison = summarizePoison(hits)
   return {
     damage: summarizeArmyHits(hits),
     freezePressure: summarizeArmyHits(hits, 'mitigated', true),
-    durability: calculateArmyCapacity(units, mageLevel, assumptions, supportProfiles, extraShield).available,
+    durability: calculateArmyCapacity(units, mageLevel, assumptions, supportProfiles, extraShield, trace?.pools).available,
     ...(poison ? { poison: { ...poison, direct: directHitDps(hits, 'mitigated', false) } } : {}),
   }
 }
 
 // Pinned CalcOffence.lua: buildup % = 100 × 2.1 × weighted Cold hit / enemy threshold.
+export const freezeDamageScale = 2.1
 // ponytail: constant average rate, first Freeze only; hit timing, buildup decay and repeat-Freeze resistance need measured traces.
 export function calculateFirstFreeze(pressure: number, threshold: number) {
   if (!Number.isFinite(pressure) || pressure < 0 || !Number.isFinite(threshold) || threshold <= 0) throw new Error('Invalid Freeze calibration')
   const relativePressure = pressure / threshold
-  const buildupPerSecond = 100 * 2.1 * relativePressure
+  const buildupPerSecond = 100 * freezeDamageScale * relativePressure
   // Use the reciprocal when pressure is larger, avoiding an overflowing ratio.
-  const seconds = pressure > threshold ? threshold / pressure / 2.1 : relativePressure > 0 ? (1 / 2.1) / relativePressure : null
+  const seconds = pressure > threshold ? threshold / pressure / freezeDamageScale : relativePressure > 0 ? (1 / freezeDamageScale) / relativePressure : null
   return { buildupPerSecond, seconds }
 }
 
@@ -634,10 +722,11 @@ export function calculateFreezeControl(metrics: Pick<ReturnType<typeof calculate
     const threshold = metric === 'multipleMobs' ? calibration.pack_freeze_threshold ?? calibration.freeze_threshold : calibration.freeze_threshold
     const firstFreeze = threshold === undefined ? null : calculateFirstFreeze(metrics.freezePressure[metric] / targets, threshold)
     const killSeconds = calibration.enemy_life === undefined || metrics.damage[metric] <= 0 ? null : calibration.enemy_life / (metrics.damage[metric] / targets)
-    const window = Math.min(calibration.freeze_window ?? defaultFreezeWindow, killSeconds ?? Infinity)
+    const declaredWindow = calibration.freeze_window ?? defaultFreezeWindow
+    const window = Math.min(declaredWindow, killSeconds ?? Infinity)
     // Preference: full credit in the first half, linearly fading to zero at the end.
     const score = firstFreeze?.seconds == null || window === 0 ? 0 : 100 * Math.max(0, Math.min(1, 2 * (1 - firstFreeze.seconds / window)))
-    return { firstFreeze, killSeconds, window, score }
+    return { firstFreeze, killSeconds, declaredWindow, window, score, threshold: threshold ?? null, targets }
   }
   const singleTarget = project('singleTarget', 1), multipleMobs = project('multipleMobs', targets)
   return { singleTarget, multipleMobs, averageDps: (singleTarget.score + multipleMobs.score) / 2 }

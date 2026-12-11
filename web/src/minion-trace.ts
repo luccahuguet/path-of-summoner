@@ -1,0 +1,251 @@
+import { armyShockMultiplier, calculateArmyMetrics, calculateFreezeControl, campaignTarget, freezeDamageScale, rankingObjectiveWeights, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
+import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
+import type { PlanningSnapshot } from './minion-planning.ts'
+
+// Calculation trace for one ranked lineup. Every number comes from the scoring functions themselves:
+// calculateArmyMetrics records its intermediate values, metricsFor scales per-summon contributions exactly
+// as the search does, and calculateFreezeControl / scoreArmyMetrics produce the Freeze and Fit values.
+
+export type TraceSourceKind = 'Imported' | '1.0 note' | 'Your input' | 'Assumption'
+export interface TraceSource { kind: TraceSourceKind; title: string; source: string; patch: string; confidence: string; note: string }
+export interface TraceLine { label: string; value: string; sources?: TraceSource[] }
+export interface TraceSection { title: string; summary?: string; lines: TraceLine[]; sections?: TraceSection[] }
+export interface TraceContext {
+  snapshot: Pick<PlanningSnapshot, 'catalog' | 'groups'>
+  assumptions: DamageAssumptions
+  reference: ArmyScoreReference
+  metric: DamageMetric
+  objective?: RankingObjective
+}
+export type TraceCandidate = Pick<MinionCandidate, 'allocations' | 'units' | 'assumptions'>
+type Metrics = ReturnType<typeof calculateArmyMetrics>
+
+export function traceLineup(context: TraceContext, candidate: TraceCandidate) {
+  const { assumptions } = context
+  const units = candidate.units.map((unit, index) => {
+    const sink: ArmyTrace = { hits: [], pools: [] }
+    // Same arguments the search caches per summon (count 1, Shock applied later at army level).
+    const contribution: Metrics = calculateArmyMetrics(...contributionInputs(unit, assumptions), sink)
+    return {
+      unit, group: candidate.allocations[index]?.group ?? '', contribution,
+      scaled: metricsFor([contribution], [unit.count], 1),
+      hits: sink.hits.map(hit => ({ hit, damage: summarizeArmyHits([hit]), freeze: summarizeArmyHits([hit], 'mitigated', true) })),
+      pool: sink.pools[0] as PoolTrace | undefined,
+    }
+  })
+  const contributions = units.map(u => u.contribution), counts = candidate.units.map(u => u.count)
+  const shock = armyShockMultiplier(candidate.units, assumptions)
+  const beforeShock = metricsFor(contributions, counts, 1)
+  const metrics = metricsFor(contributions, counts, shock)
+  const freeze = calculateFreezeControl(metrics, assumptions)
+  const scores = scoreArmyMetrics(metrics, context.reference, context.metric, assumptions, context.objective)
+  return { units, shock, beforeShock, metrics, freeze, scores }
+}
+export type LineupTrace = ReturnType<typeof traceLineup>
+
+const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const fine = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+const tiny = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 })
+export const traceNumber = (value: number) => !Number.isFinite(value) ? String(value) : Math.abs(value) >= 100 ? whole.format(value) : Math.abs(value) >= 1 ? fine.format(value) : tiny.format(value)
+const factor = (value: number) => `×${tiny.format(value)}`
+const pct = (value: number) => `${fine.format(100 * value)}%`
+type DamageType = keyof TypedHit
+const typeLabels: Record<DamageType, string> = { physical: 'Physical', cold: 'Cold', fire: 'Fire', lightning: 'Lightning', chaos: 'Chaos' }
+const span = (range: HitRange) => range[0] === range[1] ? traceNumber(range[0]) : `${traceNumber(range[0])}–${traceNumber(range[1])}`
+const presentTypes = (hit: TypedHit) => (Object.keys(typeLabels) as DamageType[]).filter(type => { const range = hit[type]; return range !== undefined && (range[0] > 0 || range[1] > 0) })
+const hitText = (hit: TypedHit) => {
+  const parts = presentTypes(hit).map(type => `${typeLabels[type]} ${span(hit[type]!)}`)
+  return parts.length ? parts.join(' · ') : '0'
+}
+const mean = (range: HitRange | undefined) => range === undefined ? 0 : (range[0] + range[1]) / 2
+const average = (hit: TypedHit) => Object.values(hit).reduce((sum: number, range) => sum + mean(range), 0)
+const known = (sources: (TraceSource | undefined)[]) => sources.filter((source): source is TraceSource => source !== undefined)
+const metricLabels: Record<DamageMetric, string> = { averageDps: 'Boss/pack average', singleTarget: 'Boss', multipleMobs: 'Pack' }
+const supportFiles: Record<string, string> = { strength: 'sup_str', dexterity: 'sup_dex', intelligence: 'sup_int' }
+const patchNotes = 'https://pathofexile2.com/community/post/683'
+const uptimeTitles: Record<string, string> = { warrior_attack_uptime: 'Melee uptime', ranged_firing_uptime: 'Ranged uptime', lightning_firing_uptime: 'Lightning Wraith firing uptime' }
+
+// Provenance for trace inputs. Candidate assumptions and model evidence come from data/minions.yml, never new claims.
+function traceSources(context: TraceContext, candidate: TraceCandidate) {
+  const { catalog } = context.snapshot
+  const patch = catalog.source.game_patch
+  const entries = new Map(candidate.assumptions.map(entry => [entry.scope, entry]))
+  const classify = (scope: string, entry: { source: string; confidence: string }): TraceSourceKind =>
+    /override|caller-supplied/i.test(entry.source) ? 'Your input'
+      : scope.endsWith('.damageMultiplier') && entry.confidence !== 'low' ? '1.0 note'
+      : entry.confidence === 'low' ? 'Assumption'
+      : entry.source.startsWith(patchNotes) ? '1.0 note'
+      : /PathOfBuilding/.test(entry.source) ? 'Imported' : 'Assumption'
+  const scope = (key: string, title = key): TraceSource | undefined => {
+    const entry = entries.get(key)
+    if (!entry) return undefined
+    const kind = classify(key, entry)
+    // A 1.0 note links the official patch notes even when the recorded source is the pinned pre-1.0 file.
+    return { kind, title, source: kind === '1.0 note' ? patchNotes : entry.source, patch: entry.patch, confidence: entry.confidence, note: entry.note }
+  }
+  const model = scope('attack_and_pool_model', 'Attack and pool model') ?? { kind: 'Imported' as const, title: 'Attack and pool model', source: catalog.source.files.gems ?? '', patch, confidence: 'medium', note: 'Pinned PoB tables.' }
+  const group = (id: string, field: 'effectiveLevel' | 'quality' | 'presence', title: string): TraceSource => {
+    const found = scope(`${id}.${field}`, title)
+    if (found) return found
+    const input = context.snapshot.groups.find(g => g.id === id)?.inputs[field]
+    return { kind: input?.kind === 'assumed' ? 'Assumption' : 'Your input', title, source: input?.source ?? 'Planning inputs', patch, confidence: input?.kind === 'observed' ? 'high' : 'low', note: 'Value from your setup or planning file.' }
+  }
+  const support = (name: string): TraceSource => {
+    if (name === 'Controlled Destruction') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1181: Supported Spells deal 30% more Hit Damage, previously 25%.' }
+    if (name === 'Brutality I') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1166: Gain 25% of Damage as Extra Physical Damage, and deal 50% less Elemental Damage.' }
+    const attribute = catalog.supports.find(s => s.name === name)?.attribute ?? ''
+    return { kind: 'Imported', title: name, source: catalog.source.files[supportFiles[attribute] ?? 'gems'] ?? model.source, patch, confidence: 'high', note: 'Pinned support stats. Not changed in the 1.0.0 notes audit.' }
+  }
+  const base = (profile: string): TraceSource => spectreProfiles.includes(profile)
+    ? { kind: 'Assumption', title: '1.0 Spectre estimate', source: patchNotes, patch, confidence: 'medium', note: "Spell damage derived from GGG's stated 1.0 fix (L851–L853) with PoB's ×1.25 Spectre factor retained as a modeling assumption. Attack Spectres keep pinned 0.5.5 attack scaling." }
+    : profile === 'brute' ? { kind: '1.0 note', title: 'Skeletal Brute damage', source: patchNotes, patch, confidence: 'high', note: '1.0.0 L956: Skeletal Brute deals 20% more damage (base 2.0 becomes 2.4).' }
+    : model
+  // Pack size comes from pinned data, except Infernal Hounds, where Loyal Pack is a planning override.
+  const actors = (profile: string) => profile === 'hound' ? scope('Loyal Pack', 'Loyal Pack') ?? model : model
+  return { scope, model, group, support, base, actors }
+}
+
+function freezeThresholdLine(assumptions: DamageAssumptions, threshold: number | null, pack: boolean) {
+  if (threshold === null) return 'Unknown, no control credit'
+  const level = assumptions.enemy_level
+  if (level === undefined) return traceNumber(threshold)
+  const target = campaignTarget(level)
+  if (!pack && threshold === target.freeze_threshold) return `${traceNumber(threshold)} = level ${level} base Poise ${traceNumber(target.pack_freeze_threshold)} × ${uniquePoiseMultiplier} Unique`
+  if (pack && threshold === target.pack_freeze_threshold) return `${traceNumber(threshold)} = level ${level} base Poise, Normal monsters`
+  return traceNumber(threshold)
+}
+
+export function traceSections(context: TraceContext, candidate: TraceCandidate, trace: LineupTrace = traceLineup(context, candidate)): TraceSection[] {
+  const { assumptions, metric } = context
+  const src = traceSources(context, candidate)
+  const one = (source: TraceSource | undefined) => source ? [source] : []
+  const unitSections: TraceSection[] = trace.units.map(entry => {
+    const { unit, group, contribution, scaled } = entry
+    const name = unit.name
+    const components: TraceSection[] = entry.hits.map(({ hit, damage, freeze }) => componentSection(hit, damage, freeze, unit.supports ?? [], group, src, assumptions))
+    const lines: TraceLine[] = [
+      { label: 'Gem level', value: String(unit.effective_level ?? 'unknown'), sources: [src.group(group, 'effectiveLevel', `${name} gem level`)] },
+      { label: 'Quality', value: `${unit.quality ?? 0}%`, sources: [src.group(group, 'quality', `${name} quality`)] },
+      { label: 'Present · able to act', value: `${pct(unit.presence?.present ?? 1)} · ${pct(unit.presence?.acting ?? unit.presence?.present ?? 1)}`, sources: [src.group(group, 'presence', `${name} presence`)] },
+      ...(unit.supports?.length ? [{ label: 'Supports', value: unit.supports.join(', ') }] : []),
+      ...(entry.hits.length ? [] : [{ label: 'Damage', value: 'No modeled hits' }]),
+    ]
+    const totals: TraceLine[] = [
+      { label: 'Per summon', value: `Boss ${traceNumber(contribution.damage.singleTarget)} · Pack ${traceNumber(contribution.damage.multipleMobs)} · Freeze boss ${traceNumber(contribution.freezePressure.singleTarget)} · Freeze pack ${traceNumber(contribution.freezePressure.multipleMobs)}` },
+      { label: `× ${unit.count} ${unit.count === 1 ? 'summon' : 'summons'}`, value: `Boss ${traceNumber(scaled.damage.singleTarget)} · Pack ${traceNumber(scaled.damage.multipleMobs)} · Freeze boss ${traceNumber(scaled.freezePressure.singleTarget)} · Freeze pack ${traceNumber(scaled.freezePressure.multipleMobs)}` },
+      ...(contribution.poison ? [{ label: 'Poison', value: 'Included above, capped per target. The army total recombines every source under the assumed shared cap.', sources: [src.model] }] : []),
+    ]
+    return { title: `${unit.count} × ${unit.name}`, summary: `Boss ${traceNumber(scaled.damage.singleTarget)} · Pack ${traceNumber(scaled.damage.multipleMobs)} before Shock`, lines, sections: [...components, { title: 'Summon totals', lines: totals }] }
+  })
+  const { metrics, freeze, scores, shock, beforeShock } = trace
+  const army: TraceSection = { title: 'Army damage', summary: `Boss ${traceNumber(metrics.damage.singleTarget)} · Pack ${traceNumber(metrics.damage.multipleMobs)}`, lines: [
+    { label: 'Sum before Shock', value: `Boss ${traceNumber(beforeShock.damage.singleTarget)} · Pack ${traceNumber(beforeShock.damage.multipleMobs)}` },
+    { label: 'Assumed Shock', value: shock > 1 ? `${factor(shock)} = 1 + ${pct(shockDamageTaken)} × ${pct(assumptions.shock_uptime)} uptime` : '×1 (no firing native Lightning hit or zero uptime)', sources: one(src.scope('shock_uptime', 'Assumed Shock uptime')) },
+    { label: 'Boss DPS', value: `${traceNumber(beforeShock.damage.singleTarget)} ${factor(shock)} = ${traceNumber(metrics.damage.singleTarget)}` },
+    { label: `Pack DPS (${assumptions.pack_targets} targets)`, value: `${traceNumber(beforeShock.damage.multipleMobs)} ${factor(shock)} = ${traceNumber(metrics.damage.multipleMobs)}`, sources: one(src.scope('pack_targets', 'Pack targets')) },
+    { label: 'Average DPS', value: `(Boss + Pack) / 2 = ${traceNumber(metrics.damage.averageDps)}` },
+  ] }
+  const freezeLines = (key: 'singleTarget' | 'multipleMobs'): TraceLine[] => {
+    const p = freeze[key], label = key === 'singleTarget' ? 'boss' : 'pack target'
+    const pressure = metrics.freezePressure[key] / p.targets
+    const shocked = `${traceNumber(beforeShock.freezePressure[key])} before Shock ${factor(shock)} = ${traceNumber(metrics.freezePressure[key])}`
+    return [
+      { label: `Freeze pressure · ${label}`, value: p.targets > 1 ? `${shocked} / ${p.targets} targets = ${traceNumber(pressure)}` : shocked, sources: known([src.scope('freeze_formula', 'Freeze formula'), shock > 1 ? src.scope('shock_uptime', 'Assumed Shock uptime') : undefined]) },
+      { label: `Freeze threshold · ${label}`, value: freezeThresholdLine(assumptions, p.threshold, key === 'multipleMobs'), sources: one(src.scope(key === 'multipleMobs' && assumptions.pack_freeze_threshold !== undefined ? 'pack_freeze_threshold' : 'freeze_threshold', key === 'multipleMobs' ? 'Pack Freeze threshold' : 'Boss Freeze threshold')) },
+      ...(p.firstFreeze ? [
+        { label: `Buildup per second · ${label}`, value: `100% × ${freezeDamageScale} × ${traceNumber(pressure)} / ${traceNumber(p.threshold!)} = ${traceNumber(p.firstFreeze.buildupPerSecond)}%`, sources: one(src.scope('freeze_formula', 'Freeze formula')) },
+        { label: `First Freeze · ${label}`, value: p.firstFreeze.seconds === null ? 'No modeled buildup' : `100% / ${traceNumber(p.firstFreeze.buildupPerSecond)}% per second = ${traceNumber(p.firstFreeze.seconds)}s`, sources: one(src.scope('first_freeze_model', 'First Freeze projection')) },
+      ] : []),
+      { label: `Useful window · ${label}`, value: p.killSeconds === null ? `${traceNumber(p.window)}s` : `min(${traceNumber(p.declaredWindow)}s, kill time ${traceNumber(p.killSeconds)}s) = ${traceNumber(p.window)}s`, sources: known([src.scope('freeze_window', 'Freeze usefulness window'), p.killSeconds === null ? undefined : src.scope('enemy_life', 'Enemy Life')]) },
+      { label: `Control · ${label}`, value: p.firstFreeze?.seconds == null ? `${traceNumber(p.score)} (no Freeze in the model)` : `100 × clamp(2 × (1 − ${traceNumber(p.firstFreeze.seconds)} / ${traceNumber(p.window)}), 0, 1) = ${traceNumber(p.score)}`, sources: one(src.scope('first_freeze_timeliness', 'Timely control preference')) },
+    ]
+  }
+  const freezeSection: TraceSection = { title: 'Freeze', summary: freeze.singleTarget.firstFreeze?.seconds == null ? 'No modeled Freeze' : `First Freeze ${traceNumber(freeze.singleTarget.firstFreeze.seconds)}s boss · ${freeze.multipleMobs.firstFreeze?.seconds == null ? 'none' : `${traceNumber(freeze.multipleMobs.firstFreeze.seconds)}s`} pack`, lines: [
+    ...freezeLines('singleTarget'), ...freezeLines('multipleMobs'),
+    { label: 'Control used for ranking', value: metric === 'averageDps' ? `(${traceNumber(freeze.singleTarget.score)} + ${traceNumber(freeze.multipleMobs.score)}) / 2 = ${traceNumber(scores.controlScore)}` : `${metricLabels[metric]} control = ${traceNumber(scores.controlScore)}` },
+  ] }
+  const poolLines: TraceLine[] = trace.units.flatMap(({ unit, group, pool, scaled }) => pool ? [{
+    label: unit.name,
+    value: `Ally Life ${traceNumber(pool.allyLife)} at gem level ${pool.gemLevel} × ${tiny.format(pool.lifeMultiplier)} = ${traceNumber(pool.basePool)}${pool.poolRule ? ` → ${traceNumber(pool.pool)} (${pool.poolRule})` : ''}${pool.extraShield ? ` + ${traceNumber(pool.extraShield)} shield` : ''}${pool.damageTaken !== 1 ? ` ÷ ${tiny.format(pool.damageTaken)} damage taken (Meat Shield I)` : ''}${pool.actors > 1 ? ` × ${pool.actors} actors` : ''} × ${pct(pool.present)} present = ${traceNumber(pool.available)} per summon × ${unit.count} = ${traceNumber(scaled.durability)}`,
+    sources: [src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.damageTaken !== 1 ? [src.support('Meat Shield I')] : [])],
+  }] : [])
+  const durability: TraceSection = { title: 'Durability', summary: `Available minion HP pool ${traceNumber(metrics.durability)}`, lines: [...poolLines, { label: 'Available minion HP pool', value: traceNumber(metrics.durability) }] }
+  const weights = rankingObjectiveWeights(context.objective)
+  const fit: TraceSection = { title: 'Fit', summary: `Fit ${fine.format(scores.fitScore)}`, lines: [
+    { label: 'DPS score', value: `100 × ${traceNumber(metrics.damage[metric])} / best ${traceNumber(context.reference.damage)} (capped at 100) = ${traceNumber(scores.dpsScore)}` },
+    { label: 'Durability score', value: `100 × ${traceNumber(metrics.durability)} / best ${traceNumber(context.reference.durability)} (capped at 100) = ${traceNumber(scores.durabilityScore)}` },
+    { label: 'Control score', value: traceNumber(scores.controlScore) },
+    { label: `Priority · ${weights.label}`, value: `DPS ${pct(weights.damage)} · Durability ${pct(weights.durability)} · Control ${pct(weights.timelyControl)}`, sources: one(src.scope('fit_weights', 'Priority weights')) },
+    { label: 'Fit', value: `${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)} = ${fine.format(scores.fitScore)}` },
+  ] }
+  return [{ title: 'Damage per minion type', lines: [], sections: unitSections }, army, freezeSection, durability, fit]
+}
+
+function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: Metrics['damage'], supports: string[], group: string, src: ReturnType<typeof traceSources>, assumptions: DamageAssumptions): TraceSection {
+  const t = hit.trace!
+  const raw = hit.nonCritical.raw
+  const types = presentTypes(raw)
+  const factorSource = (label: string) => label === 'Muster' || label === 'Damage multiplier' ? src.scope(`${group}.damageMultiplier`, label)
+    : label === 'Gem quality' || label === 'Bind Spectre quality' ? src.group(group, 'quality', label)
+    : label === 'After Pierce' ? src.scope('pierce_delivery', 'Pierce delivery') : src.support(label)
+  const resistance = (type: DamageType) => assumptions[`enemy_${type as Exclude<DamageType, 'physical'>}_resistance`] ?? 0
+  const mixedCold = types.includes('cold') && types.length > 1
+  const lines: TraceLine[] = [
+    { label: t.gemLevel === null ? 'Base hit' : `Base hit at gem level ${t.gemLevel}`, value: hitText(t.base), sources: [src.base(t.profile)] },
+    ...t.supportSteps.map(step => ({ label: step.label, value: `${step.effect} → ${hitText(step.hit)}`, sources: [src.support(step.label)] })),
+    ...t.factors.map(f => ({ label: f.label, value: factor(f.value), sources: known([factorSource(f.label)]) })),
+    { label: 'Hit before defenses', value: `${hitText(raw)} · average ${traceNumber(average(raw))}` },
+    { label: 'Critical strikes', value: t.baseCritChance === t.critChance ? `${pct(t.critChance)} chance · ${factor(t.critMultiplier)} damage` : `${pct(t.baseCritChance)} base chance → ${pct(t.critChance)} with Controlled Destruction · ${factor(t.critMultiplier)} damage`, sources: t.baseCritChance === t.critChance ? [src.model] : [src.model, src.support('Controlled Destruction')] },
+    ...(types.includes('physical') ? [{ label: 'Enemy armour', value: `${traceNumber(assumptions.enemy_armour ?? 0)} → ${pct(t.mitigation.nonCritical.physicalReduction)} less Physical · ${pct(t.mitigation.critical.physicalReduction)} on crits`, sources: known([src.scope('enemy_armour', 'Enemy armour')]) }] : []),
+    ...types.filter(type => type !== 'physical').map(type => ({ label: `Enemy ${typeLabels[type]} resistance`, value: `${fine.format(resistance(type))}% → ${factor(t.mitigation.nonCritical.factor[type])}`, sources: known([src.scope(`enemy_${type}_resistance`, `Enemy ${typeLabels[type]} resistance`)]) })),
+    { label: 'Average hit after defenses', value: `${traceNumber(average(hit.nonCritical.mitigated))} · crit ${traceNumber(average(hit.critical.mitigated))}` },
+    // Freeze reads only the mitigated Cold part, so mixed hits show it on its own.
+    ...(mixedCold ? [{ label: 'Cold hit after defenses', value: `${traceNumber(mean(hit.nonCritical.mitigated.cold))} · crit ${traceNumber(mean(hit.critical.mitigated.cold))}` }] : []),
+    { label: 'Base action time', value: `1 action every ${traceNumber(t.timing.baseInterval)}s`, sources: [src.model] },
+    ...t.timing.speedFactors.map(f => ({ label: `${f.label} action speed`, value: factor(f.value), sources: [src.support(f.label)] })),
+    { label: 'Actions per second', value: traceNumber(t.timing.actionsPerSecond) },
+    { label: 'Firing uptime', value: pct(t.timing.uptime), sources: known([t.timing.uptimeScope ? src.scope(t.timing.uptimeScope, uptimeTitles[t.timing.uptimeScope] ?? 'Firing uptime') : undefined, src.scope('uptime_basis', 'Firing basis')]) },
+    ...(t.timing.actors > 1 ? [{ label: 'Actors per summon', value: String(t.timing.actors), sources: [src.actors(t.profile)] }] : []),
+    { label: 'Hits per second', value: `${traceNumber(hit.nonCritical.rate)} normal · ${traceNumber(hit.critical.rate)} crit` },
+    ...(hit.poison ? [{ label: 'Poison', value: `${pct(hit.poison.chance)} chance · ${traceNumber(hit.poison.duration)}s · ${pct(hit.poison.perSecond)} of the Physical and Chaos hit per second`, sources: [src.model] }] : []),
+    { label: 'DPS · boss', value: hit.packOnly ? 'Pack only' : traceNumber(damage.singleTarget) },
+    { label: 'DPS · pack', value: `× ${traceNumber(hit.packTargets)} expected targets = ${traceNumber(damage.multipleMobs)}`, sources: known([src.scope('hit_coverage', 'Hit coverage'), src.scope('pack_formation', 'Pack formation'), supports.includes('Multishot II') ? src.support('Multishot II') : undefined, supports.includes('Magnified Area I') ? src.scope('magnified_area', 'Magnified Area I') : undefined]) },
+    ...(freeze.singleTarget > 0 || freeze.multipleMobs > 0 ? [{ label: 'Freeze pressure', value: `${hit.freezeMultiplier !== 1 ? `Cold per second ${factor(hit.freezeMultiplier)} native buildup = ` : 'Cold per second = '}${traceNumber(freeze.singleTarget)} boss · ${traceNumber(freeze.multipleMobs)} pack before Shock`, sources: known([src.scope('freeze_formula', 'Freeze formula')]) }] : []),
+  ]
+  return { title: hit.component, summary: `Boss ${traceNumber(damage.singleTarget)} · Pack ${traceNumber(damage.multipleMobs)} per summon`, lines }
+}
+
+// Short plain-text trace for issue reports. Key lines first, so trimming from the end keeps the most useful lines.
+export function compactTraceLines(context: TraceContext, candidate: TraceCandidate, rank: number, code: string, trace: LineupTrace = traceLineup(context, candidate)) {
+  const { metrics, freeze, scores, shock } = trace
+  const seconds = (value: number | null | undefined) => value == null ? 'none' : `${traceNumber(value)}s`
+  const weights = rankingObjectiveWeights(context.objective)
+  return [
+    `Lineup #${rank} (${code}) · ranked for ${metricLabels[context.metric]} · Priority ${weights.label}`,
+    `Boss DPS ${traceNumber(metrics.damage.singleTarget)} · Pack DPS ${traceNumber(metrics.damage.multipleMobs)} · Average ${traceNumber(metrics.damage.averageDps)} · Shock ${factor(shock)}`,
+    `Fit ${fine.format(scores.fitScore)} = DPS ${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + Durability ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + Control ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)}`,
+    `First Freeze boss ${seconds(freeze.singleTarget.firstFreeze?.seconds)} vs threshold ${freeze.singleTarget.threshold === null ? 'unknown' : traceNumber(freeze.singleTarget.threshold)} · pack ${seconds(freeze.multipleMobs.firstFreeze?.seconds)} vs ${freeze.multipleMobs.threshold === null ? 'unknown' : traceNumber(freeze.multipleMobs.threshold)}`,
+    `Available minion HP pool ${traceNumber(metrics.durability)}`,
+    ...trace.units.map(({ unit, contribution }) => {
+      const muster = unit.supports?.includes('Muster') && unit.damage_multiplier !== undefined && unit.damage_multiplier !== 1 ? ` · Muster ${factor(unit.damage_multiplier)}` : ''
+      return `${unit.count} × ${unit.name} · level ${unit.effective_level ?? 'unknown'}${muster} · per summon boss ${traceNumber(contribution.damage.singleTarget)}, pack ${traceNumber(contribution.damage.multipleMobs)}, Freeze ${traceNumber(contribution.freezePressure.singleTarget)} · supports ${unit.supports?.length ? unit.supports.join(', ') : 'none'}`
+    }),
+    `Target · level ${context.assumptions.enemy_level ?? 'unknown'} · armour ${traceNumber(context.assumptions.enemy_armour ?? 0)} · Cold / Fire / Lightning ${context.assumptions.enemy_cold_resistance ?? 0}% / ${context.assumptions.enemy_fire_resistance ?? 0}% / ${context.assumptions.enemy_lightning_resistance ?? 0}%`,
+  ]
+}
+
+// Distinct sources in first-use order, so chips can point at a numbered list.
+export function collectTraceSources(sections: TraceSection[]) {
+  const found = new Map<string, TraceSource>()
+  const visit = (section: TraceSection) => {
+    for (const line of section.lines) for (const source of line.sources ?? []) {
+      const key = traceSourceKey(source)
+      if (!found.has(key)) found.set(key, source)
+    }
+    section.sections?.forEach(visit)
+  }
+  sections.forEach(visit)
+  return [...found.entries()].map(([key, source], index) => ({ key, index: index + 1, source }))
+}
+// Every displayed field is part of the identity, so two inputs that share evidence keep their own footnotes.
+export const traceSourceKey = (source: TraceSource) => JSON.stringify([source.kind, source.title, source.source, source.patch, source.confidence, source.note])

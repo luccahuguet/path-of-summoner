@@ -324,12 +324,16 @@ test('GitHub wrong-number issue template is valid YAML with matching prefill IDs
   const fieldsById = new Map(parsed.body.filter(item => item?.id).map(item => [item.id, item]))
   assert.deepEqual(
     [...fieldsById.keys()],
-    ['share-link', 'game-patch', 'browser', 'expected'],
+    ['share-link', 'game-patch', 'browser', 'lineup', 'calculation-trace', 'wrong-step', 'expected'],
     'wrong-number.yml field IDs must match the prefilled query parameter names',
   )
   assert.equal(fieldsById.get('share-link').type, 'input')
   assert.equal(fieldsById.get('game-patch').type, 'input')
   assert.equal(fieldsById.get('browser').type, 'input')
+  assert.equal(fieldsById.get('lineup').type, 'input')
+  assert.equal(fieldsById.get('calculation-trace').type, 'textarea')
+  assert.equal(fieldsById.get('wrong-step').type, 'input')
+  assert.match(fieldsById.get('wrong-step').attributes.label, /step looks wrong/)
   assert.equal(fieldsById.get('expected').type, 'textarea')
   assert.equal(fieldsById.get('expected').validations?.required, true)
 })

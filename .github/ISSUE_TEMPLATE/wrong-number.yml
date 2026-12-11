@@ -8,6 +8,7 @@ body:
       value: |
         Use this form to report a minion stat, Spirit cost, support interaction, or ranking mismatch in Path of Summoner.
         Fields prefilled from the calculator link can be left as-is or edited before submitting.
+        The Report link inside a lineup's calculation trace also fills in the lineup and its key trace lines.
   - type: input
     id: share-link
     attributes:
@@ -30,6 +31,30 @@ body:
       label: Browser and viewport
       description: Browser and viewport size when you saw the issue
       placeholder: Chrome 1280x900
+    validations:
+      required: false
+  - type: input
+    id: lineup
+    attributes:
+      label: Lineup
+      description: Rank and code of the lineup with the unexpected number, prefilled from its calculation trace
+      placeholder: "#1 (ABC)"
+    validations:
+      required: false
+  - type: textarea
+    id: calculation-trace
+    attributes:
+      label: Calculation trace
+      description: Key lines from the lineup's calculation trace, prefilled from the calculator
+      render: text
+    validations:
+      required: false
+  - type: input
+    id: wrong-step
+    attributes:
+      label: Which step looks wrong
+      description: Name the trace step that looks wrong, for example Base hit, Muster, Enemy armour, First Freeze or Durability score
+      placeholder: Enemy armour
     validations:
       required: false
   - type: textarea

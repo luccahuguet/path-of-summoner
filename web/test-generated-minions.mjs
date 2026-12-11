@@ -5673,3 +5673,24 @@ test('static guard: no strict assert in web/test-*.mjs receives a mock renderer 
   }
   assert.deepEqual(violations, [], `Strict assert received mock DOM node(s) — use assertAbsent/assertSameNode or assert on primitives:\n${violations.join('\n')}`)
 })
+
+test('calculation trace renders collapsed in every lineup and its body links a trimmed per-lineup issue', async t => {
+  const view = await views(t)
+  const result = compareMinionOptions(journal, research, { overrides: { spirit: 200 } })
+  const html = render(() => view.GeneratedResults({ result }))
+  assert.equal((html.match(/class="calculation-trace"/g) ?? []).length, result.rows.length, 'One collapsed trace per lineup')
+  assert.doesNotMatch(html, /class="trace-body"/, 'Closed traces render no body')
+  const trace = await view.server.ssrLoadModule('/src/CalculationTrace.tsx')
+  const issueUrl = (lineup, lines) => buildWrongNumberIssueUrl('https://github.com/example/path-of-summoner/issues/new', { shareLink: 'https://pathofsummoner.example/?v=1', gamePatch: '1.0.0', browser: 'Test', lineup, trace: lines })
+  const body = render(() => trace.TraceBody({ context: result, candidate: result.rows[1].candidate, rank: 2, code: 'ABC', issueUrl }))
+  assert.match(body, /Base hit at gem level \d+/)
+  assert.match(body, /Sources and assumptions/)
+  assert.match(body, /data-kind="assumption"/)
+  assert.doesNotMatch(body.replace(/&[a-z]+;|&#\d+;/g, ''), /;/)
+  const href = body.match(/class="trace-issue-link" href="([^"]+)"/)?.[1]?.replaceAll('&amp;', '&')
+  assert.ok(href, 'Report link renders when issues are configured')
+  const params = new URL(href).searchParams
+  assert.equal(params.get('lineup'), '#2 (ABC)')
+  assert.match(params.get('calculation-trace'), /^Lineup #2 \(ABC\)/)
+  assert.doesNotMatch(render(() => trace.TraceBody({ context: result, candidate: result.rows[1].candidate, rank: 2, code: 'ABC' })), /trace-issue-link/, 'No report link without a configured issues URL')
+})

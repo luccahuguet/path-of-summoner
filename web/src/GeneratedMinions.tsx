@@ -10,6 +10,7 @@ import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
 import { buildWrongNumberIssueUrl, formatBrowserContext, readConfiguredIssuesUrl, resolveIssuesUrl } from './issue-link'
 import type { ComparisonRequest, ComparisonResponse } from './minion-comparison.worker'
+import { CalculationTrace, type LineupIssueUrl } from './CalculationTrace'
 
 type Comparison = ReturnType<typeof compareMinionOptions>
 type GroupOverride = NonNullable<PlanningOverrides['groups']>[string]
@@ -498,7 +499,7 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
   </details>
 }
 
-export function GeneratedResults(props: { result: Comparison; completedProgress?: JSX.Element }) {
+export function GeneratedResults(props: { result: Comparison; completedProgress?: JSX.Element; lineupIssueUrl?: LineupIssueUrl }) {
   const result = () => props.result
   const groupFor = (id: string) => result().snapshot.groups.find(g => g.id === id)
   const lockedSkills = () => result().snapshot.groups.filter(g => g.skill.min_cut_level !== null && g.skill.min_cut_level > result().commonGemLevel)
@@ -718,6 +719,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                       return <li><strong>{skill.name} action timing:</strong> {minionActionSummary(skill, a.supports)}</li>
                     }}</For>
                   </ul>
+                  <CalculationTrace context={result()} candidate={candidate} rank={index() + 1} code={armyCode(candidate.units)} issueUrl={props.lineupIssueUrl} />
                 </div>
               </details>
             </div>
@@ -1281,6 +1283,16 @@ export default function GeneratedMinions(props: {
       browser: formatBrowserContext(globalThis.navigator, viewport()),
     })
   })
+  const lineupIssueUrl: LineupIssueUrl = (lineup, trace) => {
+    const base = configuredIssuesUrl()
+    if (!base) return null
+    return buildWrongNumberIssueUrl(base, {
+      shareLink: activeShareLink(encodeShareUrl(appliedShare())),
+      gamePatch: minions.planning_catalog.source.game_patch,
+      browser: formatBrowserContext(globalThis.navigator, viewport()),
+      lineup, trace,
+    })
+  }
   // Initial render leaves the arriving URL alone. Later applied changes (never unapplied drafts) replace it.
   createEffect((initial: boolean) => {
     const query = encodeShareUrl(appliedShare())
@@ -1893,7 +1905,7 @@ export default function GeneratedMinions(props: {
           </div>
           </Show>
           <Show when={error()}><p class="generated-limit" role="alert">{error()}</p></Show>
-          <Show when={result()}>{value => <GeneratedResults result={value()} completedProgress={
+          <Show when={result()}>{value => <GeneratedResults result={value()} lineupIssueUrl={lineupIssueUrl} completedProgress={
             <Show when={showCompletedProgress()}>
               <div class="search-progress">
                 <div class="search-progress-heading"><strong role="status">Search complete</strong><span>100%</span></div>
