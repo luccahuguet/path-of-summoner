@@ -32,7 +32,7 @@ export const compareFeedbackMinMs = 1000
 export const downloadRevokeDelayMs = 1000
 const formatLocalTime = (date = new Date()) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 export const spectreEstimateChipLabel = 'Spectre · 1.0 estimate'
-export const spectreEstimateDetail = "Spell damage derived from GGG's stated 1.0 fix. Attack Spectres keep pinned 0.5.5 attack scaling. Spirit cost is still pre-1.0."
+export const spectreEstimateDetail = "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Default Spectre Spirit costs are still pre-1.0."
 export const spectreEstimateCopyNote = `Note: ${spectreEstimateChipLabel}. ${spectreEstimateDetail}`
 export const automaticAttacksScopeNote = "Scores count only the minions' own automatic attacks. Command skills you trigger are not included."
 export const hasBindSpectre = (candidate: Pick<Comparison['rows'][number]['candidate'], 'allocations'>, snapshot: PlanningSnapshot) =>
@@ -264,14 +264,14 @@ const inputIconPaths = {
 } as const
 const actorCountNote = (unit: MinionUnit) =>
   unit.actors_per_count ? ` (${minionActorCount(unit)} ${unit.damage_profile === 'wolf_pack' ? 'wolves' : unit.damage_profile === 'hound' ? 'hounds' : 'minions'})` : ''
-// Pre-1.0 table and Spectre costs are used by default. Players enter the base Spirit on their gem before efficiency.
-const baseSpiritCaption = 'Pre-1.0 table and Spectre costs are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.'
+// Catalog 1.0 table costs and pre-1.0 Spectre costs are used by default. Players enter the base Spirit on their gem before efficiency.
+const baseSpiritCaption = 'Catalog 1.0 table costs and pre-1.0 Spectre costs are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.'
 const defaultBaseSpiritCaption = (skill: PlanningSnapshot['groups'][number]['skill']) =>
   skill.species !== null
     ? 'Blank uses Spectre catalog cost'
     : skill.reservation.constant
       ? 'Blank uses fixed Spirit cost'
-      : 'Blank uses pre-1.0 table cost'
+      : 'Blank uses 1.0 table cost'
 const catalogBaseSpirit = (skill: PlanningSnapshot['groups'][number]['skill'], level: number) => {
   if (skill.reservation.constant) return range(...skill.reservation.constant)
   const { levels, costs } = skill.reservation
@@ -319,7 +319,7 @@ function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pi
                 <div class="minion-pool-row" classList={{ 'is-pinned': pinned() }}>
                 <label class="minion-pool-option" classList={{ 'is-unavailable': !group().eligible }}>
                   <input name={`${id}-presence`} type="checkbox" form="minion-planning" aria-label={`Allow ${group().skill.name}`} aria-describedby={!group().eligible ? `${id}-requirements` : undefined} checked={included()} disabled={!group().eligible} onChange={event => props.onInclude(id, event.currentTarget.checked)} />
-                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={group().eligible && formatGroupSpiritBadge(snapshot(), group())}>{badge => <span class="minion-cost-badge" title={reservationGroupSummary(snapshot(), group())}>{badge()}</span>}</Show><Show when={poolCommandNotes[id]}>{note => <small>{note()}</small>}</Show><Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · Infernalist · Instability command and Ignite aura not scored</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves per pack`} · Companion · basic attacks only</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled · pre-1.0</small></Show><Show when={id === 'vaal-guard'}><small>Opt-in · Explosive Grenade only · pre-1.0 estimate</small></Show><Show when={id === 'gargantuan-wasp'}><small>Opt-in · combo scored as one hit · pre-1.0 estimate</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show><Show when={pinned() && !included()}><small class="minion-pin-warning" id={`${id}-pin-warning`}>Pinned but not available. Unpin it or enable it to get lineups.</small></Show></span>
+                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={group().eligible && formatGroupSpiritBadge(snapshot(), group())}>{badge => <span class="minion-cost-badge" title={reservationGroupSummary(snapshot(), group())}>{badge()}</span>}</Show><Show when={poolCommandNotes[id]}>{note => <small>{note()}</small>}</Show><Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · Infernalist · Instability command and Ignite aura not scored</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves per pack`} · Companion · basic attacks only</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled</small></Show><Show when={id === 'vaal-guard'}><small>Opt-in · Explosive Grenade only · 1.0 estimate</small></Show><Show when={id === 'gargantuan-wasp'}><small>Opt-in · combo scored as one hit · 1.0 estimate</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show><Show when={pinned() && !included()}><small class="minion-pin-warning" id={`${id}-pin-warning`}>Pinned but not available. Unpin it or enable it to get lineups.</small></Show></span>
                 </label>
                 {/* A pinned minion stays unpinnable even when locked, so a stale pin never blocks editing. */}
                 <button type="button" name={`${id}-pin`} class="minion-pin" aria-pressed={pinned()} aria-label={`${pinned() ? 'Unpin' : 'Pin'} ${group().skill.name}`} aria-describedby={pinned() && !included() ? `${id}-pin-warning` : undefined} title="Require at least one in every ranked lineup" disabled={!pinned() && !included()} onClick={() => props.onPin(id, !pinned())}>{pinned() ? 'Pinned' : 'Pin'}</button>

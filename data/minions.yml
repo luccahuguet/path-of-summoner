@@ -1,9 +1,9 @@
-checked_on: '2026-12-09'
+checked_on: '2026-12-11'
 context: Automatic minion attacks. No player damage skills or minion commands. Incidental equipment Thorns is acceptable and stays outside minion estimates. Common gem level is required in the form and defaults to 7. Planning files can supply per-group exceptions. Reservation efficiency and free Warriors use planning overrides or journal inputs. Common quality is a planning input for every minion, defaulting to 0%. Personal gem inventory and historical army selections do not constrain or score proposals.
 score_note: Score weights follow the selected Priority. Balanced is the default with 60% damage, 20% minion durability and 20% timely Freeze control (equivalent to 40% DPS and 60% composite Safety, where Safety is (Protection / Control + 50% DPS) / 1.5 and rounds only for display). Pure DPS uses 100% damage. DPS + Freeze control uses 75% damage and 25% timely Freeze control. Defensive uses 40% damage, 35% minion durability and 25% timely Freeze control. Damage and durability use feasible-domain maxima. Timely control is absolute against the declared window and target, never normalized against a Freeze maximum. Every Priority is an explicit user preference describing modeled potential, not measured survival probabilities. Scores cannot be compared across different Priorities or encounter cases, and small score differences are weaker evidence than practical minion survival.
 coverage_note: Protection / Control averages army durability potential and timely first-Freeze credit. Durability uses native minion pools and Meat Shield. Freeze uses supported Cold weighted by native buildup bonuses, including Frost Mages' 100% more buildup, with assumed Shock and target Cold resistance. First-Freeze estimates use constant average buildup against Poise thresholds. The boss uses level Poise × 6 (the Unique modifier). Pack targets are modeled as Normal monsters and use base level Poise. Datamined Magic (×1.26) and Rare (×2.25) Poise multipliers are unmodeled. A supplied threshold applies to both. Control saturates in the first half of the useful window and fades to zero at its end. Known target Life shortens that window to modeled kill time. Pack scoring divides combined damage/buildup among homogeneous average targets. Aggro, actual survival, repeated Freeze uptime, buildup decay, Freeze duration and personal defenses remain unscored.
 
-budget_note: Predicted reservation divides each skill's base Spirit cost by (1 + applicable reservation efficiency / 100) and rounds each paid summon to the nearest integer, following PoB2. Free Warriors granted by a sceptre reserve 0 Spirit. Base Spirit costs come from pre-1.0 0.5.5 tables checked against the Content Update 1.0.0 patch notes. Bind Spectre costs may be up to 35% lower in 1.0.0 depending on monster species and still need 1.0.0 verification. Standard gem quality adds damage or other non-reservation bonuses rather than reservation efficiency.
+budget_note: Predicted reservation divides each skill's base Spirit cost by (1 + applicable reservation efficiency / 100) and rounds each paid summon to the nearest integer, following PoB2. Free Warriors granted by a sceptre reserve 0 Spirit. Base Spirit costs for skeletal minions and companions come from extracted Content Update 1.0.0 tables (PoB2 commit dcfa74d1). Bind Spectre default Spirit costs still come from PoB2's pre-1.0 formula, may be up to 35% lower in 1.0.0 depending on monster species, and still need 1.0.0 verification. Standard gem quality adds damage or other non-reservation bonuses rather than reservation efficiency.
 damage_assumptions:
   spectre_effective_level: 8
   warrior_effective_level: 7
@@ -31,135 +31,135 @@ equal_uptime_scenario:
 assumption_evidence:
   spectre_effective_level: &level_evidence
     source: data/minions.yml
-    patch: '0.5.5'
+    patch: '1.0.0'
     confidence: low
     note: Planning fallback, superseded by normalized per-skill or common levels. Not a verified gem observation.
   warrior_effective_level: *level_evidence
   arsonist_effective_level: *level_evidence
   warrior_attack_uptime: &uptime_evidence
     source: https://www.reddit.com/r/pathofexile2builds/comments/1i2uj0z/minion_types_deep_dive_all_minions_compared/
-    patch: '0.5.5 assumption. January 2025 reports, patch unspecified'
+    patch: 'assumed to carry to 1.0.0. January 2025 reports, patch unspecified'
     confidence: low
     note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound, Wolf Pack, the opt-in unmounted Rhoa Companion and the opt-in Gargantuan Wasp. No riding fraction is subtracted from it. Ranged uptime by Mages, Frost Wraiths, the opt-in Vaal Guard, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
   ranged_firing_uptime: *uptime_evidence
   lightning_firing_uptime: *uptime_evidence
   shock_uptime:
     source: data/minions.yml
-    patch: '1.0.0 notes (0.5.5 base tables)'
+    patch: '1.0.0'
     confidence: low
     note: Assumed 50% uptime of a 20% Shock when a Lightning Wraith or Storm Mage can fire native Lightning hits. No measured ailment trace supports this uptime. Positive firing downtime does not scale it automatically. No capable firing source grants no Shock. In 1.0.0, Brutality I halves elemental damage rather than preventing Lightning hits or Shock. Storm Mage chance modifiers do not establish reliability. Attunement-created Lightning on other profiles remains outside this source gate.
   pack_targets:
     source: data/minions.yml
-    patch: '0.5.5'
+    patch: '1.0.0'
     confidence: low
     note: Three encounter targets with shared defenses. Combined pack damage is divided by this count for average per-target Freeze. Spacing is a separate assumption.
   pack_formation:
     source: data/minions.yml
-    patch: '0.5.5 sensitivity assumption'
+    patch: '1.0.0 sensitivity assumption'
     confidence: low
     note: Ideal preserves the previous full area coverage assumption. Compact and spread declare other enemies uniformly distributed in a disk of radius 1 m or 3 m around impact, using sourced skill radii. These are reproducible sensitivity cases, not measured typical packs. A custom positive pack_radius_metres overrides the preset.
   pierce_followthrough:
     source: data/minions.yml
-    patch: '0.5.5 sensitivity assumption'
+    patch: '1.0.0 sensitivity assumption'
     confidence: low
     note: False grants no unverified aligned follow-up. True assumes a distinct second target behind each Mage or Sniper projectile within its unknown travel reach. Pierce I allows one additional direct hit at 20% less damage. No extra explosion or Arsonist direct hit is invented.
   freeze_threshold:
-    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/ConfigOptions.lua#L2015-L2025
-    patch: '1.0.0 notes (0.5.5 base tables)'
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/ConfigOptions.lua#L2044-L2054
+    patch: '1.0.0'
     confidence: low
     note: Boss target is level base Poise times the Unique modifier of 6 (level 38 gives 2093 × 6 = 12558). PoB also applies a Map Boss modifier (×3.13) to standard bosses. Whether campaign bosses carry it is unresolved, so it is excluded, as are named-boss modifiers. Not verified for a particular boss. Change the threshold to match a tested target. A supplied threshold also replaces the pack default.
   pack_freeze_threshold:
-    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Misc.lua#L14
-    patch: '1.0.0 notes (0.5.5 base tables)'
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Misc.lua#L14
+    patch: '1.0.0'
     confidence: low
     note: Pack targets are modeled as Normal monsters with base level Poise and no rarity multiplier (level 38 gives 2093). Datamined pre-1.0 rarity stats give Magic ×1.26, Rare ×2.25 and Unique ×6. PoB models none for non-boss enemies. The Magic and Rare multipliers are unmodeled, so packs with them freeze more slowly than shown. Legacy targets without a level share the boss threshold.
   freeze_window:
     source: data/minions.yml
-    patch: '0.5.5 model preference'
+    patch: '1.0.0 model preference'
     confidence: low
     note: Assumed 5-second usefulness window. First Freeze within half the window earns full control credit, then credit falls linearly to zero at its end. Known target Life shortens the window to modeled kill time. This preference is not measured protection or Freeze uptime.
   enemy_cold_resistance:
     source: data/minions.yml
-    patch: '0.5.5'
+    patch: '1.0.0'
     confidence: low
     note: Legacy Cold input has no verified boss calibration. New generic targets assume 30% elemental resistance. Legacy effective Cold input applies to DPS and Freeze. Missing legacy defenses are explicitly unmitigated assumptions. Include resistance reductions in this input.
 model_assumptions:
   freeze_formula:
     value: { damage_scale: 2.1, full_buildup_percent: 100, mitigated_cold: true, shock_applies: true }
-    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua
-    patch: '0.5.5'
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcOffence.lua
+    patch: '1.0.0'
     confidence: high
     note: PoB uses mitigated Cold hits, native buildup modifiers and 2.1 divided by target Poise threshold. Mechanic is sourced. Target and uptime inputs remain assumptions.
   first_freeze_model:
     value: constant average buildup, first Freeze only. Homogeneous average pack target
     source: https://www.reddit.com/r/pathofexile2builds/comments/1nseb5n/freeze_testing_data_t1_xesht/
-    patch: '0.5.5 projection. September 2025 experiment, patch unspecified'
+    patch: 'assumed to carry to 1.0.0. September 2025 experiment, patch unspecified'
     confidence: low
     note: Player testing supports measuring buildup against a named target and checking modifiers. Its Xesht numbers are not used here. Average-rate timing omits hit timing, buildup decay, immunity, target switching and repeat-Freeze resistance. GGG confirms buildup is reduced after a Freeze, but its size and duration are unsourced. Imported Poise decay constants (8 s delay, 5% per second) have unconfirmed semantics. Repeated Freeze is not modeled. It is not actual Freeze uptime.
   first_freeze_timeliness:
     value: { default_window_seconds: 5, full_credit_window_fraction: 0.5, boss_pack_mix: [0.5, 0.5], known_life_limits_window: true }
     source: data/minions.yml
-    patch: '0.5.5 model preference'
+    patch: '1.0.0 model preference'
     confidence: low
     note: 'Control = 100 × clamp(2 × (1 - first-Freeze seconds / useful window), 0, 1). Useful window is the declared window, limited by Life / per-target DPS only when Life is supplied. Unknown threshold earns zero control. Unknown Life leaves kill-before-Freeze unmodeled. Pack uses combined damage and pressure divided by target count, against the pack threshold. Average mixes boss/pack control equally. Rounding is for display only. Deep Freeze duration remains unscored.'
   fit_weights:
     value: { damage: 0.6, durability: 0.2, timely_control: 0.2 }
     source: data/minions.yml
-    patch: '0.5.5 model preference'
+    patch: '1.0.0 model preference'
     confidence: low
     note: Selectable user ranking preferences (Balanced 60/20/20 default, Pure DPS 100/0/0, DPS + Freeze control 75/0/25, Defensive 40/35/25). Damage and capacity normalize against the exact domain. Control is absolute. Ranking retains full precision with the active Priority's weights. Rounding is for display only. Not validated against survival or player experiments. Different-case and different-Priority scores remain incomparable.
   attack_and_pool_model:
     value: ordinary automatic hits and native minion pools, effective levels 1–20
-    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src
-    patch: '0.5.5'
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/dcfa74d121b8c4763270b2524bf000428176a774/src
+    patch: '1.0.0'
     confidence: medium
-    note: Pinned skill, support, minion, Spectre and ally tables drive the shared calculator. No unrecorded passive scaling, Brute Bonebreaker/Stun/quality/command, Cleric healing/resurrection/quality, Reaver Rage/Enrage, Hound aura/command, Wolf Leap Slam/Pounce/alternate quality, Rhoa riding/mounted benefits/alternate quality, player damage redirection or measured aggro/survival is modeled. Check game behavior before treating base DPS as final damage.
+    note: Pinned 1.0.0 skill, support, minion, Spectre and ally tables drive the shared calculator. No unrecorded passive scaling, Brute Bonebreaker/Stun/quality/command, Cleric healing/resurrection/quality, Reaver Rage/Enrage, Hound aura/command, Wolf Leap Slam/Pounce/alternate quality, Rhoa riding/mounted benefits/alternate quality, player damage redirection or measured aggro/survival is modeled. Check game behavior before treating base DPS as final damage.
   hit_coverage:
     value: expected distinct targets per component. No repeated explosion overlap
     source: data/minions.yml
-    patch: '0.5.5'
+    patch: '1.0.0'
     confidence: low
     note: Pack output is combined across encounter targets. Direct extra projectiles cover at most three distinct primary enemies. Known-radius area coverage is primary + (targets - primary) × min(1, radius² / pack radius²), without repeated hits. Unknown Frost Wraith area and Lightning chain distance use explicit primary-only or all-target sensitivity bounds. Default ideal uses all. Limited formations default to primary-only. Lightning Wraith caps at eleven. Storm Mage caps at three distinct targets, using sourced 3.5m chain reach for pack diameters within reach and declared primary/all bounds for wider layouts. No AI, travel or engagement multiplier is inferred from raw actor range. Existing firing/presence inputs handle engagement.
   magnified_area:
     value: { increased_area_percent: 35, radius_rounding: floor after integer percent square-root conversion }
-    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua#L237-L246
-    patch: '0.5.5'
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcOffence.lua#L241-L250
+    patch: '1.0.0'
     confidence: high
-    note: Magnified Area I grants 35% increased area, not radius. Pinned radius calculation changes Mage radius from 8 to 9 units, Arsonist from 16 to 18 and Vaal Guard's grenade from 18 to 20. Unknown Frost Wraith radius remains unknown. No single-target damage bonus or repeated explosion overlap.
+    note: Magnified Area I grants 35% increased area, not radius. Pinned radius calculation changes Mage radius from 8 to 9 units, Arsonist from 16 to 18 and Vaal Guard's grenade from 18 to 20. PoB2's 1.0.0 calcRadius also supports a final radiusMod multiplier, which does not affect our modeled supports. Unknown Frost Wraith radius remains unknown. No single-target damage bonus or repeated explosion overlap.
   pierce_delivery:
     value: { additional_direct_targets_per_projectile: 1, subsequent_projectile_damage_multiplier: 0.8 }
-    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/SkillStatMap.lua#L1824-L1845
-    patch: '0.5.5'
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/SkillStatMap.lua#L1939-L1960
+    patch: '1.0.0'
     confidence: medium
     note: Pierce I contributes one Pierce and 20% less projectile-flagged damage after piercing. Only an assumed aligned second Mage or Sniper direct target gains credit, before mitigation. Exported Mage/Arsonist explosion stat sets are area hits, not projectile damage. Their occurrence after piercing is unverified and held at existing one-hit-per-enemy coverage, without bonus or suppression. No invented Arsonist direct hit. Wraiths have no catalog Pierce compatibility, so no additive Pierce and chain interaction is modeled.
   physical_supports:
     value: { heavy_swing_physical_more_percent: 35, heavy_swing_speed_less_percent: 10, heft_max_physical_more_percent: 30, brutality_gain_extra_physical_percent: 25, brutality_elemental_less_percent: 50 }
-    source: https://pathofexile2.com/community/post/683
-    patch: '1.0.0 notes (0.5.5 base tables)'
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_str.lua
+    patch: '1.0.0'
     confidence: high
     note: Heavy Swing is melee-only. Heft and Brutality I legally support all modeled damage skills. Pinned CalcOffence applies conversion and gain-as-extra before type modifiers. In 1.0.0, Brutality I adds 25% of pre-support hit damage as extra Physical damage and halves Elemental damage rather than zeroing it, preserving Cold Freeze buildup and native Lightning Shock. Heft scales only the Physical maximum after gains. Typed hit endpoints retain fractional support arithmetic and omit per-type final integer rounding. See docs/minion-options.md.
   target_mitigation:
     value: { elemental_resistance_percent: 30, armour_ratio: 10, enemy_physical_reduction_cap_percent: 75, unique_poise_multiplier: 6 }
-    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/ConfigOptions.lua
-    patch: '0.5.5'
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/ConfigOptions.lua
+    patch: '1.0.0'
     confidence: low
     note: Generic campaign boss assumption with fixed elemental resistance and level-based armour/Poise. Armour uses A/(A+10*Physical hit), separately for crit/noncrit means, capped at 75%. See pinned CalcDefence.lua, Modules/Data.lua and monster constants in Misc.lua. Boss Poise uses the Unique multiplier only, excluding Map Boss and named modifiers. Pack targets share the armour and resistances but use base Poise as Normal monsters. This is not a verified named boss fixture.
   progression_estimate:
     value: midpoint of the common gem character-level requirement band
-    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcTools.lua
-    patch: '0.5.5 model assumption'
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcTools.lua
+    patch: '1.0.0 model assumption'
     confidence: low
     note: Common gem level defaults to 7 and is required in the form. Gem 7 estimates enemy level 24. Gem 10 estimates 38. The common level is before bonuses. Delayed gem upgrades can invalidate this proxy. Enemy level overrides it. Beyond modeled requirement bands progression remains unknown until supplied.
   added_attack_cold:
     value: [0, 0]
     source: data/minions.yml
-    patch: '0.5.5'
+    patch: '1.0.0'
     confidence: high
     note: No personal gear added Cold damage is assumed for minion attacks by default. Supply added_attack_cold explicitly when modeling flat Cold gear modifiers.
   support_sockets:
     value: { min: 2, max: 5, default: 4 }
     source: https://poe2db.tw/us/Perfect_Jewellers_Orb
-    patch: '1.0.0 notes (0.5.5 base tables)'
+    patch: '1.0.0'
     confidence: medium
     note: Configurable 2 to 5 support sockets per active skill, defaulting to 4. Uncut gems start at 2 and upgrade to 3, 4 or 5 via Jeweller's Orbs. Granted-skill socket upgrade rules are unverified and not inferred. Utility joins full sets before ranking in full mode and fills spare slots after ranking in partial mode. Attribute limits and personal gem inventory are ignored.
 damage_note: The modeled pool contains 19 supports, including Heavy Swing, Heft and Brutality I. Estimated base hit DPS uses each generated proposal's supports, after target resistance and hit-size armour, before unrecorded passives, with the selected melee and ranged uptime inputs. Meat Shield applies its 35% damage penalty when selected. Utility supports do not add direct hit DPS. Single target counts one hit per damage component on one enemy. Multiple mobs is combined damage across the configured nearby targets, counting each component once per enemy and excluding repeated explosion overlap. Every combat assumption and model simplification has source, patch and confidence metadata. Sensitivity presets rerun the full exact search. They override saved uptime inputs for that preset. See docs/minion-options.md and run npm run estimate in web/.
@@ -171,11 +171,11 @@ sources:
   - label: GGG passive skill tree export — 1.0.0 preview (reservation passives and Beidat's Will)
     url: https://github.com/grindinggear/poe2-skilltree-export/blob/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json
   - label: Freeze buildup formula and mitigated Cold — pinned PoB
-    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua
+    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcOffence.lua
   - label: Enemy Poise thresholds — pinned PoB
-    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Misc.lua
+    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Misc.lua
   - label: Unique and named-boss threshold modifiers — pinned PoB
-    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/ConfigOptions.lua
+    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/ConfigOptions.lua
   - label: Firsthand Freeze testing — method only, older patch
     url: https://www.reddit.com/r/pathofexile2builds/comments/1nseb5n/freeze_testing_data_t1_xesht/
   - label: Firsthand range and pathfinding reports — qualitative, January 2025
@@ -183,23 +183,23 @@ sources:
   - label: Bind Spectre standard quality — GGG 0.3 patch notes
     url: https://www.pathofexile.com/forum/view-thread/3826682
   - label: Standard Frost Mage quality — pinned summon-gem data
-    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/act_int.lua#L18431
+    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/act_int.lua#L18984-L18986
   - label: Discipline skill data, total ES, and weapon-granted reservation
-    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/act_int.lua#L5469
+    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/act_int.lua#L5695-L5814
   - label: Stoic Sceptre and its Discipline implicit
-    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Bases/sceptre.lua#L15
+    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Bases/sceptre.lua#L16-L26
   - label: Discipline current level progression
     url: https://poe2db.tw/us/Discipline
   - label: GGG support gem copies and skill gem rules
     url: https://www.pathofexile.com/forum/view-thread/3826682/filter-account-type/staff
-  - label: PoB2 game-data snapshot and formulas, commit 2450f2fc
-    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src
+  - label: PoB2 1.0.0 game-data snapshot and formulas, commit dcfa74d1
+    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/dcfa74d121b8c4763270b2524bf000428176a774/src
   - label: PoB2 native minion Life and ES data
-    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Minions.lua
+    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Minions.lua
   - label: PoB2 native Spectre Life and ES data
-    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Spectres.lua
+    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua
   - label: PoB2 Life conversion and base pool formula
-    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcDefence.lua#L95
+    url: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcDefence.lua#L95
   - label: Freeze buildup and action prevention
     url: https://poe2db.tw/us/Freeze
   - label: Frost Wraith skills, reservation, and firing interval
@@ -261,46 +261,46 @@ sources:
 planning_catalog:
   version: 1
   source:
-    commit: 2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1
-    game_patch: '1.0.0 notes (0.5.5 base tables)'
+    commit: dcfa74d121b8c4763270b2524bf000428176a774
+    game_patch: '1.0.0'
     files:
-      gems: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Gems.lua
-      skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/act_int.lua
-      strength_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/act_str.lua
-      dexterity_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/act_dex.lua
-      granted_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/other.lua
-      spectres: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Spectres.lua
-      minions: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Minions.lua
-      misc: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Misc.lua
-      sup_int: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/sup_int.lua
-      sup_str: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/sup_str.lua
-      sup_dex: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/sup_dex.lua
-      requirements: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcSetup.lua
-      skill_requirements: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcTools.lua
-      muster_types: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcPerform.lua
-      target_config: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/ConfigOptions.lua
-      target_offence: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua
-      target_armour: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcDefence.lua
-      target_constants: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/Data.lua
-      minion_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/minion.lua
-      spectre_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/spectre.lua
-      minion_setup: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcActiveSkill.lua
+      gems: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Gems.lua
+      skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/act_int.lua
+      strength_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/act_str.lua
+      dexterity_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/act_dex.lua
+      granted_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/other.lua
+      spectres: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua
+      minions: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Minions.lua
+      misc: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Misc.lua
+      sup_int: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_int.lua
+      sup_str: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_str.lua
+      sup_dex: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_dex.lua
+      requirements: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcSetup.lua
+      skill_requirements: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcTools.lua
+      muster_types: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcPerform.lua
+      target_config: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/ConfigOptions.lua
+      target_offence: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcOffence.lua
+      target_armour: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcDefence.lua
+      target_constants: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/Data.lua
+      minion_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/minion.lua
+      spectre_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/spectre.lua
+      minion_setup: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcActiveSkill.lua
   skill_requirements:
     character_levels: [ 0, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90 ]
     intelligence: [ 0, 9, 14, 21, 28, 35, 41, 48, 57, 65, 74, 82, 92, 103, 113, 116, 126, 137, 147, 157 ]
   limits:
     [
-      "Spirit, reservation, confirmed 1.0.0 minion and companion updates (Skeletal Brute +20% general damage, Infernal Hound non-Companion status and opt-in Loyal Pack) and confirmed 1.0.0 support updates (Controlled Destruction 30%, Brutality I rework and Undead-only Muster) are applied over the pre-1.0 0.5.5 snapshot (commit 2450f2fc) checked against Content Update 1.0.0 patch notes (2026-12-07, revised 2026-12-08 NZT). Remaining base tables stay pre-1.0 0.5.5 values until 1.0.0 datamined GGPK tables are published.",
-      "Bind Spectre Spirit costs use pre-1.0 0.5.5 species constants (Frost Wraith 59, Lightning Wraith 71, Vaal Guard 50, Gargantuan Wasp 84) because Content Update 1.0.0 reduces Spectre Spirit by up to 35% for lower life and damage monsters without publishing per-species numbers.",
-      "Frost Wraith and Lightning Wraith spell damage uses a 1.0 estimate derived from GGG's stated fix (removing base Physical Attack scaling while keeping the 1.25 modifier, matching about 25% less at gem level 10 and 55% less at gem level 20) until 1.0.0 datamined GGPK tables are published.",
-      "Vaal Guard and Gargantuan Wasp are opt-in Bind Spectre attack estimates from pre-1.0 0.5.5 actor tables. GGG's 1.0 fix targets Spectre spells and flat added attack damage, so their base attack hits keep the pinned Spectre attack scaling and flat added attack Cold is not applied to them. Vaal Guard scores Explosive Grenade only, one grenade per 2 s cooldown with 20% Physical converted to Fire. Its basic attacks and Oil Grenade Exposure are unscored. Its grenade carries the Projectile and ProjectileNumber skill types, so the game allows Multishot II and Pierce I. The calculator excludes both by model convention because cooldown-bound Multishot timing, extra-grenade overlap and Pierce on a bouncing area grenade are unmodeled. Gargantuan Wasp's combo attack is not exported, so it is scored as one full hit every 1.755 s. Its Dash and Life Leech are unscored. Both are non-Undead monsters. Their Muster eligibility rests on the Summon Spectre Undead skill type (medium confidence), and every Spectre species shares one Undead reviving type.",
-      "Passive reservation presets (Lord of Horrors +12% Minion, Easy Going +25% Companion) and Beidat's Will (+1 maximum Spirit per 25 maximum Life, reserves 33% of Life) are pinned to GGG's 1.0.0 preview passive tree export (commit 73854d1d, preview status until launch release confirmation). In 1.0.0, The Soul Meridian (node 52971) affects non-Minion Skills only and gives modeled minions 0%.",
+      "Minion, companion, Spectre actor, support gem, and shared level tables are pinned to extracted Content Update 1.0.0 GGPK data (unreleased PoB2 dev commit dcfa74d1, which includes PR #2725 1.0 Export), checked against the official Content Update 1.0.0 patch notes (2026-12-07, revised 2026-12-08 NZT) and poe2db.tw. Every 1.0.0 change (Skeletal Brute +20% damage, Infernal Hound non-Companion status and opt-in Loyal Pack, Controlled Destruction 30%, Brutality I rework, Undead-only Muster and 4 s base Poison duration) is confirmed directly in the exported 1.0.0 tables.",
+      "Bind Spectre default Spirit costs (Frost Wraith 59, Lightning Wraith 71, Vaal Guard 50, Gargantuan Wasp 84) still come from PoB2's pre-1.0 export formula because neither PoB2 nor poe2db has applied Content Update 1.0.0's Spirit reduction of up to 35% per species yet. Enter in-game gem costs under Custom base Spirit when known.",
+      "Frost Wraith and Lightning Wraith spell damage uses the 1.0.0 Summon Spectre +25% final damage stat without the pre-1.0 attack-damage ratio (matching GGG's stated reductions of about 25% less at gem level 10 and 55% less at gem level 20). PoB2's calculation engine has not yet updated Spectre scaling, so Spectre damage stays labeled as a 1.0 estimate.",
+      "Vaal Guard and Gargantuan Wasp are opt-in Bind Spectre attack estimates using pinned 1.0.0 actor tables. GGG's 1.0 fix targets Spectre spells and flat added attack damage, so their base attack hits keep the estimated Spectre attack scaling and flat added attack Cold is not applied to them. Vaal Guard scores Explosive Grenade only, one grenade per 2 s cooldown with 20% Physical converted to Fire. Its basic attacks and Oil Grenade Exposure are unscored. Its grenade carries the Projectile and ProjectileNumber skill types, so the game allows Multishot II and Pierce I. The calculator excludes both by model convention because cooldown-bound Multishot timing, extra-grenade overlap and Pierce on a bouncing area grenade are unmodeled. Gargantuan Wasp's combo attack is not exported, so it is scored as one full hit every 1.755 s. Its Dash and Life Leech are unscored. Both are non-Undead monsters. Their Muster eligibility rests on the Summon Spectre Undead skill type (medium confidence), and every Spectre species shares one Undead reviving type.",
+      "Passive reservation presets (Lord of Horrors +12% Minion, Easy Going +25% Companion) and Beidat's Will (+1 maximum Spirit per 25 maximum Life, reserves 33% of Life) are verified in both GGG's 1.0.0 preview passive tree export (commit 73854d1d) and PoB2's 1.0 tree (commit dcfa74d1). In 1.0.0, The Soul Meridian (node 52971) affects non-Minion Skills only and gives modeled minions 0%.",
       "Covenant of Beidat sacrifices all your Undead minions on cast. Covenant of K'Tash minion damage is unmodeled (no number in 1.0.0 notes).",
       "Only automatic attacks/hits and native minion pools from the campaign
         calculator are scored. Commands, aggro, actual survival, correlated uptime are excluded. DPS uses typed target mitigation. Freeze uses target Cold
         resistance. Timely control uses a declared window, limited by kill time only when Life is supplied. Pack control assumes homogeneous Normal targets with base Poise. First-Freeze timing omits decay and repeated-Freeze resistance. Deep Freeze duration stays unscored.",
       "Brute scores basic attacks only, a partial automatic gameplay profile. Bonebreaker initial strike/shockwave, Stun, quality effects and Shattering Roar are unmodeled. Rankings may undervalue Brutes, and are not a verified lower bound.",
-      "Skeletal Cleric scores native Life and ES capacity and its Undead reviving Muster type only. Healing, skeleton resurrection, revived-skeleton immunity quality, alternate quality and Umbral Souls are unmodeled. Its Spirit and Life tables are pre-1.0 0.5.5 values.",
+      "Skeletal Cleric scores native Life and ES capacity and its Undead reviving Muster type only. Healing, skeleton resurrection, revived-skeleton immunity quality, alternate quality and Umbral Souls are unmodeled.",
       "Storm Mage scores base Arc and standard-quality extra ES. Shocked-target pulses, alternate cast-speed quality and Death Storm are unmodeled.",
       "Unrecorded gear/passive damage, speed, resistance and recovery are not
         scored. Gear and tree remain fixed for each run.",
@@ -310,7 +310,7 @@ planning_catalog:
       "Planning ignores Strength, Dexterity and Intelligence limits for
         supports. Sourced attribute requirements remain metadata.",
       "255 per species is the declared bounded search ceiling. In 1.0.0, Infernal Hound is no longer a Companion and can coexist with Wolf Pack or Rhoa Companion, while opt-in Loyal Pack summons 3 Infernal Hounds sharing one skill at 0 Spirit. The default limit of one Companion covers Wolf Pack and Rhoa Companion together, so a lineup holds one pack or one Rhoa, never both. Wolf Pack is opt-in, reserves 60 Spirit per pack and counts wolves separately. Its basic attacks are modeled, while Leap Slam and Pounce-generated wolves remain unmodeled. This does not claim coverage of the whole game.",
-      "Rhoa Companion is opt-in and reserves 100 Spirit. It scores unmounted automatic beak attacks and its native Life pool with standard quality, Loyalty and Meat Shield. Riding, the Bow or Spear requirement, mounted movement and Heavy Stun buildup are unmodeled, and a mounted Rhoa makes no beak attacks. It is a Beast, so it cannot use Muster or add a Muster reviving type. Its Spirit, Life and damage tables are pre-1.0 0.5.5 values.",
+      "Rhoa Companion is opt-in and reserves 100 Spirit. It scores unmounted automatic beak attacks and its native Life pool with standard quality, Loyalty and Meat Shield. Riding, the Bow or Spear requirement, mounted movement and Heavy Stun buildup are unmodeled, and a mounted Rhoa makes no beak attacks. It is a Beast, so it cannot use Muster or add a Muster reviving type.",
       The limited evaluator permits one Attunement per group. This model
         restriction is separate from each gem family.,
       "Spectre reservation uses the species constant, not the Bind Spectre
@@ -348,16 +348,16 @@ planning_catalog:
         action: "attack"
         components: ["Automatic attack"]
         values:
-          base_interval_seconds: {"value": 1.5, "kind": "sourced", "source": "minions#L83-L122", "confidence": "high", "note": "Native basic bow attackTime. Gas Arrow command timing is excluded. First-hit windup is unmeasured."}
-          actor_range_units: {"value": 80, "kind": "sourced", "source": "minions#L83-L122", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L154", "confidence": "low", "note": "This basic attack fires a bow projectile, despite generic Melee skill-type tags. Melee reach is not applicable."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L154", "confidence": "low", "note": "No verified maximum firing distance. Raw actor weapon range does not establish projectile reach."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L83-L122", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L154", "confidence": "low", "note": "Ordinary arrow travel speed has not been sourced or measured."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L154", "confidence": "low", "note": "No verified ordinary arrow lifetime."}
-          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L154", "confidence": "low", "note": "The ordinary bow hit has no modeled area hit. Gas Arrow is a separate command."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L154", "confidence": "low", "note": "No chain jump distance is established for this basic attack."}
-          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L154", "confidence": "low", "note": "The ordinary arrow has no modeled detonation. Gas Arrow is excluded."}
+          base_interval_seconds: {"value": 1.5, "kind": "sourced", "source": "minions#L83-L121", "confidence": "high", "note": "Native basic bow attackTime. Gas Arrow command timing is excluded. First-hit windup is unmeasured."}
+          actor_range_units: {"value": 80, "kind": "sourced", "source": "minions#L83-L121", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L151", "confidence": "low", "note": "This basic attack fires a bow projectile, despite generic Melee skill-type tags. Melee reach is not applicable."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L151", "confidence": "low", "note": "No verified maximum firing distance. Raw actor weapon range does not establish projectile reach."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L83-L121", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L151", "confidence": "low", "note": "Ordinary arrow travel speed has not been sourced or measured."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L151", "confidence": "low", "note": "No verified ordinary arrow lifetime."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L151", "confidence": "low", "note": "The ordinary bow hit has no modeled area hit. Gas Arrow is a separate command."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L151", "confidence": "low", "note": "No chain jump distance is established for this basic attack."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L151", "confidence": "low", "note": "The ordinary arrow has no modeled detonation. Gas Arrow is excluded."}
       source: skills
     - id: warrior
       name: Skeletal Warrior
@@ -385,16 +385,16 @@ planning_catalog:
         action: "attack"
         components: ["Automatic attack"]
         values:
-          base_interval_seconds: {"value": 1, "kind": "sourced", "source": "minions#L369-L410", "confidence": "high", "note": "Native attackTime used by the automatic attack model. First-hit windup is unmeasured."}
-          actor_range_units: {"value": 12, "kind": "sourced", "source": "minions#L369-L410", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1514-L1535", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range. Conditional step distance moves the actor and must not be added as hit reach."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "This basic attack is melee. A firing distance is not applicable."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L369-L410", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "This basic attack has no projectile."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "This basic attack has no projectile."}
-          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "This basic melee attack has no modeled area hit."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
-          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+          base_interval_seconds: {"value": 1, "kind": "sourced", "source": "minions#L370-L409", "confidence": "high", "note": "Native attackTime used by the automatic attack model. First-hit windup is unmeasured."}
+          actor_range_units: {"value": 12, "kind": "sourced", "source": "minions#L370-L409", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1660-L1681", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range. Conditional step distance moves the actor and must not be added as hit reach."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "This basic attack is melee. A firing distance is not applicable."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L370-L409", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "This basic attack has no projectile."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "This basic attack has no projectile."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "This basic melee attack has no modeled area hit."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: skills
     - id: frost-mage
       name: Skeletal Frost Mage
@@ -422,16 +422,16 @@ planning_catalog:
         action: "cast"
         components: ["Ice Shard projectile", "Ice Shard explosion"]
         values:
-          base_interval_seconds: {"value": 1.25, "kind": "sourced", "source": "minion_skills#L508-L590", "confidence": "high", "note": "Native castTime. This is a repeat interval, not measured first-hit windup."}
-          actor_range_units: {"value": 80, "kind": "sourced", "source": "minions#L205-L244", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L508-L590", "confidence": "low", "note": "This skill uses a ranged spell or projectile. Melee reach is not applicable."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L508-L590", "confidence": "low", "note": "No verified maximum firing distance. Actor attackRange is a weapon field and does not establish spell or projectile reach."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L205-L244", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L508-L590", "confidence": "low", "note": "Projectile travel speed has not been established from the exported skill or measured in game."}
-          projectile_lifetime_ms: {"value": 180, "kind": "sourced", "source": "minion_skills#L508-L590", "confidence": "high", "note": "Projectile maximum duration override is 180ms. Without travel speed and behavior it does not establish distance or hit arrival time."}
-          impact_radius_units: {"value": 8, "kind": "sourced", "source": "minion_skills#L508-L590", "confidence": "high", "note": "Base explosion radius. Ten radius units equal one metre. Magnified Area I increases the modeled impact radius."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L508-L590", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
-          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L508-L590", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+          base_interval_seconds: {"value": 1.25, "kind": "sourced", "source": "minion_skills#L507-L589", "confidence": "high", "note": "Native castTime. This is a repeat interval, not measured first-hit windup."}
+          actor_range_units: {"value": 80, "kind": "sourced", "source": "minions#L206-L244", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L507-L589", "confidence": "low", "note": "This skill uses a ranged spell or projectile. Melee reach is not applicable."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L507-L589", "confidence": "low", "note": "No verified maximum firing distance. Actor attackRange is a weapon field and does not establish spell or projectile reach."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L206-L244", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L507-L589", "confidence": "low", "note": "Projectile travel speed has not been established from the exported skill or measured in game."}
+          projectile_lifetime_ms: {"value": 180, "kind": "sourced", "source": "minion_skills#L507-L589", "confidence": "high", "note": "Projectile maximum duration override is 180ms. Without travel speed and behavior it does not establish distance or hit arrival time."}
+          impact_radius_units: {"value": 8, "kind": "sourced", "source": "minion_skills#L507-L589", "confidence": "high", "note": "Base explosion radius. Ten radius units equal one metre. Magnified Area I increases the modeled impact radius."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L507-L589", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L507-L589", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: skills
     - id: storm-mage
       name: Skeletal Storm Mage
@@ -459,16 +459,16 @@ planning_catalog:
         action: "cast"
         components: ["Arc"]
         values:
-          base_interval_seconds: {"value": 1.25, "kind": "sourced", "source": "minion_skills#L409-L466", "confidence": "high", "note": "Native base Arc castTime, before supports and uptime. First-hit windup and live scheduling are unmeasured. Shocked-target pulses and Death Storm are excluded."}
-          actor_range_units: {"value": 80, "kind": "sourced", "source": "minions#L165-L204", "confidence": "high", "note": "Raw actor attackRange is weapon data, not a verified spell firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L409-L466", "confidence": "low", "note": "Base Arc is a chaining spell. Melee reach is not applicable."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L409-L466", "confidence": "low", "note": "Maximum distance to the initial target is unverified. Chain jump distance does not establish it."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L165-L204", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L409-L466", "confidence": "low", "note": "This Arc has chaining spell base flags, without projectile flags. No projectile speed or hit-arrival time is inferred."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L409-L466", "confidence": "low", "note": "No projectile lifetime is established for this chaining spell."}
-          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L409-L466", "confidence": "low", "note": "Base Arc has no scored area hit. Shocked-target pulse damage, radius and trigger behavior are unresolved and excluded."}
-          chain_distance_metres: {"value": 3.5, "kind": "sourced", "source": "minion_skills#L409-L466", "confidence": "high", "note": "arc_chain_distance 35 game units. Two chains permit at most three distinct targets. Wider pack layouts use declared coverage bounds, never repeated hits on one boss."}
-          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L409-L466", "confidence": "low", "note": "No base Arc detonation is modeled. Death Storm is a separate excluded command."}
+          base_interval_seconds: {"value": 1.25, "kind": "sourced", "source": "minion_skills#L406-L464", "confidence": "high", "note": "Native base Arc castTime, before supports and uptime. First-hit windup and live scheduling are unmeasured. Shocked-target pulses and Death Storm are excluded."}
+          actor_range_units: {"value": 80, "kind": "sourced", "source": "minions#L166-L204", "confidence": "high", "note": "Raw actor attackRange is weapon data, not a verified spell firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L406-L464", "confidence": "low", "note": "Base Arc is a chaining spell. Melee reach is not applicable."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L406-L464", "confidence": "low", "note": "Maximum distance to the initial target is unverified. Chain jump distance does not establish it."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L166-L204", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L406-L464", "confidence": "low", "note": "This Arc has chaining spell base flags, without projectile flags. No projectile speed or hit-arrival time is inferred."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L406-L464", "confidence": "low", "note": "No projectile lifetime is established for this chaining spell."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L406-L464", "confidence": "low", "note": "Base Arc has no scored area hit. Shocked-target pulse damage, radius and trigger behavior are unresolved and excluded."}
+          chain_distance_metres: {"value": 3.5, "kind": "sourced", "source": "minion_skills#L406-L464", "confidence": "high", "note": "arc_chain_distance 35 game units. Two chains permit at most three distinct targets. Wider pack layouts use declared coverage bounds, never repeated hits on one boss."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L406-L464", "confidence": "low", "note": "No base Arc detonation is modeled. Death Storm is a separate excluded command."}
       source: skills
     - id: frost-wraith
       name: Frost Wraith
@@ -496,16 +496,16 @@ planning_catalog:
         action: "cast"
         components: ["Frost explosion"]
         values:
-          base_interval_seconds: {"value": 1.5, "kind": "assumed", "source": "spectres#L5273-L5317", "confidence": "low", "note": "The calculator assumes a 1.5s cycle from actor attackTime. The launch skill is absent from the exported skill tables. Triggered explosion castTime 1s does not establish launch cadence."}
-          actor_range_units: {"value": 6, "kind": "sourced", "source": "spectres#L5273-L5317", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6813-L6856", "confidence": "low", "note": "This skill uses a ranged spell or projectile. Melee reach is not applicable."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6813-L6856", "confidence": "low", "note": "No verified maximum firing distance. Actor attackRange is a weapon field and does not establish spell or projectile reach."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L5273-L5317", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectre_skills#L6813-L6856", "confidence": "low", "note": "Projectile travel speed has not been established from the exported skill or measured in game."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L6813-L6856", "confidence": "low", "note": "No verified projectile lifetime. Detonation time and triggered skill castTime must not be treated as flight lifetime."}
-          impact_radius_units: {"value": null, "kind": "unknown", "source": "spectre_skills#L6813-L6856", "confidence": "low", "note": "No explicit impact radius in this exported skill record. Area tags alone do not establish coverage."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6813-L6856", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
-          detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L6813-L6856", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+          base_interval_seconds: {"value": 1.5, "kind": "assumed", "source": "spectres#L5319-L5360", "confidence": "low", "note": "The calculator assumes a 1.5s cycle from actor attackTime. The launch skill is absent from the exported skill tables. Triggered explosion castTime 1s does not establish launch cadence."}
+          actor_range_units: {"value": 6, "kind": "sourced", "source": "spectres#L5319-L5360", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6769-L6811", "confidence": "low", "note": "This skill uses a ranged spell or projectile. Melee reach is not applicable."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6769-L6811", "confidence": "low", "note": "No verified maximum firing distance. Actor attackRange is a weapon field and does not establish spell or projectile reach."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L5319-L5360", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectre_skills#L6769-L6811", "confidence": "low", "note": "Projectile travel speed has not been established from the exported skill or measured in game."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L6769-L6811", "confidence": "low", "note": "No verified projectile lifetime. Detonation time and triggered skill castTime must not be treated as flight lifetime."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "spectre_skills#L6769-L6811", "confidence": "low", "note": "No explicit impact radius in this exported skill record. Area tags alone do not establish coverage."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6769-L6811", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L6769-L6811", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: spectres
     - id: lightning-wraith
       name: Lightning Wraith
@@ -533,16 +533,16 @@ planning_catalog:
         action: "cast"
         components: ["Lightning spell"]
         values:
-          base_interval_seconds: {"value": 1.5, "kind": "sourced", "source": "spectre_skills#L6764-L6812", "confidence": "high", "note": "Native castTime. This is a repeat interval, not measured first-hit windup."}
-          actor_range_units: {"value": 6, "kind": "sourced", "source": "spectres#L5318-L5357", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6764-L6812", "confidence": "low", "note": "This skill uses a ranged spell or projectile. Melee reach is not applicable."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6764-L6812", "confidence": "low", "note": "No verified maximum firing distance. Actor attackRange is a weapon field and does not establish spell or projectile reach."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L5318-L5357", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectre_skills#L6764-L6812", "confidence": "low", "note": "Projectile travel speed has not been established from the exported skill or measured in game."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L6764-L6812", "confidence": "low", "note": "No verified projectile lifetime. Detonation time and triggered skill castTime must not be treated as flight lifetime."}
-          impact_radius_units: {"value": null, "kind": "unknown", "source": "spectre_skills#L6764-L6812", "confidence": "low", "note": "No explicit impact radius in this exported skill record. Area tags alone do not establish coverage."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6764-L6812", "confidence": "low", "note": "Ten chains are sourced, but chain jump distance is not specified in this skill record."}
-          detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L6764-L6812", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+          base_interval_seconds: {"value": 1.5, "kind": "sourced", "source": "spectre_skills#L6721-L6768", "confidence": "high", "note": "Native castTime. This is a repeat interval, not measured first-hit windup."}
+          actor_range_units: {"value": 6, "kind": "sourced", "source": "spectres#L5362-L5398", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6721-L6768", "confidence": "low", "note": "This skill uses a ranged spell or projectile. Melee reach is not applicable."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6721-L6768", "confidence": "low", "note": "No verified maximum firing distance. Actor attackRange is a weapon field and does not establish spell or projectile reach."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L5362-L5398", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectre_skills#L6721-L6768", "confidence": "low", "note": "Projectile travel speed has not been established from the exported skill or measured in game."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L6721-L6768", "confidence": "low", "note": "No verified projectile lifetime. Detonation time and triggered skill castTime must not be treated as flight lifetime."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "spectre_skills#L6721-L6768", "confidence": "low", "note": "No explicit impact radius in this exported skill record. Area tags alone do not establish coverage."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6721-L6768", "confidence": "low", "note": "Ten chains are sourced, but chain jump distance is not specified in this skill record."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L6721-L6768", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: spectres
     - id: vaal-guard
       name: Vaal Guard
@@ -571,16 +571,16 @@ planning_catalog:
         action: "attack"
         components: ["Explosive Grenade"]
         values:
-          base_interval_seconds: {"value": 2, "kind": "assumed", "source": "spectre_skills#L3991-L4039", "confidence": "low", "note": "One grenade per 2s cooldown, assuming the AI throws it whenever ready. Basic attacks between grenades are unscored."}
-          actor_range_units: {"value": 10, "kind": "sourced", "source": "spectres#L4639-L4683", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L3991-L4039", "confidence": "low", "note": "This skill throws a grenade. Melee reach is not applicable."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L3991-L4039", "confidence": "low", "note": "No verified maximum throw distance. Actor attackRange is a weapon field and does not establish grenade reach."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L4639-L4683", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectre_skills#L3991-L4039", "confidence": "low", "note": "Grenade travel speed has not been established from the exported skill or measured in game."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L3991-L4039", "confidence": "low", "note": "No verified flight lifetime. The fuse detonation time is a separate field."}
-          impact_radius_units: {"value": 18, "kind": "sourced", "source": "spectre_skills#L3991-L4039", "confidence": "high", "note": "active_skill_base_area_of_effect_radius 18 from the exported grenade stat set."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L3991-L4039", "confidence": "low", "note": "This grenade does not chain."}
-          detonation_time_ms: {"value": 1500, "kind": "sourced", "source": "spectre_skills#L3991-L4039", "confidence": "high", "note": "base_skill_detonation_time 1500. Fuse delay is not scored as a damage change."}
+          base_interval_seconds: {"value": 2, "kind": "assumed", "source": "spectre_skills#L3994-L4042", "confidence": "low", "note": "One grenade per 2s cooldown, assuming the AI throws it whenever ready. Basic attacks between grenades are unscored."}
+          actor_range_units: {"value": 10, "kind": "sourced", "source": "spectres#L4702-L4745", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L3994-L4042", "confidence": "low", "note": "This skill throws a grenade. Melee reach is not applicable."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L3994-L4042", "confidence": "low", "note": "No verified maximum throw distance. Actor attackRange is a weapon field and does not establish grenade reach."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L4702-L4745", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectre_skills#L3994-L4042", "confidence": "low", "note": "Grenade travel speed has not been established from the exported skill or measured in game."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L3994-L4042", "confidence": "low", "note": "No verified flight lifetime. The fuse detonation time is a separate field."}
+          impact_radius_units: {"value": 18, "kind": "sourced", "source": "spectre_skills#L3994-L4042", "confidence": "high", "note": "active_skill_base_area_of_effect_radius 18 from the exported grenade stat set."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L3994-L4042", "confidence": "low", "note": "This grenade does not chain."}
+          detonation_time_ms: {"value": 1500, "kind": "sourced", "source": "spectre_skills#L3994-L4042", "confidence": "high", "note": "base_skill_detonation_time 1500. Fuse delay is not scored as a damage change."}
       source: spectres
     - id: gargantuan-wasp
       name: Gargantuan Wasp
@@ -609,16 +609,16 @@ planning_catalog:
         action: "attack"
         components: ["Combo attack as one hit"]
         values:
-          base_interval_seconds: {"value": 1.755, "kind": "assumed", "source": "spectres#L16248-L16287", "confidence": "low", "note": "Actor attackTime 1.755s. The combo skill is absent from the exported skill tables, so one full hit per attackTime is assumed."}
-          actor_range_units: {"value": 12, "kind": "sourced", "source": "spectres#L16248-L16287", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "Effective target-center reach is unmeasured. The combo skill is not exported."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "This attack is melee. A firing distance is not applicable."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "This melee attack has no projectile."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "This melee attack has no projectile."}
-          impact_radius_units: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "No area hit is established for the unexported combo attack."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
-          detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+          base_interval_seconds: {"value": 1.755, "kind": "assumed", "source": "spectres#L16187-L16225", "confidence": "low", "note": "Actor attackTime 1.755s. The combo skill is absent from the exported skill tables, so one full hit per attackTime is assumed."}
+          actor_range_units: {"value": 12, "kind": "sourced", "source": "spectres#L16187-L16225", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectres#L16187-L16225", "confidence": "low", "note": "Effective target-center reach is unmeasured. The combo skill is not exported."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L16187-L16225", "confidence": "low", "note": "This attack is melee. A firing distance is not applicable."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L16187-L16225", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectres#L16187-L16225", "confidence": "low", "note": "This melee attack has no projectile."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "spectres#L16187-L16225", "confidence": "low", "note": "This melee attack has no projectile."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "spectres#L16187-L16225", "confidence": "low", "note": "No area hit is established for the unexported combo attack."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L16187-L16225", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectres#L16187-L16225", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: spectres
     - id: arsonist
       name: Skeletal Arsonist
@@ -646,16 +646,16 @@ planning_catalog:
         action: "attack"
         components: ["Automatic attack"]
         values:
-          base_interval_seconds: {"value": 1, "kind": "sourced", "source": "minions#L286-L326", "confidence": "high", "note": "Native attackTime used by the automatic attack model. First-hit windup is unmeasured."}
-          actor_range_units: {"value": 80, "kind": "sourced", "source": "minions#L286-L326", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L743-L815", "confidence": "low", "note": "This skill uses a ranged spell or projectile. Melee reach is not applicable."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L743-L815", "confidence": "low", "note": "No verified maximum firing distance. Actor attackRange is a weapon field and does not establish spell or projectile reach."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L286-L326", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L743-L815", "confidence": "low", "note": "Projectile travel speed has not been established from the exported skill or measured in game."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L743-L815", "confidence": "low", "note": "No verified projectile lifetime. Detonation time and triggered skill castTime must not be treated as flight lifetime."}
-          impact_radius_units: {"value": 16, "kind": "sourced", "source": "minion_skills#L743-L815", "confidence": "high", "note": "Base explosion radius. Ten radius units equal one metre. Magnified Area I increases the modeled impact radius."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L743-L815", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
-          detonation_time_ms: {"value": 2000, "kind": "sourced", "source": "minion_skills#L743-L815", "confidence": "high", "note": "Native base_skill_detonation_time. The bomb also explodes on hit, so this fuse is not a guaranteed hit delay."}
+          base_interval_seconds: {"value": 1, "kind": "sourced", "source": "minions#L287-L326", "confidence": "high", "note": "Native attackTime used by the automatic attack model. First-hit windup is unmeasured."}
+          actor_range_units: {"value": 80, "kind": "sourced", "source": "minions#L287-L326", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L742-L812", "confidence": "low", "note": "This skill uses a ranged spell or projectile. Melee reach is not applicable."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L742-L812", "confidence": "low", "note": "No verified maximum firing distance. Actor attackRange is a weapon field and does not establish spell or projectile reach."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L287-L326", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L742-L812", "confidence": "low", "note": "Projectile travel speed has not been established from the exported skill or measured in game."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L742-L812", "confidence": "low", "note": "No verified projectile lifetime. Detonation time and triggered skill castTime must not be treated as flight lifetime."}
+          impact_radius_units: {"value": 16, "kind": "sourced", "source": "minion_skills#L742-L812", "confidence": "high", "note": "Base explosion radius. Ten radius units equal one metre. Magnified Area I increases the modeled impact radius."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L742-L812", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": 2000, "kind": "sourced", "source": "minion_skills#L742-L812", "confidence": "high", "note": "Native base_skill_detonation_time. The bomb also explodes on hit, so this fuse is not a guaranteed hit delay."}
       source: skills
     - id: reaver
       name: Skeletal Reaver
@@ -683,16 +683,16 @@ planning_catalog:
         action: "attack"
         components: ["Automatic attack"]
         values:
-          base_interval_seconds: {"value": 0.83, "kind": "sourced", "source": "minions#L327-L368", "confidence": "high", "note": "Native attackTime used by the automatic attack model. First-hit windup is unmeasured."}
-          actor_range_units: {"value": 14, "kind": "sourced", "source": "minions#L327-L368", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1514-L1535", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range. Conditional step distance moves the actor and must not be added as hit reach."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "This basic attack is melee. A firing distance is not applicable."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L327-L368", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "This basic attack has no projectile."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "This basic attack has no projectile."}
-          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "This basic melee attack has no modeled area hit."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
-          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+          base_interval_seconds: {"value": 0.83, "kind": "sourced", "source": "minions#L328-L368", "confidence": "high", "note": "Native attackTime used by the automatic attack model. First-hit windup is unmeasured."}
+          actor_range_units: {"value": 14, "kind": "sourced", "source": "minions#L328-L368", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1660-L1681", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range. Conditional step distance moves the actor and must not be added as hit reach."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "This basic attack is melee. A firing distance is not applicable."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L328-L368", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "This basic attack has no projectile."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "This basic attack has no projectile."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "This basic melee attack has no modeled area hit."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: skills
     - id: brute
       name: Skeletal Brute
@@ -720,16 +720,16 @@ planning_catalog:
         action: "attack"
         components: ["Automatic attack"]
         values:
-          base_interval_seconds: {"value": 1.75, "kind": "sourced", "source": "minions#L122-L164", "confidence": "high", "note": "Native attackTime for basic attacks only. Bonebreaker initial strike/shockwave, Stun, quality effects and Shattering Roar are unmodeled. This is partial automatic gameplay, not full Brute output. First-hit windup is unmeasured."}
-          actor_range_units: {"value": 16, "kind": "sourced", "source": "minions#L122-L164", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1514-L1535", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range. Conditional step distance moves the actor and must not be added as hit reach."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "This basic attack is melee. A firing distance is not applicable."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L122-L164", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "This basic attack has no projectile."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "This basic attack has no projectile."}
-          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "This basic melee attack has no modeled area hit. Bonebreaker shockwave is a separate unmodeled conditional payoff."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
-          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L114", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+          base_interval_seconds: {"value": 1.75, "kind": "sourced", "source": "minions#L123-L164", "confidence": "high", "note": "Native attackTime for basic attacks only. Bonebreaker initial strike/shockwave, Stun, quality effects and Shattering Roar are unmodeled. This is partial automatic gameplay, not full Brute output. First-hit windup is unmeasured."}
+          actor_range_units: {"value": 16, "kind": "sourced", "source": "minions#L123-L164", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1660-L1681", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range. Conditional step distance moves the actor and must not be added as hit reach."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "This basic attack is melee. A firing distance is not applicable."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L123-L164", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "This basic attack has no projectile."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "This basic attack has no projectile."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "This basic melee attack has no modeled area hit. Bonebreaker shockwave is a separate unmodeled conditional payoff."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L79-L115", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: skills
     - id: cleric
       name: Skeletal Cleric
@@ -757,16 +757,16 @@ planning_catalog:
         action: "cast"
         components: ["Heal Buff", "Skeleton resurrection"]
         values:
-          base_interval_seconds: {"value": 1, "kind": "sourced", "source": "minion_skills#L671", "confidence": "high", "note": "Heal Buff castTime. Healing is unmodeled and earns no score. AI cast frequency, targets and cooldown are unmeasured. Resurrection has no exported skill record."}
-          actor_range_units: {"value": 80, "kind": "sourced", "source": "minions#L245-L284", "confidence": "high", "note": "Raw actor attackRange is weapon data. No damaging skill uses it, and it is not a verified heal or resurrection range."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "minions#L245-L284", "confidence": "low", "note": "Cleric has no damaging attack. Melee reach is not applicable."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L671", "confidence": "low", "note": "Heal Buff target range is not established. No damaging spell is modeled."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L245-L284", "confidence": "low", "note": "Heal and resurrection target selection has not been sourced or measured."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L671", "confidence": "low", "note": "Heal Buff has no projectile."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L671", "confidence": "low", "note": "Heal Buff has no projectile."}
-          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L671", "confidence": "low", "note": "No damaging area hit. Magnified Area I grants no scored Cleric benefit."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L671", "confidence": "low", "note": "No chain is established for Cleric actions."}
-          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L671", "confidence": "low", "note": "No detonation is established for Cleric actions."}
+          base_interval_seconds: {"value": 1, "kind": "sourced", "source": "minion_skills#L670-L741", "confidence": "high", "note": "Heal Buff castTime. Healing is unmodeled and earns no score. AI cast frequency, targets and cooldown are unmeasured. Resurrection has no exported skill record."}
+          actor_range_units: {"value": 80, "kind": "sourced", "source": "minions#L246-L285", "confidence": "high", "note": "Raw actor attackRange is weapon data. No damaging skill uses it, and it is not a verified heal or resurrection range."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "minions#L246-L285", "confidence": "low", "note": "Cleric has no damaging attack. Melee reach is not applicable."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L670-L741", "confidence": "low", "note": "Heal Buff target range is not established. No damaging spell is modeled."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L246-L285", "confidence": "low", "note": "Heal and resurrection target selection has not been sourced or measured."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L670-L741", "confidence": "low", "note": "Heal Buff has no projectile."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L670-L741", "confidence": "low", "note": "Heal Buff has no projectile."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L670-L741", "confidence": "low", "note": "No damaging area hit. Magnified Area I grants no scored Cleric benefit."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L670-L741", "confidence": "low", "note": "No chain is established for Cleric actions."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L670-L741", "confidence": "low", "note": "No detonation is established for Cleric actions."}
       source: skills
     - id: hound
       name: Infernal Hound
@@ -794,16 +794,16 @@ planning_catalog:
         action: "attack"
         components: ["Automatic attack"]
         values:
-          base_interval_seconds: {"value": 0.75, "kind": "sourced", "source": "minions#L411-L449", "confidence": "high", "note": "Native attackTime used by the automatic attack model. First-hit windup is unmeasured."}
-          actor_range_units: {"value": 10, "kind": "sourced", "source": "minions#L411-L449", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1514-L1535", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L44-L78", "confidence": "low", "note": "This basic attack is melee. A firing distance is not applicable."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L411-L449", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L44-L78", "confidence": "low", "note": "This basic attack has no projectile."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L44-L78", "confidence": "low", "note": "This basic attack has no projectile."}
-          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L44-L78", "confidence": "low", "note": "This basic melee attack has no modeled area hit."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L44-L78", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
-          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L44-L78", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+          base_interval_seconds: {"value": 0.75, "kind": "sourced", "source": "minions#L411-L447", "confidence": "high", "note": "Native attackTime used by the automatic attack model. First-hit windup is unmeasured."}
+          actor_range_units: {"value": 10, "kind": "sourced", "source": "minions#L411-L447", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1660-L1681", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "This basic attack is melee. A firing distance is not applicable."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L411-L447", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "This basic attack has no projectile."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "This basic attack has no projectile."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "This basic melee attack has no modeled area hit."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: granted_skills
     - id: wolf-pack
       name: Wolf Pack
@@ -835,16 +835,16 @@ planning_catalog:
         action: "attack"
         components: ["Automatic attack"]
         values:
-          base_interval_seconds: {"value": 0.8, "kind": "sourced", "source": "minions#L913-L957", "confidence": "high", "note": "Native basic attackTime. Leap Slam cadence and first-hit windup are unmeasured."}
-          actor_range_units: {"value": 12, "kind": "sourced", "source": "minions#L913-L957", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1514-L1535", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range."}
-          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L1472-L1507", "confidence": "low", "note": "This basic attack is melee. A firing distance is not applicable."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L913-L957", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
-          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L1472-L1507", "confidence": "low", "note": "This basic attack has no projectile."}
-          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L1472-L1507", "confidence": "low", "note": "This basic attack has no projectile."}
-          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L1472-L1507", "confidence": "low", "note": "This basic melee attack has no modeled area hit. Leap Slam is a separate unmodeled automatic action."}
-          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L1472-L1507", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
-          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L1472-L1507", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+          base_interval_seconds: {"value": 0.8, "kind": "sourced", "source": "minions#L910-L946", "confidence": "high", "note": "Native basic attackTime. Leap Slam cadence and first-hit windup are unmeasured."}
+          actor_range_units: {"value": 12, "kind": "sourced", "source": "minions#L910-L946", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1660-L1681", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L1952-L1987", "confidence": "low", "note": "This basic attack is melee. A firing distance is not applicable."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L910-L946", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L1952-L1987", "confidence": "low", "note": "This basic attack has no projectile."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L1952-L1987", "confidence": "low", "note": "This basic attack has no projectile."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L1952-L1987", "confidence": "low", "note": "This basic melee attack has no modeled area hit. Leap Slam is a separate unmodeled automatic action."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L1952-L1987", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L1952-L1987", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: strength_skills
     - id: rhoa-companion
       name: Rhoa Companion
@@ -873,11 +873,11 @@ planning_catalog:
         action: "attack"
         components: ["Automatic attack"]
         values:
-          base_interval_seconds: {"value": 1.23, "kind": "sourced", "source": "minions#L645-L684", "confidence": "high", "note": "Native attackTime used by the unmounted automatic beak attack model. A mounted Rhoa makes no beak attacks. First-hit windup is unmeasured."}
-          actor_range_units: {"value": 16, "kind": "sourced", "source": "minions#L645-L684", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
-          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1514-L1535", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range. Riding is unmodeled."}
+          base_interval_seconds: {"value": 1.23, "kind": "sourced", "source": "minions#L646-L685", "confidence": "high", "note": "Native attackTime used by the unmounted automatic beak attack model. A mounted Rhoa makes no beak attacks. First-hit windup is unmeasured."}
+          actor_range_units: {"value": 16, "kind": "sourced", "source": "minions#L646-L685", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1660-L1681", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range. Riding is unmodeled."}
           firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "This basic attack is melee. A firing distance is not applicable."}
-          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L645-L684", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it. Riding is unmodeled."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L646-L685", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it. Riding is unmodeled."}
           projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "This basic attack has no projectile."}
           projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "This basic attack has no projectile."}
           impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "This basic melee attack has no modeled area hit."}
@@ -906,7 +906,7 @@ planning_catalog:
       attribute_cost: 5
       family: Heft
       compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp ]
-      requires: [ Damage, Attack, CrossbowAmmoSkill ]
+      requires: [ Hit ]
       excludes: []
       model_exclusion_group: null
       coverage: { damage: scored, freeze: none, durability: none }
@@ -920,7 +920,7 @@ planning_catalog:
       attribute_cost: 5
       family: Brutality
       compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp ]
-      requires: [ Damage, Attack, DamageOverTime, CrossbowAmmoSkill ]
+      requires: [ Hit, DamageOverTime ]
       excludes: []
       model_exclusion_group: null
       coverage: { damage: scored, freeze: scored, durability: none }
@@ -946,7 +946,7 @@ planning_catalog:
           brute,
           hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
         ]
-      requires: [ Attack, CrossbowAmmoSkill, Damage ]
+      requires: [ Hit ]
       excludes: []
       model_exclusion_group: attunement
       coverage: { damage: scored, freeze: scored, durability: none }
@@ -972,7 +972,7 @@ planning_catalog:
           brute,
           hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
         ]
-      requires: [ Attack, CrossbowAmmoSkill, Damage ]
+      requires: [ Hit ]
       excludes: []
       model_exclusion_group: attunement
       coverage: { damage: scored, freeze: scored, durability: none }
@@ -998,7 +998,7 @@ planning_catalog:
           brute,
           hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
         ]
-      requires: [ Attack, CrossbowAmmoSkill, Damage ]
+      requires: [ Hit ]
       excludes: []
       model_exclusion_group: attunement
       coverage: { damage: scored, freeze: scored, durability: none }
@@ -1026,7 +1026,7 @@ planning_catalog:
       attribute_cost: 5
       family: Controlled Destruction
       compatible_groups: [ frost-mage, frost-wraith, lightning-wraith, storm-mage ]
-      requires: [ Damage, Spell, AND ]
+      requires: [ Hit, Spell, AND ]
       excludes: []
       model_exclusion_group: null
       coverage: { damage: scored, freeze: scored, durability: none }
@@ -1054,7 +1054,7 @@ planning_catalog:
       attribute_cost: 5
       family: Elemental Armament
       compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp ]
-      requires: [ Attack, CrossbowAmmoSkill ]
+      requires: [ Attack, Hit, AND ]
       excludes: []
       model_exclusion_group: null
       coverage: { damage: scored, freeze: scored, durability: none }
@@ -1107,7 +1107,7 @@ planning_catalog:
           brute,
           hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
         ]
-      requires: [ Damage, Attack, CrossbowAmmoSkill ]
+      requires: [ Hit ]
       excludes: []
       model_exclusion_group: null
       coverage: { damage: none, freeze: none, durability: unscored }
@@ -1189,7 +1189,7 @@ planning_catalog:
       attribute_cost: 5
       family: Maim
       compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp ]
-      requires: [ Attack, CrossbowAmmoSkill ]
+      requires: [ Attack, Hit, AND ]
       excludes: []
       model_exclusion_group: null
       coverage: { damage: none, freeze: none, durability: unscored }
@@ -1229,7 +1229,7 @@ planning_catalog:
           brute,
           cleric, vaal-guard, gargantuan-wasp
         ]
-      requires: [ CreatesMinion, Undead ]
+      requires: [ CreatesUndeadMinion ]
       excludes: []
       model_exclusion_group: null
       coverage: { damage: scored, freeze: scored, durability: none }

@@ -16,7 +16,7 @@ export default function MinionOptions(props: { compareFeedbackMinMs?: number; is
       <div class="intro">
         <div>
           <p class="patch-badge">
-            Updated for 1.0 patch notes. Some values are estimates.
+            Updated for 1.0.0 game data. Spectre scaling is an estimate and Spectre Spirit is pre-1.0.
           </p>
           <h1>Minion setup optimizer</h1>
           <p class="lede">Path of Summoner finds the best minion and companion lineups for your Spirit budget using level-scaled, sourced costs.</p>
@@ -37,7 +37,7 @@ export default function MinionOptions(props: { compareFeedbackMinMs?: number; is
         </div>
         <ul class="assumptions-summary">
           <li><strong>Automatic attacks only</strong> — triggered command skills (Gas Arrow, Explosive Demise, Ice Armour, Death Storm, Enrage, Shattering Roar, Instability) are not scored.</li>
-          <li><strong>Spectre estimates</strong> — Bind Spectre spell damage is a 1.0 estimate and default Spirit costs are pre-1.0 until 1.0 species data is extracted.</li>
+          <li><strong>Spectre estimates</strong> — Bind Spectre spell and attack scaling remain 1.0 estimates pending live verification, and default Spectre Spirit costs still use PoB2's pre-1.0 formula.</li>
           <li><strong>Partial profiles</strong> — Brute stun payoff, Cleric healing and revival, Reaver Rage, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here.</li>
         </ul>
         <details class="assumptions-full">

@@ -16,7 +16,7 @@ export interface MusterCandidate extends MinionCandidate {
   scenario: { id: string; revivingTypes: string[]; supportedGroups: string[]; multiplier: number }
 }
 
-// PoB snapshot 2450f2fc + Content Update 1.0.0 L1256/L850: Undead minions and Undead reviving types only.
+// PoB2 1.0.0 snapshot dcfa74d1 + Content Update 1.0.0 L1256/L850: Undead minions and Undead reviving types only.
 export function musterDamageMultiplier(revivingTypes: string[]) {
   if (!Array.isArray(revivingTypes) || [...revivingTypes].some(type => typeof type !== 'string' || !type.trim())) throw new Error('Muster types must be nonempty strings')
   return 1 + 0.07 * new Set(revivingTypes).size

@@ -18,7 +18,7 @@ test('pinned delivery distinguishes actor range, impact radius and unresolved sp
   // Native actor fields from Minions.lua / Spectres.lua, not measured firing limits.
   const expected = { sniper: [1.5, 80], warrior: [1, 12], 'frost-mage': [1.25, 80], 'storm-mage': [1.25, 80], 'frost-wraith': [1.5, 6], 'lightning-wraith': [1.5, 6], 'vaal-guard': [2, 10], 'gargantuan-wasp': [1.755, 12], arsonist: [1, 80], reaver: [.83, 14], brute: [1.75, 16], cleric: [1, 80], hound: [.75, 10], 'wolf-pack': [.8, 12], 'rhoa-companion': [1.23, 16] }
   assert.equal(catalog.skills.length, Object.keys(expected).length)
-  assert.equal(catalog.source.game_patch, '1.0.0 notes (0.5.5 base tables)')
+  assert.equal(catalog.source.game_patch, '1.0.0')
   for (const s of catalog.skills) {
     const values = s.delivery.values, details = minionDeliveryDetails(catalog, s)
     assert.deepEqual([values.base_interval_seconds.value, values.actor_range_units.value], expected[s.id])

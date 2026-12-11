@@ -71,7 +71,7 @@ test('Rhoa beak attacks and native Life match independent pinned fixtures at gem
 test('Rhoa reserves a flat 100 Spirit with Companion and general minion efficiency, never Bones of Ullr', () => {
   const skill = research.planning_catalog.skills.find(s => s.id === 'rhoa-companion')
   assert.deepEqual(skill.reservation, { scope: 'none', levels: null, costs: null, constant: [100, 100], source: 'dexterity_skills' })
-  assert.match(research.planning_catalog.source.files.dexterity_skills, /\/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1\/src\/Data\/Skills\/act_dex\.lua$/)
+  assert.match(research.planning_catalog.source.files.dexterity_skills, /\/dcfa74d121b8c4763270b2524bf000428176a774\/src\/Data\/Skills\/act_dex\.lua$/)
   for (const level of [14, 17, 20]) {
     for (const [overrides, efficiency, paid] of [
       [{}, 0, 100],

@@ -1692,7 +1692,7 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
     assert.match(html, /Life 100000\.5/)
     assert.match(html, /First Freeze · average pack target/)
     assert.match(html, /Timely control/)
-    assert.match(html, /Patch 1\.0\.0 notes \(0\.5\.5 base tables\)/)
+    assert.match(html, /Patch 1\.0\.0/)
     assert.match(html, /low confidence/)
     assert.match(html, /high confidence/)
     assert.match(html, /Details for theorycrafters/)
@@ -1743,7 +1743,7 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
   assert.match(cli, /Bones of Ullr: 25% undead reservation efficiency/)
   for (const line of reservationSummary(result.snapshot)) assert.ok(cli.includes(line))
   for (const g of result.snapshot.groups) assert.ok(cli.includes(reservationGroupSummary(result.snapshot, g)))
-  assert.match(cli, /Reach and action timing metadata: patch 1\.0\.0 notes \(0\.5\.5 base tables\)/)
+  assert.match(cli, /Reach and action timing metadata: patch 1\.0\.0,/)
   for (const { skill } of result.snapshot.groups) for (const entry of minionDeliveryDetails(result.snapshot.catalog, skill)) assert.ok(cli.includes(`${entry.label}: ${entry.text}`))
   for (const row of result.rows) for (const a of row.candidate.allocations) assert.ok(cli.includes(minionActionSummary(result.snapshot.groups.find(g => g.id === a.group).skill, a.supports)))
   assert.match(render(() => view.GeneratedResults({ result })), /Bones of Ullr: 25% undead reservation efficiency/)
@@ -2213,7 +2213,7 @@ test('opt-in Rhoa Companion proposals agree across worker, browser, Copy and CLI
   const view = await clientView(t, class { constructor() { workers.push(this) } postMessage(request) { this.request = request } terminate() {} })
   assert.equal(view.control('rhoa-companion-presence').props.checked, true)
   assert.equal(view.control('rhoa-companion-presence').props.disabled, false)
-  assert.ok(view.nodes().some(n => n.type === 'small' && text(n) === 'Opt-in unmounted attacks · riding unmodeled · pre-1.0'))
+  assert.ok(view.nodes().some(n => n.type === 'small' && text(n) === 'Opt-in unmounted attacks · riding unmodeled'))
   const request = workers.at(-1).request
   const response = await runWorker(request)
   assert.ok(response.result, response.error)
@@ -2226,7 +2226,7 @@ test('opt-in Rhoa Companion proposals agree across worker, browser, Copy and CLI
   workers.at(-1).onmessage({ data: response })
   const warning = view.nodes().find(n => n.type === 'p' && n.props.class === 'generated-limit' && text(n) === rhoaCoverageWarning)
   assert.ok(warning)
-  assert.match(text(warning), /unmounted automatic beak attacks.*Riding and mounted benefits are unmodeled.*pre-1\.0 \(0\.5\.5\)/)
+  assert.match(text(warning), /unmounted automatic beak attacks.*Riding and mounted benefits are unmodeled.*Default Companion limit is one Wolf Pack or one Rhoa/)
   assert.equal(warning.parent?.parent?.props?.class, 'results-coverage-drawer army-guidance')
   assert.ok(view.nodes().some(n => n.type === 'img' && n.props.src === '/icons/rhoa-companion.webp'))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
@@ -3046,8 +3046,8 @@ test('ranked lineup cards and copied summaries show the compact Spectre 1.0 esti
   const viewModule = await views(t)
   const label = viewModule.spectreEstimateChipLabel, detail = viewModule.spectreEstimateDetail
   assert.equal(label, 'Spectre · 1.0 estimate')
-  assert.equal(detail, "Spell damage derived from GGG's stated 1.0 fix. Attack Spectres keep pinned 0.5.5 attack scaling. Spirit cost is still pre-1.0.")
-  const note = "Note: Spectre · 1.0 estimate. Spell damage derived from GGG's stated 1.0 fix. Attack Spectres keep pinned 0.5.5 attack scaling. Spirit cost is still pre-1.0."
+  assert.equal(detail, "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Default Spectre Spirit costs are still pre-1.0.")
+  const note = "Note: Spectre · 1.0 estimate. Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Default Spectre Spirit costs are still pre-1.0."
   assert.equal(viewModule.spectreEstimateCopyNote, note)
   assert.equal('spectrePre1Warning' in viewModule, false, 'The poe2-lln.12 warning box copy is gone')
   for (const value of [label, detail, note]) assert.doesNotMatch(value, /;/)
@@ -4263,7 +4263,7 @@ test('Spectre base Spirit inputs show catalog costs, update live badges and requ
   assert.ok(baseSpiritPanel, 'Custom base Spirit on your gems sits inside Advanced assumptions')
   assert.equal(baseSpiritPanel.props.open, undefined, 'Custom base Spirit on your gems starts collapsed')
   assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'summary')), 'Custom base Spirit on your gems')
-  assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'p')), 'Pre-1.0 table and Spectre costs are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
+  assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'p')), 'Catalog 1.0 table costs and pre-1.0 Spectre costs are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
   assert.equal(view.nodes().filter(n => n.props?.class === 'minion-pool-setting').length, 0, 'Minion pool no longer renders inline Spectre base Spirit rows')
   for (const skill of research.planning_catalog.skills) {
     const input = view.control(`${skill.id}-base-spirit`)
@@ -4630,7 +4630,7 @@ test('automatic-attacks-only scope, command labels in MinionPool, and collapsed 
   assert.ok(page.includes('<p class="step-lede scope-note-inline">Scores count only the minions&#39; own automatic attacks. Command skills you trigger are not included.</p>') || page.includes(`<p class="step-lede scope-note-inline">${expectedScope}</p>`), 'Step 3 echoes the automatic-attacks-only scope sentence')
   assert.match(page, /<ul class="assumptions-summary">/)
   assert.match(page, /<strong>Automatic attacks only<\/strong> — triggered command skills \(Gas Arrow, Explosive Demise, Ice Armour, Death Storm, Enrage, Shattering Roar, Instability\) are not scored\./)
-  assert.match(page, /<strong>Spectre estimates<\/strong> — Bind Spectre spell damage is a 1\.0 estimate and default Spirit costs are pre-1\.0 until 1\.0 species data is extracted\./)
+  assert.match(page, /<strong>Spectre estimates<\/strong> — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification, and default Spectre Spirit costs still use PoB2's pre-1\.0 formula\./)
   assert.match(page, /<strong>Partial profiles<\/strong> — Brute stun payoff, Cleric healing and revival, Reaver Rage, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\./)
   assert.match(page, new RegExp(`<details class="assumptions-full"><summary>All ${research.planning_catalog.limits.length} model limits and data notes</summary><ul class="assumptions-list">`), 'Full catalog limits sit inside a collapsed-by-default disclosure')
 
@@ -4666,7 +4666,7 @@ test('automatic-attacks-only scope, command labels in MinionPool, and collapsed 
   assert.ok(rowSmalls('hound').includes('3 hounds (Loyal Pack) · Infernalist · Instability command and Ignite aura not scored'), 'Hound keeps Loyal Pack count alongside Instability command note')
   assert.ok(rowSmalls('wolf-pack').some(s => s.includes('wolves per pack · Companion · basic attacks only')))
   assert.ok(rowSmalls('cleric').includes('Muster + capacity only · healing and revival unmodeled'))
-  assert.ok(rowSmalls('rhoa-companion').includes('Opt-in unmounted attacks · riding unmodeled · pre-1.0'))
+  assert.ok(rowSmalls('rhoa-companion').includes('Opt-in unmounted attacks · riding unmodeled'))
   for (const id of ['warrior', 'frost-wraith', 'lightning-wraith']) {
     assert.equal(rowSmalls(id).some(s => /command/i.test(s)), false, `${id} has no player command skill label`)
   }
@@ -4977,7 +4977,7 @@ test('lineup cards label Score and chips with Durability, collapse theorycrafter
 test('plain hero badge, monochrome setup input SVG icons, and collapsed Bones of Ullr drawer render cleanly', async t => {
   const ssr = await views(t)
   const page = render(() => ssr.MinionOptions())
-  assert.match(page, /<p class="patch-badge">Updated for 1\.0 patch notes\. Some values are estimates\.<\/p>/)
+  assert.match(page, /<p class="patch-badge">Updated for 1\.0\.0 game data\. Spectre scaling is an estimate and Spectre Spirit is pre-1\.0\.<\/p>/)
   assert.ok(page.includes(`Patch ${research.planning_catalog.source.game_patch}`), 'Exact patch provenance remains in assumptions panel')
   assert.ok(page.includes(`Checked ${research.checked_on}`), 'Checked date remains in assumptions panel')
 
@@ -5369,10 +5369,10 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
       ? 'Blank uses Spectre catalog cost'
       : skill.reservation.constant
         ? 'Blank uses fixed Spirit cost'
-        : 'Blank uses pre-1.0 table cost'
+        : 'Blank uses 1.0 table cost'
     assert.equal(baseSpiritFieldCaption(skill.id), expectedCaption, `${skill.name} default base Spirit caption matches its cost source`)
   }
-  assert.equal(baseSpiritFieldCaption('frost-mage'), 'Blank uses pre-1.0 table cost')
+  assert.equal(baseSpiritFieldCaption('frost-mage'), 'Blank uses 1.0 table cost')
   assert.equal(baseSpiritFieldCaption('frost-wraith'), 'Blank uses Spectre catalog cost')
   assert.equal(baseSpiritFieldCaption('lightning-wraith'), 'Blank uses Spectre catalog cost')
   assert.equal(baseSpiritFieldCaption('hound'), 'Blank uses fixed Spirit cost')
@@ -5475,13 +5475,13 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   assert.equal(baseSpiritFieldCaption('frost-mage'), 'Imported range · type a single cost to replace')
   assert.equal(baseSpiritFieldCaption('frost-wraith'), 'Blank uses Spectre catalog cost')
   assert.equal(baseSpiritFieldCaption('hound'), 'Blank uses fixed Spirit cost')
-  assert.equal(baseSpiritFieldCaption('warrior'), 'Blank uses pre-1.0 table cost')
+  assert.equal(baseSpiritFieldCaption('warrior'), 'Blank uses 1.0 table cost')
   assert.equal(summary(), 'Custom base Spirit on your gems · 1 custom')
   assert.equal(badge('frost-mage'), '30–35 Spirit · max 2')
   submit()
   assert.deepEqual(requests.at(-1).options.overrides.groups['frost-mage'], { base_spirit: [30, 35] })
   edit('frost-mage-base-spirit', '32')
-  assert.equal(baseSpiritFieldCaption('frost-mage'), 'Blank uses pre-1.0 table cost')
+  assert.equal(baseSpiritFieldCaption('frost-mage'), 'Blank uses 1.0 table cost')
 })
 
 test('issue-link helpers validate GitHub issue URLs and format prefilled query parameters safely', () => {

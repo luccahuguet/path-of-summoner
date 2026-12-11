@@ -94,10 +94,10 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     if (name === 'Controlled Destruction') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1181: Supported Spells deal 30% more Hit Damage, previously 25%.' }
     if (name === 'Brutality I') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1166: Gain 25% of Damage as Extra Physical Damage, and deal 50% less Elemental Damage.' }
     const attribute = catalog.supports.find(s => s.name === name)?.attribute ?? ''
-    return { kind: 'Imported', title: name, source: catalog.source.files[supportFiles[attribute] ?? 'gems'] ?? model.source, patch, confidence: 'high', note: 'Pinned support stats. Not changed in the 1.0.0 notes audit.' }
+    return { kind: 'Imported', title: name, source: catalog.source.files[supportFiles[attribute] ?? 'gems'] ?? model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 support stats from PoB2.' }
   }
   const base = (profile: string): TraceSource => spectreProfiles.includes(profile)
-    ? { kind: 'Assumption', title: '1.0 Spectre estimate', source: patchNotes, patch, confidence: 'medium', note: "Spell damage derived from GGG's stated 1.0 fix (L851–L853) with PoB's ×1.25 Spectre factor retained as a modeling assumption. Attack Spectres keep pinned 0.5.5 attack scaling." }
+    ? { kind: 'Assumption', title: '1.0 Spectre estimate', source: patchNotes, patch, confidence: 'medium', note: "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio (L851–L853, act_int.lua). Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling." }
     : profile === 'brute' ? { kind: '1.0 note', title: 'Skeletal Brute damage', source: patchNotes, patch, confidence: 'high', note: '1.0.0 L956: Skeletal Brute deals 20% more damage (base 2.0 becomes 2.4).' }
     : model
   // Pack size comes from pinned data, except Infernal Hounds, where Loyal Pack is a planning override.

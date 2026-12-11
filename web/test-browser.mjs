@@ -1261,7 +1261,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(shell.hasNav, false, 'Public root renders the calculator directly without personal nav tabs')
   assert.equal(shell.hasJournalError, false, 'Public shell never renders a missing-journal error')
   assert.equal(shell.patchBadge.visible, true, 'Patch provenance badge is visible on first load')
-  assert.equal(shell.patchBadge.text, 'Updated for 1.0 patch notes. Some values are estimates.', 'Hero patch badge uses plain player wording')
+  assert.equal(shell.patchBadge.text, 'Updated for 1.0.0 game data. Spectre scaling is an estimate and Spectre Spirit is pre-1.0.', 'Hero patch badge uses plain player wording')
   assert.ok(shell.assumptions.text.toLowerCase().includes(`patch ${research.planning_catalog.source.game_patch.toLowerCase()}`), 'Exact patch provenance remains in assumptions panel')
   assert.ok(shell.assumptions.text.toLowerCase().includes(`checked ${research.checked_on.toLowerCase()}`), 'Checked date remains in assumptions panel')
   const expectedScopeNote = "Scores count only the minions' own automatic attacks. Command skills you trigger are not included."
@@ -1273,7 +1273,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(shell.assumptions.summaryItems.length, 3, 'Assumptions panel shows the 3-line player summary by default')
   assert.ok(shell.assumptions.summaryItems.every(item => item.visible && item.overflow === 0 && !item.text.includes(';')), 'All 3 player summary bullets are visible without overflow or semicolons')
   assert.match(shell.assumptions.summaryItems[0].text, /^Automatic attacks only — triggered command skills \(Gas Arrow, Explosive Demise, Ice Armour, Death Storm, Enrage, Shattering Roar, Instability\) are not scored\.$/)
-  assert.match(shell.assumptions.summaryItems[1].text, /^Spectre estimates — Bind Spectre spell damage is a 1\.0 estimate and default Spirit costs are pre-1\.0 until 1\.0 species data is extracted\.$/)
+  assert.match(shell.assumptions.summaryItems[1].text, /^Spectre estimates — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification, and default Spectre Spirit costs still use PoB2's pre-1\.0 formula\.$/)
   assert.match(shell.assumptions.summaryItems[2].text, /^Partial profiles — Brute stun payoff, Cleric healing and revival, Reaver Rage, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\.$/)
   assert.equal(shell.assumptions.fullDetails.exists, true, 'Full model limits live inside details.assumptions-full')
   assert.equal(shell.assumptions.fullDetails.initiallyClosed, true, 'Full model limits disclosure starts collapsed')
@@ -1350,7 +1350,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.ok(budgetBars.cardCount > 0, 'Ranked lineup cards render in the browser')
   assert.equal(spectreTags.length, budgetBars.cardCount)
   const chipLabel = 'Spectre · 1.0 estimate'
-  const chipDetail = "Spell damage derived from GGG's stated 1.0 fix. Attack Spectres keep pinned 0.5.5 attack scaling. Spirit cost is still pre-1.0."
+  const chipDetail = "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Default Spectre Spirit costs are still pre-1.0."
   const copyNote = `Note: ${chipLabel}. ${chipDetail}`
   assert.ok(spectreTags.some(card => card.hasSpectre), 'Default level 7 comparison includes at least one Bind Spectre lineup')
   assert.ok(spectreTags.some(card => !card.hasSpectre), 'Default level 7 comparison includes at least one non-Spectre lineup')
@@ -1526,7 +1526,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(spectreBaseSpirit.inlinePoolInputs, 0, 'Minion pool no longer renders inline base Spirit inputs')
   assert.deepEqual(spectreBaseSpirit.names, research.planning_catalog.skills.map(s => `${s.id}-base-spirit`), 'Every modeled minion, companion, and Spectre gets a base Spirit input inside Advanced assumptions')
   assert.equal(spectreBaseSpirit.summary, 'Custom base Spirit on your gems')
-  assert.equal(spectreBaseSpirit.caption, 'Pre-1.0 table and Spectre costs are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
+  assert.equal(spectreBaseSpirit.caption, 'Catalog 1.0 table costs and pre-1.0 Spectre costs are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
   assert.deepEqual(spectreBaseSpirit.resetInitial, { visible: true, disabled: true })
   assert.deepEqual([spectreBaseSpirit.panelOverflow, spectreBaseSpirit.gridOverflow], [0, 0], 'Expanded base Spirit panel and grid have zero horizontal overflow')
   for (const row of spectreBaseSpirit.rows) {
@@ -2366,7 +2366,7 @@ if (!hasSmokeUrlFlag) test('one setup card is a sticky sidebar from 1280px and s
   } finally { await page.close() }
 })
 
-const EXPECTED_PATCH_BADGE = 'Updated for 1.0 patch notes. Some values are estimates.'
+const EXPECTED_PATCH_BADGE = 'Updated for 1.0.0 game data. Spectre scaling is an estimate and Spectre Spirit is pre-1.0.'
 const SMOKE_VIEWPORTS = [
   { label: 'desktop', width: 1280, height: 900, mobile: false },
   { label: 'phone', width: 390, height: 844, mobile: true },

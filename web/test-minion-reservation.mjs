@@ -162,10 +162,10 @@ test('distinct Unicode source identities retain the same costs and candidate IDs
   }
 })
 
-test('1.0.0 Spirit, Spectre, Beidat, passive and Covenant provenance stays explicit and re-pinned to 1.0.0 preview tree', () => {
-  assert.equal(research.checked_on, '2026-12-09')
-  assert.equal(research.planning_catalog.source.game_patch, '1.0.0 notes (0.5.5 base tables)')
-  assert.equal(research.planning_catalog.source.commit, '2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1')
+test('1.0.0 Spirit, Spectre, Beidat, passive and Covenant provenance stays explicit and re-pinned to 1.0.0 data', () => {
+  assert.equal(research.checked_on, '2026-12-11')
+  assert.equal(research.planning_catalog.source.game_patch, '1.0.0')
+  assert.equal(research.planning_catalog.source.commit, 'dcfa74d121b8c4763270b2524bf000428176a774')
   assert.doesNotMatch(research.budget_note, /1\.22|48 Spirit|Frost Mage quality/)
   assert.match(research.budget_note, /up to 35%/)
   const urls = new Set(research.sources.map(s => s.url))
@@ -176,7 +176,7 @@ test('1.0.0 Spirit, Spectre, Beidat, passive and Covenant provenance stays expli
   assert.match(limitsText, /Beidat's Will.*1 maximum Spirit per 25 maximum Life.*1\.0\.0 preview/)
   assert.match(limitsText, /reserves 33% of Life/)
   assert.match(limitsText, /The Soul Meridian.*52971.*non-Minion Skills only.*0%/)
-  assert.match(limitsText, /Bind Spectre.*pre-1\.0 0\.5\.5.*up to 35%/)
+  assert.match(limitsText, /Bind Spectre.*pre-1\.0.*up to 35%/)
   assert.match(limitsText, /Covenant of Beidat sacrifices all your Undead minions on cast/)
   assert.match(limitsText, /Covenant of K'Tash minion damage is unmodeled/)
   const snapshot = normalizeMinionPlanning(journal, research, { reservation_efficiency: { passives: [33240, 52971, 10315] } })

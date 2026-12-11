@@ -147,7 +147,7 @@ test('damage estimates separate an isolated target from unique hits across a pac
 
 test('1.0 Bind Spectre spell estimate drops the ally/monster ratio and matches GGG stated reductions', () => {
   // Pinned PoB2 Misc.lua#L10-L11 values (ally, monster) and GGG post 683 L851–L853 (REFERENCES.md, poe2-lln.15).
-  assert.equal(spectreSpellMultiplier, 1.25, 'Data.lua#L316 SpectreBeastDamageFixup is retained')
+  assert.equal(spectreSpellMultiplier, 1.25, '1.0.0 SummonSpectrePlayer active_skill_hidden_minion_damage_+%_final = 25 (act_int.lua#L20974) is counted once (same effect as Data.lua SpectreBeastDamageFixup)')
   const assumptions = { spectre_effective_level: 10, warrior_effective_level: 10, arsonist_effective_level: 10, warrior_attack_uptime: .5, shock_uptime: 0, pack_targets: 3 }
   const sample = (profile, level) => {
     const unit = { name: profile, damage_profile: profile, count: 1, effective_level: level, quality: 0, base_spirit: [0, 0], role: 'Source fixture', supports: [] }

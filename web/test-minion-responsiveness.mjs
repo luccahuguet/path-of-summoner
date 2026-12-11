@@ -161,7 +161,7 @@ test('reproducible CLI preserves equal-DPS comparisons and shared Frost Mage ari
   const supportedProjection = projectResponsiveness([{ ...frost.actors[0], intervalSeconds: 1 / supportedRate }], frost.encounter)
   close(supportedProjection.sustainedDps, 52.7688 * 1.15)
   close(supportedProjection.sustainedDps, calculateArmyDamage([supported], 10, frost.assumptions, {}).singleTarget)
-  assert.equal(frost.source.game_patch, '1.0.0 notes (0.5.5 base tables)')
+  assert.equal(frost.source.game_patch, '1.0.0')
   assert.equal(frost.timingEvidence[0].kind, 'sourced')
   assert.match(report.evidence, /not observed/)
   assert.match(report.recommendation, /No universal speed preference/)

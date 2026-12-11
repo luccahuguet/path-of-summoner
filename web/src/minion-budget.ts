@@ -1,4 +1,4 @@
-export const minionSnapshotCommit = '2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1'
+export const minionSnapshotCommit = 'dcfa74d121b8c4763270b2524bf000428176a774'
 
 export interface MinionUnit {
   name: string
@@ -241,12 +241,14 @@ function supportedHit(parts: TypedHit, supports: string[], spell: boolean, recor
   return { hit, damage: product(factors), steps, factors }
 }
 
-// 1.0 Spectre spell estimate (REFERENCES.md, poe2-lln.15): GGG's L851–L853 fix removes the ally/monster damage ratio from
-// Spectre spells. PoB2 Data.lua#L316 SpectreBeastDamageFixup = 1.25 is retained as a modeling assumption.
+// 1.0 Spectre spell estimate (REFERENCES.md, poe2-lln.15 & pos-l4u): 1.0.0 SummonSpectrePlayer exports
+// active_skill_hidden_minion_damage_+%_final = 25 in act_int.lua#L20974, while GGG's L851–L853 fix removes the
+// ally/monster attack ratio from Spectre spells. PoB2 CalcActiveSkill.lua has not updated Spectre scaling yet.
 export const spectreSpellMultiplier = 1.25
-// 1.0 Spectre attack estimate (REFERENCES.md, pos-t206): GGG's fix targets spells and flat added attack damage, so base
-// attack hits keep the pinned Spectre path. PoB2 CalcActiveSkill#L984-L986 floors monster damage × actor damage, floors each
-// spread endpoint, then CalcPerform#L1093 applies MORE round(ally / monster × 1.25, 2).
+// 1.0 Spectre attack estimate (REFERENCES.md, pos-t206 & pos-l4u): GGG's fix targets spells and flat added attack
+// damage, so base attack hits keep the estimated Spectre attack scaling on pinned 1.0.0 actor tables.
+// PoB2 CalcActiveSkill#L998-L1000 floors monster damage × actor damage, floors each spread endpoint, then applies
+// MORE round(ally / monster × 1.25, 2).
 const monsterDamage = [0, 9.16, 10.26, 11.39, 12.57, 13.78, 15.03, 16.32, 17.65, 19.02, 20.44, 21.90, 23.41, 24.97, 26.57, 28.23, 29.93, 31.69, 33.50, 35.37, 37.29, 39.27, 41.31, 43.41, 45.57, 47.80, 50.09, 52.45, 54.88, 57.37, 59.94, 62.59, 65.31, 68.10, 70.98, 73.94, 76.98, 80.11, 83.32, 86.63, 90.02]
 export function spectreAttackHit(actor: number, damage: number, spread: number): HitRange {
   const base = Math.floor(monsterDamage[actor]) * damage
@@ -256,7 +258,7 @@ export function spectreAttackHit(actor: number, damage: number, spread: number):
 // Bind Spectre species profiles take the shared Spectre effective level.
 export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard', 'gargantuan_wasp']
 
-// PoB2 snapshot 2450f2fc, actors 1–40 checked 2026-10-10; method in docs/minion-options.md.
+// PoB2 1.0.0 snapshot dcfa74d1, actors 1–40 checked 2026-12-11 (Misc.lua tables unchanged from 0.5.5).
 // shortcut: effective levels 1–20 only, import higher actor data before extending coverage.
 const allyDamage = [0, 3.11, 4.42, 5.82, 7.31, 8.92, 10.63, 12.46, 14.42, 16.51, 18.73, 21.10, 23.62, 26.31, 29.16, 32.19, 35.42, 38.83, 42.46, 46.31, 50.39, 54.71, 59.29, 64.14, 69.27, 74.69, 80.43, 86.50, 92.91, 99.69, 106.84, 114.40, 122.37, 130.79, 139.67, 149.04, 158.91, 169.32, 180.29, 191.86, 204.04]
 const allyLife = [0, 51, 83, 116, 150, 186, 223, 261, 300, 341, 382, 426, 471, 517, 565, 614, 665, 718, 772, 828, 886, 945, 1007, 1070, 1135, 1203, 1272, 1344, 1417, 1493, 1571, 1652, 1734, 1820, 1907, 1998, 2091, 2186, 2285, 2386, 2490]
