@@ -40,7 +40,7 @@ assumption_evidence:
     source: https://www.reddit.com/r/pathofexile2builds/comments/1i2uj0z/minion_types_deep_dive_all_minions_compared/
     patch: '0.5.5 assumption. January 2025 reports, patch unspecified'
     confidence: low
-    note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound, Wolf Pack and the opt-in unmounted Rhoa Companion. No riding fraction is subtracted from it. Ranged uptime by Mages, Frost Wraiths, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
+    note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound, Wolf Pack, the opt-in unmounted Rhoa Companion and the opt-in Gargantuan Wasp. No riding fraction is subtracted from it. Ranged uptime by Mages, Frost Wraiths, the opt-in Vaal Guard, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
   ranged_firing_uptime: *uptime_evidence
   lightning_firing_uptime: *uptime_evidence
   shock_uptime:
@@ -125,7 +125,7 @@ model_assumptions:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Modules/CalcOffence.lua#L237-L246
     patch: '0.5.5'
     confidence: high
-    note: Magnified Area I grants 35% increased area, not radius. Pinned radius calculation changes Mage radius from 8 to 9 units and Arsonist from 16 to 18. Unknown Frost Wraith radius remains unknown. No single-target damage bonus or repeated explosion overlap.
+    note: Magnified Area I grants 35% increased area, not radius. Pinned radius calculation changes Mage radius from 8 to 9 units, Arsonist from 16 to 18 and Vaal Guard's grenade from 18 to 20. Unknown Frost Wraith radius remains unknown. No single-target damage bonus or repeated explosion overlap.
   pierce_delivery:
     value: { additional_direct_targets_per_projectile: 1, subsequent_projectile_damage_multiplier: 0.8 }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/SkillStatMap.lua#L1824-L1845
@@ -291,8 +291,9 @@ planning_catalog:
   limits:
     [
       "Spirit, reservation, confirmed 1.0.0 minion and companion updates (Skeletal Brute +20% general damage, Infernal Hound non-Companion status and opt-in Loyal Pack) and confirmed 1.0.0 support updates (Controlled Destruction 30%, Brutality I rework and Undead-only Muster) are applied over the pre-1.0 0.5.5 snapshot (commit 2450f2fc) checked against Content Update 1.0.0 patch notes (2026-12-07, revised 2026-12-08 NZT). Remaining base tables stay pre-1.0 0.5.5 values until 1.0.0 datamined GGPK tables are published.",
-      "Bind Spectre Spirit costs use pre-1.0 0.5.5 species constants (Frost Wraith 59, Lightning Wraith 71) because Content Update 1.0.0 reduces Spectre Spirit by up to 35% for lower life and damage monsters without publishing per-species numbers.",
+      "Bind Spectre Spirit costs use pre-1.0 0.5.5 species constants (Frost Wraith 59, Lightning Wraith 71, Vaal Guard 50, Gargantuan Wasp 84) because Content Update 1.0.0 reduces Spectre Spirit by up to 35% for lower life and damage monsters without publishing per-species numbers.",
       "Frost Wraith and Lightning Wraith spell damage uses a 1.0 estimate derived from GGG's stated fix (removing base Physical Attack scaling while keeping the 1.25 modifier, matching about 25% less at gem level 10 and 55% less at gem level 20) until 1.0.0 datamined GGPK tables are published.",
+      "Vaal Guard and Gargantuan Wasp are opt-in Bind Spectre attack estimates from pre-1.0 0.5.5 actor tables. GGG's 1.0 fix targets Spectre spells and flat added attack damage, so their base attack hits keep the pinned Spectre attack scaling and flat added attack Cold is not applied to them. Vaal Guard scores Explosive Grenade only, one grenade per 2 s cooldown with 20% Physical converted to Fire. Its basic attacks and Oil Grenade Exposure are unscored. Its grenade carries the Projectile and ProjectileNumber skill types, so the game allows Multishot II and Pierce I. The calculator excludes both by model convention because cooldown-bound Multishot timing, extra-grenade overlap and Pierce on a bouncing area grenade are unmodeled. Gargantuan Wasp's combo attack is not exported, so it is scored as one full hit every 1.755 s. Its Dash and Life Leech are unscored. Both are non-Undead monsters. Their Muster eligibility rests on the Summon Spectre Undead skill type (medium confidence), and every Spectre species shares one Undead reviving type.",
       "Passive reservation nodes (Lord of Horrors +12%, The Soul Meridian +10%, Easy Going +25% Companion) and Beidat's Will (+1 maximum Spirit per 25 maximum Life) use pre-1.0 passive tree values until the 1.0.0 tree JSON export is published. In 1.0.0, Beidat's Will is confirmed to reserve 33% of maximum Life (up from 25%).",
       "Covenant of Beidat sacrifices all your Undead minions on cast. Covenant of K'Tash minion damage is unmodeled (no number in 1.0.0 notes).",
       "Only automatic attacks/hits and native minion pools from the campaign
@@ -305,7 +306,7 @@ planning_catalog:
         scored. Gear and tree remain fixed for each run.",
       "Reaver Enrage/Rage and its quality bonus, Hound burning/ignite aura and
         Fire-explosion command skill, and player damage redirection are unscored. Warriors, Reavers, Brutes, Hound,
-        Wolf Pack and the unmounted Rhoa Companion share the assumed melee attack uptime.",
+        Wolf Pack, the unmounted Rhoa Companion and Gargantuan Wasp share the assumed melee attack uptime. Vaal Guard uses the ranged uptime.",
       "Planning ignores Strength, Dexterity and Intelligence limits for
         supports. Sourced attribute requirements remain metadata.",
       "255 per species is the declared bounded search ceiling. In 1.0.0, Infernal Hound is no longer a Companion and can coexist with Wolf Pack or Rhoa Companion, while opt-in Loyal Pack summons 3 Infernal Hounds sharing one skill at 0 Spirit. The default limit of one Companion covers Wolf Pack and Rhoa Companion together, so a lineup holds one pack or one Rhoa, never both. Wolf Pack is opt-in, reserves 60 Spirit per pack and counts wolves separately. Its basic attacks are modeled, while Leap Slam and Pounce-generated wolves remain unmodeled. This does not claim coverage of the whole game.",
@@ -542,6 +543,82 @@ planning_catalog:
           impact_radius_units: {"value": null, "kind": "unknown", "source": "spectre_skills#L6764-L6812", "confidence": "low", "note": "No explicit impact radius in this exported skill record. Area tags alone do not establish coverage."}
           chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L6764-L6812", "confidence": "low", "note": "Ten chains are sourced, but chain jump distance is not specified in this skill record."}
           detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L6764-L6812", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+      source: spectres
+    - id: vaal-guard
+      name: Vaal Guard
+      gem: Bind Spectre
+      species: Vaal Guard
+      reviving_type: spectre
+      profiles: [ vaal_guard ]
+      tags: [ minion, persistent, undead, attack, projectile, area, fire ]
+      grant: null
+      default_included: false
+      min_cut_level: 7
+      max_count: 255
+      model_levels: [ 1, 20 ]
+      reservation:
+        scope: undead
+        levels: [ 1, 20 ]
+        costs: null
+        constant: [ 50, 50 ]
+        source: spectres
+      coverage: { damage: scored, freeze: scored, durability: scored }
+      quality_coverage: { damage: scored, freeze: scored, durability: none }
+      delivery:
+        version: 1
+        actor: "Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving"
+        skill: "MMSVaalGuardGrenade"
+        action: "attack"
+        components: ["Explosive Grenade"]
+        values:
+          base_interval_seconds: {"value": 2, "kind": "assumed", "source": "spectre_skills#L3991-L4039", "confidence": "low", "note": "One grenade per 2s cooldown, assuming the AI throws it whenever ready. Basic attacks between grenades are unscored."}
+          actor_range_units: {"value": 10, "kind": "sourced", "source": "spectres#L4639-L4683", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L3991-L4039", "confidence": "low", "note": "This skill throws a grenade. Melee reach is not applicable."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L3991-L4039", "confidence": "low", "note": "No verified maximum throw distance. Actor attackRange is a weapon field and does not establish grenade reach."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L4639-L4683", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectre_skills#L3991-L4039", "confidence": "low", "note": "Grenade travel speed has not been established from the exported skill or measured in game."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L3991-L4039", "confidence": "low", "note": "No verified flight lifetime. The fuse detonation time is a separate field."}
+          impact_radius_units: {"value": 18, "kind": "sourced", "source": "spectre_skills#L3991-L4039", "confidence": "high", "note": "active_skill_base_area_of_effect_radius 18 from the exported grenade stat set."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L3991-L4039", "confidence": "low", "note": "This grenade does not chain."}
+          detonation_time_ms: {"value": 1500, "kind": "sourced", "source": "spectre_skills#L3991-L4039", "confidence": "high", "note": "base_skill_detonation_time 1500. Fuse delay is not scored as a damage change."}
+      source: spectres
+    - id: gargantuan-wasp
+      name: Gargantuan Wasp
+      gem: Bind Spectre
+      species: Gargantuan Wasp
+      reviving_type: spectre
+      profiles: [ gargantuan_wasp ]
+      tags: [ minion, persistent, undead, attack, melee, physical ]
+      grant: null
+      default_included: false
+      min_cut_level: 7
+      max_count: 255
+      model_levels: [ 1, 20 ]
+      reservation:
+        scope: undead
+        levels: [ 1, 20 ]
+        costs: null
+        constant: [ 84, 84 ]
+        source: spectres
+      coverage: { damage: scored, freeze: scored, durability: scored }
+      quality_coverage: { damage: scored, freeze: scored, durability: none }
+      delivery:
+        version: 1
+        actor: "Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer"
+        skill: "MeleeAtAnimationSpeedComboTEMP2"
+        action: "attack"
+        components: ["Combo attack as one hit"]
+        values:
+          base_interval_seconds: {"value": 1.755, "kind": "assumed", "source": "spectres#L16248-L16287", "confidence": "low", "note": "Actor attackTime 1.755s. The combo skill is absent from the exported skill tables, so one full hit per attackTime is assumed."}
+          actor_range_units: {"value": 12, "kind": "sourced", "source": "spectres#L16248-L16287", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "Effective target-center reach is unmeasured. The combo skill is not exported."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "This attack is melee. A firing distance is not applicable."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "This melee attack has no projectile."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "This melee attack has no projectile."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "No area hit is established for the unexported combo attack."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectres#L16248-L16287", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: spectres
     - id: arsonist
       name: Skeletal Arsonist
@@ -814,7 +891,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: HeavySwing
-      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack, rhoa-companion ]
+      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack, rhoa-companion, gargantuan-wasp ]
       requires: [ Melee ]
       excludes: []
       model_exclusion_group: null
@@ -828,7 +905,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Heft
-      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion ]
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp ]
       requires: [ Damage, Attack, CrossbowAmmoSkill ]
       excludes: []
       model_exclusion_group: null
@@ -842,7 +919,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Brutality
-      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion ]
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp ]
       requires: [ Damage, Attack, DamageOverTime, CrossbowAmmoSkill ]
       excludes: []
       model_exclusion_group: null
@@ -867,7 +944,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
         ]
       requires: [ Attack, CrossbowAmmoSkill, Damage ]
       excludes: []
@@ -893,7 +970,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
         ]
       requires: [ Attack, CrossbowAmmoSkill, Damage ]
       excludes: []
@@ -919,7 +996,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
         ]
       requires: [ Attack, CrossbowAmmoSkill, Damage ]
       excludes: []
@@ -976,7 +1053,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Elemental Armament
-      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion ]
+      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp ]
       requires: [ Attack, CrossbowAmmoSkill ]
       excludes: []
       model_exclusion_group: null
@@ -1002,7 +1079,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
         ]
       requires: [ CreatesMinion ]
       excludes: [ MinionsAreUndamagable ]
@@ -1028,7 +1105,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
         ]
       requires: [ Damage, Attack, CrossbowAmmoSkill ]
       excludes: []
@@ -1069,7 +1146,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
         ]
       requires: [ CreatesMinion ]
       excludes: [ MinionsAreUndamagable ]
@@ -1096,7 +1173,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
         ]
       requires: [ CreatesMinion, Persistent, AND ]
       excludes: [ MinionsAreUndamagable ]
@@ -1111,7 +1188,7 @@ planning_catalog:
       attribute: dexterity
       attribute_cost: 5
       family: Maim
-      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion ]
+      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp ]
       requires: [ Attack, CrossbowAmmoSkill ]
       excludes: []
       model_exclusion_group: null
@@ -1125,7 +1202,7 @@ planning_catalog:
       attribute: intelligence
       attribute_cost: 5
       family: Increased Area of Effect
-      compatible_groups: [ frost-mage, frost-wraith, arsonist, cleric ]
+      compatible_groups: [ frost-mage, frost-wraith, arsonist, cleric, vaal-guard ]
       requires: [ Area, MinionsCanExplode ]
       excludes: []
       model_exclusion_group: null
@@ -1150,7 +1227,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          cleric
+          cleric, vaal-guard, gargantuan-wasp
         ]
       requires: [ CreatesMinion, Undead ]
       excludes: []

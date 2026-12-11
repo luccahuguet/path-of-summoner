@@ -4,7 +4,7 @@ import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
 import { defaultFreezeWindow, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
-import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
+import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, spectreAttackCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { createDefaultPlanningJournal, reservationGroupSummary, reservationSummary, searchConstraintSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
 const build = createDefaultPlanningJournal()
@@ -36,6 +36,7 @@ console.log(`Modeled support pool (${generated.snapshot.catalog.supports.length}
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'brute' && g.inputs.summoned.value !== false)) console.log(bruteCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'wolf-pack' && g.inputs.summoned.value === true)) console.log(wolfCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'rhoa-companion' && g.inputs.summoned.value === true)) console.log(rhoaCoverageWarning)
+for (const [id, warning] of Object.entries(spectreAttackCoverageWarnings)) if (generated.snapshot.eligibleGroups.some(g => g.id === id && g.inputs.summoned.value === true)) console.log(warning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'storm-mage' && g.inputs.summoned.value !== false)) console.log(stormCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'cleric' && g.inputs.summoned.value !== false)) console.log(clericCoverageWarning)
 console.log(generated.includeSupportVariants ? 'Support variants included.' : 'Best support configuration per minion composition (types and counts).')

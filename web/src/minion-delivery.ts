@@ -6,6 +6,11 @@ export const bruteCoverageWarning = 'Skeletal Brute estimates cover basic attack
 export const wolfCoverageWarning = 'Wolf Pack estimates cover basic attacks only. Leap Slam, Pounce-generated wolves and alternate attack-speed quality are unmodeled. Default Companion limit is one Wolf Pack or one Rhoa. Rankings do not cover full Wolf gameplay.'
 export const clericCoverageWarning = 'Skeletal Cleric scores native capacity and Undead Muster credit only. Healing and skeleton resurrection are unmodeled.'
 export const rhoaCoverageWarning = 'Rhoa Companion estimates cover unmounted automatic beak attacks and its native Life pool only. Riding and mounted benefits are unmodeled, and a mounted Rhoa makes no beak attacks. Base tables are pre-1.0 (0.5.5). Default Companion limit is one Wolf Pack or one Rhoa.'
+// Opt-in Bind Spectre attack species (REFERENCES.md, pos-t206), keyed by group id.
+export const spectreAttackCoverageWarnings: Record<string, string> = {
+  'vaal-guard': 'Vaal Guard estimates cover Explosive Grenade only, one grenade per 2 s cooldown. Basic attacks and Oil Grenade Exposure are unscored. Multishot II and Pierce I are left out by model convention until cooldown-aware timing is modeled. Muster credit assumes the Bind Spectre Undead skill type covers this non-Undead monster.',
+  'gargantuan-wasp': 'Gargantuan Wasp estimates score its unexported combo attack as one full hit every 1.755 s. Dash and Life Leech are unscored. Muster credit assumes the Bind Spectre Undead skill type covers this non-Undead monster.',
+}
 export const stormCoverageWarning = 'Storm Mage estimates include base Arc and standard quality. Shocked-target pulses, alternate cast-speed quality and Death Storm are unmodeled.'
 
 // Units belong to the fields, so unknown values retain their meaning and units.

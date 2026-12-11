@@ -6,7 +6,7 @@ Path of Summoner runs an exact Spirit-budget search across modeled minions, comp
 
 ## What it does
 
-- **Exact Spirit-budget search**: Evaluates feasible minion counts and support loadouts across 13 modeled minion, companion, and Spectre profiles (effective levels 1–20) and 19 support gems without heuristic shortlists.
+- **Exact Spirit-budget search**: Evaluates feasible minion counts and support loadouts across 15 modeled minion, companion, and Spectre profiles (effective levels 1–20) and 19 support gems without heuristic shortlists.
 - **Three-step web workflow**: Set your Spirit pool (with an optional gear, campaign, and Beidat's Will Spirit helper), configure your unlocked minions, levels, quality, support limits, and assumptions, then inspect your top ten lineups with per-lineup Spirit budget bars and one-click text summaries. Wide screens also pin a right-gutter summary with live setup stats, Compare and Save buttons, and the current #1 lineup.
 - **Level-scaled costs and scoped reservation**: Applies level-scaled base Spirit costs with per-allocation rounding for Bones of Ullr (Undead skills only), passive presets (Lord of Horrors, The Soul Meridian, Easy Going), and custom reservation efficiency modifiers.
 - **Flexible ranking and sensitivity cases**: Switch between `averageDps`, `singleTarget`, and `multipleMobs` metrics, pick a Fit priority (Balanced, Pure DPS, DPS + Freeze control, or Defensive) that every ranked card explains as a weighted formula, compare five uptime and Shock sensitivity presets, cap total filled support gems, or toggle full vs. partial support sets.
@@ -34,6 +34,7 @@ Confirmed Content Update 1.0.0 updates applied in the calculator:
 Estimated from the 1.0.0 patch notes (a modeling assumption recorded in [REFERENCES.md](REFERENCES.md#content-update-100--bind-spectre-spell-damage-derivation-checked-2026-12-10)):
 
 - **Bind Spectre spell damage**: Frost Wraith and Lightning Wraith spells drop the pre-1.0 attack-damage scaling and keep the 1.25 modifier. This matches GGG's stated reductions of about 25% at gem level 10 and 55% at gem level 20. Lineups with a Spectre carry a `Spectre · 1.0 estimate` label.
+- **Vaal Guard and Gargantuan Wasp Spectres** ([gate](REFERENCES.md#content-update-100--most-used-spectres-gate-checked-2026-12-11)): Opt-in at gem level 7 for 50 and 84 pre-1.0 Spirit. GGG's fix targets Spectre spells and flat added attack damage, so their base attack hits keep the pinned Spectre attack scaling. Vaal Guard scores Explosive Grenade only, one per 2-second cooldown. Its basic attacks and Oil Grenade Exposure are unscored. Gargantuan Wasp's combo attack is not exported, so it scores as one full hit every 1.755 seconds. Muster credit for these non-Undead monsters rests on the Summon Spectre Undead skill type, and every Spectre species shares one Muster type.
 
 Base tables not exported in the 1.0.0 patch notes stay explicitly labeled as pre-1.0 (`0.5.5` snapshot) until official 1.0.0 datamined and passive-tree exports publish:
 

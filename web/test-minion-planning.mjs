@@ -223,7 +223,7 @@ test('Physical supports retain pinned tiers, families and compatibility without 
   const catalog = research.planning_catalog
   validatePlanningCatalog(catalog)
   for (const [name, tier, family, compatible] of [
-    ['Heavy Swing', 4, 'HeavySwing', ['warrior', 'reaver', 'brute', 'hound', 'wolf-pack', 'rhoa-companion']],
+    ['Heavy Swing', 4, 'HeavySwing', ['warrior', 'reaver', 'brute', 'hound', 'wolf-pack', 'rhoa-companion', 'gargantuan-wasp']],
     // Skeletal Cleric has no Damage/Attack skill type, so neither support is legal there.
     ['Heft', 5, 'Heft', catalog.skills.map(s => s.id).filter(id => id !== 'cleric')],
     ['Brutality I', 1, 'Brutality', catalog.skills.map(s => s.id).filter(id => id !== 'cleric')],

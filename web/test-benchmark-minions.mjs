@@ -55,7 +55,7 @@ test('late-game cases resolve distinct Warrior levels and complete explicit pool
     assert.equal(context.snapshot.groups.find(g => g.id === 'wolf-pack').actorsPerCount, 7)
     for (const group of context.snapshot.groups) {
       assert.equal(group.inputs.quality.value, 20)
-      assert.equal(group.inputs.summoned.value, group.id === 'hound' ? hound : group.id === 'wolf-pack' ? wolf : group.id !== 'rhoa-companion')
+      assert.equal(group.inputs.summoned.value, group.id === 'hound' ? hound : group.id === 'wolf-pack' ? wolf : !['rhoa-companion', 'vaal-guard', 'gargantuan-wasp'].includes(group.id))
     }
     assert.ok(context.snapshot.groups.filter(g => !['hound', 'wolf-pack'].includes(g.id)).every(g => g.eligible))
   }

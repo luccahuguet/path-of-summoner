@@ -3023,8 +3023,8 @@ test('ranked lineup cards and copied summaries show the compact Spectre 1.0 esti
   const viewModule = await views(t)
   const label = viewModule.spectreEstimateChipLabel, detail = viewModule.spectreEstimateDetail
   assert.equal(label, 'Spectre · 1.0 estimate')
-  assert.equal(detail, "Spell damage derived from GGG's stated 1.0 fix. Spirit cost is still pre-1.0.")
-  const note = "Note: Spectre · 1.0 estimate. Spell damage derived from GGG's stated 1.0 fix. Spirit cost is still pre-1.0."
+  assert.equal(detail, "Spell damage derived from GGG's stated 1.0 fix. Attack Spectres keep pinned 0.5.5 attack scaling. Spirit cost is still pre-1.0.")
+  const note = "Note: Spectre · 1.0 estimate. Spell damage derived from GGG's stated 1.0 fix. Attack Spectres keep pinned 0.5.5 attack scaling. Spirit cost is still pre-1.0."
   assert.equal(viewModule.spectreEstimateCopyNote, note)
   assert.equal('spectrePre1Warning' in viewModule, false, 'The poe2-lln.12 warning box copy is gone')
   for (const value of [label, detail, note]) assert.doesNotMatch(value, /;/)
@@ -5328,9 +5328,9 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   const baseSpiritFieldCaption = id => text(view.control(`${id}-base-spirit`).parent.children.find(n => n.type === 'small'))
   const group = id => normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === id)
 
-  // Every modeled skill (all 13 minions, companions, and Spectres) appears in catalog order with level-scaled placeholders.
+  // Every modeled skill (all 15 minions, companions, and Spectres) appears in catalog order with level-scaled placeholders.
   const allSkills = research.planning_catalog.skills
-  assert.equal(allSkills.length, 13)
+  assert.equal(allSkills.length, 15)
   assert.equal(panel().props.open, undefined, 'Custom base Spirit disclosure starts collapsed')
   assert.equal(summary(), 'Custom base Spirit on your gems')
   assert.equal(resetCosts().props.disabled, true)

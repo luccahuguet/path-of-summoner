@@ -162,6 +162,17 @@ function supportedHit(parts: TypedHit, supports: string[], spell: boolean) {
 // 1.0 Spectre spell estimate (REFERENCES.md, poe2-lln.15): GGG's L851–L853 fix removes the ally/monster damage ratio from
 // Spectre spells. PoB2 Data.lua#L316 SpectreBeastDamageFixup = 1.25 is retained as a modeling assumption.
 export const spectreSpellMultiplier = 1.25
+// 1.0 Spectre attack estimate (REFERENCES.md, pos-t206): GGG's fix targets spells and flat added attack damage, so base
+// attack hits keep the pinned Spectre path. PoB2 CalcActiveSkill#L984-L986 floors monster damage × actor damage, floors each
+// spread endpoint, then CalcPerform#L1093 applies MORE round(ally / monster × 1.25, 2).
+const monsterDamage = [0, 9.16, 10.26, 11.39, 12.57, 13.78, 15.03, 16.32, 17.65, 19.02, 20.44, 21.90, 23.41, 24.97, 26.57, 28.23, 29.93, 31.69, 33.50, 35.37, 37.29, 39.27, 41.31, 43.41, 45.57, 47.80, 50.09, 52.45, 54.88, 57.37, 59.94, 62.59, 65.31, 68.10, 70.98, 73.94, 76.98, 80.11, 83.32, 86.63, 90.02]
+export function spectreAttackHit(actor: number, damage: number, spread: number): HitRange {
+  const base = Math.floor(monsterDamage[actor]) * damage
+  const fixup = Math.floor(allyDamage[actor] / monsterDamage[actor] * spectreSpellMultiplier * 100 + .5) / 100
+  return [Math.floor(base * (1 - spread)) * fixup, Math.floor(base * (1 + spread)) * fixup]
+}
+// Bind Spectre species profiles take the shared Spectre effective level.
+export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard', 'gargantuan_wasp']
 
 // PoB2 snapshot 2450f2fc, actors 1–40 checked 2026-10-10; method in docs/minion-options.md.
 // shortcut: effective levels 1–20 only, import higher actor data before extending coverage.
@@ -181,6 +192,8 @@ const meleeProfiles: Record<string, { damage: number; attackTime: number; life: 
   wolf_pack: { damage: .7, attackTime: .8, life: 1.1, spread: .2 },
   // Rhoa Companion (REFERENCES.md, poe2-qdq.9): unmounted MinionMelee beak attacks only. Riding is unmodeled.
   rhoa_companion: { damage: 2, attackTime: 1.23, life: 2, spread: .2 },
+  // Gargantuan Wasp Spectre (REFERENCES.md, pos-t206): the unexported combo attack counts as one full hit per attackTime.
+  gargantuan_wasp: { damage: 2, attackTime: 1.755, life: 2, spread: .2 },
 }
 // Companion profiles accept Loyalty. Infernal Hound lost Companion status in 1.0.0 (L736).
 const companionProfiles = ['wolf_pack', 'rhoa_companion']
@@ -192,10 +205,11 @@ const nonUndeadProfiles = ['hound', 'wolf_pack', 'rhoa_companion']
 const noHitProfiles: Record<string, Set<string>> = { cleric: new Set(['Meat Shield I', 'Elemental Army', 'Last Gasp', 'Rapid Casting I', 'Magnified Area I', 'Muster']) }
 export function hasNoModeledHits(profile: string) { return Object.hasOwn(noHitProfiles, profile) }
 
-const actionIntervals: Record<string, number> = { mage_current: 1.25, mage_boss: 1.25, mage_clear: 1.25, storm_mage: 1.25, frost_wraith: 1.5, lightning_wraith: 1.5, arsonist: 1, sniper: 1.5 }
+// Vaal Guard: one Explosive Grenade per 2s cooldown (castTime 1.5s). Its basic attacks are unscored.
+const actionIntervals: Record<string, number> = { mage_current: 1.25, mage_boss: 1.25, mage_clear: 1.25, storm_mage: 1.25, frost_wraith: 1.5, lightning_wraith: 1.5, vaal_guard: 2, arsonist: 1, sniper: 1.5 }
 export const packFormationLabels = { ideal: 'Ideal coverage', compact: 'Compact · 1 m', spread: 'Spread · 3 m' }
 export function minionImpactRadius(profile: string): number | null {
-  return ['mage_current', 'mage_boss', 'mage_clear'].includes(profile) ? 8 : profile === 'arsonist' ? 16 : null
+  return ['mage_current', 'mage_boss', 'mage_clear'].includes(profile) ? 8 : profile === 'arsonist' ? 16 : profile === 'vaal_guard' ? 18 : null
 }
 
 function packCoverageInputs(assumptions: DamageAssumptions) {
@@ -368,6 +382,20 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const hit = spellHit(actor, lightning ? 5 : 2.8, .1, .0175, lightning ? .5 : .8, lightning ? 1.5 : 1.2).map(value => value * spectreSpellMultiplier) as HitRange
       const coverage = areaCoverage(profile, unit, supports, assumptions)
       add(lightning ? 'Lightning spell' : 'Frost explosion', lightning ? parts(undefined, undefined, undefined, hit) : parts(undefined, hit), lightning ? .06 : .07, true, lightning ? Math.min(coverage.targets, 11) : coverage.targets, 1, 1, { radius: lightning ? undefined : coverage.radius })
+    } else if (profile === 'vaal_guard' || profile === 'gargantuan_wasp') {
+      // Spectre attacks: flat added attack Cold is not applied because 1.0 changed how Spectres scale flat added attack damage.
+      // Model convention (REFERENCES.md, pos-t206): the grenade allows Multishot II and Pierce I in game, but cooldown-bound
+      // Multishot timing, grenade overlap and bouncing Pierce are unmodeled. The Wasp has no area hit for Magnified Area I.
+      if (supports.some(s => ['Multishot II', 'Pierce', 'Pierce I'].includes(s)) || profile === 'gargantuan_wasp' && supports.includes('Magnified Area I')) throw new Error('Projectile or area support is outside the Spectre attack profile')
+      const actor = actorLevel(unit.effective_level ?? assumptions.spectre_effective_level)
+      if (profile === 'gargantuan_wasp') {
+        add('Combo attack as one hit', parts(spectreAttackHit(actor, 2, .2)), .05, false, 1)
+      } else {
+        // Explosive Grenade: baseMultiplier 4.4 and 20% Physical converted to Fire (spectre.lua#L3991-L4039).
+        const grenade = spectreAttackHit(actor, 1, .2).map(value => value * 4.4) as HitRange
+        const coverage = areaCoverage(profile, unit, supports, assumptions)
+        add('Explosive Grenade', parts(grenade.map(value => value * .8) as HitRange, undefined, grenade.map(value => value * .2) as HitRange), .05, false, coverage.targets, 1, 1, { radius: coverage.radius })
+      }
     } else if (profile === 'sniper') {
       const actor = actorLevel(unit.effective_level ?? NaN)
       const base = Math.floor(allyDamage[actor]) * 1.15
@@ -442,9 +470,9 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   const profile = unit.damage_profile ?? ''
   const mage = ['mage_current', 'mage_boss', 'mage_clear'].includes(profile)
   const nativeEs = profile === 'storm_mage' || profile === 'cleric'
-  const lifeMultiplier = mage || nativeEs ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
+  const lifeMultiplier = mage || nativeEs ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, vaal_guard: 1, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
   if (typeof lifeMultiplier !== 'number') throw new Error(`Missing durability profile for ${unit.name}`)
-  const level = unit.effective_level ?? (mage ? mageLevel : profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : ['frost_wraith', 'lightning_wraith'].includes(profile) ? assumptions.spectre_effective_level : NaN)
+  const level = unit.effective_level ?? (mage ? mageLevel : profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : spectreProfiles.includes(profile) ? assumptions.spectre_effective_level : NaN)
   // Native ES converts part of this base pool; adding ES again would double-count it.
   const basePool = Math.floor(allyLife[actorLevel(level)] * lifeMultiplier)
   const supports = unit.supports ?? supportProfiles[profile]
