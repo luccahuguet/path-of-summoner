@@ -1202,6 +1202,77 @@ The mandatory references gate **passes** with high confidence in the confirmed l
 - `33240` (**Lord of Horrors**, +12% Minion), `10315` (**Easy Going**, +25% Companion), and `46644` (**Beidat's Will**, +1 Spirit per 25 Max Life, 33% Life reserved) were directly verified in the same export.
 - Authorized scope for `pos-n9ku`: re-pin `reservationTreeSource` to `73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18`, remove `52971` from active `reservationPassives` while keeping legacy saved inputs and share links containing `52971` loading cleanly with 0% minion efficiency and a visible notice, update `data/minions.yml` / UI / docs copy (zero semicolons), and cover with tests. Adding presets for the newly discovered `1.0.0 preview` general Spirit Reservation Efficiency nodes (`41753`, `2745`, `46171`/`49107`/`54562`) and `44699` is tracked as a separate follow-up bead rather than bundled into this P0 wrong-number fix.
 
+## Path of Building PoE2 code format (checked 2026-12-11)
+
+Mandatory references gate for **pos-am55**, checked **2026-12-11** against Path of Building PoE2 tag **[v0.25.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/tag/v0.25.0)** (commit `9a094f80853e72e5ca4a71530363dd5ea478dcb0`, MIT licensed, released 2026-12-11). This is a software input/export adapter with no game-mechanics changes.
+
+### Container and XML structure (high confidence, verified from source)
+
+| Aspect | Verified PoB2 `v0.25.0` behavior | Direct source |
+| --- | --- | --- |
+| Encoding | `base64url` (`+` → `-`, `/` → `_`, standard `=` padding emitted by `common.base64.encode`) of zlib-wrapped DEFLATE (`Deflate` uses ZLib header by default, RFC 1950, matching Web `CompressionStream('deflate')` / `DecompressionStream('deflate')`; `Inflate` accepts ZLib or Gzip headers and rejects raw DEFLATE). | [ImportTab.lua#L136](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Classes/ImportTab.lua#L136), [ImportTab.lua#L263](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Classes/ImportTab.lua#L263), [_SimpleGraphic.def.lua#L397-L411](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/_SimpleGraphic.def.lua#L397-L411) |
+| Root element | `<PathOfBuilding2>` is required. Builds missing that root (for example PoE1 `<PathOfBuilding>`) fail `LoadDB`. | [Build.lua#L2703-L2706](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Modules/Build.lua#L2703-L2706), [Build.lua#L2751](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Modules/Build.lua#L2751) |
+| Build header & Spirit stats | `<Build targetVersion="0_1" ...>` (`liveTargetVersion = "0_1"`, avoids legacy conversion popup). `Build:Load` does not read `className`/`ascendClassName` (class and ascendancy come from `<Tree><Spec classId ascendClassId>`). Bound Spectres are listed as `<Spectre id="Metadata/Monsters/..." />`. Computed stats save `<PlayerStat stat="Spirit" value="..." />` and `<PlayerStat stat="SpiritUnreserved" value="..." />`; PoB2 ignores `<PlayerStat>` on load, though external readers (such as pobb.in or poe.ninja) may display it. | [GameVersions.lua#L6](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/GameVersions.lua#L6), [Build.lua#L1147-L1243](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Modules/Build.lua#L1147-L1243), [BuildDisplayStats.lua#L152-L154](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Modules/BuildDisplayStats.lua#L152-L154) |
+| Skills & gems | `<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="...">` holds `<SkillSet id="1">` (or legacy direct `<Skill>` children). `defaultGemLevel` is a mode string (`normalMaximum`, etc.), not a number. A `<Skill>` group is enabled only when `enabled="true"` or `active="true"` (and not `removed="true"`). Item-granted skills (such as a Rattling Sceptre's Skeletal Warrior) carry `source="Item:..."`. Each `<Gem>` holds `nameSpec`, `skillId` (`grantedEffectId`), `gemId` (`gameId`), `variantId`, `level`, `quality`, `enabled`, `count`, and (for Bind Spectre) `skillMinion`. **`Gem[@count]` is a Full DPS scalar multiplier (`Calcs.lua`), NOT a minion count or Spirit reservation count; almost every real PoB2 save has `count="1"`.** | [SkillsTab.lua#L306-L455](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Classes/SkillsTab.lua#L306-L455), [SkillsTab.lua#L459-L550](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Classes/SkillsTab.lua#L459-L550), [Calcs.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Modules/Calcs.lua) |
+| Passive tree nodes | `<Tree activeSpec="1"><Spec nodes="33240,10315,10694,...">` stores allocated passive node IDs as comma-separated integers. In the `1_0` tree: `33240` = Lord of Horrors (+12% Minion), `10315` = Easy Going (+25% Companion), `52971` = The Soul Meridian (non-Minion in 1.0.0, 0% for modeled minions), `10694` = Loyal Pack (+2 Infernal Hounds). | [TreeTab.lua#L496-L542](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Classes/TreeTab.lua#L496-L542), [PassiveSpec.lua#L175-L217](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Classes/PassiveSpec.lua#L175-L217), [1_0/tree.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/TreeData/1_0/tree.lua) |
+
+### Verified skill and support ID mapping (`v0.25.0` `Gems.lua` and `Spectres.lua`)
+
+All 15 modeled skills and all 19 modeled supports were verified directly against [`src/Data/Gems.lua`](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Data/Gems.lua) and [`src/Data/Spectres.lua`](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/9a094f80853e72e5ca4a71530363dd5ea478dcb0/src/Data/Spectres.lua):
+
+| Calculator ID | PoB2 `skillId` | PoB2 `gemId` (`gameId`) | PoB2 `variantId` | `skillMinion` (Spectres) |
+| --- | --- | --- | --- | --- |
+| `sniper` | `SummonSkeletalSnipersPlayer` | `Metadata/Items/Gems/SkillGemSkeletalSniper` | `SkeletalSniper` | — |
+| `warrior` | `SummonSkeletalWarriorsPlayer` | `Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill` | `SkeletalWarrior` | — |
+| `frost-mage` | `SummonSkeletalFrostMagesPlayer` | `Metadata/Items/Gems/SkillGemSkeletalFrostMage` | `SkeletalFrostMage` | — |
+| `storm-mage` | `SummonSkeletalStormMagesPlayer` | `Metadata/Items/Gems/SkillGemSkeletalStormMage` | `SkeletalStormMage` | — |
+| `frost-wraith` | `SummonSpectrePlayer` | `Metadata/Items/Gems/SkillGemSummonSpectre` | `SummonSpectre` | `Metadata/Monsters/Wraith/WraithSpookyColdSpectre` |
+| `lightning-wraith` | `SummonSpectrePlayer` | `Metadata/Items/Gems/SkillGemSummonSpectre` | `SummonSpectre` | `Metadata/Monsters/Wraith/WraithSpookyLightningSpectre` |
+| `vaal-guard` | `SummonSpectrePlayer` | `Metadata/Items/Gems/SkillGemSummonSpectre` | `SummonSpectre` | `Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving` |
+| `gargantuan-wasp` | `SummonSpectrePlayer` | `Metadata/Items/Gems/SkillGemSummonSpectre` | `SummonSpectre` | `Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer` |
+| `arsonist` | `SummonSkeletalArsonistsPlayer` | `Metadata/Items/Gems/SkillGemSkeletalArsonist` | `SkeletalArsonist` | — |
+| `reaver` | `SummonSkeletalReaversPlayer` | `Metadata/Items/Gems/SkillGemSkeletalReaver` | `SkeletalReaver` | — |
+| `brute` | `SummonSkeletalBrutesPlayer` | `Metadata/Items/Gems/SkillGemSkeletalBrute` | `SkeletalBrute` | — |
+| `cleric` | `SummonSkeletalClericsPlayer` | `Metadata/Items/Gems/SkillGemSkeletalCleric` | `SkeletalCleric` | — |
+| `hound` | `SummonInfernalHoundPlayer` | `Metadata/Items/Gem/SkillGemAscendancySummonInfernalHound` | `AscendancySummonInfernalHound` | — |
+| `wolf-pack` | `WolfPackPlayer` | `Metadata/Items/Gems/SkillGemWolfPack` | `WolfPack` | — |
+| `rhoa-companion` | `RhoaMountPlayer` | `Metadata/Items/Gems/SkillGemRhoaMount` | `RhoaMount` | — |
+
+Modeled supports (`skillId` / `gemId` / `variantId`):
+- **Heavy Swing:** `SupportMeleePhysicalDamagePlayer` / `Metadata/Items/Gems/SupportGemHeavySwing` / `MeleePhysicalDamageSupport`
+- **Heft:** `SupportHeftPlayer` / `Metadata/Items/Gem/SupportGemHeft` / `HeftSupport`
+- **Brutality I:** `SupportBrutalityPlayer` / `Metadata/Items/Gems/SupportGemBrutality` / `BrutalitySupport`
+- **Cold Attunement:** `SupportAddedColdDamagePlayer` / `Metadata/Items/Gems/SupportGemColdInfusion` / `AddedColdDamageSupport`
+- **Lightning Attunement:** `SupportAddedLightningDamagePlayer` / `Metadata/Items/Gems/SupportGemLightningInfusion` / `AddedLightningDamageSupport`
+- **Fire Attunement:** `SupportAddedFireDamagePlayer` / `Metadata/Items/Gems/SupportGemFireInfusion` / `AddedFireDamageSupport`
+- **Rapid Casting I:** `SupportRapidCastingPlayer` / `Metadata/Items/Gems/SupportGemArcaneTempo` / `RapidCastingSupport`
+- **Controlled Destruction:** `SupportControlledDestructionPlayer` / `Metadata/Items/Gems/SupportGemControlledDestruction` / `ControlledDestructionSupport`
+- **Multishot II:** `SupportMultishotPlayerTwo` / `Metadata/Items/Gems/SupportGemScattershotTwo` / `MultishotSupportTwo`
+- **Elemental Armament II:** `SupportElementalArmamentPlayerTwo` / `Metadata/Items/Gems/SupportGemPrimalArmamentTwo` / `ElementalArmamentSupportTwo`
+- **Meat Shield I:** `SupportMeatShieldPlayer` / `Metadata/Items/Gems/SupportGemMeatShield` / `MeatShieldSupport`
+- **Deep Freeze:** `SupportLastingFrostPlayer` / `Metadata/Items/Gems/SupportGemDeepFreeze` / `LastingFrostSupport`
+- **Pierce I:** `SupportPiercePlayer` / `Metadata/Items/Gems/SupportGemPierce` / `PierceSupport`
+- **Elemental Army:** `SupportElementalArmyPlayer` / `Metadata/Items/Gems/SupportGemElementalArmy` / `ElementalArmySupport`
+- **Last Gasp:** `SupportLastGaspPlayer` / `Metadata/Items/Gem/SupportGemLastGasp` / `LastGaspSupport`
+- **Maim:** `SupportMaimPlayer` / `Metadata/Items/Gems/SupportGemMaim` / `MaimSupport`
+- **Magnified Area I:** `SupportMagnifiedAreaPlayer` / `Metadata/Items/Gems/SupportGemMagnifiedEffect` / `MagnifiedAreaSupport`
+- **Muster:** `SupportMusterPlayer` / `Metadata/Items/Gem/SupportGemMuster` / `MusterSupport`
+- **Loyalty:** `SupportLoyaltyPlayer` / `Metadata/Items/Gem/SupportGemLoyalty` / `LoyaltySupport`
+
+### Mapping bounds and ignored fields (modeling contract, not game mechanics)
+
+- **PoB2 `Gem[@count]` is a Full DPS multiplier, not a minion count:** PoB2 uses `count` only to scale a skill's Full DPS contribution (`Calcs.lua`), never for Spirit reservation or active minion count, so almost every real PoB2 build has `count="1"`. Import **never** derives `free_warriors_from_sceptre` from `count`, handles item-sourced (`source="Item:..."`) Skeletal Warrior groups separately by keeping the user's `free_warriors_from_sceptre` unchanged and flooring sandbox Warrior count to at least free Warriors, and labels every imported count explicitly as coming from PoB's Count field (default 1) for user verification.
+- **Non-PoB inputs preserved on import:** Import merges only fields sourced from the PoB2 code onto the user's current overrides, preserving `combat`, `target`, `bones_of_ullr_efficiency_percent`, `free_warriors_from_sceptre`, `gem_level_bonus`, custom reservation modifiers, `required_groups`, `excluded_supports`, `max_support_gems`, `require_full_supports` and ranking controls (`metric`, `objective`, `case`).
+- **Exact tier matching:** Unmodeled support tiers (such as `Brutality II`, `Rapid Casting II/III`, `Multishot I`, `Elemental Armament I/III`, `Meat Shield II`, `Pierce II/III`, `Magnified Area II`) and unmodeled Spectre species (such as Undead Vaal Guard or Powered Zealot) are **not** coerced onto modeled IDs. They are listed explicitly under ignored items.
+- **Unmodeled build data:** Non-minion skills (auras, curses, player attacks/spells), unmodeled minions, equipment mods (including Bones of Ullr roll and sceptre-granted free Warriors), jewels, flasks, tree damage/defense passives and PoB configuration overrides are not imported into calculator scoring and are reported clearly as ignored.
+- **Spirit basis:** `PlayerStat[@stat="Spirit"]` gives total character Spirit, not Spirit reserved exclusively by minions. When non-minion skills or reservations exist in the build, the import summary notes that total Spirit was imported and recommends checking any Spirit reserved by non-minion skills.
+- **pobb.in / external URLs:** Out of scope for browser-only import (requires remote fetch / CORS); pasting a URL instructs the user to paste the raw PoB2 build code instead.
+- **Export scope:** Export writes a minimal `<PathOfBuilding2>` document (`targetVersion="0_1"`, `<Build>` with `<Spectre>` entries when Bind Spectre is present and `<PlayerStat stat="Spirit" .../>` for round-tripping and external previewers, `<Notes>`, and `<Skills activeSkillSet="1" defaultGemLevel="normalMaximum"><SkillSet id="1">` with one `<Skill>` per lineup group and verified `<Gem>` attributes `nameSpec`, `skillId`, `gemId`, `variantId`, `level`, `quality`, `enabled`, `count` and `skillMinion`), compressed with zlib (`CompressionStream('deflate')`) and encoded as base64url. Exporting `count` aligns PoB's Full DPS roll-up with the lineup count. PoB2 ignores `<PlayerStat>` on load, though external readers (pobb.in, poe.ninja) may display the exported Spirit budget as character Spirit. Export carries skills and counts only, not gear or passive tree.
+
+### Gate result for pos-am55
+
+The mandatory references gate **passes** with high confidence against PoB2 `v0.25.0` (`9a094f8085`). Container format, `<PathOfBuilding2>` root, `targetVersion="0_1"`, `PlayerStat` `Spirit`/`SpiritUnreserved`, `<Skills>`/`<SkillSet>`/`<Skill>`/`<Gem>` attributes, `<Spectre>`/`skillMinion` Spectre IDs, passive node IDs (`33240`, `10315`, `52971`, `10694`) and all 15 skill + 19 support IDs are verified directly from source. No game-mechanics change is introduced.
+
 ## Maintaining references
 
 For each mechanic, record the rule, direct links, source date or patch, confidence, remaining uncertainty and the calculator's actual behavior. Prefer GGG statements and pinned game data. Label firsthand observations, calculator implementations and community advice separately. Keep speculative modeling assumptions out of confirmed mechanics, and retain known implementation mismatches rather than documenting intended behavior as shipped.

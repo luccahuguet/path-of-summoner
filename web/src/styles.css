@@ -170,7 +170,7 @@ details[open] > .step-summary::after { transform: rotate(225deg); }
 details[open] > .step-summary .step-collapsed-summary { display: none; }
 .step-body { min-width: 0; padding: 1.35rem 1.8rem 1.5rem; }
 .step-body :is(input, select, button, summary, label, fieldset) { scroll-margin-top: 6rem; }
-.step-body > .minion-pool, .step-body > .support-pool, .step-body > .generated-advanced, .step-body > .planning-values, .step-body > .spirit-helper, .step-body > .gear-reservation { margin-top: 1.25rem; margin-bottom: 0; }
+.step-body > .minion-pool, .step-body > .support-pool, .step-body > .generated-advanced, .step-body > .planning-values, .step-body > .spirit-helper, .step-body > .gear-reservation, .step-body > .pob-import { margin-top: 1.25rem; margin-bottom: 0; }
 .step-body > .army-score-note { margin-top: 0.85rem; }
 .step-body > .planning-actions { margin-top: 1.15rem; }
 .page:has(.has-floating-bar) { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
@@ -231,7 +231,17 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .mobile-top-shortcut-jump { display: inline-flex; align-items: center; justify-content: center; flex: none; min-height: 2rem; padding: 0.3rem 0.75rem; border: 1px solid #8b734b; border-radius: var(--radius-sm); background: #211e19; color: #ead099; font-size: 0.78rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .mobile-top-shortcut-jump:hover { border-color: #ead099; background: #2b261e; }
 #generated-minion-options { scroll-margin-top: 5.5rem; }
-.army-guidance.spirit-helper, .army-guidance.gear-reservation { border: 1px solid #49402f; border-radius: var(--radius-lg); background: #0e1012; }
+.army-guidance.spirit-helper, .army-guidance.gear-reservation, .army-guidance.pob-import { border: 1px solid #49402f; border-radius: var(--radius-lg); background: #0e1012; }
+.pob-import-field { display: grid; gap: 0.4rem; margin-top: 0.75rem; color: #e2d5b7; font-size: 0.82rem; font-weight: 500; }
+.pob-import-field textarea { width: 100%; min-height: 4.5rem; padding: 0.55rem 0.7rem; border: 1px solid #4d483e; border-radius: var(--radius-sm); background: #141719; color: #f3ead7; font: 400 0.78rem/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; resize: vertical; }
+.pob-import-field textarea:focus { outline: 2px solid #ead099; outline-offset: 1px; border-color: #cba76d; }
+.pob-import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
+.pob-import-report { margin-top: 0.9rem; padding-top: 0.85rem; border-top: 1px solid #302f2b; display: grid; gap: 0.65rem; }
+.pob-import-heading { margin: 0; color: #aed6b3; font-size: 0.84rem; }
+.pob-import-report .generated-inputs { margin: 0; }
+.pob-import-ignored { display: grid; gap: 0.35rem; padding: 0.65rem 0.8rem; border: 1px solid #3a342a; border-radius: var(--radius-sm); background: #131517; }
+.pob-import-ignored .eyebrow { margin: 0; color: #d6c39a; }
+.pob-copy-status { color: #e9b59b; font-size: 0.75rem; }
 .planning-fields.spirit-helper-fields { grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 1rem; }
 .spirit-helper-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.85rem 1.25rem; margin-top: 1.15rem; padding-top: 1rem; border-top: 1px solid #302f2b; }
 .spirit-helper-total { display: grid; gap: 0.15rem; min-width: 0; }
@@ -339,7 +349,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .generated-card .army-identity { padding-right: 0; }
 .generated-card .army-mix { margin: 0; }
 .combination-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 0.75rem; padding: 0.65rem 1.8rem; border-top: 1px solid #302f2b; border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px); }
-.combination-actions { display: flex; align-items: center; gap: 0.45rem; margin-left: auto; }
+.combination-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-left: auto; }
 .combination-actions > span { color: #e9b59b; font-size: 0.75rem; }
 .combination-actions button { justify-content: center; min-width: 5.5rem; }
 .combination-actions button:disabled { opacity: 0.6; cursor: wait; }

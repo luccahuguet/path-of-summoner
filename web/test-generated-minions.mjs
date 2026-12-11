@@ -19,6 +19,7 @@ import { defaultPublicJournal, formatSpiritBreakpoints, nextSpiritBreakpoints, n
 import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, rhoaCoverageWarning } from './src/minion-delivery.ts'
 import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
 import { buildWrongNumberIssueUrl, formatBrowserContext, resolveIssuesUrl, WRONG_NUMBER_ISSUE_TEMPLATE } from './src/issue-link.ts'
+import { encodeXmlToPobCode, importPobCode } from './src/pob-code.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
 const researchPath = new URL('../data/minions.yml', import.meta.url)
@@ -5715,4 +5716,121 @@ test('calculation trace renders collapsed in every lineup and its body links a t
   assert.equal(params.get('lineup'), '#2 (ABC)')
   assert.match(params.get('calculation-trace'), /^Lineup #2 \(ABC\)/)
   assert.doesNotMatch(render(() => trace.TraceBody({ context: result, candidate: result.rows[1].candidate, rank: 2, code: 'ABC' })), /trace-issue-link/, 'No report link without a configured issues URL')
+})
+
+test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Copy PoB exports a round-trippable code', async t => {
+  browserStorage(t)
+  browserAddress(t)
+  const copied = []
+  const originalClipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard')
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async value => { copied.push(value) } },
+  })
+  t.after(() => {
+    if (originalClipboard) Object.defineProperty(globalThis.navigator, 'clipboard', originalClipboard)
+    else delete globalThis.navigator.clipboard
+  })
+
+  const workers = []
+  const WorkerClass = class {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request }
+    terminate() {}
+  }
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  const node = predicate => view.nodes().find(predicate)
+  const pobInput = () => view.control('pob-import-code')
+  const importButton = () => view.control('import-pob-code')
+  assert.equal(pobInput().props.form, 'pob-import-form')
+  assert.equal(importButton().props.disabled, true)
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build targetVersion="0_1" level="42" className="Witch" ascendClassName="Infernalist">
+		<PlayerStat stat="Spirit" value="120"/>
+	</Build>
+	<Tree activeSpec="1">
+		<Spec treeVersion="1_0" classId="0" ascendClassId="1" nodes="33240,52971"/>
+	</Tree>
+	<Skills activeSkillSet="1">
+		<SkillSet id="1">
+			<Skill enabled="true" label="Frost Mages">
+				<Gem nameSpec="Skeletal Frost Mage" skillId="SummonSkeletalFrostMagesPlayer" gemId="Metadata/Items/Gems/SkillGemSkeletalFrostMage" variantId="SkeletalFrostMage" level="8" quality="12" enabled="true" count="2"/>
+				<Gem nameSpec="Cold Attunement" skillId="SupportAddedColdDamagePlayer" gemId="Metadata/Items/Gems/SupportGemColdInfusion" variantId="AddedColdDamageSupport" level="1" quality="0" enabled="true" count="1"/>
+				<Gem nameSpec="Rapid Casting I" skillId="SupportRapidCastingPlayer" gemId="Metadata/Items/Gems/SupportGemArcaneTempo" variantId="RapidCastingSupport" level="1" quality="0" enabled="true" count="1"/>
+				<Gem nameSpec="Feeding Frenzy" skillId="SupportFeedingFrenzyPlayer" gemId="Metadata/Items/Gems/SupportGemFeedingFrenzy" variantId="FeedingFrenzySupport" level="1" quality="0" enabled="true" count="1"/>
+			</Skill>
+			<Skill enabled="true" label="Curse">
+				<Gem nameSpec="Despair" skillId="DespairPlayer" level="8" quality="0" enabled="true" count="1"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+</PathOfBuilding2>`
+  const fixtureCode = await encodeXmlToPobCode(xml)
+
+  // Set non-PoB inputs before importing to verify PoB import merges instead of silently resetting them.
+  view.control('bones-of-ullr-efficiency').props.onInput(inputEvent('25'))
+  view.control('free-warriors-from-sceptre').props.onInput(inputEvent('3'))
+  view.control('gem-level-bonus').props.onInput(inputEvent('2'))
+
+  pobInput().props.onInput({ currentTarget: { value: fixtureCode } })
+  assert.equal(importButton().props.disabled, false)
+  await importButton().props.onClick()
+
+  // Inputs prefilled from PoB2 while non-PoB inputs are preserved.
+  assert.equal(valueOf(view.control('spirit')), 120)
+  assert.equal(valueOf(view.control('effective-level')), 8)
+  assert.equal(valueOf(view.control('quality')), 12)
+  assert.equal(valueOf(view.control('support-sockets')), '3')
+  assert.equal(view.control('reservation-passive-33240').props.checked, true)
+  assert.equal(valueOf(view.control('bones-of-ullr-efficiency')), 25)
+  assert.equal(valueOf(view.control('free-warriors-from-sceptre')), 3)
+  assert.equal(valueOf(view.control('gem-level-bonus')), 2)
+
+  // Import report shows applied summary, Count note and ignored items clearly.
+  const reportText = text(node(n => n.props?.class === 'pob-import-report'))
+  assert.match(reportText, /Imported from PoB2 · Witch \(Infernalist\), level 42/)
+  assert.match(reportText, /Total Spirit: 120/)
+  assert.match(reportText, /PoB's Count field/)
+  assert.match(reportText, /Ignored from this PoB/)
+  assert.match(reportText, /Feeding Frenzy/)
+  assert.match(reportText, /The Soul Meridian/)
+  assert.match(reportText, /Despair/)
+
+  // Complete the worker search with a fast subset result so GeneratedResults + sandbox + Copy PoB render.
+  const worker = workers.at(-1)
+  const subsetGroups = Object.fromEntries(research.planning_catalog.skills.map(s => [
+    s.id,
+    { ...(worker.request.options.overrides.groups?.[s.id] ?? {}), summoned: s.id === 'frost-mage' || s.id === 'warrior' },
+  ]))
+  const fastResult = compareMinionOptions(worker.request.journal, worker.request.research, {
+    ...worker.request.options,
+    overrides: { ...worker.request.options.overrides, groups: subsetGroups },
+  })
+  worker.onmessage({ data: { result: fastResult, requestId: worker.request.requestId } })
+
+  // Sandbox automatically opened with imported Frost Mages.
+  const sandboxDetails = node(n => n.type === 'details' && n.props?.class?.includes('custom-army-sandbox'))
+  assert.equal(sandboxDetails.props.open, true)
+  assert.equal(valueOf(view.control('sandbox-group-0')), 'frost-mage')
+  assert.equal(view.control('sandbox-count-0').props.value, 2)
+
+  // Click Copy PoB on the #1 ranked card and verify round-trip back through importPobCode.
+  const copyPobButton = view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-pob-code')
+  assert.ok(Boolean(copyPobButton), 'Expected Copy PoB button on ranked lineup card')
+  await copyPobButton.props.onClick()
+  assert.equal(copied.length, 1)
+  const roundTrip = await importPobCode(copied[0], research)
+  assert.equal(roundTrip.ok, true)
+  assert.equal(roundTrip.spirit, 120)
+  assert.equal(roundTrip.commonQuality, 12)
+  assert.ok(roundTrip.sandboxRows.length > 0)
+
+  // Click Copy PoB in the sandbox too.
+  await view.control('sandbox-copy-pob').props.onClick()
+  assert.equal(copied.length, 2)
+  const sandboxRoundTrip = await importPobCode(copied[1], research)
+  assert.equal(sandboxRoundTrip.ok, true)
+  assert.deepEqual(sandboxRoundTrip.sandboxRows, [{ group: 'frost-mage', count: 2, supports: ['Cold Attunement', 'Rapid Casting I'] }])
 })

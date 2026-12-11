@@ -9,6 +9,7 @@ import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, spect
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
 import { buildWrongNumberIssueUrl, formatBrowserContext, readConfiguredIssuesUrl, resolveIssuesUrl } from './issue-link'
+import { exportLineupToPobCode, importPobCode, type PobImportSuccess } from './pob-code'
 import type { ComparisonRequest, ComparisonResponse } from './minion-comparison.worker'
 import { CalculationTrace, type LineupIssueUrl } from './CalculationTrace'
 
@@ -428,6 +429,24 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
     return snapshot().catalog.supports.filter(s => s.name === row.supports[slot] || s.compatible_groups.includes(group.id) && (s.name !== 'Muster' || isUndeadMinion(group.skill))
       && !others.some(o => o.name === s.name || o.family === s.family || Boolean(s.model_exclusion_group) && o.model_exclusion_group === s.model_exclusion_group))
   }
+  const [pobCopyStatus, setPobCopyStatus] = createSignal('')
+  const copySandboxPob = async () => {
+    setPobCopyStatus('Copying…')
+    try {
+      const active = props.rows.filter(r => Number.isSafeInteger(r.count) && r.count > 0)
+      const code = await exportLineupToPobCode({
+        allocations: active.map(r => ({ group: r.group, count: r.count, supports: r.supports.filter(Boolean) })),
+        snapshot: snapshot(),
+        commonLevel: props.result.commonGemLevel,
+        quality: snapshot().groups[0]?.inputs.quality.value ?? defaultGemQuality,
+        label: 'Custom army',
+      })
+      await navigator.clipboard.writeText(code)
+      setPobCopyStatus('PoB2 code copied.')
+    } catch {
+      setPobCopyStatus('PoB2 copy failed. Please try again.')
+    }
+  }
   const badge = () => {
     const c = comparison()
     if (c.status === 'infeasible') return 'Not feasible'
@@ -469,7 +488,9 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
       <div class="sandbox-actions">
         <button type="button" name="sandbox-add" class="journal-button" disabled={!unused().length} onClick={() => props.onRows([...props.rows, blankRow(unused()[0])])}>Add minion</button>
         <Show when={top()}>{row => <button type="button" name="sandbox-load-top" class="journal-button" onClick={() => props.onLoad(row().candidate.allocations)}>Load #1</button>}</Show>
+        <Show when={props.rows.length}><button type="button" name="sandbox-copy-pob" class="journal-button" disabled={pobCopyStatus() === 'Copying…'} onClick={copySandboxPob}>{pobCopyStatus() === 'PoB2 code copied.' ? 'PoB copied' : 'Copy PoB'}</button></Show>
         <Show when={props.rows.length}><button type="button" name="sandbox-clear" class="journal-button" onClick={() => props.onRows([])}>Clear</button></Show>
+        <Show when={pobCopyStatus()}><span class="pob-copy-status" role="status" aria-live="polite" classList={{ 'sr-only': pobCopyStatus() !== 'PoB2 copy failed. Please try again.' }}>{pobCopyStatus()}</span></Show>
       </div>
       <div class="sandbox-result" role="status" aria-live="polite">
         <Show when={feasible()}>{c => <>
@@ -504,7 +525,7 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
   </details>
 }
 
-export function GeneratedResults(props: { result: Comparison; completedProgress?: JSX.Element; lineupIssueUrl?: LineupIssueUrl }) {
+export function GeneratedResults(props: { result: Comparison; completedProgress?: JSX.Element; lineupIssueUrl?: LineupIssueUrl; importedSandbox?: { id: number; rows: readonly MinionAllocation[] }; onImportedSandboxApplied?: (id: number) => void }) {
   const result = () => props.result
   const groupFor = (id: string) => result().snapshot.groups.find(g => g.id === id)
   const lockedSkills = () => result().snapshot.groups.filter(g => g.skill.min_cut_level !== null && g.skill.min_cut_level > result().commonGemLevel)
@@ -531,7 +552,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
   const [sandboxRows, setSandboxRows] = createSignal<SandboxRow[]>([])
   const [sandboxOpen, setSandboxOpen] = createSignal(false)
   let sandbox: HTMLDetailsElement | undefined
-  const loadSandbox = (allocations: readonly MinionAllocation[]) => {
+  const loadSandbox = (allocations: readonly MinionAllocation[], scroll = true) => {
     const active = allocations.filter(a => a.count > 0)
     const lineup = arrangedLineup(active.map(a => ({ supports: a.supports, sockets: groupFor(a.group)?.inputs.supportSockets.value ?? result().snapshot.resources.supportSockets })))
     setSandboxRows(lineup.map(({ index, supports }) => ({
@@ -540,8 +561,16 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
       supports: supports.map(name => name ?? ''),
     })))
     setSandboxOpen(true)
-    sandbox?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+    if (scroll) sandbox?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
   }
+  let appliedImportedSandboxId = 0
+  createEffect(() => {
+    const incoming = props.importedSandbox
+    if (!incoming || incoming.id === appliedImportedSandboxId) return
+    appliedImportedSandboxId = incoming.id
+    if (incoming.rows.length) loadSandbox(incoming.rows, false)
+    props.onImportedSandboxApplied?.(incoming.id)
+  })
   return <>
     <p class="generated-status" role="status">
       {result().completion === 'unavailable'
@@ -632,8 +661,27 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         const spectreIncluded = hasBindSpectre(candidate, result().snapshot)
         const breakpoints = formatSpiritBreakpoints(nextSpiritBreakpoints(result().snapshot, candidate.allocations, spiritRemaining))
         const [copyStatus, setCopyStatus] = createSignal('')
+        const [pobCopyStatus, setPobCopyStatus] = createSignal('')
         const [spectreNoteOpen, setSpectreNoteOpen] = createSignal(false)
         const spectreNoteId = createUniqueId()
+        const copyPob = async () => {
+          setPobCopyStatus('Copying…')
+          try {
+            const code = await exportLineupToPobCode({
+              allocations: lineup.map(({ index }) => ({
+                group: candidate.allocations[index].group,
+                count: candidate.allocations[index].count,
+                supports: candidate.allocations[index].supports,
+              })),
+              snapshot: result().snapshot,
+              commonLevel: result().commonGemLevel,
+              quality: result().snapshot.groups[0]?.inputs.quality.value ?? defaultGemQuality,
+              label: `#${index() + 1} (${armyCode(candidate.units)})`,
+            })
+            await navigator.clipboard.writeText(code)
+            setPobCopyStatus('PoB2 code copied.')
+          } catch { setPobCopyStatus('PoB2 copy failed. Please try again.') }
+        }
         const copy = async () => {
           setCopyStatus('Copying…')
           try {
@@ -750,8 +798,10 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
             </dl>
             <div class="combination-actions">
               <span role="status" aria-live="polite" classList={{ 'sr-only': copyStatus() !== 'Copy failed. Please try again.' }}>{copyStatus()}</span>
+              <span role="status" aria-live="polite" classList={{ 'sr-only': pobCopyStatus() !== 'PoB2 copy failed. Please try again.' }}>{pobCopyStatus()}</span>
               <Show when={spectreIncluded}><button type="button" name="spectre-estimate" class="spectre-estimate-chip" title={spectreEstimateDetail} aria-expanded={spectreNoteOpen()} aria-controls={spectreNoteId} onClick={() => setSpectreNoteOpen(open => !open)}>{spectreEstimateChipLabel}</button></Show>
               <button type="button" name="copy-combination" class="journal-button" aria-label={`Copy combination ${index() + 1}`} title="Copy combination summary" disabled={copyStatus() === 'Copying…'} onClick={copy}><StatIcon path={copyStatus() === 'Copied to clipboard.' ? 'M5 12l4 4L19 6' : 'M9 9h12v12H9V9ZM5 15H3V3h12v2'} /><span class="copy-label">{copyStatus() === 'Copied to clipboard.' ? 'Copied' : 'Copy'}</span></button>
+              <button type="button" name="copy-pob-code" class="journal-button" aria-label={`Copy PoB2 code for combination ${index() + 1}`} title="Copy minimal Path of Building PoE2 code for this lineup" disabled={pobCopyStatus() === 'Copying…'} onClick={copyPob}><StatIcon path={pobCopyStatus() === 'PoB2 code copied.' ? 'M5 12l4 4L19 6' : 'M16 18l6-6-6-6M8 6l-6 6 6 6'} /><span class="copy-label">{pobCopyStatus() === 'PoB2 code copied.' ? 'PoB copied' : 'Copy PoB'}</span></button>
               <button type="button" name="load-into-sandbox" class="journal-button" aria-label={`Load combination ${index() + 1} into sandbox`} title="Load into Check my current army to tweak counts or supports" onClick={() => loadSandbox(candidate.allocations)}><StatIcon path="M12 3v12M7 10l5 5 5-5M5 21h14" /><span class="copy-label">Load into sandbox</span></button>
             </div>
             <Show when={spectreIncluded}><p id={spectreNoteId} class="spectre-estimate-note" hidden={!spectreNoteOpen()}>{spectreEstimateDetail}</p></Show>
@@ -803,6 +853,12 @@ export default function GeneratedMinions(props: {
   const [shareStatus, setShareStatus] = createSignal('')
   const [shareError, setShareError] = createSignal(untrack(() => props.share?.error ?? ''))
   const [spiritHelper, setSpiritHelper] = createSignal<SpiritHelperInputs>({})
+  const [pobCode, setPobCode] = createSignal('')
+  const [pobImporting, setPobImporting] = createSignal(false)
+  const [pobImportError, setPobImportError] = createSignal('')
+  const [pobImportResult, setPobImportResult] = createSignal<PobImportSuccess>()
+  const [importedSandbox, setImportedSandbox] = createSignal<{ id: number; rows: readonly MinionAllocation[] }>()
+  let nextImportedSandboxId = 0
   const [result, setResult] = createSignal<Comparison>()
   const [loading, setLoading] = createSignal(true)
   const [cancelled, setCancelled] = createSignal(false)
@@ -1234,6 +1290,37 @@ export default function GeneratedMinions(props: {
     const summary = spiritHelperResult()
     if (summary.ok) setDraft(previous => ({ ...previous, spirit: summary.breakdown.total }))
   }
+  const runPobImport = async () => {
+    setPobImporting(true)
+    setPobImportError('')
+    try {
+      const imported = await importPobCode(pobCode(), minions, currentInputs())
+      if (!imported.ok) {
+        setPobImportResult(undefined)
+        setPobImportError(imported.error)
+        return
+      }
+      batch(() => {
+        setPobImportResult(imported)
+        setPobImportError('')
+        setDraft(structuredClone(imported.overrides))
+        setImportedSandbox(imported.sandboxRows.length ? { id: ++nextImportedSandboxId, rows: imported.sandboxRows } : undefined)
+        apply(imported.overrides)
+      })
+    } catch (e) {
+      setPobImportResult(undefined)
+      setPobImportError(e instanceof Error ? e.message : 'Could not import this PoB2 code.')
+    } finally {
+      setPobImporting(false)
+    }
+  }
+  const clearPobImport = () => {
+    batch(() => {
+      setPobCode('')
+      setPobImportError('')
+      setPobImportResult(undefined)
+    })
+  }
   const reset = () => {
     try { globalThis.localStorage?.removeItem(savedInputsKey) }
     catch { setInputError('Saved inputs could not be cleared in this browser.'); return }
@@ -1242,6 +1329,10 @@ export default function GeneratedMinions(props: {
       setSavedInputs(undefined)
       setCorruptSavedInputs(false)
       setSpiritHelper({})
+      setPobCode('')
+      setPobImportError('')
+      setPobImportResult(undefined)
+      setImportedSandbox(undefined)
       setDraft({ ...defaultLevels })
       apply({ ...defaultLevels })
     })
@@ -1592,6 +1683,33 @@ export default function GeneratedMinions(props: {
               </div>
             </div>
           </details>
+          <details class="pob-import army-guidance">
+            <summary>Import from Path of Building (PoB2)</summary>
+            <div class="generated-detail">
+              <p>Paste a Path of Building PoE2 code to prefill Spirit, gem levels, quality, support sockets, reservation passives and your current minions. Decoded locally in your browser.</p>
+              <label class="pob-import-field">PoB2 build code
+                <textarea name="pob-import-code" form="pob-import-form" rows="3" spellcheck={false} placeholder="Paste a PoB2 code from Import/Export Build → Generate → Copy" value={pobCode()} onInput={event => {
+                  setPobCode(event.currentTarget.value)
+                  if (pobImportError()) setPobImportError('')
+                }} />
+              </label>
+              <div class="pob-import-actions">
+                <button type="button" name="import-pob-code" class="journal-button" disabled={pobImporting() || !pobCode().trim()} onClick={runPobImport}>{pobImporting() ? 'Importing…' : 'Import PoB2 code'}</button>
+                <Show when={pobCode() || pobImportResult() || pobImportError()}><button type="button" name="clear-pob-import" class="journal-button" onClick={clearPobImport}>Clear</button></Show>
+              </div>
+              <Show when={pobImportError()}><p class="generated-limit" role="alert">{pobImportError()}</p></Show>
+              <Show when={pobImportResult()}>{report => <div class="pob-import-report" role="status" aria-live="polite">
+                <p class="pob-import-heading"><strong>Imported from PoB2</strong><Show when={report().buildMeta.className || report().buildMeta.level}> · {[report().buildMeta.className ? `${report().buildMeta.className}${report().buildMeta.ascendClassName ? ` (${report().buildMeta.ascendClassName})` : ''}` : '', report().buildMeta.level ? `level ${report().buildMeta.level}` : ''].filter(Boolean).join(', ')}</Show></p>
+                <Show when={report().importedSummary.length}><ul class="generated-inputs"><For each={report().importedSummary}>{line => <li>{line}</li>}</For></ul></Show>
+                <Show when={report().sandboxRows.length}><p class="army-score-note">Your mapped minions and supports were loaded into Check my current army below (counts from PoB's Count field, please check).</p></Show>
+                <Show when={report().warnings.length}><div class="pob-import-warnings"><For each={report().warnings}>{warning => <p class="generated-limit">{warning}</p>}</For></div></Show>
+                <Show when={report().ignored.length}><div class="pob-import-ignored">
+                  <p class="eyebrow">Ignored from this PoB</p>
+                  <ul class="generated-inputs"><For each={report().ignored}>{item => <li>{item}</li>}</For></ul>
+                </div></Show>
+              </div>}</Show>
+            </div>
+          </details>
         </div>
       </details>
 
@@ -1925,7 +2043,7 @@ export default function GeneratedMinions(props: {
           </div>
           </Show>
           <Show when={error()}><p class="generated-limit" role="alert">{error()}</p></Show>
-          <Show when={result()}>{value => <GeneratedResults result={value()} lineupIssueUrl={lineupIssueUrl} completedProgress={
+          <Show when={result()}>{value => <GeneratedResults result={value()} lineupIssueUrl={lineupIssueUrl} importedSandbox={importedSandbox()} onImportedSandboxApplied={id => setImportedSandbox(previous => previous?.id === id ? undefined : previous)} completedProgress={
             <Show when={showCompletedProgress()}>
               <div class="search-progress">
                 <div class="search-progress-heading"><strong role="status">Search complete</strong><span>100%</span></div>
@@ -1941,6 +2059,7 @@ export default function GeneratedMinions(props: {
     </section>
 
     <form id="spirit-helper-form" hidden onSubmit={event => { event.preventDefault(); applySpiritHelper() }} />
+    <form id="pob-import-form" hidden onSubmit={event => { event.preventDefault(); void runPobImport() }} />
     </div>
     <Show when={showFloatingActions()}>
       <div class="floating-action-bar" role="region" aria-label="Unsaved input changes">
