@@ -264,8 +264,8 @@ test('Reference search keeps every Poison loadout when the per-loadout best lose
   assert.ok(flipped > 0, 'Some Cold input must flip the per-copy and army orderings')
 })
 
-test('Current 13-minion catalog has no Poison, so metrics, attribution and Copy lines carry no Poison output', () => {
-  assert.equal(research.planning_catalog.skills.length, 13)
+test('Current 15-minion catalog has no Poison, so metrics, attribution and Copy lines carry no Poison output', () => {
+  assert.equal(research.planning_catalog.skills.length, 15)
   assert.ok(research.planning_catalog.skills.every(s => s.poison === undefined), 'No modeled minion has a sourced Poison chance')
   const { snapshot, assumptions } = prepareMinionComparison(journal, research, { overrides: { effective_level: 20 } })
   for (const g of snapshot.groups) {
