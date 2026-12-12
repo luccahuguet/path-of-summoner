@@ -2,7 +2,7 @@ import { createSignal, For } from 'solid-js'
 import { minions } from './data'
 import { defaultRankingObjective, type DamageMetric, type RankingObjective } from './minion-budget'
 import type { MinionComparisonCase } from './minion-comparison'
-import GeneratedMinions, { automaticAttacksScopeNote } from './GeneratedMinions'
+import GeneratedMinions from './GeneratedMinions'
 import { decodeShareUrl } from './share-url'
 
 export default function MinionOptions(props: { compareFeedbackMinMs?: number; issuesUrl?: string | null } = {}) {
@@ -20,7 +20,6 @@ export default function MinionOptions(props: { compareFeedbackMinMs?: number; is
           </p>
           <h1>Minion setup optimizer</h1>
           <p class="lede">Path of Summoner finds the best minion and companion lineups for your Spirit budget using level-scaled, sourced costs.</p>
-          <p class="scope-note">{automaticAttacksScopeNote}</p>
         </div>
       </div>
 

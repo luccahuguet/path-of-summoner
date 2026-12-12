@@ -380,11 +380,11 @@ function PoolLevelControl(props: {
           name={`${props.id}-level-custom`}
           class="minion-level-readout is-auto"
           aria-label={`Set custom level for ${props.label}, currently Lv ${props.level} auto`}
-          title={`Following Gem level + Minion skill levels (Lv ${props.autoLevel}). Click to set a custom level`}
+          title={`Following Gem level + Minion skill levels (Lv ${props.autoLevel}). Click to set a final custom level (include your + Minion skill levels)`}
           onClick={() => props.onSet(clamp(props.level))}
         >Lv {props.level} <span class="minion-level-auto">auto</span></button>
       }>
-        <span class="minion-level-readout is-custom" data-level={props.level}>{props.mixed ? 'Mixed' : `Lv ${props.level}`}</span>
+        <span class="minion-level-readout is-custom" data-level={props.level} title="Custom level is final: include your + Minion skill levels">{props.mixed ? 'Mixed' : `Lv ${props.level}`}</span>
       </Show>
       <button
         type="button"
@@ -441,6 +441,9 @@ function MinionPool(props: {
       </Show>
       <label class="army-ranking"><input name="show-unavailable-minions" type="checkbox" checked={showUnavailable()} onChange={event => setShowUnavailable(event.currentTarget.checked)} />Show unavailable</label>
     </div>
+    <Show when={props.hasCustomLevels}>
+      <p class="minion-custom-level-hint">Custom level is final: include your + Minion skill levels.</p>
+    </Show>
     <Show when={props.snapshot} fallback={<p class="army-score-note">Enter valid planning inputs to see the pool.</p>}>{snapshot => <div class="minion-pool-columns">
       <For each={[false, true]}>{spectres => {
         const groups = () => snapshot().groups.filter(group => (group.species !== null) === spectres)
@@ -492,6 +495,9 @@ function MinionPool(props: {
                   {/* A pinned minion stays unpinnable even when locked, so a stale pin never blocks editing. */}
                   <button type="button" name={`${id}-pin`} class="minion-pin" aria-pressed={pinned()} aria-label={`${pinned() ? 'Unpin' : 'Pin'} ${group().skill.name}`} aria-describedby={pinned() && !included() ? `${id}-pin-warning` : undefined} title="Require at least one in every ranked lineup" disabled={!pinned() && !included()} onClick={() => props.onPin(id, !pinned())}>{pinned() ? 'Pinned' : 'Pin'}</button>
                 </div>
+                <Show when={id === 'warrior' && showLevel()}>
+                  <p class="minion-warrior-level-tip">Enter the sceptre level plus your + Minion skill levels. A Level 2 sceptre with +1 is 3.</p>
+                </Show>
                 </div>
                 <Show when={id === 'hound' && group().eligible && group().inputs.summoned.value === true}>
                   <label class="minion-pool-option minion-pool-suboption">
@@ -976,7 +982,6 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                   return <span class="minion-type" data-minion={unit.name}><GameIcon name={unit.name} tint /><strong>{unit.count}</strong><span>{unit.name}{actorCountNote(unit)}<span class="minion-type-level"> · Lv {unit.effective_level}</span></span></span>
                 }}</For><Show when={!candidate.units.length}><span class="minion-type">No minions</span></Show></h4>
               </div>
-              <div class="army-budget"><span>Spirit</span><strong>{range(candidate.resources.spirit.min, candidate.resources.spirit.max)}</strong><small>{number.format(candidate.resources.spirit.remaining)} spare</small></div>
             </summary>
             <div class="generated-detail">
               <p class="fit-breakdown" title={`Priority: ${rankingObjectiveLabel(result().objective)}. Weights are your ranking preference, not measured survival.`}>{fitBreakdownLine(row, result().objective)}</p>
@@ -2113,7 +2118,7 @@ export default function GeneratedMinions(props: {
               <p class="step-lede">Set your Spirit pool and sceptre details, or expand gear options below.</p>
               <div class="planning-fields planning-basics">
                 <label><span class="field-label"><InputIcon path={inputIconPaths.spirit} />Total Spirit</span>
-                  <NumberInput name="spirit" waitOnClear min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
+                  <NumberInput name="spirit" waitOnClear min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} fallback={savedValues().spirit ?? defaultBudget.spirit} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
                   <small>Your character's total Spirit available for minions.</small>
                   <Show when={Number.isFinite(draft().spirit) && draft().spirit! > 1000}><small class="spirit-high-hint" id="spirit-high-hint">High Spirit budgets above 1,000 can take longer to search. Narrowing the minion pool or pinning key minions keeps searches fast.</small></Show>
                 </label>
@@ -2264,7 +2269,7 @@ export default function GeneratedMinions(props: {
             <label class="planning-option-third"><span class="field-label"><InputIcon path={inputIconPaths.gemBonus} />+ Minion skill levels</span>
               <span class="planning-slider-control">
                 <Show when={gemLevelBonus() >= 0 && gemLevelBonus() <= 10 && Number.isInteger(gemLevelBonus())}><input name="gem-level-bonus-slider" type="range" min="0" max="10" step="1" aria-label="+ Minion skill levels slider" value={gemLevelBonus()} onInput={event => setLevels({ gem_level_bonus: Number(event.currentTarget.value) })} /></Show>
-                <NumberInput name="gem-level-bonus" waitOnClear min="0" step="1" aria-label="+ Minion skill levels" placeholder="0" value={draft().gem_level_bonus ?? ''} onValue={value => setLevels({ gem_level_bonus: value })} />
+                <NumberInput name="gem-level-bonus" waitOnClear min="0" step="1" aria-label="+ Minion skill levels" placeholder="0" value={draft().gem_level_bonus ?? ''} fallback={savedValues().gem_level_bonus ?? defaultBudget.gem_level_bonus} onValue={value => setLevels({ gem_level_bonus: value })} />
               </span>
               <small>From gear, such as +1 to Level of all Minion Skills. Adds to every minion. Does not unlock skills.</small>
             </label>
@@ -2676,7 +2681,6 @@ export default function GeneratedMinions(props: {
           <label class="army-ranking support-variants-toggle"><input name="support-variants" type="checkbox" role="switch" checked={includeSupportVariants()} onChange={event => setIncludeSupportVariants(event.currentTarget.checked)} />Show support variants</label>
           <div class="share-link-actions">
             <button type="button" name="copy-share-link" class="journal-button" onClick={copyShareLink}><StatIcon path="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />Copy share link</button>
-            <Show when={wrongNumberIssueUrl()}>{href => <a class="issue-report-link" href={href()} target="_blank" rel="noopener noreferrer">Number looks wrong</a>}</Show>
             <span class="share-link-status" role="status" aria-live="polite">{shareStatus()}</span>
           </div>
         </div>

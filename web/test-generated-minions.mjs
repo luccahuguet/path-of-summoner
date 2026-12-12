@@ -1893,8 +1893,9 @@ test('per-minion attribution stays inside expanded lineup cards and agrees acros
     assert.ok(chain.some(node => node.type === 'details'), 'Attribution sits inside the card disclosure')
     assert.ok(!chain.some(node => node.type === 'summary'), 'Attribution never enters the collapsed header')
   }
+  assert.equal(view.nodes().filter(node => node.props?.class === 'army-budget').length, 0, 'Card headers omit duplicate Spirit budget block')
   for (const summary of view.nodes().filter(node => node.type === 'summary' && node.props?.class?.includes('army-heading'))) {
-    assert.doesNotMatch(text(summary), /Boss DPS|Pack DPS|Enables assumed Shock|Muster type|capacity/, 'Collapsed headers stay scannable')
+    assert.doesNotMatch(text(summary), /Boss DPS|Pack DPS|Enables assumed Shock|Muster type|capacity|spare/, 'Collapsed headers stay scannable and omit duplicate Spirit block')
   }
   const cards = view.nodes().filter(node => node.type === 'article' && node.props?.class?.includes('generated-card'))
   assert.equal(cards.length, result.rows.length)
@@ -2874,7 +2875,7 @@ test("Spirit helper sums gear, campaign, Your sceptre Spirit fields and Beidat's
   assert.equal(useButton().props.disabled, true, 'Invalid Spirit helper value disables Use this total')
   assert.match(text(helper()), /must be a whole number 0 or greater/)
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
-  assert.equal(valueOf(view.control('spirit')), '')
+  assert.equal(valueOf(view.control('spirit')), 100)
   assert.equal(valueOf(view.control('spirit-helper-campaign')), '')
   assert.equal(valueOf(view.control('spirit-helper-sceptre-base')), '')
   assert.equal(valueOf(view.control('spirit-helper-sceptre-increased')), '')
@@ -4492,6 +4493,15 @@ test('Minion pool per-skill and shared Spectre levels follow Gem level, survive 
   assert.match(levelText('bind-spectre'), /Lv 7 auto/)
   for (const id of spectreIds) assertAbsent(levelControl(id), `${id} uses the shared Bind Spectre control`)
 
+  // Always-visible Skeletal Warrior level tip + consistent tooltips + conditional custom-level hint.
+  const warriorTip = () => view.nodes().find(n => n.props?.class === 'minion-warrior-level-tip')
+  const customHint = () => view.nodes().find(n => n.props?.class === 'minion-custom-level-hint')
+  assert.equal(text(warriorTip()), 'Enter the sceptre level plus your + Minion skill levels. A Level 2 sceptre with +1 is 3.', 'Skeletal Warrior row always displays the sceptre + bonus level example tip')
+  assert.equal(text(warriorTip()).includes(';'), false)
+  assert.ok(rowText('warrior').includes(text(warriorTip())), 'Warrior tip renders inside the Skeletal Warrior row')
+  assert.match(view.control('sniper-level-custom').props.title, /Following Gem level \+ Minion skill levels \(Lv 7\)\. Click to set a final custom level \(include your \+ Minion skill levels\)/)
+  assertAbsent(customHint(), 'Pool-wide custom level hint stays hidden while every minion is on auto')
+
   // Locked rows show no level control even when Show unavailable is checked.
   view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
   assertAbsent(levelControl('reaver'), 'Locked Reaver shows no level control')
@@ -4517,6 +4527,10 @@ test('Minion pool per-skill and shared Spectre levels follow Gem level, survive 
   assert.ok(view.control('warrior-level-reset'))
   assert.ok(view.control('sniper-level-reset'))
   assert.ok(view.control('reset-all-levels'))
+  assert.equal(text(customHint()), 'Custom level is final: include your + Minion skill levels.', 'Setting a custom level displays the visible pool custom-level hint')
+  assert.equal(text(customHint()).includes(';'), false)
+  const sniperCustomReadout = view.nodes().find(n => n.props?.class === 'minion-level-readout is-custom' && n.parent?.parent?.props?.['data-level-control'] === 'sniper')
+  assert.equal(sniperCustomReadout.props.title, 'Custom level is final: include your + Minion skill levels')
   submit()
   const poolRequest = requests.at(-1)
   const poolRanking = compareMinionOptions(defaultPublicJournal, research, poolRequest.options)
@@ -4853,8 +4867,27 @@ test('setup sidebar quick-edit controls mirror main-form draft state, Priority s
   assert.ok(descendants(step2).some(n => n.props?.name === 'max-support-gems'), 'Support gem limit is inside Step 2')
   assert.equal(descendants(advanced).some(n => n.props?.name === 'max-support-gems'), false, 'Support gem limit is no longer inside Advanced assumptions')
 
-  // Spirit stepper and typing mirror main-form spirit in both directions.
+  // Fresh load: Step 1/2 active-value fields render real values matching the sidebar (no empty placeholder-only fields), while optional Support gem limit stays blank.
+  assert.equal(valueOf(view.control('spirit')), 100, 'Step 1 Total Spirit renders active default value on fresh load')
   assert.equal(valueOf(view.control('sidebar-spirit')), 100)
+  assert.equal(valueOf(view.control('effective-level')), 7)
+  assert.equal(valueOf(view.control('sidebar-gem-level')), 7)
+  assert.equal(valueOf(view.control('gem-level-bonus')), 0, 'Step 2 + Minion skill levels renders active default value on fresh load')
+  assert.equal(valueOf(view.control('sidebar-gem-level-bonus')), 0)
+  assert.equal(valueOf(view.control('max-support-gems')), '', 'Optional Support gem limit stays blank when unset')
+  assert.equal(view.control('max-support-gems').props.placeholder, 'Unlimited')
+
+  // Clearing a fallback-backed Step 1/2 field keeps it blank while typing and restores the fallback on blur.
+  view.control('spirit').props.onInput(inputEvent(''))
+  assert.equal(valueOf(view.control('spirit')), '', 'Clearing Step 1 Spirit stays blank while editing')
+  view.control('spirit').props.onBlur({})
+  assert.equal(valueOf(view.control('spirit')), 100, 'Blurring empty Step 1 Spirit restores fallback')
+  view.control('gem-level-bonus').props.onInput(inputEvent(''))
+  assert.equal(valueOf(view.control('gem-level-bonus')), '', 'Clearing Step 2 bonus stays blank while editing')
+  view.control('gem-level-bonus').props.onBlur({})
+  assert.equal(valueOf(view.control('gem-level-bonus')), 0, 'Blurring empty Step 2 bonus restores fallback')
+
+  // Spirit stepper and typing mirror main-form spirit in both directions.
   view.control('sidebar-spirit-increase').props.onClick()
   assert.equal(valueOf(view.control('sidebar-spirit')), 101)
   assert.equal(valueOf(view.control('spirit')), 101)
@@ -4931,8 +4964,11 @@ test('automatic-attacks-only scope, command labels in MinionPool, and collapsed 
   const expectedScope = "Scores count only the minions' own automatic attacks. Command skills you trigger are not included."
   assert.equal(ssr.automaticAttacksScopeNote, expectedScope)
   const page = render(() => ssr.MinionOptions())
-  assert.ok(page.includes('<p class="scope-note">Scores count only the minions&#39; own automatic attacks. Command skills you trigger are not included.</p>') || page.includes(`<p class="scope-note">${expectedScope}</p>`), 'Hero renders the plain automatic-attacks-only scope sentence')
-  assert.ok(page.includes('<p class="step-lede scope-note-inline">Scores count only the minions&#39; own automatic attacks. Command skills you trigger are not included.</p>') || page.includes(`<p class="step-lede scope-note-inline">${expectedScope}</p>`), 'Step 3 echoes the automatic-attacks-only scope sentence')
+  assert.equal(page.includes('class="scope-note"'), false, 'Hero omits the duplicate scope note')
+  const encodedScope = expectedScope.replaceAll("'", '&#39;')
+  assert.ok(page.includes(`<p class="step-lede scope-note-inline">${encodedScope}</p>`) || page.includes(`<p class="step-lede scope-note-inline">${expectedScope}</p>`), 'Step 3 renders the automatic-attacks-only scope sentence')
+  const scopeMatches = (page.split(encodedScope).length - 1) + (page.split(expectedScope).length - 1)
+  assert.equal(scopeMatches, 1, 'Automatic-attacks-only scope sentence appears exactly once on the page')
   assert.match(page, /<ul class="assumptions-summary">/)
   assert.match(page, /<strong>Automatic attacks only<\/strong> — triggered command skills \(Gas Arrow, Explosive Demise, Ice Armour, Death Storm, Enrage, Shattering Roar, Instability\) are not scored\./)
   assert.match(page, /<strong>Spectre estimates<\/strong> — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification, and default Spectre Spirit costs still use PoB2's pre-1\.0 formula\./)
@@ -5841,7 +5877,7 @@ test('issue-link helpers validate GitHub issue URLs and format prefilled query p
   assert.equal(parsed.searchParams.get('browser'), 'TestBrowser/1.0 (1280x900)')
 })
 
-test('Number looks wrong link is hidden by default and renders in Step 3 and right-gutter sidebar with live prefilled params when issuesUrl is configured', async t => {
+test('Number looks wrong link is hidden by default and renders once in the setup sidebar with live prefilled params when issuesUrl is configured', async t => {
   const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
   const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   const originalInnerWidth = Object.getOwnPropertyDescriptor(globalThis, 'innerWidth')
@@ -5874,7 +5910,7 @@ test('Number looks wrong link is hidden by default and renders in Step 3 and rig
 
   // Default public mode (issuesUrl unset): hidden everywhere, zero account/email strings.
   const defaultView = await clientView(t, IdleWorker, 'default')
-  assertAbsent(defaultView.nodes().find(n => n.type === 'a' && n.props?.class === 'issue-report-link'), 'Step 3 issue link hidden when issuesUrl is unset')
+  assertAbsent(defaultView.nodes().find(n => n.type === 'a' && n.props?.class === 'issue-report-link'), 'Step 3 issue link never renders')
   assertAbsent(defaultView.nodes().find(n => n.type === 'a' && n.props?.class === 'setup-sidebar-issue-link'), 'Sidebar issue link hidden when issuesUrl is unset')
   const defaultPageText = text(defaultView.nodes()[0])
   assert.equal(defaultPageText.includes('Number looks wrong'), false)
@@ -5884,12 +5920,12 @@ test('Number looks wrong link is hidden by default and renders in Step 3 and rig
   // Non-https / unsafe issuesUrl is rejected safely.
   for (const unsafeUrl of ['javascript:alert(1)', 'http://github.com/example/path-of-summoner/issues/new', 'https://evil.example/a/b/issues/new']) {
     const unsafeView = await clientView(t, IdleWorker, 'default', { issuesUrl: unsafeUrl })
-    assertAbsent(unsafeView.nodes().find(n => n.type === 'a' && n.props?.class === 'issue-report-link'), `Rejects unsafe issuesUrl: ${unsafeUrl}`)
+    assertAbsent(unsafeView.nodes().find(n => n.type === 'a' && n.props?.class === 'issue-report-link'), `Step 3 omits issue link for unsafe issuesUrl: ${unsafeUrl}`)
     assertAbsent(unsafeView.nodes().find(n => n.type === 'a' && n.props?.class === 'setup-sidebar-issue-link'), `Sidebar rejects unsafe issuesUrl: ${unsafeUrl}`)
     unsafeView.dispose()
   }
 
-  // Valid GitHub issuesUrl: rendered in BOTH Step 3 results and right-gutter sidebar with dynamic prefilled params.
+  // Valid GitHub issuesUrl: rendered once in the setup sidebar (omitted from Step 3 toolbar) with dynamic prefilled params.
   const configuredUrl = 'https://github.com/example/path-of-summoner/issues/new'
   const view = await clientView(t, IdleWorker, 'default', { issuesUrl: configuredUrl })
   const descendants = root => root ? [root, ...(root.children ?? []).flatMap(descendants)] : []
@@ -5898,17 +5934,16 @@ test('Number looks wrong link is hidden by default and renders in Step 3 and rig
   const step3Link = () => descendants(step3Section).find(n => n.type === 'a' && n.props?.class === 'issue-report-link')
   const sidebarLink = () => descendants(sidebarSection).find(n => n.type === 'a' && n.props?.class === 'setup-sidebar-issue-link')
 
-  assert.equal(text(step3Link()), 'Number looks wrong')
+  assertAbsent(step3Link(), 'Step 3 toolbar omits duplicate Number looks wrong link')
   assert.equal(text(sidebarLink()), 'Number looks wrong')
-  assert.equal(step3Link().props.target, '_blank')
-  assert.equal(step3Link().props.rel, 'noopener noreferrer')
+  assert.equal(view.nodes().filter(n => n.type === 'a' && text(n) === 'Number looks wrong').length, 1, 'Exactly one Number looks wrong link renders on the page')
+  assert.equal(text(view.nodes()[0]).split('Number looks wrong').length - 1, 1, 'Number looks wrong text appears once on the page')
   assert.equal(sidebarLink().props.target, '_blank')
   assert.equal(sidebarLink().props.rel, 'noopener noreferrer')
   assert.equal(text(view.nodes()[0]).includes('@'), false, 'Visible page text contains no email address')
   assert.equal(text(view.nodes()[0]).includes('github.com'), false, 'Visible page text does not print repository URL or account name')
 
-  const initialHref = step3Link().props.href
-  assert.equal(sidebarLink().props.href, initialHref, 'Step 3 and sidebar links share the exact same prefilled href')
+  const initialHref = sidebarLink().props.href
   const initialParsed = new URL(initialHref)
   assert.equal(initialParsed.origin + initialParsed.pathname, configuredUrl)
   assert.equal(initialParsed.searchParams.get('template'), 'wrong-number.yml')
@@ -5916,15 +5951,14 @@ test('Number looks wrong link is hidden by default and renders in Step 3 and rig
   assert.equal(initialParsed.searchParams.get('game-patch'), research.planning_catalog.source.game_patch)
   assert.equal(initialParsed.searchParams.get('browser'), 'MockChrome/130 (1607x900)')
 
-  // Updating applied inputs (Spirit=150 via Compare + toggling support variants) dynamically updates both links.
+  // Updating applied inputs (Spirit=150 via Compare + toggling support variants) dynamically updates the sidebar link.
   const spiritControl = view.control('spirit')
   spiritControl.props.onInput(inputEvent('150'))
   const form = view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning')
   form.props.onSubmit({ preventDefault() {}, submitter: null })
   view.control('support-variants').props.onChange({ currentTarget: { checked: true } })
 
-  const updatedHref = step3Link().props.href
-  assert.equal(sidebarLink().props.href, updatedHref, 'Sidebar link stays synchronized with Step 3 link after input changes')
+  const updatedHref = sidebarLink().props.href
   const updatedParsed = new URL(updatedHref)
   assert.equal(updatedParsed.searchParams.get('template'), 'wrong-number.yml')
   assert.equal(updatedParsed.searchParams.get('share-link'), 'https://pathofsummoner.example/?v=1&spirit=150&variants=1')

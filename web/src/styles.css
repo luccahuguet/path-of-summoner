@@ -29,7 +29,6 @@ h1, h2, h3, h4, p { margin-top: 0; }
 h1, h2, h3, h4 { font-family: Georgia, Cambria, serif; font-weight: 500; }
 h1 { margin: 0.45rem 0 1rem; color: #f5eddb; font-size: clamp(2.8rem, 5vw, 4.4rem); line-height: 1.04; }
 .lede { max-width: 37rem; margin-bottom: 0; color: #a9aaa4; font-size: 1.02rem; line-height: 1.65; }
-.scope-note { max-width: 44rem; margin: 0.9rem 0 0; padding-left: 0.85rem; border-left: 2px solid #9c7a48; color: #d8c79f; font-size: 0.9rem; line-height: 1.55; }
 .market-note { max-width: 38rem; margin: 1.3rem 0 0; padding-left: 0.85rem; border-left: 2px solid #9c7a48; color: #cdbf9f; font-size: 0.85rem; line-height: 1.55; }
 .trade-note { max-width: 38rem; margin: 0.9rem 0 0; color: #a9aaa4; font-size: 0.85rem; line-height: 1.55; }
 .character { border-top: 2px solid #b99763; padding: 1.15rem 0 0.25rem; }
@@ -291,8 +290,6 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .share-link-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; min-width: 0; }
 .share-link-status { color: #aed6b3; font-size: 0.76rem; }
 .share-link-status:empty { display: none; }
-.issue-report-link { color: #b8a782; font-size: 0.78rem; text-decoration: underline; text-decoration-color: rgba(184, 167, 130, 0.45); text-underline-offset: 0.2em; white-space: nowrap; }
-.issue-report-link:hover, .issue-report-link:focus-visible { color: #ead099; text-decoration-color: #ead099; }
 .spirit-budget-bar { padding: 0.7rem 1.8rem 0.8rem; border-top: 1px solid #2b2a26; background: #0e1012; }
 .spirit-budget-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.75rem; margin-bottom: 0.45rem; font-size: 0.76rem; font-variant-numeric: tabular-nums; }
 .spirit-budget-used { color: #e6dac0; font-weight: 600; }
@@ -308,8 +305,8 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .army-method > .army-score-note { padding: 0.8rem 1.8rem 0; }
 .army-card { position: relative; min-width: 0; border: 1px solid #393630; border-radius: var(--radius-lg); background: #111416; }
 .army-card.top-scored { border-color: #8b734b; }
-.army-heading { display: grid; grid-template-columns: 6rem minmax(0, 1fr) 7.5rem 0.55rem; align-items: start; gap: 0.9rem 1.25rem; padding: 1.3rem 1.8rem; border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0; }
-.army-heading::after { grid-column: 4; grid-row: 1; margin: 0.4rem 0 0; }
+.army-heading { display: grid; grid-template-columns: 6rem minmax(0, 1fr) 0.55rem; align-items: start; gap: 0.9rem 1.25rem; padding: 1.3rem 1.8rem; border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0; }
+.army-heading::after { grid-column: 3; grid-row: 1; margin: 0.4rem 0 0; }
 .army-position { display: grid; gap: 0.35rem; font-variant-numeric: tabular-nums; }
 .army-rank { color: #cba76d; font: 550 0.75rem/1.2 ui-monospace, monospace; }
 .army-score { display: grid; gap: 0.1rem; font-variant-numeric: tabular-nums; }
@@ -334,11 +331,6 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .generated-stats strong { color: #f3e6c8; font-size: 1rem; font-weight: 650; }
 .stat-icon { flex: none; width: 1rem; height: 1rem; color: #c7b58d; }
 .army-stat-unit { color: #a8aba4; font-size: 0.72rem; white-space: nowrap; }
-.army-budget { text-align: right; font-variant-numeric: tabular-nums; }
-.army-budget strong { display: block; margin-top: 0.3rem; color: #f3e6c8; font: 500 1.9rem/1.1 Georgia, Cambria, serif; }
-.army-budget > span { display: flex; align-items: center; justify-content: flex-end; gap: 0.35rem; color: #a8aba4; font-size: 0.76rem; }
-.army-budget small { display: block; margin-top: 0.45rem; color: #aed6b3; font-size: 0.75rem; }
-.army-budget small.over { color: #e9b59b; }
 .army-ranking { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 1.5rem; color: #c7b58d; font-size: 0.85rem; }
 .army-ranking select { max-width: 100%; padding: 0.55rem 0.75rem; border: 1px solid #8b734b; border-radius: var(--radius-sm); background: #111416; color: #f3e6c8; font: inherit; cursor: pointer; }
 .army-ranking select:hover { border-color: #ead099; }
@@ -497,6 +489,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .planning-values dd { min-width: 0; margin: 0; color: #f3e6c8; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .minion-pool > .army-score-note { margin: 0.75rem 1.8rem; }
 .minion-pool-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 1.8rem 1rem; }
+.minion-custom-level-hint { margin: -0.35rem 1.8rem 0.9rem; padding-left: 0.65rem; border-left: 2px solid #8b734b; color: #d6c39a; font-size: 0.78rem; line-height: 1.45; overflow-wrap: anywhere; }
 .minion-pool-actions > .army-ranking { margin: 0 0 0 auto; }
 .minion-pool-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr)); gap: 1.5rem; }
 .minion-pool fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -517,6 +510,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .minion-pool-row > .minion-pool-option { flex: 1 1 11rem; min-width: 0; border-bottom: 0; }
 .minion-pool-row.is-pinned { background: #1a1813; }
 .minion-pool-controls { display: flex; flex: none; align-items: center; gap: 0.35rem; margin-left: auto; padding: 0.25rem 0; max-width: 100%; }
+.minion-warrior-level-tip { flex: 1 0 100%; min-width: 0; margin: 0 0 0.5rem; padding: 0 0.25rem; color: #b8aa8a; font-size: 0.72rem; line-height: 1.4; overflow-wrap: anywhere; }
 .minion-level-control { display: inline-flex; align-items: center; gap: 0.25rem; flex: none; max-width: 100%; }
 .minion-level-stepper { display: inline-flex; align-items: stretch; border: 1px solid #4a4335; border-radius: var(--radius-sm); background: #15140f; overflow: hidden; }
 .minion-level-control.is-custom .minion-level-stepper { border-color: #d1b77d; background: #221d14; }
@@ -624,13 +618,10 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
   .combination-bar { padding-left: 1.1rem; padding-right: 1.1rem; }
   .army-heading { grid-template-columns: 4.25rem minmax(0, 1fr) 0.55rem; gap: 0.7rem; padding: 1.1rem; }
   .army-heading::after { grid-column: 3; grid-row: 1; align-self: start; margin-top: 0.4rem; }
-  .army-position { grid-row: 1 / 3; gap: 0.55rem; }
+  .army-position { gap: 0.55rem; }
   .army-score strong { font-size: 1.8rem; }
-  .army-budget { grid-column: 2; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.4rem; text-align: left; }
-  .army-budget strong { margin-top: 0; font-size: 1.3rem; }
-  .army-budget > span, .army-budget small { margin-top: 0; font-size: 0.72rem; }
   .army-guidance > summary, .research-copy { padding-left: 1.1rem; padding-right: 1.1rem; }
-  .planning-values dl, .minion-pool-columns, .minion-pool-actions, .minion-pool > .army-score-note, .support-pool > .army-score-note, .support-pool-actions, .support-pool-columns { margin-left: 1.1rem; margin-right: 1.1rem; }
+  .planning-values dl, .minion-pool-columns, .minion-pool-actions, .minion-pool > .army-score-note, .minion-custom-level-hint, .support-pool > .army-score-note, .support-pool-actions, .support-pool-columns { margin-left: 1.1rem; margin-right: 1.1rem; }
   .minion-research { grid-template-columns: 1fr; }
   .minion-sources { padding-left: 2.3rem; padding-right: 1.1rem; }
   .assumptions-heading, .assumptions-summary, .assumptions-full > summary, .assumptions-list { padding-left: 1.1rem; padding-right: 1.1rem; }

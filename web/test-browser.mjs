@@ -48,9 +48,9 @@ const contentTypes = { '.css': 'text/css', '.html': 'text/html', '.ico': 'image/
 // Serve the production build that run-tests.mjs makes before this file, with one checker injected into
 // index.html. A plain node:http server per Chrome run replaces a Vite dev server and its native Rolldown
 // thread pool, which held ~0.7 GB of RSS in this test worker (pos-648s).
-async function serveDist({ check, phone, onReport, onApiBuild, requireBypassToken, onRequest } = {}) {
-  assert.ok(existsSync(join(distDir, 'index.html')), 'web/dist/index.html is missing. Run npm test, which builds web/dist first, or npm run build.')
-  const rawIndex = readFileSync(join(distDir, 'index.html'), 'utf8')
+async function serveDist({ check, phone, onReport, onApiBuild, requireBypassToken, onRequest, dir = distDir } = {}) {
+  assert.ok(existsSync(join(dir, 'index.html')), `${join(dir, 'index.html')} is missing. Run npm test, which builds web/dist first, or npm run build.`)
+  const rawIndex = readFileSync(join(dir, 'index.html'), 'utf8')
   const index = check ? rawIndex.replace('</head>', `<script>addEventListener('load', ${check})</script></head>`) : rawIndex
   const server = createServer((request, response) => {
     onRequest?.(request)
@@ -79,8 +79,8 @@ async function serveDist({ check, phone, onReport, onApiBuild, requireBypassToke
       response.end(`<iframe src="/" style="border:0;width:${phone.width}px;height:${phone.height}px"></iframe>`)
       return
     }
-    const file = normalize(join(distDir, decodeURIComponent(pathname)))
-    if (pathname !== '/' && file.startsWith(distDir) && existsSync(file) && statSync(file).isFile()) {
+    const file = normalize(join(dir, decodeURIComponent(pathname)))
+    if (pathname !== '/' && file.startsWith(dir) && existsSync(file) && statSync(file).isFile()) {
       response.setHeader('Content-Type', contentTypes[extname(file)] ?? 'application/octet-stream')
       response.end(readFileSync(file))
     } else if (extname(pathname)) {
@@ -104,11 +104,11 @@ async function checkPage() {
     const form = document.querySelector('#minion-planning')
     const patchBadge = document.querySelector('.patch-badge')
     const heroScope = document.querySelector('.intro .scope-note')
-    const heroScopeRect = heroScope?.getBoundingClientRect()
     const step3El = document.querySelector('.planner-results')
     const step3Scope = step3El?.querySelector('.scope-note-inline')
     const step3Rect = step3El?.getBoundingClientRect()
     const step3ScopeRect = step3Scope?.getBoundingClientRect()
+    const expectedScopeText = "Scores count only the minions' own automatic attacks. Command skills you trigger are not included."
     const assumptions = document.querySelector('.assumptions-panel')
     const assumptionsSummaryItems = [...assumptions?.querySelectorAll('.assumptions-summary li') ?? []].map(li => ({
       visible: Boolean(li.checkVisibility()),
@@ -137,12 +137,9 @@ async function checkPage() {
       hasNav: Boolean(document.querySelector('.page-nav')),
       hasJournalError: Boolean(document.querySelector('.journal-error')),
       patchBadge: { visible: Boolean(patchBadge?.checkVisibility()), text: patchBadge?.innerText ?? '' },
-      heroScope: {
-        visible: Boolean(heroScope?.checkVisibility()),
-        text: heroScope?.innerText ?? '',
-        aboveFold: Boolean(heroScopeRect && heroScopeRect.top >= 0 && heroScopeRect.bottom <= window.innerHeight),
-        overflow: heroScope ? heroScope.scrollWidth - heroScope.clientWidth : -1,
-      },
+      heroScopeExists: Boolean(heroScope),
+      scopeNoteCount: document.body.innerText.split(expectedScopeText).length - 1,
+      scopeNoteElementCount: document.querySelectorAll('.scope-note, .scope-note-inline').length,
       step3Scope: {
         visible: Boolean(step3Scope?.checkVisibility()),
         text: step3Scope?.innerText ?? '',
@@ -430,6 +427,26 @@ async function checkPage() {
     report.budgetBars = {
       cardCount: cards.length,
       pageOverflowWithCards: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      armyBudgetCount: document.querySelectorAll('.army-card .army-budget').length,
+      headers: cards.map(card => {
+        const heading = card.querySelector('.army-heading')
+        const overview = heading?.querySelector('.army-overview')
+        const cs = heading ? getComputedStyle(heading) : null
+        const tracks = cs ? cs.gridTemplateColumns.trim().split(/\s+/).filter(Boolean) : []
+        const headingRect = heading?.getBoundingClientRect()
+        const overviewRect = overview?.getBoundingClientRect()
+        const paddingRight = cs ? parseFloat(cs.paddingRight) || 0 : 0
+        const columnGap = cs ? parseFloat(cs.columnGap) || 0 : 0
+        const chevronTrack = tracks.length ? parseFloat(tracks[tracks.length - 1]) || 0 : 0
+        const trailingSpace = headingRect && overviewRect ? headingRect.right - paddingRight - overviewRect.right : -1
+        return {
+          childCount: heading?.children.length ?? 0,
+          trackCount: tracks.length,
+          overflow: heading ? heading.scrollWidth - heading.clientWidth : -1,
+          trailingGapDelta: Math.abs(trailingSpace - (columnGap + chevronTrack)),
+          hasArmyBudget: Boolean(heading?.querySelector('.army-budget')),
+        }
+      }),
       bars: cards.map(card => {
         const bar = card.querySelector('.spirit-budget-bar')
         const fill = bar?.querySelector('.spirit-budget-fill')
@@ -856,6 +873,14 @@ async function checkPage() {
       })
       const spectreLegend = minionPool.querySelector('legend.spectre-legend')
       const spectreRowsWithLevel = ['frost-wraith', 'lightning-wraith', 'vaal-guard', 'gargantuan-wasp', 'plague-harvester', 'powered-zealot', 'unearthed-runecaster'].filter(id => Boolean(minionPool.querySelector(`[data-level-control="${id}"]`)))
+      const warriorRow = form.elements.namedItem('warrior-presence').closest('.minion-pool-row')
+      const warriorTipEl = warriorRow?.querySelector('.minion-warrior-level-tip')
+      const warriorTip = {
+        visible: Boolean(warriorTipEl?.checkVisibility()),
+        text: warriorTipEl?.innerText ?? '',
+        overflow: warriorTipEl ? warriorTipEl.scrollWidth - warriorTipEl.clientWidth : -1,
+        insideRow: Boolean(warriorTipEl && inside(warriorTipEl, warriorRow)),
+      }
       // Click Sniper Lv 20 auto to lock custom, step down to 19, step Wolf Pack from 20 down to 12 (7 -> 5 wolves at quality 20), step Bind Spectre down to 19.
       const sniperRow = form.elements.namedItem('sniper-presence').closest('.minion-pool-row')
       const wolfRow = form.elements.namedItem('wolf-pack-presence').closest('.minion-pool-row')
@@ -863,10 +888,14 @@ async function checkPage() {
       const wolfTextBefore = wolfRow.innerText
       form.elements.namedItem('sniper-level-custom').click()
       await frame()
+      const customHintEl = minionPool.querySelector('.minion-custom-level-hint')
       const sniperCustomAfterClick = {
         text: minionPool.querySelector('[data-level-control="sniper"] .minion-level-readout')?.innerText ?? '',
         hasReset: Boolean(form.elements.namedItem('sniper-level-reset')),
         resetAllVisible: Boolean(form.elements.namedItem('reset-all-levels')?.checkVisibility()),
+        customHintVisible: Boolean(customHintEl?.checkVisibility()),
+        customHintText: customHintEl?.innerText ?? '',
+        customHintOverflow: customHintEl ? customHintEl.scrollWidth - customHintEl.clientWidth : -1,
       }
       // Step Sniper from 20 down to 1 to verify live Spirit badge change.
       for (let i = 0; i < 19; i++) form.elements.namedItem('sniper-level-decrease').click()
@@ -903,6 +932,7 @@ async function checkPage() {
       await frame()
       const afterResetAll = {
         resetAllGone: !form.elements.namedItem('reset-all-levels'),
+        customHintGone: !minionPool.querySelector('.minion-custom-level-hint'),
         warriorText: levelReadoutText('warrior'),
         wolfText: levelReadoutText('wolf-pack'),
         spectreText: levelReadoutText('bind-spectre'),
@@ -935,6 +965,7 @@ async function checkPage() {
         spectreLegendText: spectreLegend?.querySelector('.spectre-legend-title')?.innerText ?? '',
         spectreRowsWithLevel,
         buttonMetrics,
+        warriorTip,
         sniperCustomAfterClick,
         afterCustomSteps,
         afterSingleReset,
@@ -1469,8 +1500,10 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.ok(shell.assumptions.text.toLowerCase().includes(`patch ${research.planning_catalog.source.game_patch.toLowerCase()}`), 'Exact patch provenance remains in assumptions panel')
   assert.ok(shell.assumptions.text.toLowerCase().includes(`checked ${research.checked_on.toLowerCase()}`), 'Checked date remains in assumptions panel')
   const expectedScopeNote = "Scores count only the minions' own automatic attacks. Command skills you trigger are not included."
-  assert.deepEqual(shell.heroScope, { visible: true, text: expectedScopeNote, aboveFold: true, overflow: 0 }, 'Hero states automatic-attacks-only scope above the fold without scrolling')
-  assert.deepEqual(shell.step3Scope, { visible: true, text: expectedScopeNote, withinFirstScreenOfResults: true, overflow: 0 }, 'Step 3 echoes automatic-attacks-only scope within the first screen of results')
+  assert.equal(shell.heroScopeExists, false, 'Hero omits the duplicate automatic-attacks scope note')
+  assert.equal(shell.scopeNoteElementCount, 1, 'Only one scope note element renders on the page')
+  assert.equal(shell.scopeNoteCount, 1, 'Automatic-attacks-only scope sentence appears exactly once on the page')
+  assert.deepEqual(shell.step3Scope, { visible: true, text: expectedScopeNote, withinFirstScreenOfResults: true, overflow: 0 }, 'Step 3 renders automatic-attacks-only scope within the first screen of results')
   assert.equal(shell.assumptions.visible, true, 'Honest assumptions panel is visible on first load')
   assert.equal(shell.assumptions.insideDetails, false, 'Honest assumptions panel is not hidden in a disclosure')
   assert.match(shell.assumptions.text, /Honest assumptions & model limits/)
@@ -1598,6 +1631,18 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.doesNotMatch(card.copied, /;/, 'Copied summary contains no semicolons')
   }
   assert.equal(budgetBars.pageOverflowWithCards, 0, 'Page with rendered lineup cards and budget bars fits with zero horizontal overflow')
+  assert.equal(budgetBars.armyBudgetCount, 0, 'Ranked card headers omit the duplicate .army-budget Spirit block')
+  assert.equal(budgetBars.headers.length, budgetBars.cardCount)
+  for (const header of budgetBars.headers) {
+    assert.equal(header.hasArmyBudget, false, 'Card header contains no .army-budget block')
+    assert.equal(header.childCount, 2, 'Card header renders only .army-position and .army-overview')
+    assert.equal(header.trackCount, 3, 'Card header uses a 2-content-column + chevron grid with no empty Spirit column')
+    assert.equal(header.overflow, 0, 'Card header has zero horizontal overflow')
+    assert.ok(header.trailingGapDelta <= 2, `Card overview reaches the chevron with no empty right-hand gap (delta ${header.trailingGapDelta}px)`)
+  }
+  for (const bar of budgetBars.bars) {
+    assert.equal(bar.visible, true, 'Spirit budget bar remains visible on every ranked card')
+  }
   assert.equal(attribution.length, budgetBars.cardCount)
   for (const card of attribution) {
     assert.ok(card.blocks.length > 0, 'Every expanded card shows per-minion attribution')
@@ -1794,7 +1839,20 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.ok(button.width >= 43.5 && button.height >= 43.5, `${button.name} has a 44px touch target (${button.width}x${button.height} at ${width}px)`)
     assert.equal(button.insidePool, true, `${button.name} stays inside Minion pool at ${width}px`)
   }
-  assert.deepEqual(poolLevels.sniperCustomAfterClick, { text: 'Lv 20', hasReset: true, resetAllVisible: true }, 'Clicking Lv N auto makes it custom and reveals reset + Reset all levels')
+  assert.deepEqual(poolLevels.warriorTip, {
+    visible: true,
+    text: 'Enter the sceptre level plus your + Minion skill levels. A Level 2 sceptre with +1 is 3.',
+    overflow: 0,
+    insideRow: true,
+  }, `Skeletal Warrior level tip is always visible inside its row without overflow at ${width}px`)
+  assert.deepEqual(poolLevels.sniperCustomAfterClick, {
+    text: 'Lv 20',
+    hasReset: true,
+    resetAllVisible: true,
+    customHintVisible: true,
+    customHintText: 'Custom level is final: include your + Minion skill levels.',
+    customHintOverflow: 0,
+  }, 'Clicking Lv N auto makes it custom and reveals reset, Reset all levels, and the custom-level hint')
   assert.equal(poolLevels.afterCustomSteps.sniperLevel, 'Lv 1')
   assert.equal(poolLevels.afterCustomSteps.sniperBadgeChanged, true, 'Stepping Sniper level updates its Spirit badge live')
   assert.equal(poolLevels.afterCustomSteps.wolfLevel, 'Lv 12')
@@ -1805,6 +1863,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.deepEqual(poolLevels.afterSingleReset, { sniperText: 'Lv 20 auto', sniperResetGone: true, resetAllStillVisible: true })
   assert.deepEqual(poolLevels.afterResetAll, {
     resetAllGone: true,
+    customHintGone: true,
     warriorText: 'Lv 20 auto',
     wolfText: 'Lv 20 auto',
     spectreText: 'Lv 20 auto',
@@ -2690,16 +2749,69 @@ if (!hasSmokeUrlFlag) test('wide sidebar quick-edit controls mirror main-form dr
         const levelStepperRect = levelRow.querySelector('.sidebar-stepper').getBoundingClientRect()
         const bonusRect = levelRow.querySelector('.sidebar-bonus-field').getBoundingClientRect()
         const limitInStep2 = Boolean(step2.querySelector('input[name="max-support-gems"]')) && !advanced.querySelector('input[name="max-support-gems"]')
+        const freshValues = {
+          mainSpirit: form.elements.namedItem('spirit').value,
+          sidebarSpirit: sidebar.querySelector('input[name="sidebar-spirit"]').value,
+          mainLevel: form.elements.namedItem('effective-level').value,
+          sidebarLevel: sidebar.querySelector('input[name="sidebar-gem-level"]').value,
+          mainBonus: form.elements.namedItem('gem-level-bonus').value,
+          sidebarBonus: sidebar.querySelector('input[name="sidebar-gem-level-bonus"]').value,
+          mainLimit: form.elements.namedItem('max-support-gems').value,
+          mainLimitPlaceholder: form.elements.namedItem('max-support-gems').placeholder,
+          sidebarLimit: sidebar.querySelector('input[name="sidebar-support-limit"]').value,
+          sidebarLimitPlaceholder: sidebar.querySelector('input[name="sidebar-support-limit"]').placeholder,
+        }
         return {
           quickButtons,
           sameRowLevelBonus: Math.abs(levelStepperRect.top - bonusRect.top) <= 2 && bonusRect.left >= levelStepperRect.right,
           limitInStep2,
+          freshValues,
           sidebarOverflow: sidebar.scrollWidth - sidebar.clientWidth,
           pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           hasSemicolon: sidebar.innerText.includes(';'),
         }
       })()`)
       assert.equal(initial.limitInStep2, true, `${viewport.width}px: Support gem limit is in Step 2 and not in Advanced`)
+      assert.deepEqual(initial.freshValues, {
+        mainSpirit: '100',
+        sidebarSpirit: '100',
+        mainLevel: '7',
+        sidebarLevel: '7',
+        mainBonus: '0',
+        sidebarBonus: '0',
+        mainLimit: '',
+        mainLimitPlaceholder: 'Unlimited',
+        sidebarLimit: '',
+        sidebarLimitPlaceholder: 'Unlimited',
+      }, `${viewport.width}px: fresh load shows real active values matching sidebar while keeping optional Support gem limit blank`)
+      const clearAndBlur = await run(`(() => {
+        const step2 = document.querySelector('[data-step="step2"]')
+        const step2WasOpen = step2.open
+        step2.open = true
+        const testField = name => {
+          const el = document.querySelector('#minion-planning').elements.namedItem(name)
+          el.focus()
+          const focused = document.activeElement === el
+          el.value = ''
+          el.dispatchEvent(new Event('input', { bubbles: true }))
+          const whileTyping = el.value
+          el.blur()
+          const afterBlur = el.value
+          return { focused, whileTyping, afterBlur }
+        }
+        try {
+          return {
+            spirit: testField('spirit'),
+            bonus: testField('gem-level-bonus'),
+          }
+        } finally {
+          step2.open = step2WasOpen
+        }
+      })()`)
+      assert.deepEqual(clearAndBlur, {
+        spirit: { focused: true, whileTyping: '', afterBlur: '100' },
+        bonus: { focused: true, whileTyping: '', afterBlur: '0' },
+      }, `${viewport.width}px: clearing Step 1/2 fallback-backed fields stays blank during typing and restores defaults on blur`)
       assert.equal(initial.sameRowLevelBonus, true, `${viewport.width}px: Gem level stepper and + Minion skill levels sit on the same row`)
       assert.equal(initial.sidebarOverflow, 0, `${viewport.width}px: sidebar has zero horizontal overflow`)
       assert.equal(initial.pageOverflow, 0, `${viewport.width}px: page has zero horizontal overflow`)
@@ -2922,12 +3034,19 @@ if (!hasSmokeUrlFlag) test('wide sidebar quick-edit controls mirror main-form dr
       const staticVisible = [...sidebar.querySelectorAll('.setup-sidebar-static')].every(el => el.checkVisibility())
       const visibleButtons = [...sidebar.querySelectorAll('button')].filter(b => b.checkVisibility()).map(b => b.innerText.trim())
       const limitInStep2 = Boolean(document.querySelector('[data-step="step2"] input[name="max-support-gems"]')) && !document.querySelector('.generated-advanced input[name="max-support-gems"]')
+      const form = document.querySelector('#minion-planning')
       return {
         quickVisible,
         staticVisible,
         visibleButtons,
         summaryText: sidebar.querySelector('.setup-sidebar-summary').innerText,
         limitInStep2,
+        freshValues: {
+          spirit: form.elements.namedItem('spirit').value,
+          level: form.elements.namedItem('effective-level').value,
+          bonus: form.elements.namedItem('gem-level-bonus').value,
+          limit: form.elements.namedItem('max-support-gems').value,
+        },
         pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       }
     })()`)
@@ -2937,6 +3056,7 @@ if (!hasSmokeUrlFlag) test('wide sidebar quick-edit controls mirror main-form dr
     assert.match(phone.summaryText, /100 Spirit/)
     assert.match(phone.summaryText, /Level 7/)
     assert.match(phone.summaryText, /4 sockets/)
+    assert.deepEqual(phone.freshValues, { spirit: '100', level: '7', bonus: '0', limit: '' }, 'Phone Step 1/2 fields show real active values matching setup card')
     assert.equal(phone.limitInStep2, true, 'Support gem limit is in Step 2 on phone too')
     assert.equal(phone.pageOverflow, 0, 'Phone has zero horizontal overflow')
   } finally { await phonePage.close() }
@@ -3506,6 +3626,73 @@ if (!hasSmokeUrlFlag) {
       assert.deepEqual(openedIds, ['faq-data'], 'Initial URL hash opens only #faq-data')
     } finally {
       await anchoredPage.close()
+    }
+  })
+
+  test('Number looks wrong link renders once in the setup sidebar and stays visible and reachable at 1280px and 390px when VITE_ISSUES_URL is configured', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-issue-link-'))
+    let server, cdp
+    t.after(async () => { await cdp?.close(); await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+    const buildDir = join(directory, 'dist')
+    const configuredUrl = 'https://github.com/example/path-of-summoner/issues/new'
+    const viteBin = fileURLToPath(new URL('./node_modules/vite/bin/vite.js', import.meta.url))
+    const webDir = fileURLToPath(new URL('.', import.meta.url))
+    const built = spawnSync(process.execPath, [viteBin, 'build', '--outDir', buildDir, '--logLevel', 'warn'], {
+      cwd: webDir,
+      env: { ...process.env, VITE_ISSUES_URL: configuredUrl },
+      encoding: 'utf8',
+    })
+    assert.equal(built.status, 0, `Vite build with VITE_ISSUES_URL failed: ${built.stderr || built.stdout}`)
+
+    server = await serveDist({ dir: buildDir })
+    cdp = await openCdpChrome(join(directory, 'chrome'))
+
+    for (const viewport of [{ width: 1280, height: 900, mobile: false }, { width: 390, height: 844, mobile: true }]) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `issue link page settled at ${viewport.width}px`)
+        const state = await cdp.evaluate(page.sessionId, `(async () => {
+          const toolbarLinks = document.querySelectorAll('.issue-report-link')
+          const sidebarLinks = document.querySelectorAll('.setup-sidebar-issue-link')
+          const allMatchingAnchors = [...document.querySelectorAll('a')].filter(a => a.innerText.trim() === 'Number looks wrong')
+          const link = sidebarLinks[0]
+          if (link) {
+            link.scrollIntoView({ block: 'center', inline: 'nearest' })
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          }
+          const rect = link?.getBoundingClientRect()
+          const hit = rect && rect.width > 0 && rect.height > 0
+            ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+            : null
+          return {
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            toolbarLinkCount: toolbarLinks.length,
+            sidebarLinkCount: sidebarLinks.length,
+            matchingAnchorCount: allMatchingAnchors.length,
+            textOccurrences: document.body.innerText.split('Number looks wrong').length - 1,
+            visible: Boolean(link?.checkVisibility()),
+            inViewport: Boolean(rect && rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= window.innerWidth + 1 && rect.top >= 0 && rect.bottom <= window.innerHeight + 1),
+            reachable: Boolean(link && hit && (hit === link || link.contains(hit))),
+            href: link?.href ?? '',
+            target: link?.target ?? '',
+            rel: link?.rel ?? '',
+          }
+        })()`)
+        assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow`)
+        assert.equal(state.toolbarLinkCount, 0, `${viewport.width}px: zero .issue-report-link in Step 3 toolbar`)
+        assert.equal(state.sidebarLinkCount, 1, `${viewport.width}px: one .setup-sidebar-issue-link renders`)
+        assert.equal(state.matchingAnchorCount, 1, `${viewport.width}px: exactly one "Number looks wrong" anchor renders`)
+        assert.equal(state.textOccurrences, 1, `${viewport.width}px: "Number looks wrong" appears once on the page`)
+        assert.equal(state.visible, true, `${viewport.width}px: sidebar issue link is visible`)
+        assert.equal(state.inViewport, true, `${viewport.width}px: sidebar issue link scrolls cleanly into viewport`)
+        assert.equal(state.reachable, true, `${viewport.width}px: sidebar issue link is unobstructed and clickable`)
+        assert.ok(state.href.startsWith(`${configuredUrl}?template=wrong-number.yml&`), `${viewport.width}px: sidebar issue link carries prefilled template URL`)
+        assert.equal(state.target, '_blank')
+        assert.equal(state.rel, 'noopener noreferrer')
+      } finally {
+        await page.close()
+      }
     }
   })
 } else {
