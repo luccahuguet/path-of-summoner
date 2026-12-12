@@ -190,7 +190,7 @@ async function checkPage() {
     }))
     report.inputSections = {
       stepHeadings: [...form.querySelectorAll('.planner-step > .step-heading h2')].map(h2 => h2.textContent),
-      coreVisible: ['spirit', 'free-warriors-from-sceptre', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'require-full-supports'].every(name => {
+      coreVisible: ['spirit', 'free-warriors-from-sceptre', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'max-support-gems', 'require-full-supports'].every(name => {
         const el = form.elements.namedItem(name)
         return Boolean(el?.checkVisibility()) && !el.closest('.generated-advanced')
       }),
@@ -199,13 +199,13 @@ async function checkPage() {
         const drawer = el?.closest('details.gear-reservation')
         return Boolean(drawer && !drawer.open && !el.checkVisibility() && drawer.closest('[data-step="step1"]'))
       })(),
-      movedInsideAdvanced: ['max-support-gems', 'enemy-level', 'frost-mage-base-spirit', 'wolf-pack-base-spirit', 'frost-wraith-base-spirit', 'lightning-wraith-base-spirit'].every(name => {
+      movedInsideAdvanced: ['enemy-level', 'frost-mage-base-spirit', 'wolf-pack-base-spirit', 'frost-wraith-base-spirit', 'lightning-wraith-base-spirit'].every(name => {
         const el = form.elements.namedItem(name)
         return Boolean(el?.closest('.generated-advanced')) && !el.checkVisibility()
       }),
       nested: [...advanced.querySelectorAll('details')].map(details => ({ title: details.querySelector('summary').textContent, closed: !details.open })),
       filePicker: Boolean(form.querySelector('input[type="file"]')),
-      svgIcons: ['spirit', 'free-warriors-from-sceptre', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets'].map(name => {
+      svgIcons: ['spirit', 'free-warriors-from-sceptre', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'max-support-gems'].map(name => {
         const el = form.elements.namedItem(name)
         const svg = el?.closest('label')?.querySelector('svg.input-icon')
         return {
@@ -1114,6 +1114,11 @@ async function checkPage() {
       statusLive: sidebarStatusEl?.getAttribute('aria-live') ?? '',
       statusText: sidebarStatusEl?.innerText ?? '',
       summaryText: sidebar?.querySelector('.setup-sidebar-summary')?.innerText ?? '',
+      spiritInputValue: sidebar?.querySelector('input[name="sidebar-spirit"]')?.value ?? '',
+      gemLevelInputValue: sidebar?.querySelector('input[name="sidebar-gem-level"]')?.value ?? '',
+      bonusInputValue: sidebar?.querySelector('input[name="sidebar-gem-level-bonus"]')?.value ?? '',
+      supportLimitInputValue: sidebar?.querySelector('input[name="sidebar-support-limit"]')?.value ?? '',
+      prioritySelectValue: sidebar?.querySelector('select[name="sidebar-priority"]')?.value ?? '',
       topText: sidebar?.querySelector('.setup-sidebar-top')?.innerText ?? '',
       compositionIsList: Boolean(sidebarCompositionList),
       compositionItems: [...(sidebarCompositionList?.querySelectorAll('li') ?? [])].map(li => li.innerText),
@@ -1143,6 +1148,11 @@ async function checkPage() {
       visible: Boolean(sidebar?.checkVisibility()),
       statusText: sidebarStatusEl?.innerText ?? '',
       summaryText: sidebar?.querySelector('.setup-sidebar-summary')?.innerText ?? '',
+      spiritInputValue: sidebar?.querySelector('input[name="sidebar-spirit"]')?.value ?? '',
+      gemLevelInputValue: sidebar?.querySelector('input[name="sidebar-gem-level"]')?.value ?? '',
+      bonusInputValue: sidebar?.querySelector('input[name="sidebar-gem-level-bonus"]')?.value ?? '',
+      supportLimitInputValue: sidebar?.querySelector('input[name="sidebar-support-limit"]')?.value ?? '',
+      prioritySelectValue: sidebar?.querySelector('select[name="sidebar-priority"]')?.value ?? '',
       topText: sidebar?.querySelector('.setup-sidebar-top')?.innerText ?? '',
       overflow: sidebar ? sidebar.scrollWidth - sidebar.clientWidth : -1,
     }
@@ -1371,6 +1381,7 @@ async function checkPage() {
         visible: Boolean(sidebar?.checkVisibility()),
         statusText: sidebarStatusEl?.innerText ?? '',
         summaryText: sidebar?.querySelector('.setup-sidebar-summary')?.innerText ?? '',
+        spiritInputValue: sidebar?.querySelector('input[name="sidebar-spirit"]')?.value ?? '',
       },
     }
   } catch (error) { report.error = String(error) }
@@ -1456,17 +1467,18 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     movedInsideAdvanced: true,
     filePicker: false,
     nested: ['Custom base Spirit on your gems', 'Spirit reservation efficiency', 'Pack coverage', 'Target defenses & combat uptime', 'Minion presence & ability'].map(title => ({ title, closed: true })),
-    svgIcons: ['spirit', 'free-warriors-from-sceptre', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets'].map(name => ({
+    svgIcons: ['spirit', 'free-warriors-from-sceptre', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'max-support-gems'].map(name => ({
       name, present: true, width: '15', height: '15', stroke: 'currentColor', fill: 'none', strokeWidth: '1.75', ariaHidden: 'true',
     })),
   }, 'Step 1 and Step 2 core controls stay open with inline SVG icons while niche inputs stay collapsed')
-  assert.equal(step2Grid.cellCount, 4, 'Step 2 core grid renders exactly 4 inputs')
+  assert.equal(step2Grid.cellCount, 5, 'Step 2 core grid renders exactly 5 inputs including Support gem limit')
   assert.ok(Math.abs(step2Grid.toggleBarWidth - step2Grid.gridWidth) <= 2, 'Require full support sets spans the full grid width without floating')
   if (width >= 1000) {
-    assert.ok(Math.abs(step2Grid.cells[0].top - step2Grid.cells[1].top) <= 2, 'Desktop row 1 aligns evenly')
-    assert.ok(Math.abs(step2Grid.cells[2].top - step2Grid.cells[3].top) <= 2, 'Desktop row 2 aligns evenly')
-    assert.ok(step2Grid.cells[2].top >= step2Grid.cells[0].bottom, 'Desktop row 2 sits cleanly below row 1')
-    assert.ok(step2Grid.cells[1].left > step2Grid.cells[0].left, 'Desktop renders two columns')
+    assert.ok(Math.abs(step2Grid.cells[0].top - step2Grid.cells[1].top) <= 2 && Math.abs(step2Grid.cells[1].top - step2Grid.cells[2].top) <= 2, 'Desktop row 1 aligns Gem level, + Minion skill levels, and quality evenly')
+    assert.ok(Math.abs(step2Grid.cells[3].top - step2Grid.cells[4].top) <= 2, 'Desktop row 2 aligns Support sockets and Support gem limit side by side')
+    assert.ok(step2Grid.cells[3].top >= step2Grid.cells[0].bottom, 'Desktop row 2 sits cleanly below row 1')
+    assert.ok(step2Grid.cells[1].left > step2Grid.cells[0].left && step2Grid.cells[2].left > step2Grid.cells[1].left, 'Desktop row 1 renders three columns')
+    assert.ok(step2Grid.cells[4].left > step2Grid.cells[3].left, 'Support gem limit sits to the right of Support sockets per skill')
   } else {
     for (let i = 1; i < step2Grid.cells.length; i++) {
       assert.ok(step2Grid.cells[i].top >= step2Grid.cells[i - 1].bottom, `Mobile cell ${i} stacks vertically below cell ${i - 1}`)
@@ -1782,7 +1794,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(impossibleFullSupports.defaultChecked, false, 'Require full support sets defaults OFF on fresh setup')
   assert.equal(impossibleFullSupports.warningsBeforeToggle, 0, 'Partial mode with limit < sockets shows no warning')
   assert.equal(impossibleFullSupports.checkedAfterToggle, true, 'Warning never silently changes Require full support sets')
-  assert.equal(impossibleFullSupports.warningsAfterToggle.length, 2, 'Warns next to both Support gem limit and Require full support sets')
+  assert.equal(impossibleFullSupports.warningsAfterToggle.length, 1, 'Warns once in Step 2 next to Support gem limit')
   for (const warning of impossibleFullSupports.warningsAfterToggle) {
     assert.match(warning, /Full support sets need 2 support gems per minion, but your support gem limit is 1\./)
     assert.equal(warning.includes(';'), false)
@@ -1858,13 +1870,16 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.equal(floatingBarFlow.sidebarInitial.overflow, 0, 'Wide setup sidebar has zero internal overflow initially')
     assert.equal(floatingBarFlow.sidebarInitial.pageOverflow, 0, 'Wide page has zero overflow with setup sidebar')
     assert.equal(floatingBarFlow.sidebarInitial.statusText, 'Default setup')
-    assert.match(floatingBarFlow.sidebarInitial.summaryText, /100 Spirit/)
+    assert.equal(floatingBarFlow.sidebarInitial.spiritInputValue, '100')
+    assert.equal(floatingBarFlow.sidebarInitial.gemLevelInputValue, '7')
+    assert.equal(floatingBarFlow.sidebarInitial.bonusInputValue, '0')
+    assert.equal(floatingBarFlow.sidebarInitial.supportLimitInputValue, '')
+    assert.equal(floatingBarFlow.sidebarInitial.prioritySelectValue, 'balanced')
     assert.match(floatingBarFlow.sidebarInitial.summaryText, /2 free Warriors/)
-    assert.match(floatingBarFlow.sidebarInitial.summaryText, /Level 7/)
-    assert.match(floatingBarFlow.sidebarInitial.summaryText, /4 sockets/)
+    assert.match(floatingBarFlow.sidebarInitial.summaryText, /Lv/)
+    assert.match(floatingBarFlow.sidebarInitial.summaryText, /limit · 4 sockets/)
     assert.match(floatingBarFlow.sidebarInitial.summaryText, /6 enabled/)
     assert.match(floatingBarFlow.sidebarInitial.topText, /Current #1/i)
-    assert.match(floatingBarFlow.sidebarInitial.topText, /Balanced/)
     assert.match(floatingBarFlow.sidebarInitial.topText, /Score [\d.]+/)
     assert.match(floatingBarFlow.sidebarInitial.topText, /Average DPS [\d,]+/)
     assert.match(floatingBarFlow.sidebarInitial.topText, /\/ 100 Spirit/)
@@ -1873,7 +1888,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.equal(floatingBarFlow.sidebarOnEdit.visible, true, 'Wide setup sidebar stays visible on edit')
     assert.equal(floatingBarFlow.sidebarOnEdit.overflow, 0, 'Wide setup sidebar has zero internal overflow on edit')
     assert.equal(floatingBarFlow.sidebarOnEdit.statusText, 'Inputs changed')
-    assert.match(floatingBarFlow.sidebarOnEdit.summaryText, /150 Spirit/)
+    assert.equal(floatingBarFlow.sidebarOnEdit.spiritInputValue, '150')
     assert.match(floatingBarFlow.sidebarOnEdit.topText, /Pending changes/)
     assert.ok(geometry.barLeft >= geometry.mainColRight + 20, `Wide setup sidebar sits beside the inputs column with >=20px gap (sidebarLeft=${geometry.barLeft}, mainColRight=${geometry.mainColRight})`)
     assert.ok(geometry.barRight <= geometry.pageRight + 1, `Wide setup sidebar stays inside centered .page group (sidebarRight=${geometry.barRight}, pageRight=${geometry.pageRight})`)
@@ -1894,7 +1909,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.equal(floatingBarFlow.afterSave.sidebarStatusText, 'Saved')
     assert.equal(floatingBarFlow.sidebarAfterReset.visible, true, 'Wide setup sidebar stays visible after final reset')
     assert.equal(floatingBarFlow.sidebarAfterReset.statusText, 'Default setup')
-    assert.match(floatingBarFlow.sidebarAfterReset.summaryText, /100 Spirit/)
+    assert.equal(floatingBarFlow.sidebarAfterReset.spiritInputValue, '100')
   } else {
     assert.equal(floatingBarFlow.sidebarInitial.visible, true, 'Setup card renders in-column below 1280px')
     assert.equal(floatingBarFlow.sidebarInitial.position, 'static', 'In-column setup card is static, not sticky')
@@ -2423,6 +2438,7 @@ const measureSetupLayout = `(() => {
   const form = document.querySelector('#minion-planning')
   const results = document.querySelector('.planner-results')
   const buttons = [...card.querySelectorAll('button')].filter(visible).map(button => button.innerText.trim())
+  const actionButtons = [...card.querySelectorAll('.setup-sidebar-actions button')].filter(visible).map(button => button.innerText.trim())
   const style = getComputedStyle(card)
   const overflowing = [...document.querySelectorAll('.planner-step, .planner-step .step-body, .planning-fields, #generated-minion-options, #generated-minion-options .army-card, .lineups-toolbar')]
     .filter(element => visible(element) && element.scrollWidth - element.clientWidth > 0).map(element => element.className || element.id)
@@ -2433,6 +2449,7 @@ const measureSetupLayout = `(() => {
     position: style.position,
     maxHeight: style.maxHeight,
     buttons,
+    actionButtons,
     shortcutVisible: visible(document.querySelector('.mobile-top-shortcut')),
     pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     overflowing,
@@ -2463,7 +2480,8 @@ if (!hasSmokeUrlFlag) test('one setup card is a sticky sidebar from 1280px and s
       assert.equal(layout.cards, 1, `${width}px: exactly one setup card`)
       assert.equal(layout.oldCard, false, `${width}px: the old actions card is gone`)
       assert.equal(layout.cardVisible, true, `${width}px: the setup card is visible`)
-      assert.deepEqual(layout.buttons, ['Compare', 'Save', 'Reset default assumptions'], `${width}px: the setup card holds Compare, Save and Reset`)
+      assert.deepEqual(layout.actionButtons, ['Compare', 'Save', 'Reset default assumptions'], `${width}px: the setup card holds Compare, Save and Reset`)
+      if (!wide) assert.deepEqual(layout.buttons, ['Compare', 'Save', 'Reset default assumptions'], `${width}px: narrow and phone setup card keeps only Compare, Save and Reset`)
       assert.equal(layout.pageOverflow, 0, `${width}px: no horizontal page scroll`)
       assert.deepEqual(layout.overflowing, [], `${width}px: inputs grid and ranked lineups fit their columns`)
       assert.equal(layout.shortcutVisible, !wide, `${width}px: the top #1 shortcut shows only below 1280px`)
@@ -2584,6 +2602,290 @@ if (!hasSmokeUrlFlag) test('one setup card is a sticky sidebar from 1280px and s
     assert.equal(worst.scrolls, true, 'The worst case overflows the 720px sticky card, so its internal scroll is exercised')
     assert.equal(worst.pageOverflow, 0)
   } finally { await page.close() }
+})
+
+if (!hasSmokeUrlFlag) test('wide sidebar quick-edit controls mirror main-form draft state, Priority select, and Minion pool jump while phone layout stays unchanged', { timeout: 180000 }, async t => {
+  if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+  const directory = mkdtempSync(join(tmpdir(), 'poe2-sidebar-remote-'))
+  const server = await serveDist()
+  const cdp = await openCdpChrome(directory)
+  t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+  // 1. Wide viewports (1280px and 1600px): full remote-control behavior, 44px targets, validation, auto-compare, Priority sync, Minions jump.
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 1600, height: 900 }]) {
+    const page = await cdp.openPage(`${server.origin}/`, { mobile: false, ...viewport })
+    const run = expression => cdp.evaluate(page.sessionId, expression)
+    try {
+      await cdp.until(page.sessionId, searchSettled, `initial results at ${viewport.width}px`)
+      const initial = await run(`(() => {
+        const sidebar = document.querySelector('.setup-sidebar')
+        const form = document.querySelector('#minion-planning')
+        const step2 = form.querySelector('[data-step="step2"]')
+        const advanced = form.querySelector('.generated-advanced')
+        const quickButtons = [
+          'sidebar-spirit-decrease', 'sidebar-spirit-increase',
+          'sidebar-gem-level-decrease', 'sidebar-gem-level-increase',
+          'sidebar-support-limit-decrease', 'sidebar-support-limit-increase',
+          'sidebar-open-minion-pool',
+        ].map(name => {
+          const el = sidebar.querySelector('button[name="' + name + '"]')
+          const rect = el.getBoundingClientRect()
+          return { name, visible: Boolean(el.checkVisibility()), width: Math.round(rect.width), height: Math.round(rect.height), ariaLabel: el.getAttribute('aria-label') ?? '' }
+        })
+        const levelRow = sidebar.querySelector('.sidebar-level-row')
+        const levelStepperRect = levelRow.querySelector('.sidebar-stepper').getBoundingClientRect()
+        const bonusRect = levelRow.querySelector('.sidebar-bonus-field').getBoundingClientRect()
+        const limitInStep2 = Boolean(step2.querySelector('input[name="max-support-gems"]')) && !advanced.querySelector('input[name="max-support-gems"]')
+        return {
+          quickButtons,
+          sameRowLevelBonus: Math.abs(levelStepperRect.top - bonusRect.top) <= 2 && bonusRect.left >= levelStepperRect.right,
+          limitInStep2,
+          sidebarOverflow: sidebar.scrollWidth - sidebar.clientWidth,
+          pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          hasSemicolon: sidebar.innerText.includes(';'),
+        }
+      })()`)
+      assert.equal(initial.limitInStep2, true, `${viewport.width}px: Support gem limit is in Step 2 and not in Advanced`)
+      assert.equal(initial.sameRowLevelBonus, true, `${viewport.width}px: Gem level stepper and + Minion skill levels sit on the same row`)
+      assert.equal(initial.sidebarOverflow, 0, `${viewport.width}px: sidebar has zero horizontal overflow`)
+      assert.equal(initial.pageOverflow, 0, `${viewport.width}px: page has zero horizontal overflow`)
+      assert.equal(initial.hasSemicolon, false, `${viewport.width}px: sidebar copy has no semicolons`)
+      for (const button of initial.quickButtons) {
+        assert.equal(button.visible, true, `${viewport.width}px: ${button.name} is visible`)
+        assert.ok(button.width >= 44 && button.height >= 44, `${viewport.width}px: ${button.name} has >= 44px target (got ${button.width}x${button.height})`)
+        assert.ok(button.ariaLabel.length > 0, `${viewport.width}px: ${button.name} has an aria-label`)
+      }
+
+      // Spirit: stepper + typing both directions + auto-compare updates #1 + validation.
+      await run(`document.querySelector('.setup-sidebar button[name="sidebar-spirit-increase"]').click()`)
+      const afterSpiritStep = await run(`(() => ({
+        sidebar: document.querySelector('input[name="sidebar-spirit"]').value,
+        main: document.querySelector('#minion-planning').elements.namedItem('spirit').value,
+        freeNote: document.querySelector('.setup-sidebar-summary').innerText.includes('2 free Warriors'),
+      }))()`)
+      assert.deepEqual(afterSpiritStep, { sidebar: '101', main: '101', freeNote: true }, `${viewport.width}px: sidebar Spirit + steps by 1 and syncs main form`)
+      await cdp.until(page.sessionId, `${searchSettled} && document.querySelector('.setup-sidebar-spirit')?.innerText.includes('/ 101 Spirit')`, `auto-compare after Spirit + at ${viewport.width}px`)
+
+      await run(`(() => {
+        const input = document.querySelector('input[name="sidebar-spirit"]')
+        input.focus()
+        input.value = '140'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })()`)
+      assert.equal(await run(`document.querySelector('#minion-planning').elements.namedItem('spirit').value`), '140', `${viewport.width}px: typing Spirit in sidebar updates main form`)
+      await run(`(() => {
+        const main = document.querySelector('#minion-planning').elements.namedItem('spirit')
+        main.value = '120'
+        main.dispatchEvent(new Event('input', { bubbles: true }))
+      })()`)
+      assert.equal(await run(`document.querySelector('input[name="sidebar-spirit"]').value`), '120', `${viewport.width}px: typing Spirit in main form updates sidebar`)
+
+      // Keyboard Enter on sidebar Spirit input routes through #minion-planning requestSubmit() so form-level validation runs.
+      await run(`(() => {
+        const free = document.querySelector('#minion-planning').elements.namedItem('free-warriors-from-sceptre')
+        free.value = '256'
+        free.dispatchEvent(new Event('input', { bubbles: true }))
+        const input = document.querySelector('input[name="sidebar-spirit"]')
+        input.focus()
+      })()`)
+      for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }, page.sessionId)
+      const blockedByFormValidation = await run(`(() => {
+        const free = document.querySelector('#minion-planning').elements.namedItem('free-warriors-from-sceptre')
+        const focusedBadField = document.activeElement === free
+        const comparing = document.querySelector('.setup-sidebar-buttons button:not([name])').innerText === 'Comparing...'
+        free.value = '2'
+        free.dispatchEvent(new Event('input', { bubbles: true }))
+        return { focusedBadField, comparing }
+      })()`)
+      assert.deepEqual(blockedByFormValidation, { focusedBadField: true, comparing: false }, `${viewport.width}px: sidebar Enter runs #minion-planning form validation instead of bypassing it`)
+
+      await run(`(() => {
+        const input = document.querySelector('input[name="sidebar-spirit"]')
+        input.focus()
+        input.value = '135'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })()`)
+      for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }, page.sessionId)
+      await cdp.until(page.sessionId, `${searchSettled} && document.querySelector('.setup-sidebar-spirit')?.innerText.includes('/ 135 Spirit')`, `Enter compare in sidebar Spirit at ${viewport.width}px`)
+
+      // Gem level + bonus: both directions + bounds validation.
+      await run(`document.querySelector('.setup-sidebar button[name="sidebar-gem-level-increase"]').click()`)
+      assert.equal(await run(`document.querySelector('#minion-planning').elements.namedItem('effective-level').value`), '8', `${viewport.width}px: sidebar Gem level + updates main form`)
+      await run(`(() => {
+        const main = document.querySelector('#minion-planning').elements.namedItem('effective-level')
+        main.value = '11'
+        main.dispatchEvent(new Event('input', { bubbles: true }))
+      })()`)
+      assert.equal(await run(`document.querySelector('input[name="sidebar-gem-level"]').value`), '11', `${viewport.width}px: main form Gem level updates sidebar`)
+      await run(`(() => {
+        const bonus = document.querySelector('input[name="sidebar-gem-level-bonus"]')
+        bonus.value = '2'
+        bonus.dispatchEvent(new Event('input', { bubbles: true }))
+      })()`)
+      assert.equal(await run(`document.querySelector('#minion-planning').elements.namedItem('gem-level-bonus').value`), '2', `${viewport.width}px: sidebar bonus updates main form`)
+      await run(`(() => {
+        const mainBonus = document.querySelector('#minion-planning').elements.namedItem('gem-level-bonus')
+        mainBonus.value = '1'
+        mainBonus.dispatchEvent(new Event('input', { bubbles: true }))
+      })()`)
+      assert.equal(await run(`document.querySelector('input[name="sidebar-gem-level-bonus"]').value`), '1', `${viewport.width}px: main form bonus updates sidebar`)
+
+      // Validation matches main fields identically (Spirit >= 0 int, Gem level >= 1 int with 1-20 stepper clamp, bonus >= 0 int, limit >= 0 int).
+      const validationCheck = await run(`(() => {
+        const checkInvalid = (selector, badValue, restoreValue) => {
+          const el = document.querySelector(selector)
+          el.value = badValue
+          el.dispatchEvent(new Event('input', { bubbles: true }))
+          const invalid = !el.validity.valid
+          el.value = restoreValue
+          el.dispatchEvent(new Event('input', { bubbles: true }))
+          return invalid
+        }
+        return {
+          negSpirit: checkInvalid('input[name="sidebar-spirit"]', '-1', '135'),
+          fracSpirit: checkInvalid('input[name="sidebar-spirit"]', '10.5', '135'),
+          lowLevel: checkInvalid('input[name="sidebar-gem-level"]', '0', '11'),
+          highLevelValid: !checkInvalid('input[name="sidebar-gem-level"]', '21', '11'),
+          highBonusValid: !checkInvalid('input[name="sidebar-gem-level-bonus"]', '12', '1'),
+          negBonus: checkInvalid('input[name="sidebar-gem-level-bonus"]', '-1', '1'),
+          negLimit: checkInvalid('input[name="sidebar-support-limit"]', '-1', ''),
+        }
+      })()`)
+      assert.deepEqual(validationCheck, { negSpirit: true, fracSpirit: true, lowLevel: true, highLevelValid: true, highBonusValid: true, negBonus: true, negLimit: true }, `${viewport.width}px: sidebar field validation matches main-field bounds`)
+
+      // Supports row: stepper, blank = Unlimited, socket count text, and compact warning when limit < sockets and full sets on.
+      const supportsFlow = await run(`(async () => {
+        const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const form = document.querySelector('#minion-planning')
+        const step2 = form.querySelector('[data-step="step2"]')
+        step2.open = true
+        const sockets = form.elements.namedItem('support-sockets')
+        sockets.value = '2'
+        sockets.dispatchEvent(new Event('change', { bubbles: true }))
+        document.querySelector('.setup-sidebar button[name="sidebar-support-limit-increase"]').click()
+        await frame()
+        const afterInc = {
+          sidebar: document.querySelector('input[name="sidebar-support-limit"]').value,
+          main: form.elements.namedItem('max-support-gems').value,
+          note: document.querySelector('.setup-sidebar-note').innerText,
+          warningBeforeFull: Boolean(document.querySelector('.setup-sidebar-warning')),
+        }
+        const full = form.elements.namedItem('require-full-supports')
+        full.click()
+        await frame()
+        const warningText = document.querySelector('.setup-sidebar-warning')?.innerText ?? ''
+        full.click()
+        const limitInput = document.querySelector('input[name="sidebar-support-limit"]')
+        limitInput.value = ''
+        limitInput.dispatchEvent(new Event('input', { bubbles: true }))
+        await frame()
+        const afterClear = {
+          sidebar: limitInput.value,
+          main: form.elements.namedItem('max-support-gems').value,
+          warningAfterClear: Boolean(document.querySelector('.setup-sidebar-warning')),
+        }
+        const mainLimit = form.elements.namedItem('max-support-gems')
+        mainLimit.value = '5'
+        mainLimit.dispatchEvent(new Event('input', { bubbles: true }))
+        await frame()
+        const afterMainEdit = document.querySelector('input[name="sidebar-support-limit"]').value
+        return { afterInc, warningText, afterClear, afterMainEdit }
+      })()`)
+      assert.deepEqual(supportsFlow.afterInc, { sidebar: '1', main: '1', note: 'limit · 2 sockets', warningBeforeFull: false })
+      assert.match(supportsFlow.warningText, /Full support sets need 2 support gems per minion, but your support gem limit is 1\./)
+      assert.deepEqual(supportsFlow.afterClear, { sidebar: '', main: '', warningAfterClear: false })
+      assert.equal(supportsFlow.afterMainEdit, '5')
+
+      // Priority select syncs in both directions with #army-objective above the lineups.
+      await run(`(() => {
+        const select = document.querySelector('select[name="sidebar-priority"]')
+        select.value = 'dps'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+      assert.equal(await run(`document.getElementById('army-objective').value`), 'dps', `${viewport.width}px: sidebar Priority updates main Priority`)
+      await run(`(() => {
+        const mainSelect = document.getElementById('army-objective')
+        mainSelect.value = 'defensive'
+        mainSelect.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+      assert.equal(await run(`document.querySelector('select[name="sidebar-priority"]').value`), 'defensive', `${viewport.width}px: main Priority updates sidebar Priority`)
+
+      // Minions button opens both Step 2 and collapsed Minion pool and scrolls/focuses it.
+      const poolJump = await run(`(async () => {
+        const step2 = document.querySelector('[data-step="step2"]')
+        const pool = document.querySelector('.minion-pool')
+        pool.open = false
+        step2.open = false
+        window.scrollTo(0, 0)
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        document.querySelector('button[name="sidebar-open-minion-pool"]').click()
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        return {
+          step2Open: step2.open,
+          poolOpen: pool.open,
+          focusedPoolTitle: document.activeElement?.id === 'minion-pool-title',
+        }
+      })()`)
+      assert.deepEqual(poolJump, { step2Open: true, poolOpen: true, focusedPoolTitle: true }, `${viewport.width}px: Minions button opens Step 2 and Minion pool and focuses it`)
+    } finally { await page.close() }
+  }
+
+  // 2. Old share link and old saved inputs load cleanly into both main form and wide sidebar.
+  const sharedPage = await cdp.openPage(`${server.origin}/?v=1&spirit=145&lvl=10&bonus=2&sock=3&maxsup=5&obj=dpsControl`, { width: 1280, height: 900, mobile: false })
+  try {
+    await cdp.until(sharedPage.sessionId, searchSettled, 'shared link results')
+    const sharedValues = await cdp.evaluate(sharedPage.sessionId, `(() => ({
+      sidebarSpirit: document.querySelector('input[name="sidebar-spirit"]').value,
+      mainSpirit: document.querySelector('#minion-planning').elements.namedItem('spirit').value,
+      sidebarLevel: document.querySelector('input[name="sidebar-gem-level"]').value,
+      sidebarBonus: document.querySelector('input[name="sidebar-gem-level-bonus"]').value,
+      sidebarLimit: document.querySelector('input[name="sidebar-support-limit"]').value,
+      mainLimit: document.querySelector('#minion-planning').elements.namedItem('max-support-gems').value,
+      sidebarNote: document.querySelector('.setup-sidebar-note').innerText,
+      sidebarPriority: document.querySelector('select[name="sidebar-priority"]').value,
+      mainPriority: document.getElementById('army-objective').value,
+    }))()`)
+    assert.deepEqual(sharedValues, {
+      sidebarSpirit: '145',
+      mainSpirit: '145',
+      sidebarLevel: '10',
+      sidebarBonus: '2',
+      sidebarLimit: '5',
+      mainLimit: '5',
+      sidebarNote: 'limit · 3 sockets',
+      sidebarPriority: 'dpsControl',
+      mainPriority: 'dpsControl',
+    }, 'Existing share links load cleanly into both main form and sidebar controls')
+  } finally { await sharedPage.close() }
+
+  // 3. Phone (390px) keeps the unchanged read-only setup card with quick-edit controls hidden.
+  const phonePage = await cdp.openPage(`${server.origin}/`, { width: 390, height: 844, mobile: true })
+  try {
+    await cdp.until(phonePage.sessionId, searchSettled, 'phone results')
+    const phone = await cdp.evaluate(phonePage.sessionId, `(() => {
+      const sidebar = document.querySelector('.setup-sidebar')
+      const quickVisible = [...sidebar.querySelectorAll('.setup-sidebar-quick')].some(el => el.checkVisibility())
+      const staticVisible = [...sidebar.querySelectorAll('.setup-sidebar-static')].every(el => el.checkVisibility())
+      const visibleButtons = [...sidebar.querySelectorAll('button')].filter(b => b.checkVisibility()).map(b => b.innerText.trim())
+      const limitInStep2 = Boolean(document.querySelector('[data-step="step2"] input[name="max-support-gems"]')) && !document.querySelector('.generated-advanced input[name="max-support-gems"]')
+      return {
+        quickVisible,
+        staticVisible,
+        visibleButtons,
+        summaryText: sidebar.querySelector('.setup-sidebar-summary').innerText,
+        limitInStep2,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+    })()`)
+    assert.equal(phone.quickVisible, false, 'Phone hides wide-screen sidebar quick-edit controls')
+    assert.equal(phone.staticVisible, true, 'Phone keeps static read-only summary values visible')
+    assert.deepEqual(phone.visibleButtons, ['Compare', 'Save', 'Reset default assumptions'], 'Phone setup card buttons are unchanged')
+    assert.match(phone.summaryText, /100 Spirit/)
+    assert.match(phone.summaryText, /Level 7/)
+    assert.match(phone.summaryText, /4 sockets/)
+    assert.equal(phone.limitInStep2, true, 'Support gem limit is in Step 2 on phone too')
+    assert.equal(phone.pageOverflow, 0, 'Phone has zero horizontal overflow')
+  } finally { await phonePage.close() }
 })
 
 const EXPECTED_PATCH_BADGE = 'Updated for 1.0.0 game data. Spectre scaling is an estimate and Spectre Spirit is pre-1.0.'

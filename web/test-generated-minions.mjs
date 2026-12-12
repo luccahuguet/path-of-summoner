@@ -2897,12 +2897,12 @@ test('collapsible Step 1/2 cards, one-line summaries, path-of-summoner localStor
     for (let current = control?.parent; current; current = current.parent) if (current === advancedNode()) return true
     return false
   }
-  // Core 4 + full-set toggle stay outside Advanced; secondary controls live inside collapsed Advanced.
+  // Core 5 + full-set toggle stay outside Advanced; secondary controls live inside collapsed Advanced.
   assert.equal(advancedNode().props.open, undefined, 'Advanced starts collapsed')
-  for (const name of ['effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'require-full-supports']) {
+  for (const name of ['effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'max-support-gems', 'require-full-supports']) {
     assert.equal(insideAdvanced(view.control(name)), false, `${name} stays outside Advanced`)
   }
-  for (const name of ['max-support-gems', 'enemy-level']) {
+  for (const name of ['enemy-level']) {
     assert.equal(insideAdvanced(view.control(name)), true, `${name} lives inside Advanced`)
   }
   for (const removed of ['warrior-level', 'warrior-level-slider', 'warrior-follow-common', 'reset-per-skill-levels']) {
@@ -4597,9 +4597,15 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   const sidebar = () => view.nodes().find(n => n.type === 'aside' && n.props?.class === 'setup-sidebar')
   const inSidebar = predicate => descendants(sidebar()).find(predicate)
   const sidebarPairs = () => Object.fromEntries(
-    descendants(inSidebar(n => n.props?.class === 'setup-sidebar-summary'))
-      .filter(n => n.type === 'div')
-      .map(row => [text(row.children.find(c => c.type === 'dt')), text(row.children.find(c => c.type === 'dd'))]),
+    inSidebar(n => n.props?.class === 'setup-sidebar-summary')
+      .children.filter(n => n.type === 'div')
+      .map(row => {
+        const dt = row.children.find(c => c.type === 'dt')
+        const dd = row.children.find(c => c.type === 'dd')
+        const staticDt = descendants(dt).find(c => c.props?.class === 'setup-sidebar-static')
+        const staticParts = dd.children.filter(c => c.props?.class === 'setup-sidebar-static' || (c.type === 'small' && !c.props?.class))
+        return [text(staticDt ?? dt), staticParts.map(text).join('')]
+      }),
   )
   const statusNode = () => inSidebar(n => n.props?.class === 'setup-sidebar-status')
   const topSection = () => inSidebar(n => n.props?.class === 'setup-sidebar-top')
@@ -4736,6 +4742,94 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(text(statusNode()), 'Default setup')
   assert.equal(sidebarPairs().Spirit, '100 Spirit2 free Warriors')
+})
+
+test('setup sidebar quick-edit controls mirror main-form draft state, Priority select, and compact support-limit warning', async t => {
+  browserStorage(t)
+  const workers = [], requests = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { requests.push(request) } terminate() {} }
+  const view = await clientView(t, WorkerClass, 'default', {}, mod => mod.MinionOptions({ compareFeedbackMinMs: 0 }))
+  const sidebar = () => view.nodes().find(n => n.type === 'aside' && n.props?.class === 'setup-sidebar')
+  const descendants = node => (node?.children ?? []).flatMap(child => [child, ...descendants(child)])
+  const inSidebar = predicate => descendants(sidebar()).find(predicate)
+
+  // Support gem limit lives in Step 2 (not Advanced assumptions).
+  const step2 = view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step2')
+  const advanced = view.nodes().find(n => n.type === 'details' && n.props?.class?.includes('generated-advanced'))
+  assert.ok(descendants(step2).some(n => n.props?.name === 'max-support-gems'), 'Support gem limit is inside Step 2')
+  assert.equal(descendants(advanced).some(n => n.props?.name === 'max-support-gems'), false, 'Support gem limit is no longer inside Advanced assumptions')
+
+  // Spirit stepper and typing mirror main-form spirit in both directions.
+  assert.equal(valueOf(view.control('sidebar-spirit')), 100)
+  view.control('sidebar-spirit-increase').props.onClick()
+  assert.equal(valueOf(view.control('sidebar-spirit')), 101)
+  assert.equal(valueOf(view.control('spirit')), 101)
+  view.control('sidebar-spirit-decrease').props.onClick()
+  assert.equal(valueOf(view.control('spirit')), 100)
+  view.control('spirit').props.onInput(inputEvent('0'))
+  assert.equal(valueOf(view.control('sidebar-spirit')), 0)
+  assert.equal(view.control('sidebar-spirit-decrease').props.disabled, true, 'Spirit decrease disables at 0')
+  view.control('sidebar-spirit').props.onInput(inputEvent('180'))
+  assert.equal(valueOf(view.control('spirit')), 180)
+
+  // Gem level stepper (1-20) and + Minion skill levels mirror Step 2 in both directions.
+  assert.equal(valueOf(view.control('sidebar-gem-level')), 7)
+  assert.equal(valueOf(view.control('sidebar-gem-level-bonus')), 0)
+  view.control('sidebar-gem-level-increase').props.onClick()
+  assert.equal(valueOf(view.control('effective-level')), 8)
+  view.control('effective-level').props.onInput(inputEvent('20'))
+  assert.equal(valueOf(view.control('sidebar-gem-level')), 20)
+  assert.equal(view.control('sidebar-gem-level-increase').props.disabled, true, 'Gem level increase disables at 20')
+  view.control('sidebar-gem-level').props.onInput(inputEvent('1'))
+  assert.equal(valueOf(view.control('effective-level')), 1)
+  assert.equal(view.control('sidebar-gem-level-decrease').props.disabled, true, 'Gem level decrease disables at 1')
+  view.control('sidebar-gem-level-bonus').props.onInput(inputEvent('3'))
+  assert.equal(valueOf(view.control('gem-level-bonus')), 3)
+  view.control('gem-level-bonus').props.onInput(inputEvent('1'))
+  assert.equal(valueOf(view.control('sidebar-gem-level-bonus')), 1)
+
+  // Support gem limit stepper (blank = Unlimited), socket readout, and compact warning mirror Step 2.
+  assert.equal(valueOf(view.control('sidebar-support-limit')), '')
+  assert.equal(view.control('sidebar-support-limit').props.placeholder, 'Unlimited')
+  assert.equal(view.control('sidebar-support-limit-decrease').props.disabled, true)
+  assert.equal(text(inSidebar(n => n.props?.class?.includes('setup-sidebar-note'))), 'limit · 4 sockets')
+  view.control('sidebar-support-limit-increase').props.onClick()
+  assert.equal(valueOf(view.control('max-support-gems')), 1)
+  assert.equal(valueOf(view.control('sidebar-support-limit')), 1)
+  view.control('support-sockets').props.onChange({ currentTarget: { value: '2' } })
+  assert.equal(text(inSidebar(n => n.props?.class?.includes('setup-sidebar-note'))), 'limit · 2 sockets')
+  assertAbsent(inSidebar(n => n.props?.class?.includes('setup-sidebar-warning')))
+  view.control('require-full-supports').props.onChange({ currentTarget: { checked: true } })
+  const sidebarWarning = inSidebar(n => n.props?.class?.includes('setup-sidebar-warning'))
+  assert.ok(sidebarWarning, 'Sidebar shows compact support-limit warning when limit < sockets and full sets are on')
+  assert.match(text(sidebarWarning), /Full support sets need 2 support gems per minion, but your support gem limit is 1\./)
+  assert.equal(sidebarWarning.props.role, undefined, 'Sidebar compact warning avoids duplicate role=status')
+  view.control('sidebar-support-limit-decrease').props.onClick()
+  assert.equal(valueOf(view.control('max-support-gems')), 0)
+  assert.equal(view.control('sidebar-support-limit-decrease').props.disabled, true, 'Support limit decrease disables at 0')
+  view.control('sidebar-support-limit').props.onInput(inputEvent(''))
+  assert.equal(valueOf(view.control('max-support-gems')), '')
+  assertAbsent(inSidebar(n => n.props?.class?.includes('setup-sidebar-warning')))
+
+  // Priority select stays in sync with #army-objective in both directions.
+  const mainPriority = () => view.nodes().find(n => n.type === 'select' && n.props?.id === 'army-objective')
+  const sidebarPriority = () => view.control('sidebar-priority')
+  assert.equal(sidebarPriority().props.value, 'balanced')
+  sidebarPriority().props.onChange({ currentTarget: { value: 'dpsControl' } })
+  assert.equal(mainPriority().props.value, 'dpsControl')
+  mainPriority().props.onChange({ currentTarget: { value: 'defensive' } })
+  assert.equal(sidebarPriority().props.value, 'defensive')
+
+  // Every quick-edit button has an aria-label and no semicolons appear in sidebar text.
+  for (const name of [
+    'sidebar-spirit-decrease', 'sidebar-spirit-increase',
+    'sidebar-gem-level-decrease', 'sidebar-gem-level-increase',
+    'sidebar-support-limit-decrease', 'sidebar-support-limit-increase',
+    'sidebar-open-minion-pool',
+  ]) {
+    assert.ok(view.control(name).props['aria-label']?.trim(), `${name} has an aria-label`)
+  }
+  assert.doesNotMatch(text(sidebar()), /;/, 'Sidebar copy contains no semicolons')
 })
 
 test('automatic-attacks-only scope, command labels in MinionPool, and collapsed full limits render accurately', async t => {
@@ -5388,7 +5482,8 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   assert.equal(disableBtn().props.disabled, true, 'Disable all disables itself once nothing is enabled and no pins remain')
   assert.equal(enableBtn().props.disabled, false, 'Enable all re-enables once minions are disabled')
   assert.match(text(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step2').children[0]), /0 minions enabled/)
-  assert.equal(text(view.nodes().find(n => n.props?.class === 'setup-sidebar-summary').children[3].children[1]), '0 enabled')
+  assert.equal(text(view.nodes().find(n => n.props?.class === 'setup-sidebar-summary').children[3].children[1].children.find(c => c.props?.class === 'setup-sidebar-static')), '0 enabled')
+  assert.equal(view.control('sidebar-open-minion-pool').props['aria-label'], 'Open Minion pool (0 enabled)')
 
   // 4. Stale pin on a locked skill keeps Disable all enabled even when all eligible skills are disabled, and clicking Disable all clears it.
   view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: false } })
@@ -5983,15 +6078,13 @@ test('pos-r5um: require_full_supports defaults OFF, warns when limit < sockets, 
   // Partial mode with limit 1 < 2 sockets shows no warning.
   assert.equal(view.nodes().some(n => n.props?.class === 'support-limit-warning'), false)
   view.control('require-full-supports').props.onChange({ currentTarget: { checked: true } })
-  // Turning ON Require full support sets warns next to the limit field and toggle without silently unchecking it.
+  // Turning ON Require full support sets warns once in Step 2 next to Support gem limit without silently unchecking it.
   assert.equal(view.control('require-full-supports').props.checked, true)
   const warnings = view.nodes().filter(n => n.props?.class === 'support-limit-warning')
-  assert.equal(warnings.length, 2, 'Warns next to both the support gem limit field and the Require full support sets toggle')
-  assert.equal(warnings.filter(w => w.props?.role === 'status').length, 1, 'Only one warning carries role=status to avoid double screen-reader announcements')
-  for (const warning of warnings) {
-    assert.match(text(warning), /Full support sets need 2 support gems per minion, but your support gem limit is 1\./)
-    assert.doesNotMatch(text(warning), /;/)
-  }
+  assert.equal(warnings.length, 1, 'Warns once in Step 2 next to Support gem limit')
+  assert.equal(warnings[0].props?.role, 'status', 'The Step 2 warning carries role=status')
+  assert.match(text(warnings[0]), /Full support sets need 2 support gems per minion, but your support gem limit is 1\./)
+  assert.doesNotMatch(text(warnings[0]), /;/)
 
   submit(false)
   const impossible = respond()
@@ -6045,14 +6138,14 @@ test('pos-r5um: require_full_supports defaults OFF, warns when limit < sockets, 
   assert.equal(mixedView.nodes().some(n => n.props?.class === 'support-limit-warning'), false, 'Mixed per-skill sockets (global 3, Warrior 2, limit 2) must not false-warn when Warriors are legal')
   mixedView.control('max-support-gems').props.onInput(inputEvent('1'))
   const mixedWarnings = mixedView.nodes().filter(n => n.props?.class === 'support-limit-warning')
-  assert.equal(mixedWarnings.length, 2)
+  assert.equal(mixedWarnings.length, 1)
   assert.match(text(mixedWarnings[0]), /Full support sets need at least 2 support gems per minion, but your support gem limit is 1\./)
   mixedView.control('minion-pool-disable-all').props.onClick()
   assert.equal(mixedView.nodes().some(n => n.props?.class === 'support-limit-warning'), false, 'All-disabled pool suppresses support-limit warning')
   // When draftComparison() is unavailable (blank required Gem level), fallback uses global support_sockets.
   mixedView.control('effective-level').props.onInput(inputEvent(''))
   const fallbackWarnings = mixedView.nodes().filter(n => n.props?.class === 'support-limit-warning')
-  assert.equal(fallbackWarnings.length, 2)
+  assert.equal(fallbackWarnings.length, 1)
   assert.match(text(fallbackWarnings[0]), /Full support sets need 3 support gems per minion, but your support gem limit is 1\./)
   mixedView.dispose()
 })

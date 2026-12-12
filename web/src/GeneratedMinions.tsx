@@ -261,6 +261,7 @@ const inputIconPaths = {
   gemBonus: 'M12 19V6M7 11l5-5 5 5M18 16v4M16 18h4',
   gemQuality: 'M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3Z',
   sockets: 'M8 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Zm15 0a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM8 12h8',
+  supportLimit: 'M4 7h16M4 12h11M4 17h7',
 } as const
 const actorCountNote = (unit: MinionUnit) =>
   unit.actors_per_count ? ` (${minionActorCount(unit)} ${unit.damage_profile === 'wolf_pack' ? 'wolves' : unit.damage_profile === 'hound' ? 'hounds' : 'minions'})` : ''
@@ -1292,6 +1293,75 @@ export default function GeneratedMinions(props: {
   const sidebarTopBadge = createMemo(() =>
     loading() ? 'Updating…' : hasUnapplied() ? 'Pending changes' : '',
   )
+  const spiritValue = () => draft().spirit !== undefined ? draft().spirit : (currentInputs().spirit ?? defaultBudget.spirit)
+  const spiritDecreaseDisabled = () => {
+    const current = spiritValue()
+    return typeof current === 'number' && Number.isFinite(current) && current <= 0
+  }
+  const stepSpirit = (delta: -1 | 1) => {
+    const current = spiritValue()
+    const base = typeof current === 'number' && Number.isFinite(current) ? current : (savedValues().spirit ?? defaultBudget.spirit)
+    const next = delta < 0
+      ? Math.max(0, Number.isInteger(base) ? base - 1 : Math.floor(base))
+      : Math.max(0, Number.isInteger(base) ? base + 1 : Math.ceil(base))
+    setDraft(previous => ({ ...previous, spirit: next }))
+  }
+  const gemLevelDecreaseDisabled = () => {
+    const current = draft().effective_level
+    return typeof current === 'number' && Number.isFinite(current) && current <= 1
+  }
+  const gemLevelIncreaseDisabled = () => {
+    const current = draft().effective_level
+    return typeof current === 'number' && Number.isFinite(current) && current >= 20
+  }
+  const stepGemLevel = (delta: -1 | 1) => {
+    const current = draft().effective_level
+    const base = typeof current === 'number' && Number.isFinite(current) ? current : defaultGemLevel
+    const raw = delta < 0
+      ? (Number.isInteger(base) ? base - 1 : Math.floor(base))
+      : (Number.isInteger(base) ? base + 1 : Math.ceil(base))
+    setLevels({ effective_level: Math.min(20, Math.max(1, raw)) })
+  }
+  const supportLimitDecreaseDisabled = () => {
+    const current = draft().max_support_gems
+    return current === undefined || (typeof current === 'number' && Number.isFinite(current) && current <= 0)
+  }
+  const stepSupportLimit = (delta: -1 | 1) => {
+    const current = draft().max_support_gems
+    if (current === undefined || !Number.isFinite(current)) {
+      if (delta > 0) setDraft(previous => ({ ...previous, max_support_gems: 1 }))
+      return
+    }
+    const next = delta < 0
+      ? Math.max(0, Number.isInteger(current) ? current - 1 : Math.floor(current))
+      : Math.max(0, Number.isInteger(current) ? current + 1 : Math.ceil(current))
+    setDraft(previous => ({ ...previous, max_support_gems: next }))
+  }
+  const submitSidebarOnEnter: JSX.EventHandler<HTMLInputElement, KeyboardEvent> = event => {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    if (typeof event.currentTarget.reportValidity === 'function' && !event.currentTarget.reportValidity()) return
+    if (comparing()) return
+    const form = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById('minion-planning') as HTMLFormElement | null
+      : null
+    if (form && typeof form.requestSubmit === 'function') {
+      form.requestSubmit()
+      return
+    }
+    apply(draft(), false, true)
+  }
+  const openMinionPool = () => {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
+    const summary = document.getElementById('minion-pool-title')
+    const pool = (summary?.closest?.('details') ?? document.querySelector?.<HTMLDetailsElement>('.minion-pool')) as HTMLDetailsElement | null
+    if (!pool) return
+    revealDetailsFor(pool)
+    pool.open = true
+    const behavior = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    pool.scrollIntoView?.({ behavior, block: 'start' })
+    ;(summary ?? pool.querySelector<HTMLElement>('summary, input, button'))?.focus?.({ preventScroll: true })
+  }
   const jumpToTopLineup = (event: MouseEvent) => {
     const target = typeof document !== 'undefined' ? document.getElementById('generated-minion-options') : null
     if (!target) return
@@ -1915,21 +1985,21 @@ export default function GeneratedMinions(props: {
         <div class="step-body" onFocusIn={markStep2Interacted} onPointerDown={markStep2Interacted}>
           <p class="step-lede">Set gem levels, support sockets and available minions. Lineups update once you pause editing or press Compare. Save inputs keeps them in this browser.</p>
           <div class="planning-fields planning-options-grid">
-            <label><span class="field-label"><InputIcon path={inputIconPaths.gemLevel} />Gem level</span>
+            <label class="planning-option-third"><span class="field-label"><InputIcon path={inputIconPaths.gemLevel} />Gem level</span>
               <span class="planning-slider-control">
                 <Show when={gemLevel() >= 1 && gemLevel() <= 20 && Number.isInteger(gemLevel())}><input name="gem-level-slider" type="range" min="1" max="20" step="1" aria-label="Gem level slider" value={gemLevel()} onInput={event => setLevels({ effective_level: Number(event.currentTarget.value) })} /></Show>
                 <NumberInput name="effective-level" min="1" step="1" required aria-label="Gem level" value={draft().effective_level ?? ''} onValue={value => setLevels({ effective_level: value })} />
               </span>
               <small>Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked.<Show when={props.case === 'conservative'}> Conservative uses level 7 Spectres.</Show></small>
             </label>
-            <label><span class="field-label"><InputIcon path={inputIconPaths.gemBonus} />+ Minion skill levels</span>
+            <label class="planning-option-third"><span class="field-label"><InputIcon path={inputIconPaths.gemBonus} />+ Minion skill levels</span>
               <span class="planning-slider-control">
                 <Show when={gemLevelBonus() >= 0 && gemLevelBonus() <= 10 && Number.isInteger(gemLevelBonus())}><input name="gem-level-bonus-slider" type="range" min="0" max="10" step="1" aria-label="+ Minion skill levels slider" value={gemLevelBonus()} onInput={event => setLevels({ gem_level_bonus: Number(event.currentTarget.value) })} /></Show>
                 <NumberInput name="gem-level-bonus" waitOnClear min="0" step="1" aria-label="+ Minion skill levels" placeholder="0" value={draft().gem_level_bonus ?? ''} onValue={value => setLevels({ gem_level_bonus: value })} />
               </span>
               <small>From gear, such as +1 to Level of all Minion Skills. Adds to every minion. Does not unlock skills.</small>
             </label>
-            <label><span class="gem-slider-label"><span class="field-label"><InputIcon path={inputIconPaths.gemQuality} />Common gem quality %</span><Show when={gemQuality() > 20 && gemQuality() <= 23 && Number.isInteger(gemQuality())}><span class="gem-corruption-label">Corrupt / bonus</span></Show></span>
+            <label class="planning-option-third"><span class="gem-slider-label"><span class="field-label"><InputIcon path={inputIconPaths.gemQuality} />Common gem quality %</span><Show when={gemQuality() > 20 && gemQuality() <= 23 && Number.isInteger(gemQuality())}><span class="gem-corruption-label">Corrupt / bonus</span></Show></span>
               <span class="planning-slider-control" classList={{ 'is-corrupted': gemQuality() > 20 }}>
                 <Show when={gemQuality() >= 0 && gemQuality() <= 23 && Number.isInteger(gemQuality())}><input name="gem-quality-slider" type="range" min="0" max="23" step="1" aria-label="Common gem quality slider" value={gemQuality()} onInput={event => setDraft(previous => ({ ...previous, quality: Number(event.currentTarget.value) }))} /></Show>
                 <NumberInput name="quality" waitOnClear min="0" step="1" aria-label="Common gem quality" value={draft().quality ?? ''} fallback={defaultGemQuality} onValue={value => setDraft(previous => ({ ...previous, quality: value }))} />
@@ -1945,9 +2015,14 @@ export default function GeneratedMinions(props: {
               </select>
               <small>Uncut gems start at 2. Jeweller's Orbs upgrade to 3, 4 or 5.</small>
             </label>
+            <label><span class="field-label"><InputIcon path={inputIconPaths.supportLimit} />Support gem limit</span>
+              <NumberInput name="max-support-gems" min="0" step="1" placeholder="Unlimited" value={draft().max_support_gems ?? ''} onValue={value => setDraft(previous => ({ ...previous, max_support_gems: value }))} />
+              <small>Optional cap on total filled support slots across all skills.</small>
+              <Show when={fullSupportsLimitWarning()}>{warning => <small class="support-limit-warning" role="status">{warning()}</small>}</Show>
+            </label>
           </div>
           <div class="planning-toggle-bar">
-            <label class="planning-toggle"><input name="require-full-supports" type="checkbox" checked={requireFullSupports()} onChange={event => setDraft(previous => ({ ...previous, require_full_supports: event.currentTarget.checked }))} /><span>Require full support sets ({supportSockets()} per skill)<small>Off by default to allow 0–{supportSockets()} supports per skill. Turn on to require all {supportSockets()} sockets filled on every active skill.</small><Show when={fullSupportsLimitWarning()}>{warning => <small class="support-limit-warning">{warning()}</small>}</Show></span></label>
+            <label class="planning-toggle"><input name="require-full-supports" type="checkbox" checked={requireFullSupports()} onChange={event => setDraft(previous => ({ ...previous, require_full_supports: event.currentTarget.checked }))} /><span>Require full support sets ({supportSockets()} per skill)<small>Off by default to allow 0–{supportSockets()} supports per skill. Turn on to require all {supportSockets()} sockets filled on every active skill.</small></span></label>
           </div>
 
           <MinionPool
@@ -1995,11 +2070,6 @@ export default function GeneratedMinions(props: {
               <div class="advanced-options">
                 <p class="eyebrow">Skill & target overrides</p>
                 <div class="planning-fields planning-options-grid">
-                  <label>Support gem limit
-                    <NumberInput name="max-support-gems" min="0" step="1" placeholder="Unlimited" value={draft().max_support_gems ?? ''} onValue={value => setDraft(previous => ({ ...previous, max_support_gems: value }))} />
-                    <small>Optional cap on total filled support slots across all skills.</small>
-                    <Show when={fullSupportsLimitWarning()}>{warning => <small class="support-limit-warning" role="status">{warning()}</small>}</Show>
-                  </label>
                   <label>Enemy level
                     <NumberInput name="enemy-level" min="1" max="85" step="1" placeholder={String(draftTarget()?.enemy_level ?? 'Unknown')} value={draft().target?.level ?? ''} onValue={value => setTarget({ level: value })} />
                     <small>Optional area level. Leave blank to estimate from gem level.</small>
@@ -2108,21 +2178,61 @@ export default function GeneratedMinions(props: {
           <div>
             <dt>Spirit</dt>
             <dd>
-              <span>{sidebarSpirit().spiritText}</span>
+              <span class="setup-sidebar-static">{sidebarSpirit().spiritText}</span>
+              <div class="sidebar-stepper setup-sidebar-quick" role="group" aria-label="Total Spirit">
+                <button type="button" name="sidebar-spirit-decrease" class="sidebar-step" aria-label="Decrease Total Spirit" disabled={spiritDecreaseDisabled()} onClick={() => stepSpirit(-1)}>−</button>
+                <div class="sidebar-stepper-value">
+                  <NumberInput name="sidebar-spirit" class="sidebar-stepper-input" waitOnClear min="0" step="1" inputmode="numeric" aria-label="Total Spirit" placeholder={String(savedValues().spirit ?? defaultBudget.spirit)} value={draft().spirit ?? ''} fallback={savedValues().spirit ?? defaultBudget.spirit} onKeyDown={submitSidebarOnEnter} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
+                </div>
+                <button type="button" name="sidebar-spirit-increase" class="sidebar-step" aria-label="Increase Total Spirit" onClick={() => stepSpirit(1)}>+</button>
+              </div>
               <Show when={sidebarSpirit().freeText}>{free => <small>{free()}</small>}</Show>
             </dd>
           </div>
           <div>
             <dt>Gem level</dt>
-            <dd>{sidebarGemLevel()}</dd>
+            <dd>
+              <span class="setup-sidebar-static">{sidebarGemLevel()}</span>
+              <div class="sidebar-level-row setup-sidebar-quick">
+                <div class="sidebar-stepper" role="group" aria-label="Gem level">
+                  <button type="button" name="sidebar-gem-level-decrease" class="sidebar-step" aria-label="Decrease Gem level" disabled={gemLevelDecreaseDisabled()} onClick={() => stepGemLevel(-1)}>−</button>
+                  <label class="sidebar-stepper-value">
+                    <span class="sidebar-stepper-prefix" aria-hidden="true">Lv</span>
+                    <NumberInput name="sidebar-gem-level" class="sidebar-stepper-input" min="1" step="1" required inputmode="numeric" aria-label="Gem level" value={draft().effective_level ?? ''} onKeyDown={submitSidebarOnEnter} onValue={value => setLevels({ effective_level: value })} />
+                  </label>
+                  <button type="button" name="sidebar-gem-level-increase" class="sidebar-step" aria-label="Increase Gem level" disabled={gemLevelIncreaseDisabled()} onClick={() => stepGemLevel(1)}>+</button>
+                </div>
+                <label class="sidebar-bonus-field" title="+ Minion skill levels from gear">
+                  <span class="sidebar-stepper-prefix" aria-hidden="true">+</span>
+                  <NumberInput name="sidebar-gem-level-bonus" class="sidebar-stepper-input" waitOnClear min="0" step="1" inputmode="numeric" aria-label="+ Minion skill levels" placeholder={String(savedValues().gem_level_bonus ?? defaultBudget.gem_level_bonus)} value={draft().gem_level_bonus ?? ''} fallback={savedValues().gem_level_bonus ?? defaultBudget.gem_level_bonus} onKeyDown={submitSidebarOnEnter} onValue={value => setLevels({ gem_level_bonus: value })} />
+                </label>
+              </div>
+            </dd>
           </div>
           <div>
-            <dt>Sockets</dt>
-            <dd>{supportSockets()} sockets</dd>
+            <dt><span class="setup-sidebar-static">Sockets</span><span class="setup-sidebar-quick">Supports</span></dt>
+            <dd>
+              <span class="setup-sidebar-static">{supportSockets()} sockets</span>
+              <div class="sidebar-stepper setup-sidebar-quick" role="group" aria-label="Support gem limit">
+                <button type="button" name="sidebar-support-limit-decrease" class="sidebar-step" aria-label="Decrease Support gem limit" disabled={supportLimitDecreaseDisabled()} onClick={() => stepSupportLimit(-1)}>−</button>
+                <div class="sidebar-stepper-value">
+                  <NumberInput name="sidebar-support-limit" class="sidebar-stepper-input" min="0" step="1" inputmode="numeric" aria-label="Support gem limit" placeholder="Unlimited" value={draft().max_support_gems ?? ''} onKeyDown={submitSidebarOnEnter} onValue={value => setDraft(previous => ({ ...previous, max_support_gems: value }))} />
+                </div>
+                <button type="button" name="sidebar-support-limit-increase" class="sidebar-step" aria-label="Increase Support gem limit" onClick={() => stepSupportLimit(1)}>+</button>
+              </div>
+              <small class="setup-sidebar-note setup-sidebar-quick">limit · {supportSockets()} sockets</small>
+              <Show when={fullSupportsLimitWarning()}>{warning => <small class="setup-sidebar-warning setup-sidebar-quick">{warning()}</small>}</Show>
+            </dd>
           </div>
           <div>
             <dt>Minions</dt>
-            <dd classList={{ 'is-invalid': enabledMinionCount() === null }}>{sidebarMinions()}</dd>
+            <dd classList={{ 'is-invalid': enabledMinionCount() === null }}>
+              <span class="setup-sidebar-static">{sidebarMinions()}</span>
+              <button type="button" name="sidebar-open-minion-pool" class="setup-sidebar-pool-link setup-sidebar-quick" classList={{ 'is-invalid': enabledMinionCount() === null }} aria-label={`Open Minion pool (${sidebarMinions()})`} onClick={openMinionPool}>
+                <span>{sidebarMinions()}</span>
+                <span class="setup-sidebar-pool-arrow" aria-hidden="true">→</span>
+              </button>
+            </dd>
           </div>
         </dl>
       </section>
@@ -2146,7 +2256,10 @@ export default function GeneratedMinions(props: {
       <section class="setup-sidebar-top" aria-label="Current #1 lineup">
         <div class="setup-sidebar-top-heading">
           <p class="eyebrow">Current #1</p>
-          <span class="setup-sidebar-priority">{rankingObjectives[objective()].label}</span>
+          <span class="setup-sidebar-priority setup-sidebar-static">{rankingObjectives[objective()].label}</span>
+          <select name="sidebar-priority" class="setup-sidebar-priority-select setup-sidebar-quick" aria-label="Priority for score" title="Score weights are your ranking preference, not measured survival." value={objective()} onChange={event => props.onObjectiveChange?.(event.currentTarget.value as RankingObjective)}>
+            <For each={Object.entries(rankingObjectives)}>{([value, weights]) => <option value={value} title={weights.description}>{weights.label}</option>}</For>
+          </select>
         </div>
         <Show when={sidebarTopBadge()}>{badge => <span class="setup-sidebar-badge">{badge()}</span>}</Show>
         <Show when={result()?.rows[0]} fallback={
