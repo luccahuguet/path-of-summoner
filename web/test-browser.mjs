@@ -193,6 +193,9 @@ async function checkPage() {
       coreVisible: ['spirit', 'free-warriors-from-sceptre', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'max-support-gems', 'require-full-supports'].every(name => {
         const el = form.elements.namedItem(name)
         return Boolean(el?.checkVisibility()) && !el.closest('.generated-advanced')
+      }) && ['spirit-helper-sceptre-base', 'spirit-helper-sceptre-increased'].every(name => {
+        const el = form.querySelector(`[name="${name}"]`)
+        return Boolean(el?.checkVisibility()) && Boolean(el.closest('.sceptre-group')) && !el.closest('.spirit-helper')
       }),
       ullrCollapsedInStep1: (() => {
         const el = form.elements.namedItem('bones-of-ullr-efficiency')
@@ -205,20 +208,35 @@ async function checkPage() {
       }),
       nested: [...advanced.querySelectorAll('details')].map(details => ({ title: details.querySelector('summary').textContent, closed: !details.open })),
       filePicker: Boolean(form.querySelector('input[type="file"]')),
-      svgIcons: ['spirit', 'free-warriors-from-sceptre', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'max-support-gems'].map(name => {
-        const el = form.elements.namedItem(name)
-        const svg = el?.closest('label')?.querySelector('svg.input-icon')
-        return {
-          name,
-          present: Boolean(svg),
-          width: svg?.getAttribute('width'),
-          height: svg?.getAttribute('height'),
-          stroke: svg?.getAttribute('stroke'),
-          fill: svg?.getAttribute('fill'),
-          strokeWidth: svg?.getAttribute('stroke-width'),
-          ariaHidden: svg?.getAttribute('aria-hidden'),
-        }
-      }),
+      svgIcons: [
+        ...['spirit', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'max-support-gems'].map(name => {
+          const el = form.elements.namedItem(name)
+          const svg = el?.closest('label')?.querySelector('svg.input-icon')
+          return {
+            name,
+            present: Boolean(svg),
+            width: svg?.getAttribute('width'),
+            height: svg?.getAttribute('height'),
+            stroke: svg?.getAttribute('stroke'),
+            fill: svg?.getAttribute('fill'),
+            strokeWidth: svg?.getAttribute('stroke-width'),
+            ariaHidden: svg?.getAttribute('aria-hidden'),
+          }
+        }),
+        (() => {
+          const svg = form.querySelector('.sceptre-group > legend svg.input-icon')
+          return {
+            name: 'sceptre-group',
+            present: Boolean(svg),
+            width: svg?.getAttribute('width'),
+            height: svg?.getAttribute('height'),
+            stroke: svg?.getAttribute('stroke'),
+            fill: svg?.getAttribute('fill'),
+            strokeWidth: svg?.getAttribute('stroke-width'),
+            ariaHidden: svg?.getAttribute('aria-hidden'),
+          }
+        })(),
+      ],
     }
     const step1 = form.querySelector('[data-step="step1"]')
     const step2 = form.querySelector('[data-step="step2"]')
@@ -272,31 +290,51 @@ async function checkPage() {
       }
       return { selector, expectedOpen, initial, focused, opened, collapsed }
     })
+    const sceptreGroup = document.querySelector('.sceptre-group')
     const spiritHelper = document.querySelector('.spirit-helper')
+    const sceptreSpiritInputs = [...sceptreGroup.querySelectorAll('input[type="number"]')]
     const helperInputs = [...spiritHelper.querySelectorAll('input[type="number"]')]
     const setHelper = (name, value) => {
-      const input = spiritHelper.querySelector(`[name="${name}"]`)
+      const input = (sceptreGroup.querySelector(`[name="${name}"]`) ?? spiritHelper.querySelector(`[name="${name}"]`))
       input.value = value
       input.dispatchEvent(new Event('input', { bubbles: true }))
     }
-    setHelper('spirit-helper-campaign', '100')
     setHelper('spirit-helper-sceptre-base', '100')
     setHelper('spirit-helper-sceptre-increased', '15')
+    const sceptreLiveNote = sceptreGroup.querySelector('.sceptre-spirit-note')?.innerText ?? ''
+    const collapsedHelperSummary = spiritHelper.querySelector('summary')?.innerText ?? ''
+    setHelper('spirit-helper-campaign', '100')
     setHelper('spirit-helper-amulet', '40')
     setHelper('spirit-helper-beidats-will', '818')
     setHelper('spirit-helper-other', '10')
     const helperSummaryText = spiritHelper.querySelector('.spirit-helper-summary')?.innerText ?? ''
     spiritHelper.querySelector('[name="use-spirit-total"]').click()
+    const sceptreCheckbox = form.elements.namedItem('free-warriors-from-sceptre')
+    const sidebarSpiritSmall = () => document.querySelector('.setup-sidebar-summary > div small')?.innerText ?? ''
+    const sceptreInitialChecked = sceptreCheckbox.checked
+    const sceptreNoteBefore = sidebarSpiritSmall()
+    sceptreCheckbox.click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const sceptreNoteUnchecked = sidebarSpiritSmall()
+    const sceptreUncheckedState = sceptreCheckbox.checked
+    sceptreCheckbox.click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const sceptreNoteRechecked = sidebarSpiritSmall()
     report.spiritHelper = {
       inputCount: helperInputs.length,
-      hasUnsourcedMax: helperInputs.some(input => input.hasAttribute('max')),
+      sceptreInputCount: sceptreSpiritInputs.length,
+      hasUnsourcedMax: [...sceptreSpiritInputs, ...helperInputs].some(input => input.hasAttribute('max')),
+      sceptreGroupOverflow: sceptreGroup.scrollWidth - sceptreGroup.clientWidth,
+      sceptreLiveNote,
+      collapsedHelperSummary,
+      sceptreToggle: { initialChecked: sceptreInitialChecked, before: sceptreNoteBefore, unchecked: sceptreNoteUnchecked, uncheckedState: sceptreUncheckedState, rechecked: sceptreNoteRechecked, recheckedState: sceptreCheckbox.checked },
       text: spiritHelper.innerText,
       summaryText: helperSummaryText,
       appliedSpirit: form.elements.namedItem('spirit').value,
       overridesText: document.querySelector('[aria-label="Current overrides"]').innerText,
       overflow: spiritHelper.scrollWidth - spiritHelper.clientWidth,
     }
-    for (const input of helperInputs) { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })) }
+    for (const input of [...sceptreSpiritInputs, ...helperInputs]) { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })) }
     const spiritField = form.elements.namedItem('spirit')
     // A high draft shows the calm hint. Clearing it again before the quiet pause keeps the default search.
     spiritField.value = '1500'
@@ -611,7 +649,7 @@ async function checkPage() {
       } finally { URL.createObjectURL = createObjectURL; HTMLAnchorElement.prototype.click = click }
       return exports
     }
-    report.validation = [['effective-level', '', ''], ['free-warriors-from-sceptre', '256', 'save-inputs'], ['bones-of-ullr-efficiency', '25.5', 'save-inputs'], ['max-support-gems', '1.5', 'save-inputs'], ['pack-targets', '0', 'save-inputs'], ['sniper-present', '101', ''], ['frost-mage-base-spirit', '1.5', ''], ['frost-wraith-base-spirit', '1.5', '']].map(([name, value, submitter]) => {
+    report.validation = [['effective-level', '', ''], ['bones-of-ullr-efficiency', '25.5', 'save-inputs'], ['max-support-gems', '1.5', 'save-inputs'], ['pack-targets', '0', 'save-inputs'], ['sniper-present', '101', ''], ['frost-mage-base-spirit', '1.5', ''], ['frost-wraith-base-spirit', '1.5', '']].map(([name, value, submitter]) => {
       const input = form.elements.namedItem(name)
       const previous = input.value
       input.value = value
@@ -649,7 +687,7 @@ async function checkPage() {
     })
     report.reservation.draft = document.querySelector('[aria-label="Current overrides"]').innerText
     report.numeric = [
-      ['effective-level', '1e1'], ['gem-level-bonus', '1e0'], ['quality', '2e1'], ['spirit', '1e2'], ['free-warriors-from-sceptre', '2'], ['max-support-gems', '5'], ['enemy-level', '3e1'],
+      ['effective-level', '1e1'], ['gem-level-bonus', '1e0'], ['quality', '2e1'], ['spirit', '1e2'], ['max-support-gems', '5'], ['enemy-level', '3e1'],
       ['bones-of-ullr-efficiency', '25'], ['pack-targets', '7'], ['pack-radius', '2.5'],
       ['melee-uptime', '29.5'], ['ranged-uptime', '57.5'], ['shock-uptime', '7.5'], ['freeze-window', '4.5'],
       ['freeze-threshold', '2093.5'], ['enemy-armour', '250.5'], ['enemy-life', '600.5'],
@@ -1042,7 +1080,8 @@ async function checkPage() {
         input.dispatchEvent(new Event('input', { bubbles: true }))
       }
       setNumeric('spirit', '100')
-      setNumeric('free-warriors-from-sceptre', '0')
+      const freeCheckbox = form.elements.namedItem('free-warriors-from-sceptre')
+      if (freeCheckbox.checked) freeCheckbox.click()
       setNumeric('effective-level', '1')
       setNumeric('gem-level-bonus', '1')
       const socketsSelect = form.elements.namedItem('support-sockets')
@@ -1467,7 +1506,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     movedInsideAdvanced: true,
     filePicker: false,
     nested: ['Custom base Spirit on your gems', 'Spirit reservation efficiency', 'Pack coverage', 'Target defenses & combat uptime', 'Minion presence & ability'].map(title => ({ title, closed: true })),
-    svgIcons: ['spirit', 'free-warriors-from-sceptre', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'max-support-gems'].map(name => ({
+    svgIcons: ['spirit', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'max-support-gems', 'sceptre-group'].map(name => ({
       name, present: true, width: '15', height: '15', stroke: 'currentColor', fill: 'none', strokeWidth: '1.75', ariaHidden: 'true',
     })),
   }, 'Step 1 and Step 2 core controls stay open with inline SVG icons while niche inputs stay collapsed')
@@ -1497,7 +1536,19 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.equal(toggle.overflow, 0, `Toggle ${toggle.name} fits viewport with zero horizontal overflow`)
   }
   for (const { selector, initial, focused, opened, collapsed } of disclosures) assert.deepEqual({ initial, focused, opened, collapsed }, { initial: true, focused: true, opened: true, collapsed: true }, `${selector} matches its first-load state and supports native focus and toggling`)
-  assert.equal(spiritHelper.inputCount, 8, 'Spirit helper exposes all 8 gear/campaign/Beidat inputs')
+  assert.equal(spiritHelper.inputCount, 6, 'Spirit helper exposes the 6 non-sceptre gear/campaign/Beidat inputs without duplicating sceptre fields')
+  assert.equal(spiritHelper.sceptreInputCount, 2, 'Your sceptre group exposes both sceptre Spirit inputs')
+  assert.equal(spiritHelper.sceptreGroupOverflow, 0, 'Your sceptre group fits the viewport with zero horizontal overflow')
+  assert.match(spiritHelper.sceptreLiveNote, /Sceptre Spirit: 115 · counted in the Spirit helper below\./)
+  assert.match(spiritHelper.collapsedHelperSummary, /Calculate Spirit from gear and campaign · 115 Spirit/)
+  assert.deepEqual(spiritHelper.sceptreToggle, {
+    initialChecked: true,
+    before: 'Rattling Sceptre (2 free Warriors)',
+    unchecked: 'No Warrior sceptre',
+    uncheckedState: false,
+    rechecked: 'Rattling Sceptre (2 free Warriors)',
+    recheckedState: true,
+  }, 'Rattling Sceptre checkbox toggles between 2 and 0 and updates sidebar Spirit note live')
   assert.equal(spiritHelper.hasUnsourcedMax, false, 'Spirit helper omits unsourced slot maxima')
   assert.match(spiritHelper.text, /1\.0\.0 preview rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
   assert.match(spiritHelper.summaryText, /297 Spirit/)
@@ -2030,7 +2081,9 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   for (const attribute of ['type="range"', 'min="0"', 'max="30"', 'step="1"', 'aria-label="Bones of Ullr efficiency slider"']) assert.ok(ullrSlider.includes(attribute), `Native Ullr slider includes ${attribute}`)
   assert.doesNotMatch(html, /Hardcore \/ Campaign|Character observations|data\/build\.yml|data\/progression\.yml/)
   const freeWarriors = html.match(/<input\b[^>]*name="free-warriors-from-sceptre"[^>]*>/)?.[0] ?? ''
-  for (const attribute of ['type="number"', 'min="0"', 'max="255"', 'step="1"', 'placeholder="2"']) assert.ok(freeWarriors.includes(attribute), `Free Warriors control includes ${attribute}`)
+  assert.ok(freeWarriors.includes('type="checkbox"'), 'Free Warriors control renders as a checkbox')
+  assert.match(html, /Your sceptre/)
+  assert.match(html, /Rattling Sceptre equipped \(2 free Warriors\)/)
   assert.match(html.match(/<select\b[^>]*name="uptime-basis"[^>]*>/)?.[0] ?? '', /name="uptime-basis"/)
   for (const name of ['frost-mage-present', 'frost-mage-acting', 'warrior-present', 'hound-acting', 'enemy-level', 'enemy-armour', 'enemy-cold-resistance', 'enemy-fire-resistance', 'enemy-lightning-resistance', 'freeze-window', 'enemy-life']) assert.ok(html.includes(`name="${name}"`), `Native rendering includes ${name}`)
 })
@@ -2682,19 +2735,19 @@ if (!hasSmokeUrlFlag) test('wide sidebar quick-edit controls mirror main-form dr
 
       // Keyboard Enter on sidebar Spirit input routes through #minion-planning requestSubmit() so form-level validation runs.
       await run(`(() => {
-        const free = document.querySelector('#minion-planning').elements.namedItem('free-warriors-from-sceptre')
-        free.value = '256'
-        free.dispatchEvent(new Event('input', { bubbles: true }))
+        const ullr = document.querySelector('#minion-planning').elements.namedItem('bones-of-ullr-efficiency')
+        ullr.value = '25.5'
+        ullr.dispatchEvent(new Event('input', { bubbles: true }))
         const input = document.querySelector('input[name="sidebar-spirit"]')
         input.focus()
       })()`)
       for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }, page.sessionId)
       const blockedByFormValidation = await run(`(() => {
-        const free = document.querySelector('#minion-planning').elements.namedItem('free-warriors-from-sceptre')
-        const focusedBadField = document.activeElement === free
+        const ullr = document.querySelector('#minion-planning').elements.namedItem('bones-of-ullr-efficiency')
+        const focusedBadField = document.activeElement === ullr
         const comparing = document.querySelector('.setup-sidebar-buttons button:not([name])').innerText === 'Comparing...'
-        free.value = '2'
-        free.dispatchEvent(new Event('input', { bubbles: true }))
+        ullr.value = '0'
+        ullr.dispatchEvent(new Event('input', { bubbles: true }))
         return { focusedBadField, comparing }
       })()`)
       assert.deepEqual(blockedByFormValidation, { focusedBadField: true, comparing: false }, `${viewport.width}px: sidebar Enter runs #minion-planning form validation instead of bypassing it`)

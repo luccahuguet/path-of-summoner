@@ -756,3 +756,15 @@ footer a:hover, footer a:focus-visible { color: #ead099; }
   .masthead { gap: 0.6rem; }
   .masthead-source-link { padding: 0.3rem 0.55rem; font-size: 0.74rem; }
 }
+
+/* Step 1 Your sceptre group and custom free-Warrior state (pos-xsd6). */
+.sceptre-group { min-width: 0; margin: 1.15rem 0 0; padding: 0.95rem 1.1rem 1.05rem; border: 1px solid #49402f; border-radius: var(--radius-lg); background: #0e1012; }
+.sceptre-group > legend { padding: 0 0.4rem; color: #e2d5b7; font-size: 0.82rem; font-weight: 600; }
+.sceptre-group > .planning-toggle { margin-top: 0; }
+.sceptre-group > .planning-toggle input:indeterminate { background: #5a4b32; border-color: #cba76d; }
+.sceptre-group > .planning-toggle input:indeterminate::before { left: 0.75rem; background: #f3e6c8; }
+.sceptre-custom-count { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; margin-top: 0.7rem; padding: 0.5rem 0.7rem; border: 1px solid #65553c; border-radius: var(--radius-sm); background: #181611; color: #e1c894; font-size: 0.78rem; }
+.sceptre-custom-count .journal-button { padding: 0.25rem 0.65rem; font-size: 0.74rem; }
+.planning-fields.sceptre-spirit-fields { grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 1rem; margin-top: 0.9rem; padding-top: 0.85rem; border-top: 1px solid #262a29; }
+.sceptre-spirit-note { margin: 0.75rem 0 0; font-size: 0.76rem; }
+.sceptre-spirit-note strong { color: #f3e6c8; font-variant-numeric: tabular-nums; }

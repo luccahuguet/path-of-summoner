@@ -1107,7 +1107,8 @@ test('planning controls preserve identities and neutral defaults without per-ski
   assert.ok(before.every(Boolean))
   assert.equal(view.control('hound-presence').props.checked, false, 'Hound defaults to opt-in false')
   assert.equal(view.control('spirit').props.placeholder, '100')
-  assert.equal(view.control('free-warriors-from-sceptre').props.placeholder, '2')
+  assert.equal(view.control('free-warriors-from-sceptre').props.type, 'checkbox')
+  assert.equal(view.control('free-warriors-from-sceptre').props.checked, true)
   assert.equal(valueOf(view.control('quality')), 0)
   assertAbsent(view.control('strength'))
   assertAbsent(view.control('frost-mage-quality'))
@@ -1115,7 +1116,8 @@ test('planning controls preserve identities and neutral defaults without per-ski
   assertAbsent(view.control('hound-quality'), 'Hound uses common quality')
   assertAbsent(view.control('frost-wraith-quality'))
   view.control('spirit').props.onInput(inputEvent('150'))
-  view.control('free-warriors-from-sceptre').props.onInput(inputEvent('2'))
+  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
+  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: true } })
   view.control('hound-presence').props.onChange({ currentTarget: { checked: true } })
   assert.ok(before.every((node, i) => node === view.control(names[i])))
   assert.equal(view.control('hound-presence').props.checked, true)
@@ -2677,102 +2679,185 @@ test('pack controls save, restore and validate the same coverage assumptions use
   assert.equal(readFileSync(researchPath, 'utf8'), source.research)
 })
 
-test('Free Warriors from sceptre defaults to 2, validates, applies, saves, restores, resets and is ignored when Warrior is unchecked', async t => {
+test('Rattling Sceptre free-Warrior checkbox defaults on (2), toggles to 0, preserves legacy custom counts & share links with reset, and updates sidebar Spirit note', async t => {
   const { items } = browserStorage(t)
   const requests = []
   const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
   let view = await clientView(t, WorkerClass)
+  const descendants = node => (node?.children ?? []).flatMap(child => [child, ...descendants(child)])
+  const sceptreGroup = () => view.nodes().find(n => n.type === 'fieldset' && n.props?.class === 'sceptre-group')
   const field = () => view.control('free-warriors-from-sceptre')
-  const edit = value => field().props.onInput(inputEvent(value))
+  const toggle = checked => field().props.onChange({ currentTarget: { checked } })
+  const customBanner = () => view.nodes().find(n => n.props?.class === 'sceptre-custom-count')
+  const resetFreeBtn = () => view.control('reset-free-warriors')
+  const sidebarSpiritRow = () => {
+    const summary = view.nodes().find(n => n.props?.class === 'setup-sidebar-summary')
+    return summary.children.find(n => n.type === 'div')
+  }
+  const sidebarSpiritNote = () => {
+    const small = descendants(sidebarSpiritRow()).find(n => n.type === 'small')
+    return small ? text(small) : ''
+  }
   const submit = save => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
-  assert.equal(valueOf(field()), '')
-  assert.equal(field().props.min, '0')
-  assert.equal(field().props.max, '255')
-  assert.equal(field().props.step, '1')
-  assert.equal(field().props.placeholder, '2')
-  assert.match(text(field().parent), /Defaults to 2 from Rattling Sceptre while Warriors are enabled\./)
+
+  assert.ok(sceptreGroup(), 'Your sceptre group renders in Step 1')
+  assert.match(text(sceptreGroup().children[0]), /Your sceptre/)
+  assert.ok(descendants(sceptreGroup()).includes(field()), 'Rattling Sceptre checkbox lives inside Your sceptre')
+  assert.equal(field().props.type, 'checkbox')
+  assert.equal(field().props.checked, true)
+  assert.equal(field().indeterminate, false)
+  assert.match(text(field().parent), /Rattling Sceptre equipped \(2 free Warriors\)/)
+  assert.match(text(field().parent), /Applies while Skeletal Warrior is enabled in Step 2\./)
+  assertAbsent(customBanner(), 'Default 2 free Warriors shows no custom count banner')
+  assert.equal(sidebarSpiritNote(), 'Rattling Sceptre (2 free Warriors)')
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
   assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Free Warriors from sceptre2/)
   const withDefault = await runWorker(requests.at(-1))
   assert.ok(withDefault.result, withDefault.error)
   assert.equal(withDefault.result.snapshot.resources.freeWarriorsFromSceptre.value, 2)
-  edit('0')
+
+  // Unchecking switches to 0 free Warriors, updates sidebar note, and encodes fw=0 in share links.
+  toggle(false)
+  assert.equal(field().props.checked, false)
+  assert.equal(field().indeterminate, false)
+  assertAbsent(customBanner())
+  assert.equal(sidebarSpiritNote(), 'No Warrior sceptre')
   submit(false)
   assert.equal(items.has(savedInputsKey), false, 'Compare does not save')
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
   assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Free Warriors from sceptre0/)
-  edit('3')
+  assert.equal(encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }), '?v=1&fw=0')
+
+  // Saving unchecked (0) persists and restores across reload.
   submit(true)
-  assert.equal(JSON.parse(items.get(savedInputsKey)).free_warriors_from_sceptre, 3)
-  for (const invalid of ['-1', '1.5', '256']) {
-    edit(invalid)
-    const before = requests.length
-    submit(true)
-    assert.equal(requests.length, before)
-    assert.equal(JSON.parse(items.get(savedInputsKey)).free_warriors_from_sceptre, 3, 'Invalid free Warriors preserves saved inputs')
-    assert.match(text(view.nodes().find(n => n.props?.role === 'alert')), /free Warriors from sceptre/)
-  }
-  edit('')
-  submit(false)
-  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 3, 'Blank uses saved free Warriors count')
-  edit('0')
-  submit(false)
-  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0, 'Explicit 0 overrides saved free Warriors count')
+  assert.equal(JSON.parse(items.get(savedInputsKey)).free_warriors_from_sceptre, 0)
   view.dispose()
   view = await clientView(t, WorkerClass)
-  assert.equal(valueOf(field()), 3)
+  assert.equal(field().props.checked, false)
+  assert.equal(sidebarSpiritNote(), 'No Warrior sceptre')
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
+
+  // Legacy saved input with custom count (3) loads cleanly, shows custom banner + sidebar note, and supports Reset to 2.
+  view.dispose()
+  items.set(savedInputsKey, JSON.stringify({ spirit: 100, effective_level: 7, free_warriors_from_sceptre: 3 }))
+  view = await clientView(t, WorkerClass)
+  assert.equal(field().props.checked, true)
+  assert.equal(field().indeterminate, true)
+  assert.ok(customBanner(), 'Legacy custom count 3 shows custom count banner')
+  assert.match(text(customBanner()), /Custom count: 3 free Warriors/)
+  assert.equal(sidebarSpiritNote(), 'Custom: 3 free Warriors')
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 3)
   assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Free Warriors from sceptre3/)
+  resetFreeBtn().props.onClick()
+  assert.equal(field().props.checked, true)
+  assert.equal(field().indeterminate, false)
+  assertAbsent(customBanner(), 'Reset to 2 clears custom count banner')
+  assert.equal(sidebarSpiritNote(), 'Rattling Sceptre (2 free Warriors)')
+  submit(false)
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
+
+  // Share link with custom count (?v=1&fw=1) loads cleanly, shows singular custom text, and unchecking switches to 0.
+  view.dispose()
+  const decodedCustom = decodeShareUrl('?v=1&fw=1', research, defaultPublicJournal)
+  assert.equal(decodedCustom.error, undefined)
+  assert.equal(decodedCustom.state.overrides.free_warriors_from_sceptre, 1)
+  view = await clientView(t, WorkerClass, 'default', { share: decodedCustom })
+  assert.equal(field().props.checked, true)
+  assert.equal(field().indeterminate, true)
+  assert.match(text(customBanner()), /Custom count: 1 free Warrior/)
+  assert.equal(sidebarSpiritNote(), 'Custom: 1 free Warrior')
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 1)
+  toggle(false)
+  assert.equal(field().props.checked, false)
+  assert.equal(field().indeterminate, false)
+  assertAbsent(customBanner(), 'Unchecking from custom count switches cleanly to 0')
+  assert.equal(sidebarSpiritNote(), 'No Warrior sceptre')
+  submit(false)
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
+
+  // Share link with ?v=1&fw=0 loads unchecked without custom banner.
+  view.dispose()
+  const decodedZero = decodeShareUrl('?v=1&fw=0', research, defaultPublicJournal)
+  assert.equal(decodedZero.error, undefined)
+  view = await clientView(t, WorkerClass, 'default', { share: decodedZero })
+  assert.equal(field().props.checked, false)
+  assertAbsent(customBanner())
+  assert.equal(sidebarSpiritNote(), 'No Warrior sceptre')
+
+  // Legacy saved inputs without free_warriors_from_sceptre restore default 2.
   view.dispose()
   items.set(savedInputsKey, JSON.stringify({ spirit: 150, effective_level: 7 }))
   view = await clientView(t, WorkerClass)
+  assert.equal(field().props.checked, true)
+  assertAbsent(customBanner())
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2, 'Legacy saved inputs without free_warriors_from_sceptre restore default 2')
   view.control('warrior-presence').props.onChange({ currentTarget: { checked: false } })
+  assert.equal(sidebarSpiritNote(), '', 'Disabling Skeletal Warrior hides the sidebar Spirit note')
   submit(false)
   const withoutWarrior = await runWorker(requests.at(-1))
   assert.ok(withoutWarrior.result, withoutWarrior.error)
   assert.ok(withoutWarrior.result.rows.every(row => row.candidate.allocations.every(a => a.group !== 'warrior')), 'Unchecking Skeletal Warrior excludes free Warriors from every candidate')
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(items.has(savedInputsKey), false)
-  assert.equal(valueOf(field()), '')
+  assert.equal(field().props.checked, true)
+  assert.equal(field().indeterminate, false)
+  assertAbsent(customBanner())
+  assert.equal(sidebarSpiritNote(), 'Rattling Sceptre (2 free Warriors)')
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
   const resetResult = await runWorker(requests.at(-1))
   assert.ok(resetResult.result, resetResult.error)
   assert.equal(resetResult.result.snapshot.resources.freeWarriorsFromSceptre.value, 2)
 })
 
-test("Spirit helper sums gear, campaign, Sceptre % and Beidat's Will without unsourced maxima and fills Total Spirit", async t => {
+test("Spirit helper sums gear, campaign, Your sceptre Spirit fields and Beidat's Will without duplicating fields and fills Total Spirit", async t => {
   const { items } = browserStorage(t)
   const requests = []
   const view = await clientView(t, class { postMessage(request) { requests.push(request) } terminate() {} })
+  const descendants = node => (node?.children ?? []).flatMap(child => [child, ...descendants(child)])
+  const sceptreGroup = () => view.nodes().find(n => n.type === 'fieldset' && n.props?.class === 'sceptre-group')
   const helper = () => view.nodes().find(n => n.type === 'details' && n.props?.class?.includes('spirit-helper'))
   assert.equal(helper().props.open, undefined, 'Spirit helper is collapsed by default')
-  const helperNames = [
+  const sceptreNames = ['spirit-helper-sceptre-base', 'spirit-helper-sceptre-increased']
+  const drawerNames = [
     'spirit-helper-campaign',
-    'spirit-helper-sceptre-base',
-    'spirit-helper-sceptre-increased',
     'spirit-helper-amulet',
     'spirit-helper-body-armour',
     'spirit-helper-helmet',
     'spirit-helper-beidats-will',
     'spirit-helper-other',
   ]
-  for (const name of helperNames) {
+  for (const name of [...sceptreNames, ...drawerNames]) {
     const input = view.control(name)
-    assert.ok(input, `Spirit helper renders ${name}`)
+    assert.ok(input, `Renders ${name}`)
     assert.equal(input.props.min, '0')
     assert.equal(input.props.max, undefined, `${name} must not invent an unsourced maximum`)
     assert.equal(input.props.form, 'spirit-helper-form')
   }
+  const sceptreControls = descendants(sceptreGroup())
+  const drawerControls = descendants(helper())
+  for (const name of sceptreNames) {
+    assert.ok(sceptreControls.includes(view.control(name)), `${name} lives inside Your sceptre group`)
+    assert.equal(drawerControls.includes(view.control(name)), false, `${name} is not duplicated inside Spirit helper`)
+  }
+  for (const name of drawerNames) {
+    assert.ok(drawerControls.includes(view.control(name)), `${name} lives inside Spirit helper`)
+  }
   assert.match(text(view.control('spirit-helper-beidats-will').parent), /Beidat's Will \(Max Life\)1\.0\.0 preview rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
-  view.control('spirit-helper-campaign').props.onInput(inputEvent('100'))
+  // Sceptre Spirit fields in Your sceptre feed the collapsed Spirit helper summary and live preview note.
   view.control('spirit-helper-sceptre-base').props.onInput(inputEvent('100'))
   view.control('spirit-helper-sceptre-increased').props.onInput(inputEvent('15'))
+  assert.match(text(sceptreGroup()), /Sceptre Spirit: 115 · counted in the Spirit helper below\./)
+  assert.match(text(helper().children[0]), /Calculate Spirit from gear and campaign · 115 Spirit/)
+  assert.match(text(helper()), /Computed total115 Spirit/)
+  assert.match(text(helper()), /Sceptre: 115 Spirit/)
+  // Adding the remaining gear/campaign/Beidat fields computes the exact same 357 Spirit total as before.
+  view.control('spirit-helper-campaign').props.onInput(inputEvent('100'))
   view.control('spirit-helper-amulet').props.onInput(inputEvent('40'))
   view.control('spirit-helper-body-armour').props.onInput(inputEvent('35'))
   view.control('spirit-helper-helmet').props.onInput(inputEvent('25'))
   view.control('spirit-helper-beidats-will').props.onInput(inputEvent('818'))
   view.control('spirit-helper-other').props.onInput(inputEvent('10'))
+  assert.match(text(helper().children[0]), /Calculate Spirit from gear and campaign · 357 Spirit/)
   assert.match(text(helper()), /Computed total357 Spirit/)
   assert.match(text(helper()), /Sceptre: 115 Spirit/)
   assert.match(text(helper()), /Beidat's Will: \+32 Spirit/)
@@ -2782,12 +2867,18 @@ test("Spirit helper sums gear, campaign, Sceptre % and Beidat's Will without uns
   assert.equal(valueOf(view.control('spirit')), 357)
   assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Total Spirit357/)
   assert.equal(items.size, 0, 'Using Spirit total updates the draft without saving')
+  view.control('spirit-helper-sceptre-base').props.onInput(inputEvent('-5'))
+  assert.equal(useButton().props.disabled, true, 'Invalid sceptre Spirit value disables Use this total')
+  assert.match(text(sceptreGroup()), /must be a whole number 0 or greater/)
+  view.control('spirit-helper-sceptre-base').props.onInput(inputEvent('100'))
   view.control('spirit-helper-beidats-will').props.onInput(inputEvent('-5'))
   assert.equal(useButton().props.disabled, true, 'Invalid Spirit helper value disables Use this total')
   assert.match(text(helper()), /must be a whole number 0 or greater/)
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(valueOf(view.control('spirit')), '')
   assert.equal(valueOf(view.control('spirit-helper-campaign')), '')
+  assert.equal(valueOf(view.control('spirit-helper-sceptre-base')), '')
+  assert.equal(valueOf(view.control('spirit-helper-sceptre-increased')), '')
   assert.equal(valueOf(view.control('spirit-helper-beidats-will')), '')
 })
 
@@ -2813,7 +2904,7 @@ test('Support sockets control (2–5) updates labels, worker/CLI results, render
   socketSelect().props.onChange({ currentTarget: { value: '2' } })
   view.control('require-full-supports').props.onChange({ currentTarget: { checked: true } })
   view.control('spirit').props.onInput(inputEvent('60'))
-  view.control('free-warriors-from-sceptre').props.onInput(inputEvent('1'))
+  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
   submit(true)
   assert.equal(JSON.parse(items.get(savedInputsKey)).support_sockets, 2)
   assert.equal(JSON.parse(items.get(savedInputsKey)).require_full_supports, true)
@@ -2923,13 +3014,11 @@ test('collapsible Step 1/2 cards, one-line summaries, path-of-summoner localStor
   view.control('spirit').props.onInput(inputEvent('258'))
   view.control('bones-of-ullr-efficiency').props.onInput(inputEvent('22'))
   assert.equal(summaryText('step1'), '258 Spirit · 2 free Warriors · 22% Ullr')
-  view.control('free-warriors-from-sceptre').props.onInput(inputEvent('1'))
-  assert.equal(summaryText('step1'), '258 Spirit · 1 free Warrior · 22% Ullr')
   view.control('warrior-presence').props.onChange({ currentTarget: { checked: false } })
   assert.equal(summaryText('step1'), '258 Spirit · 22% Ullr', 'Disabled Warriors omits free Warriors from Step 1 summary')
   assert.equal(summaryText('step2'), 'Gem level 7 · 4 sockets · 5 minions enabled')
   view.control('warrior-presence').props.onChange({ currentTarget: { checked: true } })
-  view.control('free-warriors-from-sceptre').props.onInput(inputEvent('0'))
+  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
   view.control('bones-of-ullr-efficiency').props.onInput(inputEvent('0'))
   assert.equal(summaryText('step1'), '258 Spirit', 'Zero free Warriors and zero Ullr render concise Step 1 summary')
   view.control('effective-level').props.onInput(inputEvent('10'))
@@ -4623,7 +4712,7 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   assert.ok(sidebar(), 'Setup sidebar renders')
   assert.equal(sidebar().props['aria-label'], 'Setup summary')
   assert.deepEqual(sidebarPairs(), {
-    Spirit: '100 Spirit2 free Warriors',
+    Spirit: '100 SpiritRattling Sceptre (2 free Warriors)',
     'Gem level': 'Level 7',
     Sockets: '4 sockets',
     Minions: '6 enabled',
@@ -4671,13 +4760,19 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   view.control('support-sockets').props.onChange({ currentTarget: { value: '5' } })
   view.control('frost-mage-pin').props.onClick()
   assert.deepEqual(sidebarPairs(), {
-    Spirit: '150 Spirit2 free Warriors',
+    Spirit: '150 SpiritRattling Sceptre (2 free Warriors)',
     'Gem level': 'Level 7 +2',
     Sockets: '5 sockets',
     Minions: '6 enabled · 1 pinned',
   })
   assert.equal(text(statusNode()), 'Inputs changed')
   assert.equal(text(badgeNode()), 'Pending changes')
+
+  // Unchecking Rattling Sceptre updates the sidebar Spirit note.
+  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
+  assert.equal(sidebarPairs().Spirit, '150 SpiritNo Warrior sceptre')
+  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(sidebarPairs().Spirit, '150 SpiritRattling Sceptre (2 free Warriors)')
 
   // Disabling Warriors drops free Warriors from the Spirit summary.
   view.control('warrior-presence').props.onChange({ currentTarget: { checked: false } })
@@ -4741,7 +4836,7 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   // Reset returns to Default setup.
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(text(statusNode()), 'Default setup')
-  assert.equal(sidebarPairs().Spirit, '100 Spirit2 free Warriors')
+  assert.equal(sidebarPairs().Spirit, '100 SpiritRattling Sceptre (2 free Warriors)')
 })
 
 test('setup sidebar quick-edit controls mirror main-form draft state, Priority select, and compact support-limit warning', async t => {
@@ -5201,7 +5296,6 @@ test('plain hero badge, monochrome setup input SVG icons, and collapsed Bones of
   assert.ok(descendants(gearDrawer).includes(view.control('bones-of-ullr-efficiency')), 'Bones of Ullr input lives inside gear-reservation')
   const iconTargets = [
     ['spirit', 'Total Spirit'],
-    ['free-warriors-from-sceptre', 'Free Warriors from sceptre'],
     ['bones-of-ullr-efficiency', 'Bones of Ullr efficiency %'],
     ['effective-level', 'Gem level'],
     ['gem-level-bonus', '+ Minion skill levels'],
@@ -5226,6 +5320,18 @@ test('plain hero badge, monochrome setup input SVG icons, and collapsed Bones of
     assert.equal(svg.props['stroke-width'], '1.75')
     assert.equal(svg.props['aria-hidden'], 'true')
   }
+  const sceptreLegend = view.nodes().find(n => n.type === 'fieldset' && n.props?.class === 'sceptre-group')?.children.find(c => c.type === 'legend')
+  assert.ok(sceptreLegend, 'Your sceptre fieldset renders a legend')
+  const sceptreFieldLabel = descendants(sceptreLegend).find(n => n.props?.class === 'field-label')
+  assert.equal(text(sceptreFieldLabel), 'Your sceptre')
+  const sceptreSvg = descendants(sceptreFieldLabel).find(n => n.type === 'svg')
+  assert.ok(sceptreSvg, 'Your sceptre legend renders an inline SVG icon')
+  assert.equal(sceptreSvg.props.width, '15')
+  assert.equal(sceptreSvg.props.height, '15')
+  assert.equal(sceptreSvg.props.stroke, 'currentColor')
+  assert.equal(sceptreSvg.props.fill, 'none')
+  assert.equal(sceptreSvg.props['stroke-width'], '1.75')
+  assert.equal(sceptreSvg.props['aria-hidden'], 'true')
 })
 
 test('explicit Compare shows Comparing... for at least the minimum delay, reveals results only after it, announces HH:MM updated/unchanged, and cleans up timers', async t => {
@@ -5387,7 +5493,7 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   respond(view)
 
   // 1. Enable all at level 7: enables all 7 eligible minions, never enables locked skills, preserves free_warriors_from_sceptre = 0 and loyal_pack.
-  view.control('free-warriors-from-sceptre').props.onInput(inputEvent('0'))
+  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
   view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
   enableBtn().props.onClick()
   for (const id of level7Eligible) {
@@ -5397,7 +5503,7 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
     assert.equal(view.control(`${id}-presence`).props.checked, false, `Enable all never enables locked ${id}`)
     assert.equal(view.control(`${id}-presence`).props.disabled, true, `Locked ${id} stays disabled`)
   }
-  assert.equal(valueOf(view.control('free-warriors-from-sceptre')), 0, 'Enable all preserves free_warriors_from_sceptre = 0')
+  assert.equal(view.control('free-warriors-from-sceptre').props.checked, false, 'Enable all preserves free_warriors_from_sceptre = 0')
   assert.equal(view.control('loyal-pack').props.checked, false, 'Enable all leaves loyal_pack unchanged (false)')
   assert.equal(enableBtn().props.disabled, true, 'Enable all disables itself once every eligible minion is enabled')
   assert.equal(disableBtn().props.disabled, false)
@@ -5426,13 +5532,13 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   // search stays legal, returns 10 ranked rows, and enforces <= 1 Companion per lineup.
   view.control('effective-level').props.onInput(inputEvent('14'))
   view.control('spirit').props.onInput(inputEvent('200'))
-  view.control('free-warriors-from-sceptre').props.onInput(inputEvent('2'))
+  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: true } })
   assert.equal(enableBtn().props.disabled, false, 'Raising level unlocks opt-in Companions so Enable all re-enables')
   enableBtn().props.onClick()
   for (const skill of allSkills) {
     assert.equal(view.control(`${skill.id}-presence`).props.checked, true, `Level 14 Enable all checks ${skill.id}`)
   }
-  assert.equal(valueOf(view.control('free-warriors-from-sceptre')), 2, 'Enable all preserves free_warriors_from_sceptre = 2')
+  assert.equal(view.control('free-warriors-from-sceptre').props.checked, true, 'Enable all preserves free_warriors_from_sceptre = 2')
   assert.equal(enableBtn().props.disabled, true)
   for (const [level, spirit] of [[14, 200], [14, 300], [20, 350]]) {
     view.control('effective-level').props.onInput(inputEvent(String(level)))
@@ -5983,7 +6089,7 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
 
   // Set non-PoB inputs before importing to verify PoB import merges instead of silently resetting them.
   view.control('bones-of-ullr-efficiency').props.onInput(inputEvent('25'))
-  view.control('free-warriors-from-sceptre').props.onInput(inputEvent('3'))
+  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
   view.control('gem-level-bonus').props.onInput(inputEvent('2'))
 
   pobInput().props.onInput({ currentTarget: { value: fixtureCode } })
@@ -5997,7 +6103,8 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
   assert.equal(valueOf(view.control('support-sockets')), '3')
   assert.equal(view.control('reservation-passive-33240').props.checked, true)
   assert.equal(valueOf(view.control('bones-of-ullr-efficiency')), 25)
-  assert.equal(valueOf(view.control('free-warriors-from-sceptre')), 3)
+  assert.equal(view.control('free-warriors-from-sceptre').props.checked, false)
+  assert.equal(workers.at(-1).request.options.overrides.free_warriors_from_sceptre, 0)
   assert.equal(valueOf(view.control('gem-level-bonus')), 2)
 
   // Import report shows applied summary, Count note and ignored items clearly.
@@ -6070,7 +6177,7 @@ test('pos-r5um: require_full_supports defaults OFF, warns when limit < sockets, 
 
   // Repro setup: Spirit 100, 0 free Warriors, gem level 1 + bonus 1, 2 sockets, support limit 1, Require full support sets ON.
   view.control('spirit').props.onInput(inputEvent('100'))
-  view.control('free-warriors-from-sceptre').props.onInput(inputEvent('0'))
+  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
   view.control('effective-level').props.onInput(inputEvent('1'))
   view.control('gem-level-bonus').props.onInput(inputEvent('1'))
   view.control('support-sockets').props.onChange({ currentTarget: { value: '2' } })

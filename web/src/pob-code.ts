@@ -770,7 +770,7 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
           nextGroup.effective_level = commonCombatLevel
         }
         if (m.fromItem) {
-          warnings.push(`Skeletal Warrior is item-granted in PoB. Your Free Warriors from sceptre (${existingFreeWarriors}) was kept — check Step 1 if your sceptre differs.`)
+          warnings.push(`Skeletal Warrior is item-granted in PoB. Your sceptre setting (${existingFreeWarriors} free Warriors) was kept. Check Your sceptre in Step 1 if it differs.`)
         }
       } else if (m.level !== commonCombatLevel) {
         nextGroup.effective_level = m.level

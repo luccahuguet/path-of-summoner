@@ -1056,6 +1056,11 @@ export default function GeneratedMinions(props: {
   const requireFullSupports = () => draft().require_full_supports ?? defaultRequireFullSupports
   const gemLevelBonus = () => currentInputs().gem_level_bonus ?? defaultBudget.gem_level_bonus
   const warriorLevel = () => currentInputs().groups!.warrior.effective_level!
+  const freeWarriors = () => currentInputs().free_warriors_from_sceptre ?? defaultBudget.free_warriors_from_sceptre
+  const isCustomFreeWarriors = () => {
+    const count = freeWarriors()
+    return typeof count === 'number' && Number.isFinite(count) && count !== 0 && count !== 2
+  }
   const ullrEfficiency = () => currentInputs().bones_of_ullr_efficiency_percent ?? defaultBudget.bones_of_ullr_efficiency_percent
   let cancelSearch = () => {}
   const setGroup = (id: string, change: GroupOverride) => setDraft(previous => ({ ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], ...change } } }))
@@ -1268,10 +1273,14 @@ export default function GeneratedMinions(props: {
     const validSpirit = typeof spirit === 'number' && Number.isFinite(spirit) && spirit >= 0
     const spiritText = validSpirit ? `${number.format(spirit)} Spirit` : 'Spirit unset'
     const warriorEnabled = draft().groups?.warrior?.summoned !== false
-    const freeWarriors = inputs.free_warriors_from_sceptre
-    const freeText = validSpirit && warriorEnabled && typeof freeWarriors === 'number' && Number.isFinite(freeWarriors) && freeWarriors > 0
-      ? `${number.format(freeWarriors)} free ${freeWarriors === 1 ? 'Warrior' : 'Warriors'}`
-      : ''
+    const count = inputs.free_warriors_from_sceptre
+    const freeText = !validSpirit || !warriorEnabled || typeof count !== 'number' || !Number.isFinite(count) || count < 0
+      ? ''
+      : count === 2
+        ? 'Rattling Sceptre (2 free Warriors)'
+        : count === 0
+          ? 'No Warrior sceptre'
+          : `Custom: ${number.format(count)} free ${count === 1 ? 'Warrior' : 'Warriors'}`
     return { spiritText, freeText }
   })
   const sidebarGemLevel = createMemo(() => {
@@ -1541,6 +1550,18 @@ export default function GeneratedMinions(props: {
   const spiritHelperResult = createMemo(() => {
     try { return { ok: true as const, breakdown: calculateSpiritTotal(spiritHelper()), error: '' } }
     catch (e) { return { ok: false as const, breakdown: undefined, error: e instanceof Error ? e.message : 'Enter valid Spirit values.' } }
+  })
+  const sceptreSpiritResult = createMemo(() => {
+    const { sceptreBase, sceptreIncreasedPercent } = spiritHelper()
+    if (sceptreBase === undefined && sceptreIncreasedPercent === undefined) {
+      return { active: false as const, ok: true as const, sceptre: 0, error: '' }
+    }
+    try {
+      const breakdown = calculateSpiritTotal({ sceptreBase, sceptreIncreasedPercent })
+      return { active: true as const, ok: true as const, sceptre: breakdown.sceptre, error: '' }
+    } catch (e) {
+      return { active: true as const, ok: false as const, sceptre: 0, error: e instanceof Error ? e.message : 'Enter valid sceptre Spirit values.' }
+    }
   })
   const applySpiritHelper = () => {
     const summary = spiritHelperResult()
@@ -1864,18 +1885,48 @@ export default function GeneratedMinions(props: {
               </div>
             </summary>
             <div class="step-body">
-              <p class="step-lede">Set your Spirit pool and free sceptre Warriors, or expand gear options below.</p>
+              <p class="step-lede">Set your Spirit pool and sceptre details, or expand gear options below.</p>
               <div class="planning-fields planning-basics">
                 <label><span class="field-label"><InputIcon path={inputIconPaths.spirit} />Total Spirit</span>
                   <NumberInput name="spirit" waitOnClear min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
                   <small>Your character's total Spirit available for minions.</small>
                   <Show when={Number.isFinite(draft().spirit) && draft().spirit! > 1000}><small class="spirit-high-hint" id="spirit-high-hint">High Spirit budgets above 1,000 can take longer to search. Narrowing the minion pool or pinning key minions keeps searches fast.</small></Show>
                 </label>
-                <label><span class="field-label"><InputIcon path={inputIconPaths.sceptre} />Free Warriors from sceptre</span>
-                  <NumberInput name="free-warriors-from-sceptre" waitOnClear min="0" max="255" step="1" placeholder={String(defaultBudget.free_warriors_from_sceptre)} value={draft().free_warriors_from_sceptre ?? ''} onValue={value => setDraft(previous => ({ ...previous, free_warriors_from_sceptre: value }))} />
-                  <small>Defaults to 2 from Rattling Sceptre while Warriors are enabled.</small>
-                </label>
               </div>
+              <fieldset class="sceptre-group">
+                <legend><span class="field-label"><InputIcon path={inputIconPaths.sceptre} />Your sceptre</span></legend>
+                <label class="planning-toggle">
+                  <input
+                    name="free-warriors-from-sceptre"
+                    type="checkbox"
+                    checked={freeWarriors() > 0}
+                    ref={input => createEffect(() => { input.indeterminate = isCustomFreeWarriors() })}
+                    onChange={event => setDraft(previous => ({ ...previous, free_warriors_from_sceptre: event.currentTarget.checked ? 2 : 0 }))}
+                  />
+                  <span>Rattling Sceptre equipped (2 free Warriors)<small>Any sceptre that grants Skeletal Warrior counts. Applies while Skeletal Warrior is enabled in Step 2.</small></span>
+                </label>
+                <Show when={isCustomFreeWarriors()}>
+                  <div class="sceptre-custom-count" role="status">
+                    <span>Custom count: {number.format(freeWarriors())} free {freeWarriors() === 1 ? 'Warrior' : 'Warriors'}</span>
+                    <button type="button" name="reset-free-warriors" class="journal-button" onClick={() => setDraft(previous => ({ ...previous, free_warriors_from_sceptre: 2 }))}>Reset to 2</button>
+                  </div>
+                </Show>
+                <div class="planning-fields sceptre-spirit-fields">
+                  <label>Sceptre base Spirit
+                    <NumberInput form="spirit-helper-form" name="spirit-helper-sceptre-base" min="0" step="1" placeholder="0" value={spiritHelper().sceptreBase ?? ''} onValue={value => setSpiritField('sceptreBase', value)} />
+                    <small>Base Spirit before local % increased Spirit.</small>
+                  </label>
+                  <label>Sceptre increased Spirit %
+                    <NumberInput form="spirit-helper-form" name="spirit-helper-sceptre-increased" min="0" step="any" placeholder="0" value={spiritHelper().sceptreIncreasedPercent ?? ''} onValue={value => setSpiritField('sceptreIncreasedPercent', value)} />
+                    <small>Estimated floor scaling. Check the final Spirit printed on your Sceptre.</small>
+                  </label>
+                </div>
+                <Show when={sceptreSpiritResult().active}>
+                  <Show when={sceptreSpiritResult().ok} fallback={<p class="generated-limit sceptre-spirit-note" role="alert">{sceptreSpiritResult().error}</p>}>
+                    <p class="army-score-note sceptre-spirit-note">Sceptre Spirit: <strong>{number.format(sceptreSpiritResult().sceptre)}</strong> · counted in the Spirit helper below.</p>
+                  </Show>
+                </Show>
+              </fieldset>
               <details class="gear-reservation army-guidance">
                 <summary>Bones of Ullr & gear reservation<Show when={Number.isInteger(ullrEfficiency()) && ullrEfficiency() > 0}><span class="per-skill-count"> · {number.format(ullrEfficiency())}%</span></Show></summary>
                 <div class="generated-detail">
@@ -1891,21 +1942,13 @@ export default function GeneratedMinions(props: {
                 </div>
               </details>
               <details class="spirit-helper army-guidance">
-            <summary>Calculate Spirit from gear and campaign</summary>
+            <summary>Calculate Spirit from gear and campaign<Show when={spiritHelperResult().ok && spiritHelperResult().breakdown!.total > 0}><span class="per-skill-count"> · {number.format(spiritHelperResult().breakdown!.total)} Spirit</span></Show></summary>
             <div class="generated-detail">
-              <p>Sum your flat Spirit sources, local Sceptre scaling and optional Infernalist Life conversion. Leave unused slots blank or at 0.</p>
+              <p>Sum your flat Spirit sources, your sceptre Spirit from above and optional Infernalist Life conversion. Leave unused slots blank or at 0.</p>
               <div class="planning-fields spirit-helper-fields">
                 <label>Campaign Spirit
                   <NumberInput form="spirit-helper-form" name="spirit-helper-campaign" min="0" step="1" placeholder="0" value={spiritHelper().campaign ?? ''} onValue={value => setSpiritField('campaign', value)} />
                   <small>Flat Spirit from campaign rewards.</small>
-                </label>
-                <label>Sceptre base Spirit
-                  <NumberInput form="spirit-helper-form" name="spirit-helper-sceptre-base" min="0" step="1" placeholder="0" value={spiritHelper().sceptreBase ?? ''} onValue={value => setSpiritField('sceptreBase', value)} />
-                  <small>Base Spirit before local % increased Spirit.</small>
-                </label>
-                <label>Sceptre increased Spirit %
-                  <NumberInput form="spirit-helper-form" name="spirit-helper-sceptre-increased" min="0" step="any" placeholder="0" value={spiritHelper().sceptreIncreasedPercent ?? ''} onValue={value => setSpiritField('sceptreIncreasedPercent', value)} />
-                  <small>Estimated floor scaling. Check the final Spirit printed on your Sceptre.</small>
                 </label>
                 <label>Amulet
                   <NumberInput form="spirit-helper-form" name="spirit-helper-amulet" min="0" step="1" placeholder="0" value={spiritHelper().amulet ?? ''} onValue={value => setSpiritField('amulet', value)} />
