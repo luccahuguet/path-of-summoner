@@ -6,7 +6,7 @@ Path of Summoner runs an exact Spirit-budget search across modeled minions, comp
 
 ## What it does
 
-- **Exact Spirit-budget search**: Evaluates feasible minion counts and support loadouts across 15 modeled minion, companion, and Spectre profiles (effective levels 1–20) and 19 support gems without heuristic shortlists.
+- **Exact Spirit-budget search**: Evaluates feasible minion counts and support loadouts across 15 modeled minion, companion, and Spectre profiles (effective levels 1–20) and 20 support gems without heuristic shortlists.
 - **Three-step web workflow**: Set your Spirit pool (with an optional gear, campaign, and Beidat's Will Spirit helper), configure your unlocked minions, levels, quality, support sockets, support gem limit, and assumptions, then inspect your top ten lineups with per-lineup Spirit budget bars and one-click text summaries. Wide screens also pin a sticky right-gutter sidebar with quick-edit controls for Spirit, Gem level, + Minion skill levels, Support gem limit, a Minion pool jump button, a Priority selector, Compare and Save buttons, and the current #1 lineup.
 - **Level-scaled costs and scoped reservation**: Applies level-scaled base Spirit costs with per-allocation rounding for Bones of Ullr (Undead skills only), passive presets (Lord of Horrors, Easy Going), and custom reservation efficiency modifiers.
 - **Flexible ranking and sensitivity cases**: Switch between `averageDps`, `singleTarget`, and `multipleMobs` metrics, pick a score priority (Balanced, Pure DPS, DPS + Freeze control, or Defensive) that every ranked card explains as a weighted formula, compare five uptime and Shock sensitivity presets, cap total filled support gems, or toggle partial (default) vs. full support sets. Empty armies are never ranked, and impossible full-set or pin constraints show an explicit explanation instead of empty cards.
@@ -23,13 +23,14 @@ Active catalog patch: **`1.0.0`** (checked **`2026-12-11`** in [data/minions.yml
 
 Confirmed Content Update 1.0.0 data pinned in the calculator:
 
-- **Skeletal minions, companions and shared level tables**: All 8 skeletal minions, Infernal Hound, Wolf Pack, Rhoa Companion, all 19 modeled supports, and shared ally/monster level tables are pinned directly to extracted 1.0.0 GGPK data (`dcfa74d1`).
+- **Skeletal minions, companions and shared level tables**: All 8 skeletal minions, Infernal Hound, Wolf Pack, Rhoa Companion, all 20 modeled supports, and shared ally/monster level tables are pinned directly to extracted 1.0.0 GGPK data (`dcfa74d1`).
 - **Skeletal Brute**: +20% general damage on modeled basic attacks (`damage = 2.4`).
 - **Infernal Hound and Loyal Pack**: Infernal Hound is a non-Companion minion (coexists with Wolf Pack and rejects Loyalty), with an optional Loyal Pack toggle for 3 total Infernal Hounds sharing one skill setup at 0 Spirit.
 - **Rhoa Companion**: Opt-in at gem level 14 for 100 Spirit. Scores unmounted beak attacks and native Life with quality and Loyalty. Riding stays unmodeled. Wolf Pack and Rhoa share the default limit of one Companion.
 - **Passive reservation presets and Beidat's Will (GGG `73854d1d` and PoB2 `dcfa74d1`)**: Lord of Horrors (+12% Minion) and Easy Going (+25% Companion) are active presets. The Soul Meridian (node 52971) affects non-Minion Skills only in 1.0.0 and gives modeled minions 0% (legacy saves and share links load cleanly with a notice). Beidat's Will reserves 33% of maximum Life and grants +1 maximum Spirit per 25 maximum Life in the Spirit helper.
 - **Controlled Destruction**: 30% more Spell hit damage.
 - **Brutality I**: Gains 25% of damage as extra Physical damage and deals 50% less Elemental damage, preserving Cold Freeze buildup and native Lightning Shock.
+- **Rage I**: Tier 1 melee support granting 3 Rage per melee hit to the supported minion (up to 30 Rage, 1% more Attack Damage per Rage). Scored at sustained-combat steady state (×1.30 more Attack Damage across all damage types of melee attack hits). Reaching 30 Rage takes 10 melee hits and decays at 5/s after 4 s without gaining Rage or taking damage, so short boss openers earn less. First-Freeze timing also uses the 30-Rage steady state, as if Rage carried over from earlier fights. Skeletal Reaver's intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.
 - **Muster**: Supports Undead minions only (`CreatesUndeadMinion`) and counts Undead reviving minion types only (excludes Infernal Hound, Wolf Pack and Rhoa Companion).
 
 Remaining Bind Spectre estimates (recorded in [REFERENCES.md](REFERENCES.md#content-update-100--ggpk-data-re-pin-checked-2026-12-11)):

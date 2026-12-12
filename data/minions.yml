@@ -113,7 +113,7 @@ model_assumptions:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/dcfa74d121b8c4763270b2524bf000428176a774/src
     patch: '1.0.0'
     confidence: medium
-    note: Pinned 1.0.0 skill, support, minion, Spectre and ally tables drive the shared calculator. No unrecorded passive scaling, Brute Bonebreaker/Stun/quality/command, Cleric healing/resurrection/quality, Reaver Rage/Enrage, Hound aura/command, Wolf Leap Slam/Pounce/alternate quality, Rhoa riding/mounted benefits/alternate quality, player damage redirection or measured aggro/survival is modeled. Check game behavior before treating base DPS as final damage.
+    note: Pinned 1.0.0 skill, support, minion, Spectre and ally tables drive the shared calculator. No unrecorded passive scaling, Brute Bonebreaker/Stun/quality/command, Cleric healing/resurrection/quality, Reaver Enrage and intrinsic Rage speed, Hound aura/command, Wolf Leap Slam/Pounce/alternate quality, Rhoa riding/mounted benefits/alternate quality, player damage redirection or measured aggro/survival is modeled. Check game behavior before treating base DPS as final damage.
   hit_coverage:
     value: expected distinct targets per component. No repeated explosion overlap
     source: data/minions.yml
@@ -138,6 +138,12 @@ model_assumptions:
     patch: '1.0.0'
     confidence: high
     note: Heavy Swing is melee-only. Heft and Brutality I legally support all modeled damage skills. Pinned CalcOffence applies conversion and gain-as-extra before type modifiers. In 1.0.0, Brutality I adds 25% of pre-support hit damage as extra Physical damage and halves Elemental damage rather than zeroing it, preserving Cold Freeze buildup and native Lightning Shock. Heft scales only the Physical maximum after gains. Typed hit endpoints retain fractional support arithmetic and omit per-type final integer rounding. See docs/minion-options.md.
+  rage_support:
+    value: { rage_per_melee_hit: 3, max_rage: 30, attack_damage_more_percent_per_rage: 1, steady_state_multiplier: 1.3, hits_to_cap: 10, decay_delay_seconds: 4, decay_per_second: 5 }
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_str.lua#L6056-L6087
+    patch: '1.0.0'
+    confidence: medium
+    note: Rage I (Tier 1, Strength) grants 3 Rage per melee hit. Player minions intrinsically gain 1% more Attack Damage per Rage up to 30 Rage (Misc.lua) and lose 5 Rage per second after 4 s without gaining Rage or taking damage. Scored at sustained-combat steady state (30 Rage, ×1.30 more Attack Damage across all damage types of melee attack hits). Reaching 30 Rage takes 10 melee hits (7.5–17.6 s base, longer with downtime), so short boss openers, movement gaps or minion deaths earn less. Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.
   target_mitigation:
     value: { elemental_resistance_percent: 30, armour_ratio: 10, enemy_physical_reduction_cap_percent: 75, unique_poise_multiplier: 6 }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/ConfigOptions.lua
@@ -162,7 +168,7 @@ model_assumptions:
     patch: '1.0.0'
     confidence: medium
     note: Configurable 2 to 5 support sockets per active skill, defaulting to 4. Uncut gems start at 2 and upgrade to 3, 4 or 5 via Jeweller's Orbs. Granted-skill socket upgrade rules are unverified and not inferred. Utility joins full sets before ranking in full mode and fills spare slots after ranking in partial mode. Attribute limits and personal gem inventory are ignored.
-damage_note: The modeled pool contains 19 supports, including Heavy Swing, Heft and Brutality I. Estimated base hit DPS uses each generated proposal's supports, after target resistance and hit-size armour, before unrecorded passives, with the selected melee and ranged uptime inputs. Meat Shield applies its 35% damage penalty when selected. Utility supports do not add direct hit DPS. Single target counts one hit per damage component on one enemy. Multiple mobs is combined damage across the configured nearby targets, counting each component once per enemy and excluding repeated explosion overlap. Every combat assumption and model simplification has source, patch and confidence metadata. Sensitivity presets rerun the full exact search. They override saved uptime inputs for that preset. See docs/minion-options.md and run npm run estimate in web/.
+damage_note: The modeled pool contains 20 supports, including Heavy Swing, Heft, Brutality I and Rage I. Estimated base hit DPS uses each generated proposal's supports, after target resistance and hit-size armour, before unrecorded passives, with the selected melee and ranged uptime inputs. Meat Shield applies its 35% damage penalty when selected. Rage I is scored at sustained-combat steady state (30 Rage, 30% more Attack Damage after 10 melee hits to cap). Utility supports do not add direct hit DPS. Single target counts one hit per damage component on one enemy. Multiple mobs is combined damage across the configured nearby targets, counting each component once per enemy and excluding repeated explosion overlap. Every combat assumption and model simplification has source, patch and confidence metadata. Sensitivity presets rerun the full exact search. They override saved uptime inputs for that preset. See docs/minion-options.md and run npm run estimate in web/.
 sources:
   - label: Official PoE2 Content Update 1.0.0 patch notes announcement (2026-12-07, Stacey_GGG)
     url: https://www.pathofexile.com/forum/view-thread/4023062
@@ -254,6 +260,8 @@ sources:
     url: https://poe2db.tw/us/Bones_of_Ullr
   - label: Muster
     url: https://poe2db.tw/us/Muster
+  - label: Rage I
+    url: https://poe2db.tw/us/Rage_I
   - label: Matsya
     url: https://poe2db.tw/us/Matsya
 
@@ -1250,3 +1258,17 @@ planning_catalog:
       unscored_effects: [ Player hit redirection ]
       context: null
       source: sup_int
+    - name: Rage I
+      aliases: [ Rage ]
+      tier: 1
+      attribute: strength
+      attribute_cost: 5
+      family: Rage
+      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack, rhoa-companion, gargantuan-wasp ]
+      requires: [ Melee, Hit, AND ]
+      excludes: []
+      model_exclusion_group: null
+      coverage: { damage: scored, freeze: scored, durability: none }
+      unscored_effects: [ Ramp-up time (10 melee hits to 30 Rage), Rage decay after 4 s without gaining Rage or taking damage, Skeletal Reaver intrinsic Rage attack speed and quality scaling ]
+      context: null
+      source: sup_str

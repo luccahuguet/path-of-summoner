@@ -93,6 +93,10 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
   const support = (name: string): TraceSource => {
     if (name === 'Controlled Destruction') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1181: Supported Spells deal 30% more Hit Damage, previously 25%.' }
     if (name === 'Brutality I') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1166: Gain 25% of Damage as Extra Physical Damage, and deal 50% less Elemental Damage.' }
+    if (name === 'Rage I') {
+      const rage = scope('rage_support', 'Rage I (30-Rage steady state)')
+      return { kind: 'Assumption', title: 'Rage I (30-Rage steady state)', source: rage?.source ?? catalog.source.files.sup_str ?? model.source, patch: rage?.patch ?? patch, confidence: rage?.confidence ?? 'medium', note: rage?.note ?? 'Rage I grants 3 Rage per melee hit. Scored at sustained-combat steady state (30 Rage, ×1.30 more Attack Damage across all damage types of melee attack hits). Reaching 30 Rage takes 10 melee hits and decays after 4 s without gaining Rage or taking damage, so short boss openers earn less. First-Freeze timing also uses the 30-Rage steady state, as if Rage carried over from earlier fights. Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.' }
+    }
     const attribute = catalog.supports.find(s => s.name === name)?.attribute ?? ''
     return { kind: 'Imported', title: name, source: catalog.source.files[supportFiles[attribute] ?? 'gems'] ?? model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 support stats from PoB2.' }
   }
@@ -193,7 +197,7 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
   const lines: TraceLine[] = [
     { label: t.gemLevel === null ? 'Base hit' : `Base hit at gem level ${t.gemLevel}`, value: hitText(t.base), sources: [src.base(t.profile)] },
     ...t.supportSteps.map(step => ({ label: step.label, value: `${step.effect} → ${hitText(step.hit)}`, sources: [src.support(step.label)] })),
-    ...t.factors.map(f => ({ label: f.label, value: factor(f.value), sources: known([factorSource(f.label)]) })),
+    ...t.factors.map(f => ({ label: f.label, value: f.label === 'Rage I' ? `${factor(f.value)} (30 Rage steady state · 10 melee hits to cap)` : factor(f.value), sources: known([factorSource(f.label)]) })),
     { label: 'Hit before defenses', value: `${hitText(raw)} · average ${traceNumber(average(raw))}` },
     { label: 'Critical strikes', value: t.baseCritChance === t.critChance ? `${pct(t.critChance)} chance · ${factor(t.critMultiplier)} damage` : `${pct(t.baseCritChance)} base chance → ${pct(t.critChance)} with Controlled Destruction · ${factor(t.critMultiplier)} damage`, sources: t.baseCritChance === t.critChance ? [src.model] : [src.model, src.support('Controlled Destruction')] },
     ...(types.includes('physical') ? [{ label: 'Enemy armour', value: `${traceNumber(assumptions.enemy_armour ?? 0)} → ${pct(t.mitigation.nonCritical.physicalReduction)} less Physical · ${pct(t.mitigation.critical.physicalReduction)} on crits`, sources: known([src.scope('enemy_armour', 'Enemy armour')]) }] : []),

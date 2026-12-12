@@ -38,7 +38,7 @@ export default function MinionOptions(props: { compareFeedbackMinMs?: number; is
         <ul class="assumptions-summary">
           <li><strong>Automatic attacks only</strong> — triggered command skills (Gas Arrow, Explosive Demise, Ice Armour, Death Storm, Enrage, Shattering Roar, Instability) are not scored.</li>
           <li><strong>Spectre estimates</strong> — Bind Spectre spell and attack scaling remain 1.0 estimates pending live verification, and default Spectre Spirit costs still use PoB2's pre-1.0 formula.</li>
-          <li><strong>Partial profiles</strong> — Brute stun payoff, Cleric healing and revival, Reaver Rage, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here.</li>
+          <li><strong>Partial profiles</strong> — Brute stun payoff, Cleric healing and revival, Reaver intrinsic Rage speed, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here.</li>
         </ul>
         <details class="assumptions-full">
           <summary>All {minions.planning_catalog.limits.length} model limits and data notes</summary>

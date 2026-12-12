@@ -747,3 +747,43 @@ test('attack minions default to zero added Cold damage and validate explicit add
     assert.throws(() => calculateArmyMetrics([], 10, { ...assumptions, added_attack_cold }, {}), /Added attack Cold/)
   }
 })
+
+test('Rage I scores 30-Rage steady state on melee minions, multiplies hit types and Freeze, and rejects non-melee profiles', () => {
+  const assumptions = { ...calculatorFixture.damage_assumptions, shock_uptime: 0, warrior_attack_uptime: 1, enemy_armour: 0, enemy_cold_resistance: 0 }
+  const melee = ['warrior', 'reaver', 'brute', 'hound', 'wolf_pack', 'rhoa_companion', 'gargantuan_wasp']
+  for (const profile of melee) {
+    const unit = (supports, quality = 0) => ({ name: profile, damage_profile: profile, count: 1, effective_level: 10, quality, supports, base_spirit: [0, 0], role: 'Rage fixture', spectre: profile === 'gargantuan_wasp' })
+    const plain = calculateArmyMetrics([unit([])], NaN, assumptions, {})
+    const raged = calculateArmyMetrics([unit(['Rage I'])], NaN, assumptions, {})
+    const aliased = calculateArmyMetrics([unit(['Rage'])], NaN, assumptions, {})
+    assert.ok(Math.abs(raged.damage.singleTarget - plain.damage.singleTarget * 1.3) < 1e-9, `${profile} gets ×1.30 more Attack Damage at 30-Rage steady state`)
+    assert.deepEqual(aliased, raged, `${profile} accepts Rage alias identically to Rage I`)
+    assert.equal(raged.durability, plain.durability, 'Rage I does not change durability')
+    const coldOnly = calculateArmyMetrics([unit(['Cold Attunement'])], NaN, assumptions, {})
+    const coldRaged = calculateArmyMetrics([unit(['Cold Attunement', 'Rage I'])], NaN, assumptions, {})
+    assert.ok(Math.abs(coldRaged.damage.singleTarget - coldOnly.damage.singleTarget * 1.3) < 1e-9, `${profile} multiplies Cold Attunement damage by 1.3`)
+    assert.ok(Math.abs(coldRaged.freezePressure.singleTarget - coldOnly.freezePressure.singleTarget * 1.3) < 1e-9, `${profile} multiplies Cold-hit Freeze pressure by 1.3`)
+  }
+  // Skeletal Reaver intrinsic Rage attack speed and quality Rage effect stay separate and unscored.
+  const reaver = (supports, quality = 0) => ({ name: 'Skeletal Reaver', damage_profile: 'reaver', count: 1, effective_level: 10, quality, supports, base_spirit: [33, 33], role: 'Reaver Rage check' })
+  assert.deepEqual(calculateArmyMetrics([reaver(['Rage I'], 20)], NaN, assumptions, {}), calculateArmyMetrics([reaver(['Rage I'], 0)], NaN, assumptions, {}), 'Reaver quality stays unscored even with Rage I')
+  // Level-3 Skeletal Warrior: Brutality I + Rage I outdamages Brutality I + Cold Attunement in steady state (including armour).
+  const level3Target = { ...calculatorFixture.damage_assumptions, ...campaignTarget(6), shock_uptime: 0 }
+  const warrior3 = supports => ({ name: 'Skeletal Warrior', damage_profile: 'warrior', count: 2, effective_level: 3, quality: 0, supports, base_spirit: [0, 0], role: 'Level 3 Warrior' })
+  const withRage = calculateArmyMetrics([warrior3(['Brutality I', 'Rage I'])], NaN, level3Target, {})
+  const withCold = calculateArmyMetrics([warrior3(['Brutality I', 'Cold Attunement'])], NaN, level3Target, {})
+  assert.ok(withRage.damage.singleTarget > withCold.damage.singleTarget, 'Steady-state Rage I beats Cold Attunement alongside Brutality I on level-3 Warriors')
+  assert.ok(withCold.freezePressure.singleTarget > 0 && withRage.freezePressure.singleTarget === 0)
+  // Poison base damage scales with Rage I on melee Poison profiles.
+  const wasp = supports => ({ name: 'Gargantuan Wasp', damage_profile: 'gargantuan_wasp', count: 1, effective_level: 10, quality: 0, supports, base_spirit: [84, 84], spectre: true, poison: { chance: 0.4, duration: 4 }, role: 'Poison melee' })
+  const waspPlain = calculateArmyMetrics([wasp([])], NaN, { ...assumptions, enemy_chaos_resistance: 0 }, {})
+  const waspRaged = calculateArmyMetrics([wasp(['Rage I'])], NaN, { ...assumptions, enemy_chaos_resistance: 0 }, {})
+  assert.ok(Math.abs(waspRaged.damage.singleTarget - waspPlain.damage.singleTarget * 1.3) < 1e-9, 'Rage I scales both melee hits and Poison from those hits')
+  // Duplicate Rage aliases and non-melee profiles are rejected.
+  assert.throws(() => calculateArmyMetrics([warrior3(['Rage', 'Rage I'])], NaN, assumptions, {}), /Duplicate Rage/)
+  for (const profile of ['sniper', 'arsonist', 'mage_current', 'storm_mage', 'frost_wraith', 'lightning_wraith', 'vaal_guard', 'cleric']) {
+    const unit = { name: profile, damage_profile: profile, count: 1, effective_level: 10, quality: 0, supports: ['Rage I'], base_spirit: [0, 0], role: 'Non-melee' }
+    assert.throws(() => calculateArmyMetrics([unit], 10, assumptions, {}), /Rage I requires a melee attack profile/)
+    assert.throws(() => calculateArmyMetrics([{ ...unit, supports: ['Rage'] }], 10, assumptions, {}), /Rage I requires a melee attack profile/)
+  }
+})

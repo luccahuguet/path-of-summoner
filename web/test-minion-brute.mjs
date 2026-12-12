@@ -49,7 +49,7 @@ test('Brute basic attacks, native Life and Spirit match independent pinned fixtu
 
 test('Brute supports and availability affect only its basic melee profile', () => {
   const compatible = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('brute')).map(s => s.name)
-  assert.deepEqual(compatible.sort(), ['Heavy Swing', 'Heft', 'Brutality I', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Elemental Armament II', 'Meat Shield I', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Muster'].sort())
+  assert.deepEqual(compatible.sort(), ['Heavy Swing', 'Heft', 'Brutality I', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Elemental Armament II', 'Meat Shield I', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Muster', 'Rage I'].sort())
   const physical = calculateArmyMetrics([unit(13, 20, ['Heavy Swing', 'Heft', 'Brutality I'])], NaN, assumptions, {})
   near(physical.damage.singleTarget, (134 + 249 * 1.3) / 2 * 1.35 * 1.25 * 1.05 * .9 / 1.75)
   assert.equal(physical.freezePressure.singleTarget, 0)

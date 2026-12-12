@@ -136,7 +136,7 @@ const modeledSupports = new Set([
   'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Rapid Casting I',
   'Controlled Destruction', 'Multishot II', 'Elemental Armament II', 'Meat Shield I',
   'Deep Freeze', 'Pierce', 'Pierce I', 'Elemental Army', 'Last Gasp', 'Maim', 'Magnified Area I', 'Muster', 'Loyalty',
-  'Heavy Swing', 'Heft', 'Brutality I',
+  'Heavy Swing', 'Heft', 'Brutality I', 'Rage', 'Rage I',
 ])
 
 export type HitRange = [number, number]
@@ -194,9 +194,9 @@ export interface PoolTrace {
 export interface ArmyTrace { hits: HitComponent[]; pools: PoolTrace[] }
 
 // Support stat values. The scored hit and the calculation trace read the same constants.
-export const supportValues = Object.freeze({ attunementGain: 0.25, attunementOther: 0.5, brutalityGain: 0.25, brutalityElemental: 0.5, elementalArmament: 1.25, heftMaximum: 1.3, heavySwing: 1.35 })
+export const supportValues = Object.freeze({ attunementGain: 0.25, attunementOther: 0.5, brutalityGain: 0.25, brutalityElemental: 0.5, elementalArmament: 1.25, heftMaximum: 1.3, heavySwing: 1.35, rage: 1.3 })
 // MORE multipliers on the whole supported hit, and on action speed, in calculator order.
-const hitMoreFactors = [['Controlled Destruction', 1.3], ['Multishot II', 0.75], ['Meat Shield I', 0.65]] as const
+const hitMoreFactors = [['Controlled Destruction', 1.3], ['Multishot II', 0.75], ['Meat Shield I', 0.65], ['Rage I', supportValues.rage]] as const
 const actionSpeedFactors = [['Rapid Casting I', 1.15], ['Multishot II', 0.8], ['Heavy Swing', 0.9]] as const
 const presentFactors = (table: readonly (readonly [string, number])[], supports: string[]): TraceFactor[] => table.filter(([name]) => supports.includes(name)).map(([label, value]) => ({ label, value }))
 const product = (factors: TraceFactor[]) => factors.reduce((total, factor) => total * factor.value, 1)
@@ -204,12 +204,14 @@ export interface SupportStep { label: string; effect: string; hit: TypedHit }
 
 // Applies damage-type supports one at a time. With record, each step keeps a copy of the hit after it.
 function supportedHit(parts: TypedHit, supports: string[], spell: boolean, record = false) {
-  const has = (name: string) => supports.includes(name)
   if (supports.some(name => !modeledSupports.has(name))) throw new Error('Unsupported gem in campaign damage snapshot')
-  const attunements = supports.filter(name => name.endsWith('Attunement'))
+  const normalized = supports.map(name => name === 'Rage' ? 'Rage I' : name)
+  if (normalized.filter(name => name === 'Rage I').length > 1) throw new Error('Duplicate Rage support')
+  const has = (name: string) => normalized.includes(name)
+  const attunements = normalized.filter(name => name.endsWith('Attunement'))
   if (attunements.length > 1) throw new Error('This snapshot supports one Attunement per skill')
   if (!spell && (has('Rapid Casting I') || has('Controlled Destruction'))) throw new Error('Spell support on an attack profile')
-  if (spell && (has('Elemental Armament II') || has('Maim'))) throw new Error('Attack support on a spell profile')
+  if (spell && (has('Elemental Armament II') || has('Maim') || has('Rage I'))) throw new Error('Attack support on a spell profile')
   const hit = structuredClone(parts), v = supportValues
   // Gains use the pre-support total and precede type modifiers. Heft changes only Physical maximum.
   const totals = ([0, 1] as const).map(endpoint => hitEntries(parts).reduce((sum, [, range]) => sum + range[endpoint], 0))
@@ -237,7 +239,7 @@ function supportedHit(parts: TypedHit, supports: string[], spell: boolean, recor
   })
   if (has('Heft')) step('Heft', `Physical maximum ×${v.heftMaximum}`, endpoint => { if (endpoint === 1) hit.physical[endpoint] *= v.heftMaximum })
   if (has('Heavy Swing')) step('Heavy Swing', `Physical damage ×${v.heavySwing}`, endpoint => { hit.physical[endpoint] *= v.heavySwing })
-  const factors = presentFactors(hitMoreFactors, supports)
+  const factors = presentFactors(hitMoreFactors, normalized)
   return { hit, damage: product(factors), steps, factors }
 }
 
@@ -425,6 +427,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     if (!Array.isArray(supports)) throw new Error(`Missing support profile for ${unit.name}`)
     if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
     if (supports.includes('Heavy Swing') && !Object.hasOwn(meleeProfiles, profile)) throw new Error('Heavy Swing requires a melee attack profile')
+    if ((supports.includes('Rage I') || supports.includes('Rage')) && !Object.hasOwn(meleeProfiles, profile)) throw new Error('Rage I requires a melee attack profile')
     if (supports.includes('Muster') && nonUndeadProfiles.includes(profile)) throw new Error('Muster requires an undead minion profile')
     if (supports.includes('Muster') && unit.damage_multiplier === undefined) throw new Error('Muster requires a resolved scenario multiplier')
     const multiplier = unit.damage_multiplier ?? 1

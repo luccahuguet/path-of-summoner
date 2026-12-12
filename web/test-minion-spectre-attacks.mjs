@@ -22,7 +22,7 @@ const near = (a, b, label = '') => assert.ok(Math.abs(a - b) < 1e-8, `${label} $
 const nearRange = (actual, expected, label) => actual.forEach((value, i) => near(value, expected[i], label))
 const onlyGroups = ids => Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ids.includes(s.id) }]))
 const common = ['Heft', 'Brutality I', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Elemental Armament II', 'Meat Shield I', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Muster']
-const legal = { 'vaal-guard': [...common, 'Magnified Area I'], 'gargantuan-wasp': [...common, 'Heavy Swing'] }
+const legal = { 'vaal-guard': [...common, 'Magnified Area I'], 'gargantuan-wasp': [...common, 'Heavy Swing', 'Rage I'] }
 
 test('Vaal Guard Explosive Grenade matches hand-computed pinned fixtures at gem levels 7, 10 and 20', () => {
   // Grenade: base hit x 4.4, then 20% Physical converted to Fire. One grenade per 2s cooldown, 5% crit at double damage.

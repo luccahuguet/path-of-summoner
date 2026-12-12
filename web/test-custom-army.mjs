@@ -59,17 +59,18 @@ test('a weaker feasible army reports exact signed deltas against #1, including M
   assert.equal(custom.vsTop.spareSpiritDelta, second.candidate.resources.spirit.remaining - top.candidate.resources.spirit.remaining)
   assert.equal(custom.vsTop.capacityDelta, second.capacity.available - top.capacity.available)
 
-  // Dropping the Frost Mages leaves one Undead type, so Muster falls from +14% to +7% on the Warriors.
-  const warriors = second.candidate.allocations.find(a => a.group === 'warrior')
-  assert.ok(warriors.supports.includes('Muster'))
+  // Dropping Frost Mages from a 2-type Muster army leaves one Undead type, so Muster falls from +14% to +7% on the Warriors.
+  const warriors = warrior(2, ['Brutality I', 'Heavy Swing', 'Heft', 'Muster'])
+  const withMages = compareCustomArmy(result, [{ group: 'frost-mage', count: 1, supports: ['Cold Attunement', 'Controlled Destruction'] }, warriors])
+  assert.equal(withMages.status, 'feasible')
   const alone = compareCustomArmy(result, [warriors])
   assert.equal(alone.status, 'feasible')
   assert.equal(alone.matchedRank, null)
-  near(second.candidate.scenario.multiplier, 1.14)
+  near(withMages.candidate.scenario.multiplier, 1.14)
   near(alone.candidate.scenario.multiplier, 1.07)
   assert.deepEqual(alone.candidate.scenario.revivingTypes, ['warrior'])
   // Raw hits before armour scale linearly. Mitigated damage does not, because armour depends on hit size.
-  const before = summarizeHitsByUnit(second.hitComponents, second.candidate.units, 'raw')[second.candidate.allocations.indexOf(warriors)].singleTarget
+  const before = summarizeHitsByUnit(withMages.hitComponents, withMages.candidate.units, 'raw')[withMages.candidate.allocations.findIndex(a => a.group === 'warrior')].singleTarget
   near(alone.rawDamage.singleTarget, before * 1.07 / 1.14, 'Warrior raw damage scales with the Muster multiplier')
   const expected = evaluateMusterCandidate(result.snapshot, result.assumptions, [warriors]).candidate
   const scores = scoreArmyMetrics(expected.metrics, result.reference, result.metric, result.assumptions)

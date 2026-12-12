@@ -294,7 +294,7 @@ test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every m
       quality: 20,
       allocations: [
         { group: 'sniper', count: 2, level: 16, quality: 20, supports: ['Multishot II', 'Elemental Armament II', 'Fire Attunement', 'Muster'] },
-        { group: 'warrior', count: 2, level: 18, quality: 20, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Muster'] },
+        { group: 'warrior', count: 2, level: 18, quality: 20, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Rage I'] },
         { group: 'arsonist', count: 1, level: 16, quality: 20, supports: ['Multishot II', 'Fire Attunement', 'Magnified Area I', 'Muster'] },
         { group: 'reaver', count: 1, level: 16, quality: 20, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Muster'] },
         { group: 'brute', count: 1, level: 16, quality: 20, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Muster'] },

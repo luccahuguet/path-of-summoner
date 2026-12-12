@@ -500,3 +500,54 @@ test('scenario batches preserve standalone output, replay validation and owned c
   assert.throws(() => visit.musterContexts([[{ fixedSupports: { warrior: [] } }, () => {}]]), /context policy/)
   assert.throws(() => visit.musterContexts([[{ allowedGroups: ['frost-mage'], requiredTypes: ['warrior'] }, () => {}]]), /Unresolved configured-type context/)
 })
+
+test('Rage I search counts and best lineup, melee compatibility, alias normalization and exclusions', () => {
+  const [b, r] = fresh()
+  const snapshot = normalizeMinionPlanning(b, r, {
+    spirit: 60, effective_level: 14, quality: 0, support_sockets: 2,
+    groups: { 'wolf-pack': { summoned: true }, 'rhoa-companion': { summoned: true }, 'vaal-guard': { summoned: true }, 'gargantuan-wasp': { summoned: true }, hound: { summoned: true } },
+  })
+  const assumptions = journalDamageAssumptions(b, r.damage_assumptions)
+  const meleeGroups = ['warrior', 'reaver', 'brute', 'hound', 'wolf-pack', 'rhoa-companion', 'gargantuan-wasp']
+  const nonMeleeGroups = ['sniper', 'arsonist', 'frost-mage', 'storm-mage', 'cleric', 'frost-wraith', 'lightning-wraith', 'vaal-guard']
+  const rageMeta = snapshot.catalog.supports.find(s => s.name === 'Rage I')
+  assert.equal(rageMeta.tier, 1)
+  assert.deepEqual(rageMeta.compatible_groups, meleeGroups)
+
+  // Every melee group accepts Rage I and alias Rage; every non-melee group rejects it.
+  const wide = normalizeMinionPlanning(b, r, {
+    spirit: 400, effective_level: 14, quality: 0, support_sockets: 4,
+    groups: { 'wolf-pack': { summoned: true }, 'rhoa-companion': { summoned: true }, 'vaal-guard': { summoned: true }, 'gargantuan-wasp': { summoned: true }, hound: { summoned: true } },
+  })
+  for (const id of meleeGroups) {
+    const count = Math.max(1, wide.groups.find(g => g.id === id).freeCount)
+    const canon = evaluateMinionCandidate(wide, assumptions, [allocation(id, count, ['Rage I'])])
+    const alias = evaluateMinionCandidate(wide, assumptions, [allocation(id, count, ['Rage'])])
+    assert.ok(canon.candidate, `${id} accepts Rage I: ${canon.reasons}`)
+    assert.deepEqual(alias.candidate.allocations[0].supports, ['Rage I'])
+    numeric(alias.candidate.metrics, canon.candidate.metrics)
+  }
+  for (const id of nonMeleeGroups) {
+    const rejected = evaluateMinionCandidate(wide, assumptions, [allocation(id, 1, ['Rage I'])])
+    assert.equal(rejected.candidate, null, `${id} rejects Rage I`)
+    assert.ok(rejected.reasons.some(msg => msg.includes(`Incompatible support: ${id}`)))
+  }
+
+  // Exact exhaustive parity on a 2-socket level-3 Warrior pool with Brutality I, Cold Attunement, Heft and Rage I.
+  const wSnap = normalizeMinionPlanning(b, r, { spirit: 0, effective_level: 3, quality: 0, support_sockets: 2, free_warriors_from_sceptre: 2 })
+  const level3 = { ...assumptions, enemy_armour: 13, enemy_cold_resistance: 30, enemy_fire_resistance: 30, enemy_lightning_resistance: 30 }
+  const pool = ['Brutality I', 'Cold Attunement', 'Heft', 'Rage I']
+  const found = []
+  searchRegularMinions(wSnap, level3, { allowedGroups: ['warrior'], requiredGroups: ['warrior'], allowedSupports: pool }, c => found.push(c))
+  // Exhaustive subset count for 0..2 supports from 4 compatible distinct-family supports: 1 + 4 + 6 = 11.
+  assert.equal(found.length, 11)
+  const best = found.reduce((top, c) => c.metrics.damage.singleTarget > top.metrics.damage.singleTarget ? c : top)
+  assert.deepEqual(best.allocations[0].supports, ['Brutality I', 'Rage I'])
+  const withBrutality = s => found.find(c => JSON.stringify(c.allocations[0].supports) === JSON.stringify(['Brutality I', s]))
+  assert.ok(withBrutality('Rage I').metrics.damage.singleTarget > withBrutality('Cold Attunement').metrics.damage.singleTarget)
+  // Excluding Rage I drops it cleanly from search (0..2 from 3 supports: 1 + 3 + 3 = 7).
+  const withoutRage = []
+  searchRegularMinions(wSnap, level3, { allowedGroups: ['warrior'], requiredGroups: ['warrior'], allowedSupports: pool.filter(s => s !== 'Rage I') }, c => withoutRage.push(c))
+  assert.equal(withoutRage.length, 7)
+  assert.ok(withoutRage.every(c => !c.allocations[0].supports.includes('Rage I')))
+})

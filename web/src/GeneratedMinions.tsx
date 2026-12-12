@@ -210,6 +210,7 @@ const icons: Record<string, string> = {
   'Heavy Swing': 'heavy-swing',
   Heft: 'heft',
   'Brutality I': 'brutality-i',
+  'Rage I': 'rage-i',
   'Deep Freeze': 'deep-freeze',
   'Pierce I': 'pierce-i',
   'Elemental Army': 'elemental-army',
@@ -287,7 +288,7 @@ const poolCommandNotes: Record<string, string> = {
   arsonist: 'Explosive Demise command not scored',
   'frost-mage': 'Ice Armour command not scored',
   'storm-mage': 'Death Storm command not scored',
-  reaver: 'Enrage command and Rage not scored',
+  reaver: 'Enrage command and intrinsic Rage speed not scored',
   brute: 'Basic attacks only · Shattering Roar command and stun payoff not scored',
 }
 const isGroupIncluded = (group: PlanningSnapshot['groups'][number]) =>

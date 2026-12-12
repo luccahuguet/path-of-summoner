@@ -1438,7 +1438,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.ok(shell.assumptions.summaryItems.every(item => item.visible && item.overflow === 0 && !item.text.includes(';')), 'All 3 player summary bullets are visible without overflow or semicolons')
   assert.match(shell.assumptions.summaryItems[0].text, /^Automatic attacks only — triggered command skills \(Gas Arrow, Explosive Demise, Ice Armour, Death Storm, Enrage, Shattering Roar, Instability\) are not scored\.$/)
   assert.match(shell.assumptions.summaryItems[1].text, /^Spectre estimates — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification, and default Spectre Spirit costs still use PoB2's pre-1\.0 formula\.$/)
-  assert.match(shell.assumptions.summaryItems[2].text, /^Partial profiles — Brute stun payoff, Cleric healing and revival, Reaver Rage, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\.$/)
+  assert.match(shell.assumptions.summaryItems[2].text, /^Partial profiles — Brute stun payoff, Cleric healing and revival, Reaver intrinsic Rage speed, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\.$/)
   assert.equal(shell.assumptions.fullDetails.exists, true, 'Full model limits live inside details.assumptions-full')
   assert.equal(shell.assumptions.fullDetails.initiallyClosed, true, 'Full model limits disclosure starts collapsed')
   assert.equal(shell.assumptions.fullDetails.listHiddenInitially, true, 'Full 17-bullet assumptions list is hidden while collapsed')
@@ -1764,13 +1764,13 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   const [, warriorCost, warriorMax] = level20.badges.find(b => b.minion === 'warrior-presence')?.text.match(/^2 free \+ (\d+) Spirit · max (\d+)$/) ?? []
   assert.equal(Number(warriorMax), 2 + Math.floor(100 / Number(warriorCost)), 'Warrior max counts 2 sceptre-free Warriors plus paid ones within 100 Spirit')
   assert.deepEqual([constraints.pinPressed, constraints.pinText, constraints.pinInsideRow], ['true', 'Pinned', true], 'The Pin toggle presses and stays inside its minion row')
-  assert.equal(constraints.supportCheckboxes, 19)
+  assert.equal(constraints.supportCheckboxes, 20)
   assert.deepEqual(constraints.unchecked, ['support-deep-freeze', 'support-elemental-army', 'support-last-gasp', 'support-maim'])
-  assert.match(constraints.summary, /15 of 19 supports · 4 excluded/)
+  assert.match(constraints.summary, /16 of 20 supports · 4 excluded/)
   assert.match(constraints.step2Summary, /· 1 pinned · 4 supports off/)
   assert.deepEqual([constraints.poolOverflow, constraints.minionPoolOverflow, constraints.pageOverflow], [0, 0, 0], 'Support pool and pinned minion pool fit the viewport')
   assert.deepEqual(constraints.restored.pinPressed, 'false')
-  assert.match(constraints.restored.summary, /All 19 supports/)
+  assert.match(constraints.restored.summary, /All 20 supports/)
   assert.equal(minionPoolBulk.initial.viewport, width, `MinionPool bulk actions run at true ${width}px viewport width`)
   assert.ok(minionPoolBulk.initial.noteText.includes('Disable all clears any pins.'), 'MinionPool note states that Disable all clears pins')
   assert.equal(minionPoolBulk.initial.noteText.includes(';'), false, 'MinionPool note contains no semicolons')
@@ -1994,7 +1994,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     arsonist: 'Explosive Demise command not scored',
     'frost-mage': 'Ice Armour command not scored',
     'storm-mage': 'Death Storm command not scored',
-    reaver: 'Enrage command and Rage not scored',
+    reaver: 'Enrage command and intrinsic Rage speed not scored',
     brute: 'Basic attacks only · Shattering Roar command and stun payoff not scored',
     hound: '1 hound · Infernalist · Instability command and Ignite aura not scored',
   })) {

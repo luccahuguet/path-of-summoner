@@ -72,6 +72,7 @@ export const pobSupportMappings: readonly PobSupportMapping[] = [
   { name: 'Magnified Area I', skillId: 'SupportMagnifiedAreaPlayer', gemId: 'Metadata/Items/Gems/SupportGemMagnifiedEffect', variantId: 'MagnifiedAreaSupport' },
   { name: 'Muster', skillId: 'SupportMusterPlayer', gemId: 'Metadata/Items/Gem/SupportGemMuster', variantId: 'MusterSupport' },
   { name: 'Loyalty', skillId: 'SupportLoyaltyPlayer', gemId: 'Metadata/Items/Gem/SupportGemLoyalty', variantId: 'LoyaltySupport' },
+  { name: 'Rage I', skillId: 'SupportRagePlayer', gemId: 'Metadata/Items/Gems/SupportGemRage', variantId: 'RageSupport' },
 ]
 
 const skillByGroupId = new Map(pobSkillMappings.map(m => [m.groupId, m]))

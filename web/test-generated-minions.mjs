@@ -1783,9 +1783,9 @@ test('minions with the most shared supports come first and align common prefixes
       'Skeletal Frost Mage': ['Muster', 'Controlled Destruction', 'Rapid Casting I', 'Cold Attunement'],
       'Lightning Wraith': ['Muster', 'Controlled Destruction', 'Rapid Casting I', 'Lightning Attunement'],
       ...(spirit === 500 ? {
-        'Skeletal Arsonist': ['Muster', 'Heft', 'Elemental Armament II', 'Fire Attunement'],
-        'Skeletal Warrior': ['Muster', 'Heft', 'Brutality I', 'Heavy Swing'],
-      } : { 'Skeletal Warrior': ['Muster', 'Brutality I', 'Heavy Swing', 'Heft'] }),
+        'Skeletal Arsonist': ['Muster', 'Elemental Armament II', 'Fire Attunement', 'Heft'],
+        'Skeletal Warrior': ['Muster', 'Brutality I', 'Heavy Swing', 'Rage I'],
+      } : { 'Skeletal Warrior': ['Muster', 'Brutality I', 'Heavy Swing', 'Rage I'] }),
     }
     assert.deepEqual(displayed, expected)
     assert.deepEqual(Object.keys(displayed), Object.keys(expected), 'Strongest shared pair comes first')
@@ -2354,7 +2354,7 @@ test('native Reaver/Hound proposals agree in the worker, rendered four-slot card
   const html = render(() => view.GeneratedResults({ result }))
   assert.match(html, /\/icons\/skeletal-reaver.webp/)
   assert.match(html, /\/icons\/infernal-hound.webp/)
-  assert.match(html, /Muster \+7%/)
+  assert.match(html, /\/icons\/rage-i.webp/)
   assert.match(html, /Life unknown\. Kill-before-Freeze unmodeled/)
   const costCards = [...html.matchAll(/<dl class="generated-stats">([\s\S]*?)<\/dl>/g)]
   for (const [i, row] of result.rows.entries()) assert.match(costCards[i][1], new RegExp(`<dt class="sr-only">Skill gems</dt><dd><strong>${row.candidate.revivingTypes.includes('reaver') ? 1 : 0}</strong>`), 'Ascendancy-granted Hound needs no skill gem')
@@ -3479,12 +3479,12 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
   assert.match(step2(), /· 2 pinned/)
   // Support pool: grouped checkboxes, Exclude utility and Select all.
   const pool = view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))
-  assert.match(text(pool), /All 19 supports/)
+  assert.match(text(pool), /All 20 supports/)
   assert.match(text(pool), /Scored[\s\S]*Utility/)
   assert.equal(view.control('support-elemental-army').props.checked, true)
   view.control('exclude-utility-supports').props.onClick()
   for (const name of ['elemental-army', 'last-gasp', 'maim', 'deep-freeze']) assert.equal(view.control(`support-${name}`).props.checked, false)
-  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /15 of 19 supports · 4 excluded/)
+  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /16 of 20 supports · 4 excluded/)
   assert.match(step2(), /· 4 supports off/)
   view.control('support-pool-select-all').props.onClick()
   assert.equal(view.control('support-maim').props.checked, true)
@@ -3508,7 +3508,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
     assert.equal(row.candidate.scenario.id, 'regular')
   }
   workers.at(-1).onmessage({ data: { ...response, requestId: request.requestId } })
-  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 19): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
+  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 20): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n) === `${constraintLine}.`))
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n).includes('Muster is excluded from the support pool')))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
@@ -4842,7 +4842,7 @@ test('automatic-attacks-only scope, command labels in MinionPool, and collapsed 
   assert.match(page, /<ul class="assumptions-summary">/)
   assert.match(page, /<strong>Automatic attacks only<\/strong> — triggered command skills \(Gas Arrow, Explosive Demise, Ice Armour, Death Storm, Enrage, Shattering Roar, Instability\) are not scored\./)
   assert.match(page, /<strong>Spectre estimates<\/strong> — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification, and default Spectre Spirit costs still use PoB2's pre-1\.0 formula\./)
-  assert.match(page, /<strong>Partial profiles<\/strong> — Brute stun payoff, Cleric healing and revival, Reaver Rage, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\./)
+  assert.match(page, /<strong>Partial profiles<\/strong> — Brute stun payoff, Cleric healing and revival, Reaver intrinsic Rage speed, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\./)
   assert.match(page, new RegExp(`<details class="assumptions-full"><summary>All ${research.planning_catalog.limits.length} model limits and data notes</summary><ul class="assumptions-list">`), 'Full catalog limits sit inside a collapsed-by-default disclosure')
 
   browserStorage(t)
@@ -4864,7 +4864,7 @@ test('automatic-attacks-only scope, command labels in MinionPool, and collapsed 
     arsonist: 'Explosive Demise command not scored',
     'frost-mage': 'Ice Armour command not scored',
     'storm-mage': 'Death Storm command not scored',
-    reaver: 'Enrage command and Rage not scored',
+    reaver: 'Enrage command and intrinsic Rage speed not scored',
     brute: 'Basic attacks only · Shattering Roar command and stun payoff not scored',
     hound: '1 hound · Infernalist · Instability command and Ignite aura not scored',
   }
@@ -6109,7 +6109,7 @@ test('pos-r5um: require_full_supports defaults OFF, warns when limit < sockets, 
   const fixed = respond()
   assert.equal(fixed.rows.length, 3, 'Ranks only the 3 real nonempty lineups with no empty #4')
   assert.ok(fixed.rows.every(row => row.candidate.allocations.length > 0))
-  assert.deepEqual(fixed.rows[0].candidate.allocations, [{ group: 'warrior', count: 2, supports: ['Brutality I'] }])
+  assert.deepEqual(fixed.rows[0].candidate.allocations, [{ group: 'warrior', count: 2, supports: ['Rage I'] }])
   assert.deepEqual(fixed.rows[1].candidate.allocations, [{ group: 'sniper', count: 1, supports: ['Brutality I'] }])
   assert.equal(view.nodes().filter(n => n.props?.class?.includes('army-card')).length, 3)
 
