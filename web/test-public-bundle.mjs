@@ -337,3 +337,57 @@ test('GitHub wrong-number issue template is valid YAML with matching prefill IDs
   assert.equal(fieldsById.get('expected').type, 'textarea')
   assert.equal(fieldsById.get('expected').validations?.required, true)
 })
+
+test('GitHub bug, idea and config issue templates are valid YAML with expected fields and zero leaks', () => {
+  const templatesDir = join(repoRoot, '.github', 'ISSUE_TEMPLATE')
+  const envForbidden = (process.env.PUBLIC_BUNDLE_FORBIDDEN_TERMS ?? '')
+    .split(',')
+    .map(term => term.trim())
+    .filter(Boolean)
+
+  const checkRawHygiene = (name, raw) => {
+    assert.ok(!raw.includes(';'), `${name} must not contain semicolons`)
+    assert.ok(!raw.includes('@'), `${name} must not contain email addresses or @mentions`)
+    assert.ok(!raw.toLowerCase().includes('mailto:'), `${name} must not contain mailto links`)
+    const lowerRaw = raw.toLowerCase()
+    for (const pattern of ['github.com/', '/home/']) {
+      assert.ok(!lowerRaw.includes(pattern), `${name} must not contain the static forbidden pattern "${pattern}"`)
+    }
+    envForbidden.forEach((term, index) => {
+      assert.ok(!lowerRaw.includes(term.toLowerCase()), `${name} must not contain PUBLIC_BUNDLE_FORBIDDEN_TERMS entry #${index + 1}`)
+    })
+  }
+
+  const bugRaw = readFileSync(join(templatesDir, 'bug.yml'), 'utf8')
+  checkRawHygiene('bug.yml', bugRaw)
+  const bug = parse(bugRaw)
+  assert.equal(bug.name, 'Something is broken')
+  assert.equal(typeof bug.description, 'string')
+  assert.ok(bug.description.trim().length > 0)
+  assert.equal(bug.title, '[Bug]: ')
+  assert.deepEqual(bug.labels, ['bug'])
+  const bugFields = new Map(bug.body.filter(item => item?.id).map(item => [item.id, item]))
+  assert.deepEqual([...bugFields.keys()], ['what-happened', 'expected', 'share-link', 'browser-device'])
+  assert.equal(bugFields.get('what-happened').validations?.required, true)
+  assert.equal(bugFields.get('expected').validations?.required, true)
+  assert.equal(bugFields.get('share-link').type, 'input')
+  assert.equal(bugFields.get('browser-device').type, 'input')
+
+  const ideaRaw = readFileSync(join(templatesDir, 'idea.yml'), 'utf8')
+  checkRawHygiene('idea.yml', ideaRaw)
+  const idea = parse(ideaRaw)
+  assert.equal(idea.name, 'Idea or missing minion')
+  assert.equal(typeof idea.description, 'string')
+  assert.ok(idea.description.trim().length > 0)
+  assert.equal(idea.title, '[Idea]: ')
+  assert.deepEqual(idea.labels, ['enhancement'])
+  const ideaFields = new Map(idea.body.filter(item => item?.id).map(item => [item.id, item]))
+  assert.deepEqual([...ideaFields.keys()], ['idea', 'sources'])
+  assert.equal(ideaFields.get('idea').validations?.required, true)
+  assert.equal(ideaFields.get('sources').validations?.required, false)
+
+  const configRaw = readFileSync(join(templatesDir, 'config.yml'), 'utf8')
+  checkRawHygiene('config.yml', configRaw)
+  const config = parse(configRaw)
+  assert.equal(config.blank_issues_enabled, true)
+})

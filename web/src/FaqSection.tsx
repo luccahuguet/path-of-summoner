@@ -1,0 +1,170 @@
+import { For, onCleanup, onMount, type JSX } from 'solid-js'
+
+export const REPO_URL = 'https://github.com/luccahuguet/path-of-summoner'
+export const ISSUES_CHOOSE_URL = `${REPO_URL}/issues/new/choose`
+export const REFERENCES_URL = `${REPO_URL}/blob/main/REFERENCES.md`
+
+interface FaqItem {
+  id: string
+  question: string
+  answer: () => JSX.Element
+}
+
+const faqItems: readonly FaqItem[] = [
+  {
+    id: 'faq-about',
+    question: 'What is Path of Summoner?',
+    answer: () => (
+      <p>
+        A free, open-source (MIT) minion setup calculator for Path of Exile 2. Enter your Spirit, gem levels and available skills to rank the strongest lineups for your budget.
+      </p>
+    ),
+  },
+  {
+    id: 'faq-data',
+    question: 'Where do the numbers come from?',
+    answer: () => (
+      <p>
+        Minion stats, Spirit costs and support gems come from Path of Building PoE2's 1.0 game-data export, official GGG patch notes and firsthand tests. Every source, patch date and open question is listed in{' '}
+        <a href={REFERENCES_URL} target="_blank" rel="noopener noreferrer">REFERENCES.md</a> on GitHub.
+      </p>
+    ),
+  },
+  {
+    id: 'faq-spirit-cost',
+    question: 'Why is my in-game Spirit cost different?',
+    answer: () => (
+      <p>
+        Skeletal minions and companions use 1.0 tables, while default Bind Spectre costs still use pre-1.0 estimates until the 1.0 species costs are published. Reservation passives and Bones of Ullr also change your in-game cost. Enter the exact base Spirit shown on any gem under Custom base Spirit on your gems in Advanced assumptions.
+      </p>
+    ),
+  },
+  {
+    id: 'faq-not-modeled',
+    question: "What isn't modeled?",
+    answer: () => (
+      <p>
+        Triggered command skills (like Gas Arrow, Explosive Demise and Ice Armour), your own player damage, enemy aggro and real minion or player survival are not scored. Gear mods and passives you have not entered are left out too. Support gem levels are not checked yet, so a lineup can suggest a support your uncut gems cannot become. Uncheck those in the support pool.
+      </p>
+    ),
+  },
+  {
+    id: 'faq-score',
+    question: 'What do Score and Durability mean?',
+    answer: () => (
+      <p>
+        Score (0–100) blends modeled DPS, Durability and timely first Freeze using your chosen Priority. Each lineup card shows its exact formula. Durability compares an army's minion HP pool against the highest pool in that search, and copied text summaries also show a composite Safety number. Neither measures real survival.
+      </p>
+    ),
+  },
+  {
+    id: 'faq-levels',
+    question: 'How do I set different levels per minion?',
+    answer: () => (
+      <p>
+        Open Minion pool in Step 2 and use the level steppers next to each minion, or the shared Bind Spectre stepper above the Spectre list. Custom levels stay set when you change Gem level, and Reset all levels returns everything to auto.
+      </p>
+    ),
+  },
+  {
+    id: 'faq-no-lineups',
+    question: 'Why do I see no lineups?',
+    answer: () => (
+      <p>
+        This usually means your Spirit is too low for any enabled minion, pinned minions cannot fit together, or Require full support sets is on with a support limit or support pool that cannot fill every socket. Step 3 prints the exact reason above the results so you know what to change.
+      </p>
+    ),
+  },
+  {
+    id: 'faq-pob',
+    question: 'Can I import from Path of Building?',
+    answer: () => (
+      <p>
+        Yes. Open Import from Path of Building (PoB2) in Step 1 and paste a PoB2 code to prefill your setup and load your mapped minions into Check my current army. Each ranked lineup card and the sandbox also have a Copy PoB button to export a PoB2 code.
+      </p>
+    ),
+  },
+  {
+    id: 'faq-privacy',
+    question: 'Does it send my data anywhere?',
+    answer: () => (
+      <p>
+        No. There is no backend. Calculations and PoB2 imports run in your browser. Saved inputs stay in your browser's storage, and share links keep your setup in the page URL.
+      </p>
+    ),
+  },
+  {
+    id: 'faq-report',
+    question: 'How do I report a wrong number or suggest something?',
+    answer: () => (
+      <p>
+        You need a GitHub account to open an issue. Use{' '}
+        <a href={ISSUES_CHOOSE_URL} target="_blank" rel="noopener noreferrer">Report a problem</a>{' '}
+        in the footer to pick a template, or open a lineup's Details for theorycrafters → Calculation trace and use its Report link to prefill that lineup. Fill in what you saw and submit.
+      </p>
+    ),
+  },
+  {
+    id: 'faq-affiliation',
+    question: 'Is this affiliated with GGG?',
+    answer: () => (
+      <p>
+        No. Path of Exile, its game data, skill and monster names and icons belong to Grinding Gear Games. Path of Summoner is a free fan project and is not affiliated with or endorsed by Grinding Gear Games.
+      </p>
+    ),
+  },
+]
+
+export default function FaqSection() {
+  const detailsById = new Map<string, HTMLDetailsElement>()
+
+  const openFromHash = (rawHash: string) => {
+    if (!rawHash || rawHash === '#') return
+    let id = rawHash.slice(1)
+    try { id = decodeURIComponent(id) } catch { return }
+    const target = detailsById.get(id)
+    if (!target) return
+    target.open = true
+    if (typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ block: 'start' })
+    }
+  }
+
+  onMount(() => {
+    openFromHash(globalThis.location?.hash ?? '')
+    if (typeof globalThis.addEventListener !== 'function') return
+    const onHashChange = () => openFromHash(globalThis.location?.hash ?? '')
+    globalThis.addEventListener('hashchange', onHashChange)
+    onCleanup(() => globalThis.removeEventListener('hashchange', onHashChange))
+  })
+
+  return (
+    <section class="faq-section" id="faq" aria-labelledby="faq-title">
+      <div class="faq-heading">
+        <p class="eyebrow">Help</p>
+        <h2 id="faq-title">Frequently asked questions</h2>
+      </div>
+      <div class="faq-list">
+        <For each={faqItems}>
+          {(item) => (
+            <details
+              id={item.id}
+              class="faq-item"
+              ref={el => { detailsById.set(item.id, el) }}
+            >
+              <summary class="faq-question">{item.question}</summary>
+              <div class="faq-answer">
+                {item.answer()}
+                <p class="faq-permalink-row">
+                  <a class="faq-permalink" href={`#${item.id}`} aria-label={`Direct link to ${item.question}`}>
+                    Link to this answer
+                  </a>
+                </p>
+              </div>
+            </details>
+          )}
+        </For>
+      </div>
+    </section>
+  )
+}

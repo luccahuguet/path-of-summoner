@@ -3031,6 +3031,127 @@ if (!hasSmokeUrlFlag) {
       },
     )
   })
+
+  test('FAQ renders collapsed, anchors open matching items, and masthead and footer links work on desktop and phone', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-faq-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const repoUrl = 'https://github.com/luccahuguet/path-of-summoner'
+    const issuesChooseUrl = `${repoUrl}/issues/new/choose`
+    const referencesUrl = `${repoUrl}/blob/main/REFERENCES.md`
+
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844, mobile: true }]) {
+      const page = await cdp.openPage(`${server.origin}/`, { mobile: false, ...viewport })
+      const run = expression => cdp.evaluate(page.sessionId, expression)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `FAQ page settled at ${viewport.width}px`)
+        const state = await run(`(() => {
+          const mastheadLink = document.querySelector('.masthead .masthead-source-link')
+          const footerLinks = [...document.querySelectorAll('footer a')].map(a => ({
+            text: a.innerText.trim(),
+            href: a.href,
+            target: a.target,
+            rel: a.rel,
+            visible: Boolean(a.checkVisibility()),
+          }))
+          const faq = document.querySelector('section.faq-section#faq')
+          const results = document.querySelector('.planner-results')
+          const items = [...document.querySelectorAll('.faq-item')].map(el => ({
+            id: el.id,
+            open: el.open,
+            question: el.querySelector('summary')?.innerText.trim() ?? '',
+          }))
+          const externalFaqLinks = [...document.querySelectorAll('.faq-section a[href^="https://"]')].map(a => ({
+            text: a.innerText.trim(),
+            href: a.href,
+            target: a.target,
+            rel: a.rel,
+          }))
+          const faqRect = faq?.getBoundingClientRect()
+          const resultsRect = results?.getBoundingClientRect()
+          const mastheadRect = document.querySelector('.masthead')?.getBoundingClientRect()
+          return {
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            masthead: mastheadLink ? {
+              text: mastheadLink.innerText.trim(),
+              href: mastheadLink.href,
+              target: mastheadLink.target,
+              rel: mastheadLink.rel,
+              ariaLabel: mastheadLink.getAttribute('aria-label'),
+              visible: Boolean(mastheadLink.checkVisibility()),
+              hasSvg: Boolean(mastheadLink.querySelector('svg')),
+            } : null,
+            footerLinks,
+            faqVisible: Boolean(faq?.checkVisibility()),
+            faqBelowResults: Boolean(faqRect && resultsRect && faqRect.top >= resultsRect.bottom - 1),
+            faqRightAligned: Boolean(faqRect && mastheadRect && Math.abs(faqRect.right - mastheadRect.right) <= 1),
+            items,
+            externalFaqLinks,
+          }
+        })()`)
+
+        assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow with FAQ and links`)
+        assert.ok(state.masthead?.visible, `${viewport.width}px: masthead Source link visible`)
+        assert.equal(state.masthead.text, 'Source')
+        assert.equal(state.masthead.href, repoUrl)
+        assert.equal(state.masthead.target, '_blank')
+        assert.equal(state.masthead.rel, 'noopener noreferrer')
+        assert.ok(state.masthead.ariaLabel && state.masthead.ariaLabel.includes('GitHub'), `${viewport.width}px: masthead Source link has descriptive aria-label`)
+        assert.equal(state.masthead.hasSvg, true, `${viewport.width}px: masthead Source link includes GitHub icon`)
+
+        const ghFooter = state.footerLinks.find(link => link.text === 'GitHub')
+        const reportFooter = state.footerLinks.find(link => link.text === 'Report a problem')
+        assert.ok(ghFooter?.visible, `${viewport.width}px: footer GitHub link visible`)
+        assert.equal(ghFooter.href, repoUrl)
+        assert.equal(ghFooter.target, '_blank')
+        assert.equal(ghFooter.rel, 'noopener noreferrer')
+        assert.ok(reportFooter?.visible, `${viewport.width}px: footer Report a problem link visible`)
+        assert.equal(reportFooter.href, issuesChooseUrl)
+        assert.equal(reportFooter.target, '_blank')
+        assert.equal(reportFooter.rel, 'noopener noreferrer')
+
+        assert.equal(state.faqVisible, true, `${viewport.width}px: FAQ section renders`)
+        assert.equal(state.faqBelowResults, true, `${viewport.width}px: FAQ sits below ranked lineups`)
+        assert.equal(state.faqRightAligned, true, `${viewport.width}px: FAQ aligns with masthead main column right edge`)
+        assert.equal(state.items.length, 11, `${viewport.width}px: all 11 FAQ items render`)
+        assert.ok(state.items.every(item => item.open === false), `${viewport.width}px: all FAQ items start collapsed`)
+        assert.ok(state.items.every(item => item.id.startsWith('faq-')), `${viewport.width}px: every FAQ item has a faq-* anchor id`)
+        assert.ok(state.externalFaqLinks.some(link => link.href === referencesUrl), `${viewport.width}px: FAQ links to REFERENCES.md on GitHub`)
+        assert.ok(state.externalFaqLinks.some(link => link.href === issuesChooseUrl), `${viewport.width}px: FAQ links to GitHub issue chooser`)
+        assert.ok(state.externalFaqLinks.every(link => link.target === '_blank' && link.rel === 'noopener noreferrer'), `${viewport.width}px: external FAQ links open in new tab with rel=noopener noreferrer`)
+
+        // Changing location.hash opens the matching FAQ item dynamically.
+        const hashOpen = await run(`(async () => {
+          location.hash = '#faq-report'
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const el = document.querySelector('#faq-report')
+          return {
+            open: Boolean(el?.open),
+            answerVisible: Boolean(el?.querySelector('.faq-answer')?.checkVisibility()),
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(hashOpen.open, true, `${viewport.width}px: hashchange opens #faq-report`)
+        assert.equal(hashOpen.answerVisible, true, `${viewport.width}px: opened FAQ answer is visible`)
+        assert.equal(hashOpen.pageOverflow, 0, `${viewport.width}px: zero overflow when FAQ item is open`)
+      } finally {
+        await page.close()
+      }
+    }
+
+    // Loading the page directly with an anchor hash (#faq-data) opens that exact FAQ item.
+    const anchoredPage = await cdp.openPage(`${server.origin}/#faq-data`, { width: 1280, height: 800, mobile: false })
+    try {
+      await cdp.until(anchoredPage.sessionId, `document.querySelector('#faq-data')?.open === true`, 'initial #faq-data anchor opens item')
+      const openedIds = await cdp.evaluate(anchoredPage.sessionId, `[...document.querySelectorAll('.faq-item[open]')].map(el => el.id)`)
+      assert.deepEqual(openedIds, ['faq-data'], 'Initial URL hash opens only #faq-data')
+    } finally {
+      await anchoredPage.close()
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

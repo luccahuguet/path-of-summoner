@@ -100,6 +100,8 @@ Diagnostic scripts in `web/` include `node benchmark-minions.mjs --help` for opt
 - [docs/minion-options.md](docs/minion-options.md) — Calculation formulas, exact-search contracts, support compatibility, planning overrides schema, and modeled limits.
 - [REFERENCES.md](REFERENCES.md) — Official patch notes, imported game-data snapshots, confidence levels, and open mechanics questions.
 - [AGENTS.md](AGENTS.md) — Repository contribution workflow and mandatory references gate.
+- **On-page FAQ (`#faq`)** — Plain-language answers below the lineups for data sources, Spirit costs, Score and Durability, PoB2 import/export, privacy, and issue reporting, with linkable anchors per question (such as `#faq-data`).
+- **Issue templates ([.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/))** — Guided GitHub forms for wrong numbers (`wrong-number.yml`), broken behavior (`bug.yml`), and feature or missing-minion ideas (`idea.yml`), with blank issues enabled (`config.yml`).
 
 ## Licence
 

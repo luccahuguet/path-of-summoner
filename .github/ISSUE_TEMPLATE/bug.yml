@@ -1,0 +1,41 @@
+name: Something is broken
+description: Report a crash, layout issue, or broken control in Path of Summoner
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form when something in Path of Summoner crashes, fails to load, or does not work as expected.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Steps to reproduce and what went wrong
+      placeholder: Describe what you clicked or entered and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What you expected to see or happen
+      placeholder: Describe the expected behavior.
+    validations:
+      required: true
+  - type: input
+    id: share-link
+    attributes:
+      label: Share link
+      description: Optional setup URL from Copy share link
+      placeholder: https://example.com/?v=1&spirit=150
+    validations:
+      required: false
+  - type: input
+    id: browser-device
+    attributes:
+      label: Browser and device
+      description: Browser, operating system, or phone model and screen size
+      placeholder: Chrome on desktop, 1280x800
+    validations:
+      required: false

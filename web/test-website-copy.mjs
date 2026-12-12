@@ -21,4 +21,6 @@ test('authored website copy contains no semicolons', () => {
   assert.ok(!indexHtml.includes(';'), 'index.html contains a semicolon in website copy')
   const minions = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
   assert.ok(!JSON.stringify(minions).includes(';'), 'minions.yml contains a semicolon in website copy')
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+  assert.ok(!readme.includes(';'), 'README.md contains a semicolon in public prose')
 })

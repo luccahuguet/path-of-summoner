@@ -1,0 +1,25 @@
+name: Idea or missing minion
+description: Suggest a feature, quality-of-life improvement, or a minion, Spectre, or support gem to add
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form to suggest an improvement or ask for a missing minion, Spectre, companion, or support gem.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What and why
+      description: What you want to see and how it would help your build planning
+      placeholder: Describe the idea or missing minion and why it matters in-game.
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Sources (if about game data)
+      description: Links to official patch notes, PoB2 commits, poe2db entries, or in-game screenshots if this involves game mechanics or numbers
+      placeholder: Optional links or in-game observations.
+    validations:
+      required: false
