@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { parse as parseYaml } from 'yaml'
 import { loadResolvedMinionCatalog, resolveMinionCatalogWithMetadata } from './load-catalog.mjs'
 import {
   extractMarkdownHeadingSlugs,
@@ -33,6 +34,22 @@ const sampleGenerated = {
         '2': { spirit_reservation_flat: leaf(65, 'GrantedEffectsPerLevel', 2, 'SpiritReservationFlat') },
         '3': { spirit_reservation_flat: leaf(50, 'GrantedEffectsPerLevel', 3, 'SpiritReservationFlat') },
       },
+      stat_sets: [
+        {
+          constant_stats: {
+            radius: leaf(16, 'GrantedEffectStatSets', 10, 'ConstantStatsValues[0]'),
+          },
+          levels: {
+            '1': { pack_size: leaf(3, 'GrantedEffectStatSetsPerLevel', 1, 'AdditionalStatsValues[0]') },
+            '2': { pack_size: leaf(4, 'GrantedEffectStatSetsPerLevel', 2, 'AdditionalStatsValues[0]') },
+          },
+        },
+        {
+          constant_stats: {
+            radius: leaf(8, 'GrantedEffectStatSets', 11, 'ConstantStatsValues[0]'),
+          },
+        },
+      ],
     },
   },
   actors: {
@@ -165,6 +182,29 @@ test('$ref_levels resolves ordered level arrays and rejects missing levels or ba
     ),
     /Invalid levels range/,
   )
+})
+
+test('$ref and $ref_levels support canonical array index segments and reject invalid array indices', () => {
+  const resolved = resolveMinionCatalog(
+    {
+      radius0: { $ref: 'active_skills.sniper.stat_sets.0.constant_stats.radius' },
+      radius1: { $ref: 'active_skills.sniper.stat_sets.1.constant_stats.radius' },
+      sizes: {
+        $ref_levels: 'active_skills.sniper.stat_sets.0.levels.*.pack_size',
+        levels: [1, 2],
+      },
+    },
+    sampleGenerated,
+  )
+  assert.deepEqual(resolved, { radius0: 16, radius1: 8, sizes: [3, 4] })
+
+  for (const badIndex of ['01', '-1', '2', 'length', 'push', 'toString']) {
+    assert.throws(
+      () => resolveMinionCatalog({ x: { $ref: `active_skills.sniper.stat_sets.${badIndex}` } }, sampleGenerated),
+      /Missing generated data path/,
+      `Expected array index ${JSON.stringify(badIndex)} to be rejected`,
+    )
+  }
 })
 
 test('override accepts valid scalar and array overrides with REFERENCES.md anchors and rejects stale or undocumented overrides', () => {
@@ -342,12 +382,80 @@ test('load-catalog rejects unsafe generated_data paths', t => {
   }
 })
 
-test('real data/minions.yml resolves exact Skeletal Sniper values with zero provenance leakage', () => {
+test('real data/minions.yml resolves all 18 modeled skills and 21 supports cleanly with full overlay coverage and zero leakage', () => {
+  const rawYamlText = readFileSync(join(repoRoot, 'data', 'minions.yml'), 'utf8')
+  assert.equal(rawYamlText.includes(';'), false, 'Raw data/minions.yml must contain zero semicolons')
+
+  const rawCatalog = parseYaml(rawYamlText)
   const resolved = loadResolvedMinionCatalog()
+  assert.equal(JSON.stringify(resolved).includes(';'), false, 'Resolved data/minions.yml must contain zero semicolons')
   assert.equal(Object.hasOwn(resolved, 'generated_data'), false, 'Resolved catalog must strip generated_data')
 
-  const sniper = resolved.planning_catalog.skills.find(skill => skill.id === 'sniper')
-  assert.ok(sniper, 'Expected sniper skill in resolved catalog')
+  const rawSkills = rawCatalog.planning_catalog.skills
+  const rawSupports = rawCatalog.planning_catalog.supports
+  const resolvedSkills = resolved.planning_catalog.skills
+  const resolvedSupports = resolved.planning_catalog.supports
+  assert.equal(resolvedSkills.length, 18, 'Expected 18 modeled minion, companion, and Spectre groups')
+  assert.equal(resolvedSupports.length, 21, 'Expected 21 modeled support gems')
+
+  const isRefDirective = node => Boolean(node && typeof node === 'object' && !Array.isArray(node) && Object.hasOwn(node, '$ref'))
+  const isRefLevelsDirective = node => Boolean(node && typeof node === 'object' && !Array.isArray(node) && Object.hasOwn(node, '$ref_levels'))
+
+  // Every skill group must bind sourced timing/range and reservation/cut-level directives
+  for (const rawSkill of rawSkills) {
+    assert.ok(isRefDirective(rawSkill.delivery.values.base_interval_seconds.value), `${rawSkill.id}: base_interval_seconds must use $ref`)
+    assert.ok(isRefDirective(rawSkill.delivery.values.actor_range_units.value), `${rawSkill.id}: actor_range_units must use $ref`)
+    if (rawSkill.id !== 'warrior' && rawSkill.id !== 'hound') {
+      assert.ok(isRefDirective(rawSkill.min_cut_level), `${rawSkill.id}: min_cut_level must use $ref`)
+    }
+    if (rawSkill.reservation.costs !== null) {
+      assert.ok(isRefLevelsDirective(rawSkill.reservation.costs), `${rawSkill.id}: reservation.costs must use $ref_levels`)
+    } else if (rawSkill.id !== 'hound') {
+      assert.ok(Array.isArray(rawSkill.reservation.constant) && rawSkill.reservation.constant.length === 2, `${rawSkill.id}: reservation.constant must be a 2-tuple`)
+      assert.ok(isRefDirective(rawSkill.reservation.constant[0]), `${rawSkill.id}: reservation.constant[0] must use $ref`)
+      assert.ok(isRefDirective(rawSkill.reservation.constant[1]), `${rawSkill.id}: reservation.constant[1] must use $ref`)
+    }
+  }
+  const rawWolfPack = rawSkills.find(skill => skill.id === 'wolf-pack')
+  assert.ok(isRefLevelsDirective(rawWolfPack.pack.sizes), 'wolf-pack pack.sizes must use $ref_levels')
+
+  // Every support must bind its gem tier via $ref
+  for (const rawSupport of rawSupports) {
+    assert.ok(isRefDirective(rawSupport.tier), `${rawSupport.name}: tier must use $ref`)
+  }
+
+  // Count all $ref and $ref_levels directives to guard against regressions back to hardcoded literals
+  let refCount = 0
+  let refLevelsCount = 0
+  let overrideCount = 0
+  const countDirectives = (node) => {
+    if (Array.isArray(node)) {
+      node.forEach(countDirectives)
+      return
+    }
+    if (!node || typeof node !== 'object') return
+    if (Object.hasOwn(node, '$ref')) {
+      refCount++
+      if (Object.hasOwn(node, 'override')) overrideCount++
+      return
+    }
+    if (Object.hasOwn(node, '$ref_levels')) {
+      refLevelsCount++
+      if (Object.hasOwn(node, 'override')) overrideCount++
+      return
+    }
+    for (const value of Object.values(node)) countDirectives(value)
+  }
+  countDirectives(rawCatalog)
+  assert.equal(refCount, 106, 'Expected 106 $ref bindings across data/minions.yml')
+  assert.equal(refLevelsCount, 9, 'Expected 9 $ref_levels bindings across data/minions.yml')
+  assert.equal(overrideCount, 7, 'Expected 7 explicit Bind Spectre min_cut_level overrides')
+
+  const skillById = new Map(resolvedSkills.map(skill => [skill.id, skill]))
+  const supportByName = new Map(resolvedSupports.map(support => [support.name, support]))
+
+  // Verify exact resolved values across player minions, companions, Spectres, supports, and model assumptions
+  const sniper = skillById.get('sniper')
   assert.equal(sniper.min_cut_level, 1)
   assert.deepEqual(
     sniper.reservation.costs,
@@ -355,6 +463,62 @@ test('real data/minions.yml resolves exact Skeletal Sniper values with zero prov
   )
   assert.equal(sniper.delivery.values.base_interval_seconds.value, 1.5)
   assert.equal(sniper.delivery.values.actor_range_units.value, 80)
+
+  const frostMage = skillById.get('frost-mage')
+  assert.equal(frostMage.min_cut_level, 5)
+  assert.equal(frostMage.delivery.values.base_interval_seconds.value, 1.25)
+  assert.equal(frostMage.delivery.values.projectile_lifetime_ms.value, 180)
+  assert.equal(frostMage.delivery.values.impact_radius_units.value, 8)
+
+  const arsonist = skillById.get('arsonist')
+  assert.equal(arsonist.min_cut_level, 3)
+  assert.equal(arsonist.delivery.values.impact_radius_units.value, 16)
+  assert.equal(arsonist.delivery.values.detonation_time_ms.value, 2000)
+
+  const wolfPack = skillById.get('wolf-pack')
+  assert.equal(wolfPack.min_cut_level, 8)
+  assert.deepEqual(wolfPack.reservation.constant, [60, 60])
+  assert.deepEqual(wolfPack.pack.sizes, [3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 6, 6])
+
+  const rhoa = skillById.get('rhoa-companion')
+  assert.equal(rhoa.min_cut_level, 14)
+  assert.deepEqual(rhoa.reservation.constant, [100, 100])
+  assert.equal(rhoa.delivery.values.base_interval_seconds.value, 1.23)
+
+  for (const [id, expectedSpirit] of [
+    ['frost-wraith', 59],
+    ['lightning-wraith', 71],
+    ['vaal-guard', 50],
+    ['gargantuan-wasp', 84],
+    ['plague-harvester', 84],
+    ['powered-zealot', 55],
+    ['unearthed-runecaster', 60],
+  ]) {
+    const spectre = skillById.get(id)
+    assert.ok(spectre, `Expected Spectre ${id} in resolved catalog`)
+    assert.equal(spectre.min_cut_level, 7, `${id} min_cut_level`)
+    assert.deepEqual(spectre.reservation.constant, [expectedSpirit, expectedSpirit], `${id} reservation.constant`)
+  }
+  assert.equal(skillById.get('vaal-guard').delivery.values.base_interval_seconds.value, 2)
+  assert.equal(skillById.get('vaal-guard').delivery.values.impact_radius_units.value, 18)
+  assert.equal(skillById.get('vaal-guard').delivery.values.detonation_time_ms.value, 1500)
+  assert.equal(skillById.get('powered-zealot').delivery.values.base_interval_seconds.value, 1.2)
+  assert.equal(skillById.get('powered-zealot').delivery.values.projectile_lifetime_ms.value, 2000)
+
+  assert.equal(supportByName.get('Heavy Swing').tier, 4)
+  assert.equal(supportByName.get('Heft').tier, 5)
+  assert.equal(supportByName.get('Muster').tier, 3)
+  assert.equal(supportByName.get('Multishot II').tier, 2)
+  assert.equal(supportByName.get('Rapid Attacks I').tier, 1)
+
+  assert.equal(resolved.model_assumptions.magnified_area.value.increased_area_percent, 35)
+  assert.equal(resolved.model_assumptions.physical_supports.value.heavy_swing_physical_more_percent, 35)
+  assert.equal(resolved.model_assumptions.physical_supports.value.heft_max_physical_more_percent, 30)
+  assert.equal(resolved.model_assumptions.physical_supports.value.brutality_gain_extra_physical_percent, 25)
+  assert.equal(resolved.model_assumptions.rage_support.value.rage_per_melee_hit, 3)
+  assert.equal(resolved.model_assumptions.rapid_attacks_support.value.attack_speed_increased_percent, 15)
+  assert.equal(resolved.model_assumptions.rapid_attacks_support.value.vaal_guard_attack_time_seconds, 1.5)
+  assert.equal(resolved.model_assumptions.rapid_attacks_support.value.vaal_guard_cooldown_seconds, 2)
 
   // Walk entire resolved catalog to guarantee zero provenance leaves or unresolved directives remain
   const visit = (node, path = '$') => {

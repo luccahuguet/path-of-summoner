@@ -142,6 +142,17 @@ function resolveGeneratedDotPath(generatedData: unknown, refPath: string, catalo
 
   let current: unknown = generatedData
   for (const segment of segments) {
+    if (Array.isArray(current)) {
+      if (!/^(?:0|[1-9]\d*)$/.test(segment)) {
+        throw new Error(`Missing generated data path ${JSON.stringify(refPath)} (stopped at ${JSON.stringify(segment)}) referenced at ${catalogPath}`)
+      }
+      const index = Number(segment)
+      if (!Number.isSafeInteger(index) || index >= current.length) {
+        throw new Error(`Missing generated data path ${JSON.stringify(refPath)} (stopped at ${JSON.stringify(segment)}) referenced at ${catalogPath}`)
+      }
+      current = current[index]
+      continue
+    }
     if (!isPlainObject(current) || !Object.hasOwn(current, segment)) {
       throw new Error(`Missing generated data path ${JSON.stringify(refPath)} (stopped at ${JSON.stringify(segment)}) referenced at ${catalogPath}`)
     }
