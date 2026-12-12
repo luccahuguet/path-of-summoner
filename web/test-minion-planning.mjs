@@ -192,8 +192,12 @@ test('quality defaults are planning assumptions; unknown Spirit stays distinct f
   const complete = normalizeMinionPlanning(b, research, { spirit: 0, quality: 0 })
   assert.equal(complete.resources.spirit.value, 0)
   assert.equal(group(complete, 'frost-mage').eligible, true)
-  const legacy = { attributes: { strength: 0 }, purchases: { Muster: 2 }, groups: { 'frost-mage': { base_level: 9 } } }
+  const legacy = { purchases: { Muster: 2 }, groups: { 'frost-mage': { base_level: 9 } } }
   assert.deepEqual(normalizeMinionPlanning(journal, research, legacy), normalizeMinionPlanning(journal, research))
+  const emptyAttrs = normalizeMinionPlanning(journal, research, { attributes: {} })
+  assert.deepEqual(emptyAttrs, normalizeMinionPlanning(journal, research))
+  const withAttrs = normalizeMinionPlanning(journal, research, { attributes: { strength: 5, intelligence: 15 } })
+  assert.deepEqual(withAttrs.resources.attributeLimits, [5, null, 15])
   assert.equal(journalDamageAssumptions(b, research.damage_assumptions).frost_mage_quality, 0)
 })
 

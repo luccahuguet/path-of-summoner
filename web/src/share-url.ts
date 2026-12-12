@@ -1,7 +1,7 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
 import { defaultRankingObjective, isRankingObjective, type DamageMetric, type RankingObjective } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
-import { canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, supportGemLevels, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SupportGemLevel } from './minion-planning.ts'
+import { attributeLabels, canonicalAttributeLimits, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SupportGemLevel } from './minion-planning.ts'
 
 export interface ShareState {
   overrides: PlanningOverrides
@@ -22,9 +22,12 @@ const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'lvl', 'bonus', 'qual', 'sock', 'maxsup', 'supinv', 'full', 'loyal', 'ullr', 'wfollow', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
+const params = ['v', 'spirit', 'fw', 'lvl', 'bonus', 'qual', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
 type Param = typeof params[number]
 const supportLevelKeys = ['1', '2', '3', '4', '5'] as const
+const attributeParamByName: Record<Attribute, 'str' | 'dex' | 'int'> = { strength: 'str', dexterity: 'dex', intelligence: 'int' }
+const attributeNameByParam: Record<string, Attribute> = { str: 'strength', dex: 'dexterity', int: 'intelligence' }
+const attributeParamKeys = ['str', 'dex', 'int'] as const
 const targetKeys = ['armour', 'cold_resistance', 'fire_resistance', 'freeze_threshold', 'level', 'life', 'lightning_resistance'] as const
 const combatEnums: Record<string, readonly string[]> = { uptime_basis: ['conditional', 'encounter'], pack_formation: ['ideal', 'compact', 'spread'], unknown_pack_coverage: ['primary', 'all'] }
 const combatNumbers = ['enemy_cold_resistance', 'freeze_threshold', 'freeze_window', 'lightning_firing_uptime', 'pack_radius_metres', 'pack_targets', 'ranged_firing_uptime', 'shock_uptime', 'warrior_attack_uptime']
@@ -46,7 +49,7 @@ export const supportToken = (name: string) => name.toLowerCase().replace(/[^a-z0
 const sortedUnique = (values: string[] | undefined) => [...new Set(values ?? [])].sort()
 
 // The applied form the calculator uses: base budget and levels are explicit, neutral optional fields are omitted,
-// undefined entries are dropped and legacy fields the search ignores (attributes, purchases, group quality/base level) are removed.
+// undefined entries are dropped and legacy fields the search ignores (purchases, group quality/base level) are removed.
 export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningOverrides {
   const effectiveLevel = overrides.effective_level ?? defaultGemLevel
   const bonus = overrides.gem_level_bonus ?? publicDefaultBudget.gem_level_bonus
@@ -63,6 +66,8 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
   const byLevel = canonicalSupportGemsByLevel(overrides.support_gems_by_level)
   if (byLevel) result.support_gems_by_level = byLevel
   else if (overrides.max_support_gems !== undefined) result.max_support_gems = overrides.max_support_gems
+  const attributes = canonicalAttributeLimits(overrides.attributes)
+  if (attributes) result.attributes = attributes
   if (overrides.require_full_supports === true) result.require_full_supports = true
   if (overrides.loyal_pack === true) result.loyal_pack = true
   const pinned = sortedUnique(overrides.required_groups), excluded = sortedUnique(overrides.excluded_supports)
@@ -105,6 +110,7 @@ export function encodeShareUrl(state: ShareState) {
   number('sock', o.support_sockets)
   number('maxsup', o.max_support_gems)
   if (o.support_gems_by_level) values.supinv = pairs(supportGemLevels.filter(level => o.support_gems_by_level![level] !== undefined).map(level => [String(level), formatNumber(o.support_gems_by_level![level]!)]))
+  if (o.attributes) values.attr = pairs(supportAttributes.filter(attr => o.attributes![attr] !== undefined).map(attr => [attributeParamByName[attr], formatNumber(o.attributes![attr]!)]))
   if (o.require_full_supports === true) values.full = '1'
   if (o.loyal_pack) values.loyal = '1'
   number('ullr', o.bones_of_ullr_efficiency_percent, publicDefaultBudget.bones_of_ullr_efficiency_percent)
@@ -200,6 +206,12 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     if (raw('supinv') !== undefined) {
       if (overrides.max_support_gems !== undefined) fail('Use either maxsup or supinv, not both.')
       overrides.support_gems_by_level = Object.fromEntries(parsePairs(raw('supinv')!, supportLevelKeys, 'Support gems by level').map(([key, value]) => [Number(key) as SupportGemLevel, parseInteger(value, `Level ${key} support gems`)]))
+    }
+    if (raw('attr') !== undefined) {
+      overrides.attributes = Object.fromEntries(parsePairs(raw('attr')!, attributeParamKeys, 'Support attribute limits').map(([key, value]) => {
+        const attr = attributeNameByParam[key]
+        return [attr, parseInteger(value, `${attributeLabels[attr]} limit`)]
+      }))
     }
     if (raw('full') !== undefined) overrides.require_full_supports = parseFlag(raw('full')!, 'Full support sets')
     if (raw('loyal') !== undefined) overrides.loyal_pack = parseFlag(raw('loyal')!, 'Loyal Pack')

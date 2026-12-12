@@ -1,6 +1,6 @@
 import { calculateArmyMetrics, defaultRankingObjective } from './minion-budget.ts'
 import type { ArmyMetricBound, ArmyScoreReference, DamageAssumptions, DamageMetric, RankingObjective } from './minion-budget.ts'
-import { isUndeadMinion, supportInventorySuffixes, supportInventoryTotal } from './minion-planning.ts'
+import { attributeIndex, isUndeadMinion, supportInventorySuffixes, supportInventoryTotal } from './minion-planning.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
 import { companionsFit, createMinionRankingSearch, evaluateMinionCandidate } from './minion-search.ts'
 import type { MinionAllocation, MinionCandidate, MinionSearchPolicy } from './minion-search.ts'
@@ -116,13 +116,18 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
   // Spirit or support gem budget. Such scenarios have no legal army to search.
   const spirit = snapshot.resources.spirit.value
   const inventory = snapshot.resources.supportGemsByLevel ?? null
+  const attributeLimits = snapshot.resources.attributeLimits ?? null
   const maxSupportGems = inventory !== null ? supportInventoryTotal(inventory) : snapshot.resources.maxSupportGems
-  const musterTier = snapshot.catalog.supports.find(s => s.name === 'Muster')?.tier ?? 3
+  const musterSupport = snapshot.catalog.supports.find(s => s.name === 'Muster')
+  const musterTier = musterSupport?.tier ?? 3
   const musterCap = inventory !== null ? supportInventorySuffixes(inventory)[musterTier - 1] : null
+  const musterAttrLimit = musterSupport && attributeLimits !== null ? attributeLimits[attributeIndex(musterSupport.attribute)] : null
+  const musterAttrCap = musterSupport && musterAttrLimit !== null ? Math.floor(musterAttrLimit / musterSupport.attribute_cost) : null
   const fits = (required: Group[], revivingTypes: string[], supportedGroups: string[]) => mode === 'exhaustive' || spirit === null
     || reservation(required, revivingTypes, undeadGroups, g => minimumSpirit.get(g)!) <= spirit
     && (maxSupportGems === null || reservation(required, revivingTypes, undeadGroups, g => fullSupportSets ? g.inputs.supportSockets.value! : Number(supportedGroups.includes(g.id))) <= maxSupportGems)
     && (musterCap === null || supportedGroups.length <= musterCap)
+    && (musterAttrCap === null || supportedGroups.length <= musterAttrCap)
   const required = pinned as Group[]
   for (const revivingTypes of nonemptySubsets(types)) {
     if (pinnedTypes.some(type => !revivingTypes.includes(type))) continue
@@ -197,7 +202,10 @@ export function createMusterRankingSearch(snapshot: PlanningSnapshot, assumption
     const muster = snapshot.catalog.supports.find(s => s.name === 'Muster' && s.context === 'muster')
     if (!muster) return false
     const inventory = snapshot.resources.supportGemsByLevel ?? null
-    return inventory === null || supportInventorySuffixes(inventory)[muster.tier - 1] > 0
+    if (inventory !== null && supportInventorySuffixes(inventory)[muster.tier - 1] <= 0) return false
+    const attributeLimits = snapshot.resources.attributeLimits ?? null
+    const attrLimit = attributeLimits === null ? null : attributeLimits[attributeIndex(muster.attribute)]
+    return attrLimit === null || muster.attribute_cost <= attrLimit
   }
   const batch = replay(regular.batch), contexts = replay(regular.musterContexts, true)
   return Object.assign(replay(calls => calls.map(args => regular(...args))), {

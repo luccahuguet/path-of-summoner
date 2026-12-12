@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
 import { defaultFreezeWindow, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, spectreAttackCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
-import { candidateSupportInventoryUsage, createDefaultPlanningJournal, formatSupportInventoryUsage, reservationGroupSummary, reservationSummary, searchConstraintSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
+import { candidateAttributeUsage, candidateSupportInventoryUsage, createDefaultPlanningJournal, formatAttributeUsage, formatSupportInventoryUsage, reservationGroupSummary, reservationSummary, searchConstraintSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
 const build = createDefaultPlanningJournal()
 const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
@@ -75,6 +75,8 @@ for (const [index, row] of generated.rows.entries()) {
   console.log(`#${index + 1} supports: ${candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`)
   const inventoryUsage = candidateSupportInventoryUsage(generated.snapshot, candidate.allocations)
   if (inventoryUsage) console.log(`#${index + 1} support gems used: ${formatSupportInventoryUsage(inventoryUsage)} (${inventoryUsage.totalUsed}/${inventoryUsage.totalOwned})`)
+  const attributeUsage = candidateAttributeUsage(generated.snapshot, candidate.allocations)
+  if (attributeUsage) console.log(`#${index + 1} support attributes used: ${formatAttributeUsage(attributeUsage)}`)
   console.log(`#${index + 1} ${fitBreakdownLine(row, generated.objective)}`)
   for (const [i, a] of candidate.allocations.entries()) console.log(`#${index + 1} ${a.group} share: ${attributionLine(row, i, generated.metric)}`)
   for (const a of candidate.allocations) console.log(`${a.group} action timing: ${minionActionSummary(generated.snapshot.groups.find(g => g.id === a.group).skill, a.supports)}`)

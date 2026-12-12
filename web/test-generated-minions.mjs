@@ -27,7 +27,7 @@ const source = { research: readFileSync(researchPath, 'utf8') }
 const journal = createTestJournal(), research = parse(source.research)
 // Keep ten distinct compositions affordable; small exhaustive domains are covered by comparison tests.
 const overrides = {
-  spirit: 40, effective_level: 10, attributes: { strength: 5, dexterity: 5, intelligence: 20 },
+  spirit: 40, effective_level: 10,
   groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id,
     s.id === 'warrior' ? { effective_level: 7, base_spirit: [2, 2] } : s.id === 'frost-mage' ? { base_spirit: [2, 2] } : { summoned: s.id === 'hound' },
   ])),
@@ -428,7 +428,7 @@ test('public web shell uses neutral defaultPublicJournal, renders three steps wi
 
 test('Save inputs persists and applies the draft, restores on remount, and Reset clears it', async t => {
   const { items } = browserStorage(t)
-  const legacy = { spirit: 350, effective_level: 10, quality: 7, attributes: { strength: 90, dexterity: 55 }, groups: { 'frost-mage': { base_level: 9, quality: 0 }, hound: { summoned: false } }, purchases: { 'Bind Spectre': 1 } }
+  const legacy = { spirit: 350, effective_level: 10, quality: 7, groups: { 'frost-mage': { base_level: 9, quality: 0 }, hound: { summoned: false } }, purchases: { 'Bind Spectre': 1 } }
   const saved = { ...defaultBudget, spirit: 350, effective_level: 10, quality: 7, groups: { 'frost-mage': {}, hound: { summoned: false }, warrior: { effective_level: 10 } } }
   const before = JSON.stringify({ journal, research })
   await t.test('save and later edits', async t => {
@@ -2443,7 +2443,7 @@ test('planning controls, public shell copy, patch badge, assumptions panel, and 
   assert.doesNotMatch(controls, /name="(?:strength|dexterity|intelligence)"/)
   const defaultResultsHtml = render(() => view.GeneratedResults({ result: compareMinionOptions(defaultPublicJournal, research, {}) }))
   assert.match(defaultResultsHtml, /4 support sockets per active skill/)
-  assert.match(defaultResultsHtml, /Attribute limits are ignored/)
+  assert.match(defaultResultsHtml, /Optional Strength, Dexterity and Intelligence limits enforce the cumulative \+5 per socketed support rule/)
   assert.doesNotMatch(controls, /name="[^"]*-utility"|Keep utility|Allow replacements|Drop utility/)
   assert.match(controls, /name="hound-presence"/)
   assert.match(controls, /name="free-warriors-from-sceptre"/)
@@ -6342,5 +6342,101 @@ test('Support gems by level UI, lineup usage display, sidebar jump, Clear button
   assert.match(faqSource, /Support gems by level in Step 2/)
 
   assert.equal(items.size, 0)
+  view.dispose()
+})
+
+test('Support attribute limits UI pairs with Support gems by level, shows unmet warnings, sidebar jump, cards, Copy and Save/Reset', async t => {
+  const { items } = browserStorage(t)
+  const workers = []
+  const requests = []
+  const WorkerClass = class {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request; requests.push(request) }
+    terminate() {}
+  }
+  const view = await clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 0 })
+  const respond = () => {
+    const worker = workers.at(-1)
+    const result = compareMinionOptions(worker.request.journal, worker.request.research, worker.request.options)
+    worker.onmessage({ data: { result, requestId: worker.request.requestId } })
+    return result
+  }
+  const form = () => view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning')
+  const submit = (save = false) => form().props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+
+  // Blank by default: all three attribute inputs are empty, no Clear button, no sidebar Attributes row, no card attribute stat.
+  for (const attr of ['strength', 'dexterity', 'intelligence']) {
+    assert.equal(valueOf(view.control(`attribute-${attr}`)), '')
+  }
+  assertAbsent(view.control('clear-attribute-limits'))
+  assertAbsent(view.control('sidebar-open-attribute-limits'))
+  const initialResult = respond()
+  assert.equal(view.nodes().filter(n => n.props?.['data-support-attributes']).length, 0, 'Blank attribute limits keep lineup cards identical to default')
+  assert.ok(initialResult.rows.length > 0)
+
+  // Both Support gems by level and Support attribute limits sit together inside .support-constraints-grid.
+  const constraintsGrid = view.nodes().find(n => n.props?.class === 'support-constraints-grid')
+  assert.ok(constraintsGrid)
+  const fieldsetIds = view.nodes().filter(n => n.type === 'fieldset' && n.props?.id).map(n => n.props.id)
+  assert.ok(fieldsetIds.includes('support-gems-by-level') && fieldsetIds.includes('support-attribute-limits'))
+
+  // Enter Str 4 and Int 15: Str 4 blocks all Strength supports (including Rage I) with a clear warning and SupportPool tags.
+  view.control('attribute-strength').props.onInput(inputEvent('4'))
+  view.control('attribute-intelligence').props.onInput(inputEvent('15'))
+  assert.ok(view.control('clear-attribute-limits'))
+  assert.ok(view.control('sidebar-open-attribute-limits'))
+  assert.match(text(view.control('sidebar-open-attribute-limits')), /Str 4 · Int 15/)
+  const warnings = view.nodes().filter(n => typeof n.props?.class === 'string' && n.props.class.includes('support-attribute-warning'))
+  assert.equal(warnings.length, 1)
+  assert.match(text(warnings[0]), /Strength 4 blocks .*Rage I.*needs \+5 Str each/)
+  const unmetTags = view.nodes().filter(n => n.props?.class === 'support-unmet-tag')
+  assert.equal(unmetTags.length, 7, 'All 7 modeled Strength supports are tagged as needing 5 Str in SupportPool')
+  assert.ok(unmetTags.every(tag => text(tag) === 'needs 5 Str' && typeof tag.props.id === 'string'))
+  const rageCheckbox = view.control('support-rage-i')
+  assert.equal(rageCheckbox.props['aria-describedby'], 'support-rage-i-unmet', 'Blocked support checkbox references its unmet-attribute tag for screen readers')
+  assert.ok(unmetTags.some(tag => tag.props.id === 'support-rage-i-unmet'))
+  assert.equal(view.control('support-cold-attunement').props['aria-describedby'], undefined, 'Unblocked support checkbox omits aria-describedby')
+  const attrFieldset = view.nodes().find(n => n.type === 'fieldset' && n.props?.id === 'support-attribute-limits')
+  assert.match(text(attrFieldset), /Enter your character's Strength, Dexterity and Intelligence\. Subtract 5 for each support on non-minion skills\./)
+
+  submit(true)
+  assert.deepEqual(requests.at(-1).options.overrides.attributes, { strength: 4, intelligence: 15 })
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).attributes, { strength: 4, intelligence: 15 }, 'Save inputs persists attributes')
+  const limited = respond()
+  assert.ok(limited.rows.length > 0)
+  for (const row of limited.rows) {
+    const allSupports = row.candidate.allocations.flatMap(a => a.supports)
+    assert.ok(!allSupports.includes('Rage I'), 'Rage I is never ranked with Strength 4')
+  }
+
+  // Every lineup card displays cumulative support attribute usage versus limits.
+  const attrStats = view.nodes().filter(n => n.props?.['data-support-attributes'])
+  assert.equal(attrStats.length, limited.rows.length)
+  for (const node of attrStats) {
+    assert.match(node.props['data-support-attributes'], /^Str 0\/4 · Int \d+\/15$/)
+  }
+
+  // Copy text includes Support attributes usage and Support attribute limits constraint.
+  let copied = ''
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async value => { copied = value } } } })
+  t.after(() => { if (clipboardDescriptor) Object.defineProperty(globalThis, 'navigator', clipboardDescriptor); else delete globalThis.navigator })
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied, /Support attributes: Str 0\/4 · Int \d+\/15/)
+  assert.match(copied, /Support attribute limits: Str 4 · Int 15/)
+
+  // Clear returns all three inputs to blank and removes the sidebar jump and warnings.
+  view.control('clear-attribute-limits').props.onClick()
+  for (const attr of ['strength', 'dexterity', 'intelligence']) {
+    assert.equal(valueOf(view.control(`attribute-${attr}`)), '')
+  }
+  assertAbsent(view.control('clear-attribute-limits'))
+  assertAbsent(view.control('sidebar-open-attribute-limits'))
+  assert.equal(view.nodes().filter(n => n.props?.class === 'support-unmet-tag').length, 0)
+
+  // FAQ mentions Support attribute limits beside Support gems by level.
+  const faqSource = readFileSync(new URL('./src/FaqSection.tsx', import.meta.url), 'utf8')
+  assert.match(faqSource, /Support attribute limits/)
+
   view.dispose()
 })

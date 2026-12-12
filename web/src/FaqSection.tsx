@@ -44,7 +44,7 @@ const faqItems: readonly FaqItem[] = [
     question: "What isn't modeled?",
     answer: () => (
       <p>
-        Triggered command skills (like Gas Arrow, Explosive Demise and Ice Armour), your own player damage, enemy aggro and real minion or player survival are not scored. Gear mods, attribute requirements and passives you have not entered are left out too. If you only have certain uncut support gem levels, enter them under Support gems by level in Step 2 so the search only picks supports your gems can cut.
+        Triggered command skills (like Gas Arrow, Explosive Demise and Ice Armour), your own player damage, enemy aggro and real minion or player survival are not scored. Gear mods, active skill gem and equipment attribute requirements, supports on non-minion skills and passives you have not entered are left out too. If you only have certain uncut support gem levels or limited Strength, Dexterity or Intelligence for supports, enter them under Support gems by level in Step 2 and optional Support attribute limits beside it so the search only picks supports you can use.
       </p>
     ),
   },

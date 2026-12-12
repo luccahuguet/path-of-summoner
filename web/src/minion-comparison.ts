@@ -2,7 +2,7 @@ import { calculateArmy, calculateArmyCapacity, defaultRankingObjective, rankingO
 import type { ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
-import { defaultGemLevel, defaultGemQuality, formatSupportInventory, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, normalizeMinionPlanning, reservationEfficiency } from './minion-planning.ts'
+import { attributeCostsForSupports, attributeLimitExcess, defaultGemLevel, defaultGemQuality, formatAttributeLimits, formatSupportInventory, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, normalizeMinionPlanning, reservationEfficiency } from './minion-planning.ts'
 import { unitFor } from './minion-search.ts'
 import type { MinionAllocation } from './minion-search.ts'
 import type { PlanningJournal, PlanningOverrides, PlanningResearch, PlanningSnapshot } from './minion-planning.ts'
@@ -285,16 +285,20 @@ function explainNoLineups(snapshot: PlanningSnapshot, existing: readonly { scope
     const hasSupportSetFailure = (id: string) => existing.some(d => d.scope === id && d.code === 'no-full-support-set')
     const pinned = snapshot.resources.requiredGroups.map(id => active.find(g => g.id === id)).filter((g): g is NonNullable<typeof g> => g !== undefined)
     const blockedPin = pinned.find(g => hasSupportSetFailure(g.id))
-    const inventoryNote = snapshot.resources.supportGemsByLevel ? ' at your owned support gem levels' : ''
+    const constraintParts = [
+      ...(snapshot.resources.supportGemsByLevel ? ['at your owned support gem levels'] : []),
+      ...(snapshot.resources.attributeLimits ? [`under your attribute limits (${formatAttributeLimits(snapshot.resources.attributeLimits)})`] : []),
+    ]
+    const constraintNote = constraintParts.length ? ` ${constraintParts.join(' and ')}` : ''
     if (blockedPin) {
       const sockets = blockedPin.inputs.supportSockets.value ?? snapshot.resources.supportSockets
-      return [{ scope: 'supports', code: 'full-supports-pool', message: `Full support sets need ${sockets} compatible supports for ${blockedPin.skill.name}, but too few supports are available in the support pool${inventoryNote}.` }]
+      return [{ scope: 'supports', code: 'full-supports-pool', message: `Full support sets need ${sockets} compatible supports for ${blockedPin.skill.name}, but too few supports are available in the support pool${constraintNote}.` }]
     }
     if (affordable.length && affordable.every(g => hasSupportSetFailure(g.id))) {
       const counts = affordable.map(g => g.inputs.supportSockets.value ?? snapshot.resources.supportSockets)
       const minSockets = Math.min(...counts), maxSockets = Math.max(...counts)
       const needed = minSockets === maxSockets ? `${minSockets}` : `at least ${minSockets}`
-      return [{ scope: 'supports', code: 'full-supports-pool', message: `Full support sets need ${needed} compatible supports per minion, but too few supports are available in the support pool${inventoryNote}.` }]
+      return [{ scope: 'supports', code: 'full-supports-pool', message: `Full support sets need ${needed} compatible supports per minion, but too few supports are available in the support pool${constraintNote}.` }]
     }
   }
   return existing.some(d => d.code === 'empty-domain') ? [] : [{ scope: 'search', code: 'empty-domain', message: 'No feasible lineups under the declared inputs and resources.' }]
@@ -412,6 +416,17 @@ function describeReason(snapshot: PlanningSnapshot, reason: string, active: Mini
   if (code === 'Unresolved contextual support') return `${name}: Muster has no modeled context here`
   if (code === 'Support gem inventory') return `Support gems exceed owned inventory (${snapshot.resources.supportGemsByLevel ? formatSupportInventory(snapshot.resources.supportGemsByLevel) : 'by level'})`
   if (code === 'Support gem budget') return `More support gems than the support gem limit (${snapshot.resources.maxSupportGems})`
+  if (code === 'Support attribute limits') {
+    const limits = snapshot.resources.attributeLimits
+    if (limits) {
+      const byName = new Map(snapshot.catalog.supports.flatMap(s => [s.name, ...s.aliases].map(alias => [alias, s] as const)))
+      const supports = active.flatMap(a => a.supports.map(s => byName.get(s)).filter((s): s is NonNullable<typeof s> => s !== undefined))
+      const excess = attributeLimitExcess(attributeCostsForSupports(supports), limits)
+      if (excess.length) return `Support attribute requirements not met: needs ${excess.map(e => `${e.used} ${e.shortLabel} (limit ${e.limit})`).join(', ')}`
+      return `Support gems exceed attribute limits (${formatAttributeLimits(limits)})`
+    }
+    return 'Support gems exceed attribute limits'
+  }
   if (code === 'Duplicate skill group') return 'The same minion appears in more than one row'
   if (code === 'Default Companion limit') return 'Default Companion limit: one Companion'
   if (code === 'Unknown total Spirit') return 'Total Spirit is unknown'

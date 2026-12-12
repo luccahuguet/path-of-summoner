@@ -440,17 +440,19 @@ test('reference counts follow each objective without deferring to zero-cost or f
   }
 })
 
-test('attributes and legacy attribute overrides never change search, ranking or utility choices', () => {
+test('journal character attributes and empty attribute overrides never change search, ranking or utility choices', () => {
   const f = fixture(['warrior', 'frost-mage'], ['Cold Attunement', 'Meat Shield I', 'Muster', 'Maim', 'Elemental Army', 'Last Gasp'])
   f.b.current_minions.warrior_supports = ['Meat Shield I', 'Maim', 'Elemental Army', 'Last Gasp']
   const stable = result => JSON.parse(JSON.stringify(result, (key, value) => key === 'elapsedMs' ? undefined : value))
   const expected = stable(compareMinionOptions(f.b, f.r, { overrides: f.overrides }))
   for (const amount of [null, 0, 1000]) {
     for (const attribute of ['strength', 'dexterity', 'intelligence']) f.b.character[attribute] = amount
-    const overrides = { ...f.overrides, attributes: { strength: 0, dexterity: 0, intelligence: 0 } }
+    const overrides = { ...f.overrides, attributes: {} }
     assert.deepEqual(stable(compareMinionOptions(f.b, f.r, { overrides })), expected)
   }
   assert.ok(expected.rows.some(row => row.candidate.allocations.some(a => a.group === 'warrior' && a.supports.length === 4)))
+  const zeroAttrs = compareMinionOptions(f.b, f.r, { overrides: { ...f.overrides, attributes: { strength: 0, dexterity: 0, intelligence: 0 } } })
+  assert.ok(zeroAttrs.rows.length > 0 && zeroAttrs.rows.every(row => row.candidate.allocations.every(a => a.supports.length === 0)), 'Zero attribute limits prevent socketing any +5 support')
 })
 
 test('safe bounds preserve exhaustive rows, maxima, origins and full-precision ties across cases', () => {
@@ -863,7 +865,11 @@ test('complete shared ranking finds the variety winner instead of starting with 
   const fixed = evaluateMusterCandidate(result.snapshot, result.assumptions, winner.allocations).candidate
   assert.deepEqual(fixed, winner)
   const withoutAttributes = prepareMinionComparison(f.b, f.r, { overrides: { ...f.overrides, attributes: { intelligence: 0 } } })
-  assert.deepEqual(evaluateMusterCandidate(withoutAttributes.snapshot, withoutAttributes.assumptions, winner.allocations).candidate, winner)
+  const blockedMuster = evaluateMusterCandidate(withoutAttributes.snapshot, withoutAttributes.assumptions, winner.allocations)
+  assert.equal(blockedMuster.candidate, null, 'Muster (+5 Int) is rejected when Intelligence limit is 0')
+  assert.ok(blockedMuster.reasons.includes('Support attribute limits'))
+  const enoughInt = prepareMinionComparison(f.b, f.r, { overrides: { ...f.overrides, attributes: { intelligence: 10 } } })
+  assert.equal(evaluateMusterCandidate(enoughInt.snapshot, enoughInt.assumptions, winner.allocations).candidate?.id, winner.id, 'Two Muster copies (+10 Int) fit with Intelligence limit 10')
 })
 
 test('sensitivity levels rerun resource legality; fixed proposals are revalidated and capacity stays four', () => {

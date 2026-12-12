@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { parse } from 'yaml'
 import { calculateArmyMetrics } from './src/minion-budget.ts'
-import { candidateSupportInventoryUsage, formatSupportInventory, formatSupportInventoryUsage, matchSupportInventory, normalizeMinionPlanning, supportGemBudgetSummary } from './src/minion-planning.ts'
+import { attributeCostsForSupports, attributeLimitsFit, candidateAttributeUsage, candidateSupportInventoryUsage, defaultPublicJournal, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, matchSupportInventory, normalizeAttributeLimits, normalizeMinionPlanning, searchConstraintSummary, supportGemBudgetSummary } from './src/minion-planning.ts'
 import { compareCustomArmy, compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate } from './src/minion-muster.ts'
 import { createMinionRankingSearch, evaluateMinionCandidate, searchRegularMinions } from './src/minion-search.ts'
@@ -19,7 +19,7 @@ test('support budgets accept any nonnegative whole number and count filled slots
   assert.equal(normalizeMinionPlanning(journal, research).resources.maxSupportGems, null)
   for (const value of [0, 1, 3, 5, 12, Number.MAX_SAFE_INTEGER]) assert.equal(normalizeMinionPlanning(journal, research, { max_support_gems: value }).resources.maxSupportGems, value)
   for (const value of [-1, 1.5, null, false, '4', NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => normalizeMinionPlanning(journal, research, { max_support_gems: value }), /Support gem limit/)
-  const { snapshot, assumptions } = prepareMinionComparison(journal, research, { overrides: { spirit: 1000, effective_level: 10, max_support_gems: 3 } })
+  const { snapshot, assumptions } = prepareMinionComparison(journal, structuredClone(research), { overrides: { spirit: 1000, effective_level: 10, max_support_gems: 3 } })
   const supports = ['Cold Attunement', 'Heft', 'Meat Shield I']
   assert.ok(evaluateMinionCandidate(snapshot, assumptions, [allocation('warrior', 10, supports)]).candidate, 'Ten Warriors share three gems')
   assert.ok(evaluateMinionCandidate(snapshot, assumptions, [allocation('warrior', 2), allocation('frost-mage', 1, supports)]).candidate, 'Empty slots and free Warriors do not consume gems')
@@ -390,4 +390,199 @@ test('utility fill obeys remaining support gem levels (blocks Tier 2 Maim when o
   assert.ok(supports.includes('Elemental Armament II'), 'Uses Lv2 for scored Tier 2 support')
   assert.ok(supports.includes('Elemental Army'), 'Uses remaining Lv1 for Tier 1 utility')
   assert.ok(!supports.includes('Maim'), 'Tier 2 utility Maim cannot consume the remaining Lv1 gem')
+})
+
+test('support attribute limits normalize, validate, format usage and preserve blank behavior', () => {
+  assert.equal(normalizeAttributeLimits(undefined), null)
+  assert.equal(normalizeAttributeLimits({}), null)
+  assert.deepEqual(normalizeAttributeLimits({ strength: 0 }), [0, null, null])
+  assert.deepEqual(normalizeAttributeLimits({ strength: 10, dexterity: 5, intelligence: 25 }), [10, 5, 25])
+  assert.equal(formatAttributeLimits([10, null, 25]), 'Str 10 · Int 25')
+  for (const bad of [null, [], '10', { luck: 5 }, { strength: -1 }, { dexterity: 1.5 }, { intelligence: NaN }]) {
+    assert.throws(() => normalizeAttributeLimits(bad))
+  }
+  const blank = compareMinionOptions(journal, research, { overrides: { spirit: 100, effective_level: 7 } })
+  const emptyObj = compareMinionOptions(journal, research, { overrides: { spirit: 100, effective_level: 7, attributes: {} } })
+  assert.deepEqual(emptyObj.rows.map(r => r.candidate.id), blank.rows.map(r => r.candidate.id), 'Blank attributes keep identical results')
+  assert.equal(candidateAttributeUsage(blank.snapshot, blank.rows[0].candidate.allocations), null)
+
+  const snap = normalizeMinionPlanning(journal, research, { spirit: 100, attributes: { strength: 5, intelligence: 15 } })
+  assert.equal(searchConstraintSummary(snap), 'Support attribute limits: Str 5 · Int 15')
+  const usage = candidateAttributeUsage(snap, [allocation('warrior', 1, ['Rage I', 'Lightning Attunement', 'Cold Attunement'])])
+  assert.deepEqual(usage.used, [5, 5, 5])
+  assert.equal(formatAttributeUsage(usage), 'Str 5/5 · Int 5/15')
+  assert.equal(formatAttributeUsageDetail(usage), 'Str 5/5 · Dex 5 · Int 5/15')
+})
+
+test('Lucca stream case: insufficient Strength blocks Rage I and picks a legal alternative', () => {
+  const b = structuredClone(journal), r = structuredClone(research)
+  b.current_minions.free_warriors_from_sceptre = 2
+  const overrides = {
+    spirit: 0, effective_level: 7, support_sockets: 2,
+    groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' }])),
+  }
+  const unconstrained = compareMinionOptions(b, r, { overrides })
+  const unconstrainedSupports = unconstrained.rows[0].candidate.allocations[0].supports
+  assert.ok(unconstrainedSupports.includes('Rage I'), 'Unconstrained Warriors pick Rage I')
+
+  const noStr = compareMinionOptions(b, r, { overrides: { ...overrides, attributes: { strength: 4 } } })
+  assert.equal(noStr.rows.length, 1)
+  const noStrSupports = noStr.rows[0].candidate.allocations[0].supports
+  assert.ok(!noStrSupports.includes('Rage I'), 'Strength 4 blocks Rage I (+5 Str)')
+  assert.ok(noStrSupports.every(name => r.planning_catalog.supports.find(s => s.name === name).attribute !== 'strength'), 'No Strength support is chosen with Strength 4')
+  assert.ok(noStrSupports.length > 0, 'Still picks legal non-Strength supports')
+
+  // Unmet requirements in custom army sandbox report the exact excess and keep an unranked preview.
+  const custom = compareCustomArmy(noStr, [allocation('warrior', 2, ['Rage I', 'Brutality I'])])
+  assert.equal(custom.status, 'infeasible')
+  assert.ok(custom.reasons.includes('Support attribute limits'))
+  assert.ok(custom.messages.some(m => /Support attribute requirements not met: needs 10 Str \(limit 4\)/.test(m)), custom.messages.join(' | '))
+  assert.ok(custom.preview && custom.preview.damage.singleTarget > 0, 'Unmet attribute limits still show an unranked preview')
+})
+
+test('support attribute limits are cumulative across skills and enforce full-supports diagnostics', () => {
+  const b = structuredClone(journal), r = structuredClone(research)
+  b.current_minions.free_warriors_from_sceptre = 1
+  // Warrior + Reaver both want Rage I (+5 Str). With Str 5, only one skill can socket a Strength support.
+  r.planning_catalog.supports = r.planning_catalog.supports.filter(s => ['Rage I', 'Brutality I', 'Cold Attunement', 'Lightning Attunement'].includes(s.name))
+  for (const skill of r.planning_catalog.skills) skill.max_count = 1
+  const overrides = {
+    spirit: 100, effective_level: 10, support_sockets: 2,
+    required_groups: ['warrior', 'reaver'],
+    attributes: { strength: 5 },
+    groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { summoned: ['warrior', 'reaver'].includes(s.id) }])),
+  }
+  const result = compareMinionOptions(b, r, { overrides })
+  assert.equal(result.rows.length, 1)
+  const allSupports = result.rows[0].candidate.allocations.flatMap(a => a.supports)
+  const strCount = allSupports.filter(name => r.planning_catalog.supports.find(s => s.name === name).attribute === 'strength').length
+  assert.equal(strCount, 1, 'Cumulative Str 5 allows at most 1 Strength support across Warrior and Reaver combined')
+
+  // Full support sets with Str 0, Dex 0, Int 5 allows at most 1 support total -> impossible for 2 sockets.
+  const impossible = compareMinionOptions(b, r, {
+    overrides: { ...overrides, require_full_supports: true, attributes: { strength: 0, dexterity: 0, intelligence: 5 } },
+  })
+  assert.equal(impossible.rows.length, 0)
+  const issue = fullSupportsLimitIssue(impossible.snapshot)
+  assert.ok(issue && issue.source === 'attributes' && /attribute limits.*allow at most 1/.test(issue.message), issue?.message)
+  assert.ok(impossible.diagnostics.some(d => d.code === 'full-supports-limit' && /attribute limits/.test(d.message)))
+  const gemImpossible = normalizeMinionPlanning(b, r, { ...overrides, require_full_supports: true, max_support_gems: 1 })
+  const gemIssue = fullSupportsLimitIssue(gemImpossible)
+  assert.ok(gemIssue && gemIssue.source === 'gems', gemIssue?.message)
+})
+
+test('exact search with support attribute limits and support_gems_by_level matches exhaustive oracle across modes', () => {
+  const b = structuredClone(journal), r = structuredClone(research)
+  b.current_minions.free_warriors_from_sceptre = 0
+  const ids = ['warrior', 'frost-mage', 'sniper']
+  const pool = ['Rage I', 'Brutality I', 'Elemental Armament II', 'Cold Attunement', 'Lightning Attunement', 'Muster', 'Elemental Army', 'Maim']
+  r.planning_catalog.supports = r.planning_catalog.supports.filter(s => pool.includes(s.name))
+  for (const skill of r.planning_catalog.skills) skill.max_count = 1
+  const byName = new Map(r.planning_catalog.supports.map(s => [s.name, s]))
+  const fitsAll = (candidate, inv, attrLimits) => {
+    const selected = candidate.allocations.flatMap(a => a.supports.map(name => byName.get(name)))
+    if (inv !== null && matchSupportInventory(selected.map(s => s.tier), inv) === null) return false
+    if (attrLimits !== null && !attributeLimitsFit(attributeCostsForSupports(selected), attrLimits)) return false
+    return true
+  }
+  const subsets = list => list.reduce((rows, item) => [...rows, ...rows.map(row => [...row, item])], [[]])
+  const overrides = {
+    spirit: 90, effective_level: 10, support_sockets: 2,
+    groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, ids.includes(s.id) ? { base_spirit: [30, 30], summoned: true } : { summoned: false }])),
+  }
+  const mapFromTuple = inv => Object.fromEntries(inv.map((count, i) => [i + 1, count]).filter(([, count]) => count > 0))
+  const attrMapFromTuple = lim => Object.fromEntries([['strength', lim[0]], ['dexterity', lim[1]], ['intelligence', lim[2]]].filter(([, v]) => v !== null))
+
+  for (const require_full_supports of [false, true]) {
+    const modeOverrides = { ...overrides, require_full_supports }
+    const { snapshot, assumptions } = prepareMinionComparison(b, r, { overrides: modeOverrides })
+    const exhaustive = []
+    const visit = (index, rows) => {
+      if (index === ids.length) {
+        const candidate = evaluateMusterCandidate(snapshot, assumptions, rows).candidate
+        if (candidate) exhaustive.push(candidate)
+        return
+      }
+      visit(index + 1, rows)
+      const compatible = r.planning_catalog.supports
+        .filter(s => s.compatible_groups.includes(ids[index]) && (require_full_supports || Object.values(s.coverage).includes('scored')))
+        .map(s => s.name)
+      const sets = subsets(compatible).filter(s => require_full_supports ? s.length === 2 : s.length <= 2)
+      for (const supports of sets) visit(index + 1, [...rows, allocation(ids[index], 1, supports)])
+    }
+    visit(0, [])
+    assert.ok(exhaustive.length > 0)
+
+    const cases = [
+      { inv: null, attr: [0, null, null] },          // No Str supports (blocks Rage I, Brutality I, Elemental Armament II)
+      { inv: null, attr: [5, 5, 5] },                // Tight cumulative cap: 1 Str, 1 Dex, 1 Int across entire army (Muster competes with Cold Attunement!)
+      { inv: null, attr: [10, null, 0] },            // Int 0 blocks Muster & Cold Attunement
+      { inv: [2, 1, 1, 0, 0], attr: [5, 5, 10] },    // Combined support_gems_by_level + attribute limits
+      { inv: null, attr: [0, 0, 0] },                // All attributes 0
+      { inv: null, attr: null },                     // Replay back to unconstrained on cached searcher
+    ]
+    const numericNames = r.planning_catalog.supports.filter(s => Object.values(s.coverage).includes('scored')).map(s => s.name)
+    for (const metric of ['averageDps', 'singleTarget']) for (const variants of [false, true]) {
+      const replay = createMusterRankingSearch(snapshot, assumptions, require_full_supports ? undefined : numericNames, metric, !variants, require_full_supports)
+      const regularReplay = createMinionRankingSearch(snapshot, assumptions, metric, !variants, require_full_supports)
+      for (const { inv, attr } of cases) {
+        snapshot.resources.supportGemsByLevel = inv
+        snapshot.resources.maxSupportGems = inv === null ? null : inv.reduce((a, c) => a + c, 0)
+        snapshot.resources.attributeLimits = attr
+        const allowed = exhaustive.filter(c => fitsAll(c, inv, attr))
+        const expected = rankMinionCandidates(consume => allowed.forEach(consume), metric, variants, assumptions)
+        const actual = rankMinionCandidates((consume, canImprove, reference) => replay.batch(consume, undefined, canImprove, reference ? undefined : metric, reference), metric, variants, assumptions)
+        const label = `full=${require_full_supports}/${metric}/${variants}/${JSON.stringify(inv)}/${JSON.stringify(attr)}`
+        assert.deepEqual(actual.reference, expected.reference, label)
+        assert.deepEqual(actual.rows.map(row => row.candidate.id), expected.rows.map(row => row.candidate.id), label)
+
+        const result = compareMinionOptions(b, r, {
+          metric, includeSupportVariants: variants,
+          overrides: {
+            ...modeOverrides,
+            ...(inv === null ? {} : { support_gems_by_level: mapFromTuple(inv) }),
+            ...(attr === null ? {} : { attributes: attrMapFromTuple(attr) }),
+          },
+        })
+        assert.deepEqual(result.reference, expected.reference, label)
+        if (require_full_supports) {
+          assert.deepEqual(result.rows.map(row => row.candidate.id), expected.rows.map(row => row.candidate.id), label)
+        } else {
+          assert.equal(result.rows.length, expected.rows.length, label)
+          for (const [i, row] of result.rows.entries()) {
+            assert.ok(fitsAll(row.candidate, inv, attr), `${label} row ${i} fits inventory and attribute limits`)
+            assert.deepEqual(row.candidate.metrics, expected.rows[i].candidate.metrics, label)
+            assert.equal(row.fitScore, expected.rows[i].fitScore, label)
+            assert.deepEqual(evaluateMusterCandidate(result.snapshot, result.assumptions, row.candidate.allocations).candidate, row.candidate, label)
+          }
+        }
+        const regularAllowed = allowed.filter(c => c.allocations.every(a => !a.supports.includes('Muster'))).map(c => evaluateMinionCandidate(snapshot, assumptions, c.allocations).candidate)
+        const regularExpected = rankMinionCandidates(consume => regularAllowed.forEach(consume), metric, variants, assumptions)
+        const regularActual = rankMinionCandidates((consume, canImprove, reference) => regularReplay(require_full_supports ? {} : { allowedSupports: numericNames }, consume, undefined, canImprove, reference ? undefined : metric, reference), metric, variants, assumptions)
+        assert.deepEqual(regularActual.reference, regularExpected.reference, `${label}/regular`)
+        assert.deepEqual(regularActual.rows.map(row => row.candidate.id), regularExpected.rows.map(row => row.candidate.id), `${label}/regular`)
+      }
+    }
+  }
+})
+
+test('Pareto dominance keeps Lv14 / 300 Spirit search pruned branch counts bounded for attribute limits and support inventory', () => {
+  // Exact cost-tuple bucketing exploded to >7M pruned branches (>75s) on both cases before Pareto filtering.
+  const attrResult = compareMinionOptions(defaultPublicJournal, research, {
+    overrides: { effective_level: 14, spirit: 300, attributes: { strength: 30, dexterity: 30, intelligence: 60 } },
+  })
+  assert.ok(attrResult.rows.length > 0)
+  assert.ok(
+    attrResult.statistics.prunedBranches < 1_000_000,
+    `Expected Pareto-filtered attribute limits search to prune <1M branches, got ${attrResult.statistics.prunedBranches} (${Math.round(attrResult.statistics.elapsedMs)}ms)`,
+  )
+
+  const supinvResult = compareMinionOptions(defaultPublicJournal, research, {
+    overrides: { effective_level: 14, spirit: 300, support_gems_by_level: { 1: 4, 2: 3, 3: 2, 4: 2, 5: 1 } },
+  })
+  assert.ok(supinvResult.rows.length > 0)
+  assert.ok(
+    supinvResult.statistics.prunedBranches < 1_000_000,
+    `Expected Pareto-filtered support inventory search to prune <1M branches, got ${supinvResult.statistics.prunedBranches} (${Math.round(supinvResult.statistics.elapsedMs)}ms)`,
+  )
 })

@@ -2,7 +2,14 @@ import { calculateArmy, hasNoModeledHits, minionActionTiming, minionImpactRadius
 import type { AssumptionEvidence, DamageAssumptions, MinionPresence } from './minion-budget.ts'
 import { deliveryFields, type MinionDelivery } from './minion-delivery.ts'
 
-type Attribute = 'strength' | 'dexterity' | 'intelligence'
+export type Attribute = 'strength' | 'dexterity' | 'intelligence'
+export const supportAttributes = ['strength', 'dexterity', 'intelligence'] as const
+export const attributeLabels: Record<Attribute, string> = { strength: 'Strength', dexterity: 'Dexterity', intelligence: 'Intelligence' }
+export const attributeShortLabels: Record<Attribute, string> = { strength: 'Str', dexterity: 'Dex', intelligence: 'Int' }
+export type AttributeLimits = Partial<Record<Attribute, number>>
+export type AttributeLimitTuple = readonly [number | null, number | null, number | null]
+export type AttributeCostTuple = readonly [number, number, number]
+export const attributeIndex = (attribute: Attribute): 0 | 1 | 2 => attribute === 'strength' ? 0 : attribute === 'dexterity' ? 1 : 2
 type Coverage = 'scored' | 'none' | 'unscored'
 type Metrics = Record<'damage' | 'freeze' | 'durability', Coverage>
 export interface PlanningCatalog {
@@ -92,7 +99,7 @@ export interface PlanningOverrides {
   reservation_efficiency?: { passives?: number[]; custom?: CustomReservationModifier[] }
   combat?: Partial<Pick<DamageAssumptions, 'uptime_basis' | 'warrior_attack_uptime' | 'ranged_firing_uptime' | 'lightning_firing_uptime' | 'shock_uptime' | 'pack_targets' | 'pack_formation' | 'pack_radius_metres' | 'unknown_pack_coverage' | 'pierce_followthrough' | 'freeze_threshold' | 'enemy_cold_resistance' | 'freeze_window'>>
   target?: { level?: number; armour?: number; cold_resistance?: number; fire_resistance?: number; lightning_resistance?: number; freeze_threshold?: number; life?: number }
-  attributes?: Partial<Record<Attribute, number>> // Accepted for older planning files; ignored by search.
+  attributes?: AttributeLimits // Optional cumulative support attribute limits (Str/Dex/Int), blank by default.
   groups?: Record<string, {
     base_level?: number; effective_level?: number; quality?: number; summoned?: boolean // Group quality is accepted for older files; ignored.
     support_sockets?: number
@@ -287,6 +294,81 @@ export function formatSupportInventoryUsage(usage: NonNullable<ReturnType<typeof
   if (!usage.levels.length) return '0/0'
   return usage.levels.map(({ level, used, owned }) => `Lv${level} ${used}/${owned}`).join(' · ')
 }
+export function normalizeAttributeLimits(value: unknown): AttributeLimitTuple | null {
+  if (value === undefined) return null
+  keys(value, [...supportAttributes], 'attribute override')
+  let hasDefined = false
+  const limits: [number | null, number | null, number | null] = [null, null, null]
+  for (let i = 0; i < supportAttributes.length; i++) {
+    const raw = (value as Record<string, unknown>)[supportAttributes[i]]
+    if (raw === undefined) continue
+    hasDefined = true
+    ensure(integer(raw), 'Invalid assumed attribute')
+    limits[i] = raw
+  }
+  return hasDefined ? limits : null
+}
+export function canonicalAttributeLimits(value: AttributeLimits | undefined): AttributeLimits | undefined {
+  if (value === undefined) return undefined
+  const entries = supportAttributes.filter(attr => value[attr] !== undefined)
+  if (!entries.length) return undefined
+  return Object.fromEntries(entries.map(attr => [attr, value[attr]!])) as AttributeLimits
+}
+export function attributeCostsForSupports(supports: Iterable<{ attribute: Attribute; attribute_cost: number }>): [number, number, number] {
+  const costs: [number, number, number] = [0, 0, 0]
+  for (const s of supports) costs[attributeIndex(s.attribute)] += s.attribute_cost
+  return costs
+}
+export function attributeLimitsFit(costs: AttributeCostTuple, limits: AttributeLimitTuple) {
+  return (limits[0] === null || costs[0] <= limits[0])
+    && (limits[1] === null || costs[1] <= limits[1])
+    && (limits[2] === null || costs[2] <= limits[2])
+}
+export function attributeLimitExcess(costs: AttributeCostTuple, limits: AttributeLimitTuple) {
+  return supportAttributes.flatMap((attribute, i) => limits[i] !== null && costs[i] > limits[i]!
+    ? [{ attribute, label: attributeLabels[attribute], shortLabel: attributeShortLabels[attribute], used: costs[i], limit: limits[i]! }]
+    : [])
+}
+export function formatAttributeLimits(limits: AttributeLimitTuple) {
+  return supportAttributes.flatMap((attribute, i) => limits[i] !== null ? [`${attributeShortLabels[attribute]} ${limits[i]}`] : []).join(' · ')
+}
+export function candidateAttributeUsage(snapshot: Pick<PlanningSnapshot, 'catalog' | 'resources'>, allocations: readonly { supports: readonly string[] }[]) {
+  const limits = snapshot.resources.attributeLimits
+  if (!limits) return null
+  const byName = new Map(snapshot.catalog.supports.flatMap(s => [s.name, ...s.aliases].map(name => [name, s] as const)))
+  const used: [number, number, number] = [0, 0, 0]
+  for (const allocation of allocations) {
+    for (const name of allocation.supports) {
+      const support = byName.get(name)
+      if (!support) return null
+      used[attributeIndex(support.attribute)] += support.attribute_cost
+    }
+  }
+  const entries = supportAttributes.map((attribute, i) => ({
+    attribute,
+    label: attributeLabels[attribute],
+    shortLabel: attributeShortLabels[attribute],
+    used: used[i],
+    limit: limits[i],
+  }))
+  return {
+    used,
+    limits,
+    entries,
+    constrained: entries.filter((entry): entry is typeof entry & { limit: number } => entry.limit !== null),
+  }
+}
+export function formatAttributeUsage(usage: NonNullable<ReturnType<typeof candidateAttributeUsage>>) {
+  return usage.constrained.map(({ shortLabel, used, limit }) => `${shortLabel} ${used}/${limit}`).join(' · ')
+}
+export function formatAttributeUsageDetail(usage: NonNullable<ReturnType<typeof candidateAttributeUsage>>) {
+  const parts = usage.entries.flatMap(({ shortLabel, used, limit }) => limit !== null ? [`${shortLabel} ${used}/${limit}`] : used > 0 ? [`${shortLabel} ${used}`] : [])
+  return parts.join(' · ')
+}
+export function supportAttributeBudgetSummary(snapshot: PlanningSnapshot) {
+  const limits = snapshot.resources.attributeLimits
+  return limits ? `Support attribute limits: ${formatAttributeLimits(limits)}` : null
+}
 export function supportSocketSummary(snapshot: PlanningSnapshot) {
   const active = snapshot.groups.filter(g => g.eligible && g.inputs.summoned.value !== false)
   const scoped = active.length ? active : snapshot.groups
@@ -308,44 +390,80 @@ export function supportGemBudgetSummary(snapshot: PlanningSnapshot) {
   return `Support gem limit: ${snapshot.resources.maxSupportGems ?? 'Unlimited'} · ${mode}`
 }
 export function fullSupportsLimitIssue(snapshot: PlanningSnapshot) {
-  const { maxSupportGems, supportGemsByLevel, requireFullSupports, requiredGroups } = snapshot.resources
-  const effectiveCap = supportGemsByLevel !== null ? supportInventoryTotal(supportGemsByLevel) : maxSupportGems
-  if (!requireFullSupports || effectiveCap === null) return null
+  const { maxSupportGems, supportGemsByLevel, attributeLimits, requireFullSupports, requiredGroups } = snapshot.resources
+  if (!requireFullSupports) return null
   const active = snapshot.groups.filter(g => g.eligible && g.inputs.summoned.value !== false && (g.skill.grant !== 'ascendancy' || g.inputs.summoned.value === true))
   if (!active.length) return null
   const counts = active.map(g => g.inputs.supportSockets.value ?? snapshot.resources.supportSockets)
   const minSockets = Math.min(...counts)
   const maxSockets = Math.max(...counts)
-  const capPhrase = supportGemsByLevel !== null ? `your support gem inventory has ${effectiveCap}` : `your support gem limit is ${effectiveCap}`
-  if (effectiveCap < minSockets) {
-    const needed = minSockets === maxSockets ? `${minSockets}` : `at least ${minSockets}`
-    return {
-      code: 'full-supports-limit' as const,
-      kind: 'per-minion' as const,
-      neededSockets: minSockets,
-      mixed: minSockets !== maxSockets,
-      message: `Full support sets need ${needed} support gems per minion, but ${capPhrase}.`,
-    }
-  }
   const pinned = requiredGroups.map(id => active.find(g => g.id === id)).filter((g): g is NonNullable<typeof g> => g !== undefined)
   const pinnedSockets = pinned.reduce((sum, g) => sum + (g.inputs.supportSockets.value ?? snapshot.resources.supportSockets), 0)
-  if (pinned.length && effectiveCap < pinnedSockets) {
-    return {
-      code: 'full-supports-limit' as const,
-      kind: 'pinned' as const,
-      neededSockets: pinnedSockets,
-      mixed: false,
-      message: `Full support sets need ${pinnedSockets} support gems for your pinned minions, but ${capPhrase}.`,
+  const effectiveCap = supportGemsByLevel !== null ? supportInventoryTotal(supportGemsByLevel) : maxSupportGems
+  const capPhrase = supportGemsByLevel !== null ? `your support gem inventory has ${effectiveCap}` : `your support gem limit is ${effectiveCap}`
+  if (effectiveCap !== null) {
+    if (effectiveCap < minSockets) {
+      const needed = minSockets === maxSockets ? `${minSockets}` : `at least ${minSockets}`
+      return {
+        code: 'full-supports-limit' as const,
+        source: 'gems' as const,
+        kind: 'per-minion' as const,
+        neededSockets: minSockets,
+        mixed: minSockets !== maxSockets,
+        message: `Full support sets need ${needed} support gems per minion, but ${capPhrase}.`,
+      }
+    }
+    if (pinned.length && effectiveCap < pinnedSockets) {
+      return {
+        code: 'full-supports-limit' as const,
+        source: 'gems' as const,
+        kind: 'pinned' as const,
+        neededSockets: pinnedSockets,
+        mixed: false,
+        message: `Full support sets need ${pinnedSockets} support gems for your pinned minions, but ${capPhrase}.`,
+      }
+    }
+  }
+  if (attributeLimits !== null && attributeLimits.every(limit => limit !== null)) {
+    const minCost = [Infinity, Infinity, Infinity]
+    for (const s of snapshot.catalog.supports) {
+      if (snapshot.resources.excludedSupports.includes(s.name)) continue
+      const idx = attributeIndex(s.attribute)
+      if (s.attribute_cost < minCost[idx]) minCost[idx] = s.attribute_cost
+    }
+    const attrCap = supportAttributes.reduce((sum, _, i) => sum + (Number.isFinite(minCost[i]) ? Math.floor(attributeLimits[i]! / minCost[i]) : 0), 0)
+    const attrPhrase = `your support attribute limits (${formatAttributeLimits(attributeLimits)}) allow at most ${attrCap}`
+    if (attrCap < minSockets) {
+      const needed = minSockets === maxSockets ? `${minSockets}` : `at least ${minSockets}`
+      return {
+        code: 'full-supports-limit' as const,
+        source: 'attributes' as const,
+        kind: 'per-minion' as const,
+        neededSockets: minSockets,
+        mixed: minSockets !== maxSockets,
+        message: `Full support sets need ${needed} support gems per minion, but ${attrPhrase}.`,
+      }
+    }
+    if (pinned.length && attrCap < pinnedSockets) {
+      return {
+        code: 'full-supports-limit' as const,
+        source: 'attributes' as const,
+        kind: 'pinned' as const,
+        neededSockets: pinnedSockets,
+        mixed: false,
+        message: `Full support sets need ${pinnedSockets} support gems for your pinned minions, but ${attrPhrase}.`,
+      }
     }
   }
   return null
 }
 // One shared line for results, Copy and CLI. Null when the search is unconstrained.
 export function searchConstraintSummary(snapshot: PlanningSnapshot) {
-  const { requiredGroups, excludedSupports } = snapshot.resources
+  const { requiredGroups, excludedSupports, attributeLimits } = snapshot.resources
   const parts = [
     ...(requiredGroups.length ? [`Pinned minions: ${requiredGroups.map(id => snapshot.groups.find(g => g.id === id)?.skill.name ?? id).join(', ')}`] : []),
     ...(excludedSupports.length ? [`Excluded supports (${excludedSupports.length} of ${snapshot.catalog.supports.length}): ${excludedSupports.join(', ')}`] : []),
+    ...(attributeLimits ? [`Support attribute limits: ${formatAttributeLimits(attributeLimits)}`] : []),
   ]
   return parts.length ? parts.join(' · ') : null
 }
@@ -461,8 +579,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   ensure(integer(commonCombatLevel, 1), 'Invalid assumed common combat level')
   const sharedLevel = overrides.effective_level === undefined && overrides.gem_level_bonus === undefined ? undefined : commonCombatLevel
   ensure(overrides.quality === undefined || integer(overrides.quality), 'Invalid assumed common gem quality')
-  keys(overrides.attributes, ['strength', 'dexterity', 'intelligence'], 'attribute override')
-  for (const value of Object.values(overrides.attributes ?? {})) ensure(value === undefined || integer(value), 'Invalid assumed attribute')
+  const attributeLimits = normalizeAttributeLimits(overrides.attributes)
   keys(overrides.groups, catalog.skills.map(s => s.id), 'group override')
   ensure(overrides.purchases === undefined || object(overrides.purchases), 'Invalid legacy purchase plan')
   const identities = (value: unknown, known: string[], list: string, item: string) => {
@@ -617,7 +734,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   }
   diagnostic('presence', 'buff-correlation-unmodeled', 'Configured reviving types retain Muster credit at zero living presence. Zero-present groups provide no automatic Shock. Shock reliability and correlation are unmodeled. Spirit uses selected integer counts throughout.')
   return {
-    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => [key, { ...evidence, value: research.damage_assumptions[key as keyof DamageAssumptions] }])), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, supportSockets, maxSupportGems, supportGemsByLevel, requireFullSupports, loyalPack, reservationModifiers, requiredGroups, excludedSupports, allowedSupports }, groups,
+    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => [key, { ...evidence, value: research.damage_assumptions[key as keyof DamageAssumptions] }])), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, supportSockets, maxSupportGems, supportGemsByLevel, attributeLimits, requireFullSupports, loyalPack, reservationModifiers, requiredGroups, excludedSupports, allowedSupports }, groups,
     eligibleGroups: groups.filter(g => g.eligible),
     diagnostics,
   }

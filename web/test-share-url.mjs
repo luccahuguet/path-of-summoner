@@ -67,7 +67,15 @@ test('advanced overrides round-trip losslessly', () => {
   assert.deepEqual(decoded.reservation_efficiency.custom.map(row => row.id), ['custom-2', 'custom-1'], 'Custom rows keep their order')
   assert.equal(decoded.reservation_efficiency.custom[0].name, 'Jewel: 5% (minions), "rare" & more')
   // Legacy fields the search ignores are dropped, and dropping them leaves the query unchanged.
-  assert.equal(encodeShareUrl(state({ ...advanced, attributes: { strength: 5 }, purchases: {}, groups: { ...advanced.groups, sniper: { ...advanced.groups.sniper, quality: 9, base_level: 3 } } })), query)
+  assert.equal(encodeShareUrl(state({ ...advanced, purchases: {}, groups: { ...advanced.groups, sniper: { ...advanced.groups.sniper, quality: 9, base_level: 3 } } })), query)
+  // Support attribute limits round-trip cleanly as attr=str:...,dex:...,int:...
+  const withAttrs = roundTrip(state({ ...publicDefaultInputs, attributes: { strength: 10, dexterity: 0, intelligence: 25 } }))
+  assert.match(withAttrs, /&attr=str:10,dex:0,int:25(?:&|$)/)
+  const strOnly = roundTrip(state({ ...publicDefaultInputs, attributes: { strength: 4 } }))
+  assert.match(strOnly, /&attr=str:4(?:&|$)/)
+  const both = roundTrip(state({ ...publicDefaultInputs, support_gems_by_level: { 1: 2, 2: 1 }, attributes: { strength: 5, intelligence: 15 } }))
+  assert.match(both, /&supinv=1:2,2:1&attr=str:5,int:15(?:&|$)/)
+  assert.equal(encodeShareUrl(state({ ...publicDefaultInputs, attributes: {} })), '', 'Empty attributes object omits attr')
 })
 
 test('encoding is deterministic regardless of key or ID order', () => {
@@ -88,6 +96,7 @@ test('malformed, truncated, out-of-range and unknown-version links fail with a p
     '?v=1&spirit=', '?v=1&spirit=abc', '?v=1&spirit=-5', '?v=1&spirit=1.5', '?v=1&spirit=Infinity', '?v=1&spirit=1e400', '?v=1&spirit=99999999999999999999', '?v=1&spirit=0x10', '?v=1&spirit=150&spirit=200',
     '?v=1&lvl=0', '?v=1&sock=1', '?v=1&sock=6', '?v=1&fw=999', '?v=1&ullr=-1', '?v=1&ullr=-0', '?v=1&ullr=25.5', '?v=1&ullr=NaN', '?v=1&full=2', '?v=1&loyal=yes', '?v=1&variants=true',
     '?v=1&supinv=', '?v=1&supinv=0:1', '?v=1&supinv=6:1', '?v=1&supinv=1:-1', '?v=1&supinv=1:1.5', '?v=1&supinv=1:1,1:2', '?v=1&maxsup=2&supinv=1:1',
+    '?v=1&attr=', '?v=1&attr=foo:5', '?v=1&attr=str:-1', '?v=1&attr=str:1.5', '?v=1&attr=str:5,str:10', '?v=1&attr=str:',
     '?v=1&wlvl=9', '?v=1&wfollow=0&wlvl=0',
     '?v=1&metric=maxDps', '?v=1&case=nightmare', '?v=1&case=toString', '?v=1&case=constructor',
     '?v=1&passives=1', '?v=1&passives=33240,33240', '?v=1&passives=52971,52971', '?v=1&passives=33240,',
