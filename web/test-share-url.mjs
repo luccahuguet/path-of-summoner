@@ -36,6 +36,21 @@ test('common inputs round-trip through short readable parameters', () => {
   for (const sockets of [2, 3, 5]) roundTrip(state({ ...publicDefaultInputs, support_sockets: sockets }))
   assert.equal(roundTrip(state({ ...publicDefaultInputs, warrior_follows_common_level: false, groups: { warrior: { effective_level: 11 } } })), '?v=1&wfollow=0&wlvl=11')
   assert.equal(roundTrip(state({ ...publicDefaultInputs, warrior_follows_common_level: false })), '?v=1&wfollow=0', 'A manual Warrior level equal to the common level is implied')
+  assert.equal(roundTrip(state({ ...publicDefaultInputs, warrior_follows_common_level: false, warrior_sceptre_level: 2, gem_level_bonus: 1 })), '?v=1&bonus=1&wfollow=0&wsceptre=2', 'Warrior sceptre level encodes as wfollow=0&wsceptre=N without wlvl')
+  assert.equal(roundTrip(state({ ...publicDefaultInputs, warrior_follows_common_level: false, warrior_sceptre_level: 7 })), '?v=1&wfollow=0&wsceptre=7', 'Explicit sceptre level equal to default common level still encodes wsceptre')
+  const sceptreDecoded = decodeShareUrl('?v=1&wfollow=0&wsceptre=2&bonus=1', research)
+  assert.equal(sceptreDecoded.error, undefined)
+  assert.equal(sceptreDecoded.state.overrides.warrior_sceptre_level, 2)
+  assert.equal(sceptreDecoded.state.overrides.groups?.warrior?.effective_level, undefined)
+  assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, sceptreDecoded.state.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 3, 'wsceptre=2&bonus=1 scores Warriors at Lv 3')
+  const legacyWlvlBonus = decodeShareUrl('?v=1&wfollow=0&wlvl=3&bonus=1', research)
+  assert.equal(legacyWlvlBonus.error, undefined)
+  assert.equal(legacyWlvlBonus.state.overrides.warrior_sceptre_level, undefined)
+  assert.equal(legacyWlvlBonus.state.overrides.groups?.warrior?.effective_level, 3)
+  assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, legacyWlvlBonus.state.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 3, 'Legacy wfollow=0&wlvl=3&bonus=1 still scores Warriors at Lv 3')
+  const legacyWlvlEdge = decodeShareUrl('?v=1&wfollow=0&wlvl=1&bonus=2', research)
+  assert.equal(legacyWlvlEdge.error, undefined)
+  assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, legacyWlvlEdge.state.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 1, 'Legacy wfollow=0&wlvl=1&bonus=2 still scores Warriors at Lv 1')
   assert.equal(roundTrip(state({ ...publicDefaultInputs, support_gems_by_level: { 1: 1, 2: 1 } })), '?v=1&supinv=1:1,2:1', 'Support gems by level encodes as supinv and round-trips')
   assert.equal(roundTrip(state({ ...publicDefaultInputs, support_gems_by_level: { 1: 0 } })), '?v=1&supinv=1:0', 'Explicit zero inventory round-trips')
   assert.equal(encodeShareUrl(state({ ...publicDefaultInputs, max_support_gems: 5, support_gems_by_level: { 1: 1, 2: 1, 3: 0 } })), '?v=1&supinv=1:1,2:1', 'Inventory replaces max_support_gems and drops zero tiers when positive tiers exist')
@@ -103,6 +118,7 @@ test('malformed, truncated, out-of-range and unknown-version links fail with a p
     '?v=1&skinv=', '?v=1&skinv=0x1', '?v=1&skinv=21x1', '?v=1&skinv=1x-1', '?v=1&skinv=1x1.5', '?v=1&skinv=1x1,1x2', '?v=1&skinv=1:1', '?v=1&skinv=x3', '?v=1&skinv=1x',
     '?v=1&attr=', '?v=1&attr=foo:5', '?v=1&attr=str:-1', '?v=1&attr=str:1.5', '?v=1&attr=str:5,str:10', '?v=1&attr=str:',
     '?v=1&wlvl=9', '?v=1&wfollow=0&wlvl=0',
+    '?v=1&wsceptre=2', '?v=1&wfollow=1&wsceptre=2', '?v=1&wfollow=0&wsceptre=0', '?v=1&wfollow=0&wsceptre=-1', '?v=1&wfollow=0&wsceptre=1.5', '?v=1&wfollow=0&wsceptre=2&wlvl=3',
     '?v=1&metric=maxDps', '?v=1&case=nightmare', '?v=1&case=toString', '?v=1&case=constructor',
     '?v=1&passives=1', '?v=1&passives=33240,33240', '?v=1&passives=52971,52971', '?v=1&passives=33240,',
     '?v=1&on=ghost', '?v=1&on=hound&off=hound', '?v=1&off=,',

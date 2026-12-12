@@ -776,9 +776,16 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
       if (m.groupId === 'warrior') {
         if (m.level !== commonCombatLevel) {
           overrides.warrior_follows_common_level = false
-          nextGroup.effective_level = m.level
+          if (m.level > existingBonus) {
+            overrides.warrior_sceptre_level = m.level - existingBonus
+            delete nextGroup.effective_level
+          } else {
+            delete overrides.warrior_sceptre_level
+            nextGroup.effective_level = m.level
+          }
         } else {
           overrides.warrior_follows_common_level = true
+          delete overrides.warrior_sceptre_level
           nextGroup.effective_level = commonCombatLevel
         }
         if (m.fromItem) {

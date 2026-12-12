@@ -111,13 +111,37 @@ const inputKey = (inputs: PlanningOverrides) => JSON.stringify(inputs, (_key, va
 const currentOverrides = ({ attributes, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
   const cleanedGroups = Object.fromEntries(Object.entries(groups ?? {}).map(([id, { base_level, quality, ...settings }]) => [id, settings]))
   const cleanedAttributes = canonicalAttributeLimits(attributes)
+  if (rest.warrior_follows_common_level !== true && rest.warrior_sceptre_level !== undefined) {
+    const { effective_level: _ignored, ...restWarrior } = cleanedGroups.warrior ?? {}
+    if (Object.keys(restWarrior).length) cleanedGroups.warrior = restWarrior
+    else delete cleanedGroups.warrior
+    return { ...rest, ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), ...(Object.keys(cleanedGroups).length ? { groups: cleanedGroups } : {}) }
+  }
   // Preserve the former shared Warrior level once when loading older inputs.
   return { ...rest, ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), groups: { ...cleanedGroups, warrior: { ...cleanedGroups.warrior, effective_level: cleanedGroups.warrior?.effective_level ?? (rest.effective_level ?? defaultGemLevel) + (rest.gem_level_bonus ?? 0) } } }
+}
+// Migrate a legacy final Warrior level once to warrior_sceptre_level when representable (effective_level > gem_level_bonus),
+// preserving the exact effective Warrior level. Unrepresentable legacy levels (effective_level <= gem_level_bonus) stay final until edited.
+function migrateLegacyWarriorLevel(inputs: PlanningOverrides): PlanningOverrides {
+  if (inputs.warrior_follows_common_level === true || inputs.warrior_sceptre_level !== undefined) return inputs
+  const legacyLevel = inputs.groups?.warrior?.effective_level
+  if (legacyLevel === undefined) return inputs
+  const bonus = inputs.gem_level_bonus ?? defaultBudget.gem_level_bonus
+  if (!Number.isSafeInteger(legacyLevel) || !Number.isSafeInteger(bonus) || legacyLevel <= bonus) return inputs
+  const { effective_level: _removed, ...restWarrior } = inputs.groups!.warrior!
+  const nextGroups = { ...inputs.groups }
+  if (Object.keys(restWarrior).length) nextGroups.warrior = restWarrior
+  else delete nextGroups.warrior
+  const next: PlanningOverrides = { ...inputs, warrior_follows_common_level: false, warrior_sceptre_level: legacyLevel - bonus }
+  if (Object.keys(nextGroups).length) next.groups = nextGroups
+  else delete next.groups
+  return next
 }
 const planningLabels: Record<string, string> = {
   spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
   gem_level_bonus: '+ Minion skill levels',
   warrior_follows_common_level: 'Warrior follows Gem level + Minion skill levels',
+  warrior_sceptre_level: 'Warrior sceptre level',
   bones_of_ullr_efficiency_percent: 'Bones of Ullr efficiency',
   'target.level': 'Enemy level', 'target.armour': 'Enemy armour', 'target.life': 'Target Life',
   cold_resistance: 'Effective Cold resistance', fire_resistance: 'Effective Fire resistance', lightning_resistance: 'Effective Lightning resistance',
@@ -365,6 +389,10 @@ function PoolLevelControl(props: {
   level: number
   isCustom: boolean
   autoLevel: number
+  isWarrior?: boolean
+  sceptreLevel?: number
+  legacyFinal?: boolean
+  gemLevelBonus?: number
   usesSkillInventory?: boolean
   mixed?: boolean
   onSet: (level: number) => void
@@ -373,15 +401,30 @@ function PoolLevelControl(props: {
   const minLevel = 1
   const maxLevel = 20
   const clamp = (value: number) => Math.min(maxLevel, Math.max(minLevel, value))
-  const step = (delta: number) => props.onSet(clamp(props.level + delta))
+  const bonus = () => props.gemLevelBonus ?? 0
+  const startSceptre = () => Math.max(minLevel, props.level - bonus())
+  const stepBase = () => props.isWarrior
+    ? (props.isCustom && props.sceptreLevel !== undefined ? props.sceptreLevel : startSceptre())
+    : props.level
+  const step = (delta: number) => props.onSet(clamp(stepBase() + delta))
+  const lockCustom = () => {
+    if (props.isWarrior) {
+      const target = props.level > maxLevel ? Math.max(minLevel, maxLevel - bonus()) : startSceptre()
+      props.onSet(clamp(target))
+      return
+    }
+    props.onSet(clamp(props.level))
+  }
+  const decreaseDisabled = () => !props.mixed && (props.isWarrior && props.sceptreLevel !== undefined ? props.sceptreLevel <= minLevel : props.level <= minLevel)
+  const increaseDisabled = () => !props.mixed && (props.isWarrior && props.sceptreLevel !== undefined ? props.sceptreLevel >= maxLevel : props.level >= maxLevel)
   return <div class="minion-level-control" classList={{ 'is-custom': props.isCustom }} data-level-control={props.id}>
-    <div class="minion-level-stepper" role="group" aria-label={`${props.label} level`}>
+    <div class="minion-level-stepper" role="group" aria-label={props.isWarrior && props.sceptreLevel !== undefined ? `${props.label} sceptre level` : `${props.label} level`}>
       <button
         type="button"
         name={`${props.id}-level-decrease`}
         class="minion-level-step"
         aria-label={`Decrease ${props.label} level`}
-        disabled={!props.mixed && props.level <= minLevel}
+        disabled={decreaseDisabled()}
         onClick={() => step(-1)}
       >−</button>
       <Show when={props.isCustom} fallback={
@@ -390,20 +433,33 @@ function PoolLevelControl(props: {
           name={`${props.id}-level-custom`}
           class="minion-level-readout is-auto"
           aria-label={`Set custom level for ${props.label}, currently Lv ${props.level} auto`}
-          title={props.usesSkillInventory
-            ? `Uses owned skill gems (shown at best owned gem, Lv ${props.autoLevel}). Click to set a final custom level (include your + Minion skill levels)`
-            : `Following Gem level + Minion skill levels (Lv ${props.autoLevel}). Click to set a final custom level (include your + Minion skill levels)`}
-          onClick={() => props.onSet(clamp(props.level))}
+          title={props.isWarrior
+            ? `Following Gem level + Minion skill levels (Lv ${props.autoLevel}). Click to enter the level printed on your sceptre (+ Minion skill levels adds on top)`
+            : props.usesSkillInventory
+              ? `Uses owned skill gems (shown at best owned gem, Lv ${props.autoLevel}). Click to set a final custom level (include your + Minion skill levels)`
+              : `Following Gem level + Minion skill levels (Lv ${props.autoLevel}). Click to set a final custom level (include your + Minion skill levels)`}
+          onClick={lockCustom}
         >Lv {props.level} <span class="minion-level-auto">auto</span></button>
       }>
-        <span class="minion-level-readout is-custom" data-level={props.level} title="Custom level is final: include your + Minion skill levels">{props.mixed ? 'Mixed' : `Lv ${props.level}`}</span>
+        <span
+          class="minion-level-readout is-custom"
+          data-level={props.level}
+          data-sceptre-level={props.sceptreLevel}
+          title={props.isWarrior
+            ? props.sceptreLevel !== undefined
+              ? bonus() > 0
+                ? `Sceptre Lv ${props.sceptreLevel} + ${bonus()} Minion skill levels = Lv ${props.level}`
+                : 'Sceptre printed level (+ Minion skill levels adds on top automatically)'
+              : `Legacy final Warrior level (Lv ${props.level}). Edit or reset to use sceptre level + Minion skill levels`
+            : 'Custom level is final: include your + Minion skill levels'}
+        >{props.mixed ? 'Mixed' : props.isWarrior && props.sceptreLevel !== undefined ? `Sceptre Lv ${props.sceptreLevel}` : `Lv ${props.level}`}</span>
       </Show>
       <button
         type="button"
         name={`${props.id}-level-increase`}
         class="minion-level-step"
         aria-label={`Increase ${props.label} level`}
-        disabled={!props.mixed && props.level >= maxLevel}
+        disabled={increaseDisabled()}
         onClick={() => step(1)}
       >+</button>
     </div>
@@ -424,9 +480,12 @@ function MinionPool(props: {
   loyalPack: boolean
   pinned: string[]
   commonCombatLevel: number
+  gemLevelBonus: number
   hasCustomLevels: boolean
+  hasFinalCustomLevels: boolean
+  hasWarriorSceptreCustom: boolean
   hasSkillInventory: boolean
-  levelStateFor: (id: string) => { level: number; isCustom: boolean; autoLevel: number }
+  levelStateFor: (id: string) => { level: number; isCustom: boolean; autoLevel: number; sceptreLevel?: number; legacyFinal?: boolean }
   spectreLevelState: { level: number; isCustom: boolean; autoLevel: number; mixed: boolean }
   onSetLevel: (id: string, level: number) => void
   onResetLevel: (id: string) => void
@@ -454,8 +513,8 @@ function MinionPool(props: {
       </Show>
       <label class="army-ranking"><input name="show-unavailable-minions" type="checkbox" checked={showUnavailable()} onChange={event => setShowUnavailable(event.currentTarget.checked)} />Show unavailable</label>
     </div>
-    <Show when={props.hasCustomLevels}>
-      <p class="minion-custom-level-hint">Custom level is final: include your + Minion skill levels.</p>
+    <Show when={props.hasFinalCustomLevels}>
+      <p class="minion-custom-level-hint">{props.hasWarriorSceptreCustom ? 'Other custom levels are final: include your + Minion skill levels.' : 'Custom level is final: include your + Minion skill levels.'}</p>
     </Show>
     <Show when={props.snapshot} fallback={<p class="army-score-note">Enter valid planning inputs to see the pool.</p>}>{snapshot => <div class="minion-pool-columns">
       <For each={[false, true]}>{spectres => {
@@ -502,6 +561,10 @@ function MinionPool(props: {
                       level={levelState().level}
                       isCustom={levelState().isCustom}
                       autoLevel={levelState().autoLevel}
+                      isWarrior={id === 'warrior'}
+                      sceptreLevel={levelState().sceptreLevel}
+                      legacyFinal={levelState().legacyFinal}
+                      gemLevelBonus={props.gemLevelBonus}
                       usesSkillInventory={props.hasSkillInventory && group().usesSkillGem}
                       onSet={level => props.onSetLevel(id, level)}
                       onReset={() => props.onResetLevel(id)}
@@ -511,7 +574,16 @@ function MinionPool(props: {
                   <button type="button" name={`${id}-pin`} class="minion-pin" aria-pressed={pinned()} aria-label={`${pinned() ? 'Unpin' : 'Pin'} ${group().skill.name}`} aria-describedby={pinned() && !included() ? `${id}-pin-warning` : undefined} title="Require at least one in every ranked lineup" disabled={!pinned() && !included()} onClick={() => props.onPin(id, !pinned())}>{pinned() ? 'Pinned' : 'Pin'}</button>
                 </div>
                 <Show when={id === 'warrior' && showLevel()}>
-                  <p class="minion-warrior-level-tip">Enter the sceptre level plus your + Minion skill levels. A Level 2 sceptre with +1 is 3.</p>
+                  <p class="minion-warrior-level-tip">
+                    <Show when={levelState().sceptreLevel !== undefined && props.gemLevelBonus > 0}>
+                      <strong class="minion-warrior-scored">Scores as Lv {levelState().level} (Sceptre Lv {levelState().sceptreLevel} + {props.gemLevelBonus}).</strong>{' '}
+                    </Show>
+                    <Show when={levelState().legacyFinal} fallback={
+                      <>Enter the level printed on your sceptre. Your + Minion skill levels adds on top automatically{levelState().sceptreLevel !== undefined && props.gemLevelBonus > 0 ? '.' : ' (Level 2 with +1 scores as Level 3).'}</>
+                    }>
+                      <>Legacy final Warrior level (Lv {levelState().level}). Edit or reset to use sceptre level + Minion skill levels.</>
+                    </Show>
+                  </p>
                 </Show>
                 </div>
                 <Show when={id === 'hound' && group().eligible && group().inputs.summoned.value === true}>
@@ -1161,8 +1233,9 @@ export default function GeneratedMinions(props: {
     if (!props.forceStepsOpen) writeStepsOpen(next)
   }
   // A valid shared link supplies the draft and applied inputs. Saved browser inputs stay untouched until Save inputs.
-  const [draft, setDraft] = createSignal<PlanningOverrides>(shared ? structuredClone(shared.overrides) : { ...defaultLevels })
-  const [overrides, setOverrides] = createSignal<PlanningOverrides>(structuredClone(shared?.overrides ?? initialDefaultInputs))
+  const sharedOverrides = shared ? migrateLegacyWarriorLevel(structuredClone(shared.overrides)) : undefined
+  const [draft, setDraft] = createSignal<PlanningOverrides>(sharedOverrides ? structuredClone(sharedOverrides) : { ...defaultLevels })
+  const [overrides, setOverrides] = createSignal<PlanningOverrides>(structuredClone(sharedOverrides ?? initialDefaultInputs))
   const [includeSupportVariants, setIncludeSupportVariants] = createSignal(shared?.includeSupportVariants ?? false)
   const [shareStatus, setShareStatus] = createSignal('')
   const [shareError, setShareError] = createSignal(untrack(() => props.share?.error ?? ''))
@@ -1185,10 +1258,28 @@ export default function GeneratedMinions(props: {
   // True only while this browser holds saved inputs that could be read but not restored.
   const [corruptSavedInputs, setCorruptSavedInputs] = createSignal(false)
   const savedValues = createMemo(() => JSON.parse(savedInputs() ?? '{}') as PlanningOverrides)
-  const withSavedDefaults = (inputs: PlanningOverrides) => {
+  // Clearing removes the key and any emptied group, so a cleared draft matches untouched inputs.
+  const withoutGroupKeys = (groups: PlanningOverrides['groups'], ids: string[], key: keyof GroupOverride) => Object.fromEntries(Object.entries(groups ?? {}).flatMap(([id, group]) => {
+    if (!ids.includes(id)) return [[id, group]]
+    const { [key]: _removed, ...rest } = group
+    return Object.keys(rest).length ? [[id, rest]] : []
+  }))
+  const withSavedDefaults = (inputs: PlanningOverrides): PlanningOverrides => {
     let next = inputs
     for (const key of ['spirit', 'free_warriors_from_sceptre', 'bones_of_ullr_efficiency_percent', 'gem_level_bonus'] as const) if (next[key] === undefined) next = { ...next, [key]: savedValues()[key] ?? defaultBudget[key] }
-    const level = next.warrior_follows_common_level ? (next.effective_level ?? defaultGemLevel) + next.gem_level_bonus! : next.groups?.warrior?.effective_level ?? savedValues().groups?.warrior?.effective_level ?? defaultGemLevel
+    if (next.warrior_follows_common_level) {
+      const level = (next.effective_level ?? defaultGemLevel) + next.gem_level_bonus!
+      const { warrior_sceptre_level: _ignored, ...cleaned } = next
+      const base = next.warrior_sceptre_level !== undefined ? cleaned : next
+      return base.groups?.warrior?.effective_level === level ? base : { ...base, groups: { ...base.groups, warrior: { ...base.groups?.warrior, effective_level: level } } }
+    }
+    if (next.warrior_sceptre_level !== undefined) {
+      if (next.groups?.warrior?.effective_level === undefined) return next
+      const groups = withoutGroupKeys(next.groups, ['warrior'], 'effective_level')
+      const { groups: _oldGroups, ...rest } = next
+      return Object.keys(groups).length ? { ...rest, groups } : rest
+    }
+    const level = next.groups?.warrior?.effective_level ?? savedValues().groups?.warrior?.effective_level ?? defaultGemLevel
     return next.groups?.warrior?.effective_level === level ? next : { ...next, groups: { ...next.groups, warrior: { ...next.groups?.warrior, effective_level: level } } }
   }
   const currentInputs = createMemo(() => withSavedDefaults(draft()))
@@ -1242,7 +1333,13 @@ export default function GeneratedMinions(props: {
   const supportSockets = () => draft().support_sockets ?? defaultSupportSockets
   const requireFullSupports = () => draft().require_full_supports ?? defaultRequireFullSupports
   const gemLevelBonus = () => currentInputs().gem_level_bonus ?? defaultBudget.gem_level_bonus
-  const warriorLevel = () => currentInputs().groups!.warrior.effective_level!
+  const warriorLevel = () => {
+    const inputs = currentInputs()
+    const bonus = inputs.gem_level_bonus ?? defaultBudget.gem_level_bonus
+    if (inputs.warrior_follows_common_level) return (inputs.effective_level ?? defaultGemLevel) + bonus
+    if (inputs.warrior_sceptre_level !== undefined) return inputs.warrior_sceptre_level + bonus
+    return inputs.groups?.warrior?.effective_level ?? (inputs.effective_level ?? defaultGemLevel) + bonus
+  }
   const freeWarriors = () => currentInputs().free_warriors_from_sceptre ?? defaultBudget.free_warriors_from_sceptre
   const isCustomFreeWarriors = () => {
     const count = freeWarriors()
@@ -1251,12 +1348,6 @@ export default function GeneratedMinions(props: {
   const ullrEfficiency = () => currentInputs().bones_of_ullr_efficiency_percent ?? defaultBudget.bones_of_ullr_efficiency_percent
   let cancelSearch = () => {}
   const setGroup = (id: string, change: GroupOverride) => setDraft(previous => ({ ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], ...change } } }))
-  // Clearing removes the key and any emptied group, so a cleared draft matches untouched inputs.
-  const withoutGroupKeys = (groups: PlanningOverrides['groups'], ids: string[], key: keyof GroupOverride) => Object.fromEntries(Object.entries(groups ?? {}).flatMap(([id, group]) => {
-    if (!ids.includes(id)) return [[id, group]]
-    const { [key]: _removed, ...rest } = group
-    return Object.keys(rest).length ? [[id, rest]] : []
-  }))
   const setGroupValue = <K extends keyof GroupOverride>(id: string, key: K, value: GroupOverride[K] | undefined) => value === undefined
     ? setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, [id], key) }))
     : setGroup(id, { [key]: value })
@@ -1264,12 +1355,20 @@ export default function GeneratedMinions(props: {
   const spectreSkillIds = minions.planning_catalog.skills.filter(s => s.species !== null && s.model_levels !== null).map(s => s.id)
   const commonCombatLevel = () => gemLevel() + gemLevelBonus()
   const isWarriorCustomLevel = () => draft().warrior_follows_common_level !== true
+  const hasWarriorSceptreCustom = () => isWarriorCustomLevel() && draft().warrior_sceptre_level !== undefined
+  const hasFinalCustomLevels = () =>
+    (isWarriorCustomLevel() && draft().warrior_sceptre_level === undefined) ||
+    allModeledLevelSkillIds.some(id => id !== 'warrior' && draft().groups?.[id]?.effective_level !== undefined)
   const hasCustomLevels = () =>
     isWarriorCustomLevel() ||
     allModeledLevelSkillIds.some(id => id !== 'warrior' && draft().groups?.[id]?.effective_level !== undefined)
   const levelStateFor = (id: string) => {
     const common = commonCombatLevel()
-    if (id === 'warrior') return { level: warriorLevel(), isCustom: isWarriorCustomLevel(), autoLevel: common }
+    if (id === 'warrior') {
+      const isCustom = isWarriorCustomLevel()
+      const sceptreLevel = isCustom ? draft().warrior_sceptre_level : undefined
+      return { level: warriorLevel(), isCustom, autoLevel: common, ...(sceptreLevel !== undefined ? { sceptreLevel } : isCustom ? { legacyFinal: true } : {}) }
+    }
     const group = poolSnapshot()?.groups.find(g => g.id === id)
     const autoLevel = hasSkillInventory() && group?.usesSkillGem && group.inputs.effectiveLevel.value !== null
       ? group.inputs.effectiveLevel.value
@@ -1292,14 +1391,31 @@ export default function GeneratedMinions(props: {
   }
   const setPoolGroupLevel = (id: string, level: number) => {
     if (id === 'warrior') {
-      setDraft(previous => ({ ...previous, warrior_follows_common_level: false, groups: { ...previous.groups, warrior: { ...previous.groups?.warrior, effective_level: level } } }))
+      setDraft(previous => {
+        const groups = withoutGroupKeys(previous.groups, ['warrior'], 'effective_level')
+        const { groups: _oldGroups, ...rest } = previous
+        return {
+          ...rest,
+          warrior_follows_common_level: false,
+          warrior_sceptre_level: level,
+          ...(Object.keys(groups).length ? { groups } : {}),
+        }
+      })
       return
     }
     setGroup(id, { effective_level: level })
   }
   const resetPoolGroupLevel = (id: string) => {
     if (id === 'warrior') {
-      setDraft(previous => ({ ...previous, warrior_follows_common_level: true, groups: withoutGroupKeys(previous.groups, ['warrior'], 'effective_level') }))
+      setDraft(previous => {
+        const { warrior_sceptre_level: _removed, groups: _oldGroups, ...rest } = previous
+        const groups = withoutGroupKeys(previous.groups, ['warrior'], 'effective_level')
+        return {
+          ...rest,
+          warrior_follows_common_level: true,
+          ...(Object.keys(groups).length ? { groups } : {}),
+        }
+      })
       return
     }
     setGroupValue(id, 'effective_level', undefined)
@@ -1310,11 +1426,15 @@ export default function GeneratedMinions(props: {
     return { ...previous, groups }
   })
   const resetSpectreLevel = () => setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, spectreSkillIds, 'effective_level') }))
-  const resetAllLevels = () => setDraft(previous => ({
-    ...previous,
-    warrior_follows_common_level: true,
-    groups: withoutGroupKeys(previous.groups, allModeledLevelSkillIds, 'effective_level'),
-  }))
+  const resetAllLevels = () => setDraft(previous => {
+    const { warrior_sceptre_level: _removed, groups: _oldGroups, ...rest } = previous
+    const groups = withoutGroupKeys(previous.groups, allModeledLevelSkillIds, 'effective_level')
+    return {
+      ...rest,
+      warrior_follows_common_level: true,
+      ...(Object.keys(groups).length ? { groups } : {}),
+    }
+  })
   const baseSpiritSkills = minions.planning_catalog.skills
   const customBaseSpiritCount = () => baseSpiritSkills.filter(skill => draft().groups?.[skill.id]?.base_spirit !== undefined).length
   const resetBaseSpirit = () => setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, baseSpiritSkills.map(skill => skill.id), 'base_spirit') }))
@@ -1977,7 +2097,7 @@ export default function GeneratedMinions(props: {
       if (stored == null) return
       const restored = JSON.parse(stored)
       prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, case: 'default', overrides: restored })
-      const next = withSavedDefaults({ effective_level: defaultGemLevel, ...currentOverrides(restored) })
+      const next = withSavedDefaults(migrateLegacyWarriorLevel({ effective_level: defaultGemLevel, ...currentOverrides(restored) }))
       if (!shared) ignoredRestoredStep2Signature = step2SignatureOf(next)
       batch(() => {
         setSavedInputs(JSON.stringify(next))
@@ -2543,7 +2663,10 @@ export default function GeneratedMinions(props: {
             loyalPack={draft().loyal_pack ?? false}
             pinned={pinnedGroups()}
             commonCombatLevel={commonCombatLevel()}
+            gemLevelBonus={gemLevelBonus()}
             hasCustomLevels={hasCustomLevels()}
+            hasFinalCustomLevels={hasFinalCustomLevels()}
+            hasWarriorSceptreCustom={hasWarriorSceptreCustom()}
             hasSkillInventory={hasSkillInventory()}
             levelStateFor={levelStateFor}
             spectreLevelState={spectreLevelState()}

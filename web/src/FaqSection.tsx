@@ -62,7 +62,7 @@ const faqItems: readonly FaqItem[] = [
     question: 'How do I set different levels per minion?',
     answer: () => (
       <p>
-        Open Minion pool in Step 2 and use the level steppers next to each minion, or the shared Bind Spectre stepper above the Spectre list. Custom levels stay set when you change Gem level, and Reset all levels returns everything to auto.
+        Open Minion pool in Step 2 and use the level steppers next to each minion, or the shared Bind Spectre stepper above the Spectre list. For Skeletal Warrior, enter the level printed on your sceptre and your + Minion skill levels adds on top automatically (for example, a Level 2 sceptre with +1 scores as Level 3). Other custom levels are final and include your + Minion skill levels. Custom levels stay set when you change Gem level, and Reset all levels returns everything to auto.
       </p>
     ),
   },

@@ -22,7 +22,7 @@ const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
+const params = ['v', 'spirit', 'fw', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
 type Param = typeof params[number]
 const supportLevelKeys = ['1', '2', '3', '4', '5'] as const
 const skillLevelKeys = skillGemLevels.map(String)
@@ -90,9 +90,22 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
     if (Object.keys(cleanPresence).length) group.presence = cleanPresence
     if (Object.keys(group).length) groups[id] = group
   }
-  const warriorLevel = follows ? effectiveLevel + bonus : overrides.groups?.warrior?.effective_level ?? effectiveLevel + bonus
-  groups.warrior = { ...groups.warrior, effective_level: warriorLevel }
-  result.groups = groups
+  if (follows) {
+    groups.warrior = { ...groups.warrior, effective_level: effectiveLevel + bonus }
+    result.groups = groups
+  } else if (overrides.warrior_sceptre_level !== undefined) {
+    result.warrior_sceptre_level = overrides.warrior_sceptre_level
+    if (groups.warrior) {
+      const { effective_level: _ignored, ...restWarrior } = groups.warrior
+      if (Object.keys(restWarrior).length) groups.warrior = restWarrior
+      else delete groups.warrior
+    }
+    if (Object.keys(groups).length) result.groups = groups
+  } else {
+    const warriorLevel = overrides.groups?.warrior?.effective_level ?? effectiveLevel + bonus
+    groups.warrior = { ...groups.warrior, effective_level: warriorLevel }
+    result.groups = groups
+  }
   return result
 }
 
@@ -118,10 +131,11 @@ export function encodeShareUrl(state: ShareState) {
   if (o.require_full_supports === true) values.full = '1'
   if (o.loyal_pack) values.loyal = '1'
   number('ullr', o.bones_of_ullr_efficiency_percent, publicDefaultBudget.bones_of_ullr_efficiency_percent)
-  const { warrior: { effective_level: warriorLevel, ...warrior } = {}, ...otherGroups } = o.groups!
+  const { warrior: { effective_level: warriorLevel, ...warrior } = {}, ...otherGroups } = o.groups ?? {}
   if (!o.warrior_follows_common_level) {
     values.wfollow = '0'
-    number('wlvl', warriorLevel, o.effective_level! + o.gem_level_bonus!)
+    if (o.warrior_sceptre_level !== undefined) values.wsceptre = formatNumber(o.warrior_sceptre_level)
+    else number('wlvl', warriorLevel, o.effective_level! + o.gem_level_bonus!)
   }
   if (o.reservation_efficiency?.passives) values.passives = o.reservation_efficiency.passives.join(',')
   const groups: Record<string, GroupOverride> = { ...otherGroups, warrior }
@@ -231,8 +245,12 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     if (raw('loyal') !== undefined) overrides.loyal_pack = parseFlag(raw('loyal')!, 'Loyal Pack')
     overrides.bones_of_ullr_efficiency_percent = integerParam('ullr', 'Bones of Ullr efficiency', 0)
     overrides.warrior_follows_common_level = raw('wfollow') === undefined ? true : parseFlag(raw('wfollow')!, 'Warrior follow setting')
+    const warriorSceptreLevel = integerParam('wsceptre', 'Warrior sceptre level', 1)
     const warriorLevel = integerParam('wlvl', 'Warrior level', 1)
+    if (warriorSceptreLevel !== undefined && overrides.warrior_follows_common_level) fail('Warrior sceptre level needs wfollow=0.')
     if (warriorLevel !== undefined && overrides.warrior_follows_common_level) fail('Warrior level needs wfollow=0.')
+    if (warriorSceptreLevel !== undefined && warriorLevel !== undefined) fail('Use either wsceptre or wlvl, not both.')
+    if (warriorSceptreLevel !== undefined) overrides.warrior_sceptre_level = warriorSceptreLevel
 
     const groups: Record<string, Plain> = {}
     if (raw('groups') !== undefined) {

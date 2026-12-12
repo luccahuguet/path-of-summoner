@@ -734,7 +734,7 @@ async function checkPage() {
     report.externalNumber = form.elements.namedItem('bones-of-ullr-efficiency').value
     document.querySelector('[name="save-inputs"]').click()
     report.typedSave = JSON.parse(localStorage.getItem('path-of-summoner:inputs:v1'))
-    // Effective level is 10 + bonus 1 = 11 here, so clicking Warrior + once sets custom level 12.
+    // Effective level is 10 + bonus 1 = 11 here (sceptre base 10), so clicking Warrior + once sets Sceptre Lv 11 (effective 12 with +1, then 11 when bonus becomes 0).
     form.elements.namedItem('warrior-level-increase').click()
     const level = form.elements.namedItem('effective-level')
     level.value = '20'
@@ -744,6 +744,7 @@ async function checkPage() {
     bonus.dispatchEvent(new Event('input', { bubbles: true }))
     report.level20 = {
       warriorLevel: document.querySelector('[data-level-control="warrior"] .minion-level-readout')?.dataset.level ?? '',
+      warriorSceptreLevel: document.querySelector('[data-level-control="warrior"] .minion-level-readout')?.dataset.sceptreLevel ?? '',
       planningOverflow: form.scrollWidth - form.clientWidth,
       pool: [...document.querySelectorAll('.minion-pool input[type="checkbox"]')].filter(input => input.name.endsWith('-presence')).map(input => ({ name: input.name, disabled: input.disabled })),
       commandNotes: Object.fromEntries([...document.querySelectorAll('.minion-pool .minion-pool-row')].map(row => {
@@ -950,7 +951,29 @@ async function checkPage() {
       level.value = '20'
       level.dispatchEvent(new Event('input', { bubbles: true }))
       await frame()
-      // Restore Warrior to custom Lv 12 for the subsequent warriorFollow check below.
+      // Verify Warrior sceptre level 2 + 1 bonus scores as Lv 3 and updates Warrior Spirit badge live with zero overflow.
+      for (let i = 0; i < 18; i++) form.elements.namedItem('warrior-level-decrease').click()
+      await frame()
+      const warriorBadgeLv2 = warriorRow.querySelector('.minion-cost-badge')?.innerText ?? ''
+      bonus.value = '1'
+      bonus.dispatchEvent(new Event('input', { bubbles: true }))
+      await frame()
+      const warriorReadoutEl = minionPool.querySelector('[data-level-control="warrior"] .minion-level-readout')
+      const warriorBadgeLv3 = warriorRow.querySelector('.minion-cost-badge')?.innerText ?? ''
+      const warriorSceptreLive = {
+        text: warriorReadoutEl?.innerText.replace(/\s+/g, ' ').trim() ?? '',
+        effectiveLevel: warriorReadoutEl?.dataset.level ?? '',
+        sceptreLevel: warriorReadoutEl?.dataset.sceptreLevel ?? '',
+        tipText: warriorRow.querySelector('.minion-warrior-level-tip')?.innerText ?? '',
+        badgeChanged: warriorBadgeLv3 !== warriorBadgeLv2,
+        poolOverflow: minionPool.scrollWidth - minionPool.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+      bonus.value = '0'
+      bonus.dispatchEvent(new Event('input', { bubbles: true }))
+      form.elements.namedItem('warrior-level-reset').click()
+      await frame()
+      // Restore Warrior to custom Sceptre Lv 12 for the subsequent warriorFollow check below.
       for (let i = 0; i < 8; i++) form.elements.namedItem('warrior-level-decrease').click()
       await frame()
       for (let attempt = 0; attempt < 200 && !document.querySelector('#generated-minion-options .army-card'); attempt++) {
@@ -969,6 +992,7 @@ async function checkPage() {
         afterSingleReset,
         afterResetAll,
         lockedState,
+        warriorSceptreLive,
         lineupLevels: [...document.querySelectorAll('#generated-minion-options .army-mix .minion-type')].map(el => el.innerText.replace(/\s+/g, ' ').trim()),
       }
     }
@@ -1012,6 +1036,7 @@ async function checkPage() {
     form.elements.namedItem('warrior-level-custom').click()
     report.warriorFollow.manual = {
       level: document.querySelector('[data-level-control="warrior"] .minion-level-readout')?.dataset.level ?? '',
+      sceptreLevel: document.querySelector('[data-level-control="warrior"] .minion-level-readout')?.dataset.sceptreLevel ?? '',
       hasReset: Boolean(form.elements.namedItem('warrior-level-reset')),
     }
     windowInput.focus()
@@ -1850,7 +1875,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   }
   assert.deepEqual(poolLevels.warriorTip, {
     visible: true,
-    text: 'Enter the sceptre level plus your + Minion skill levels. A Level 2 sceptre with +1 is 3.',
+    text: 'Enter the level printed on your sceptre. Your + Minion skill levels adds on top automatically (Level 2 with +1 scores as Level 3).',
     overflow: 0,
     insideRow: true,
   }, `Skeletal Warrior level tip is always visible inside its row without overflow at ${width}px`)
@@ -1859,9 +1884,18 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     hasReset: true,
     resetAllVisible: true,
     customHintVisible: true,
-    customHintText: 'Custom level is final: include your + Minion skill levels.',
+    customHintText: 'Other custom levels are final: include your + Minion skill levels.',
     customHintOverflow: 0,
   }, 'Clicking Lv N auto makes it custom and reveals reset, Reset all levels, and the custom-level hint')
+  assert.deepEqual(poolLevels.warriorSceptreLive, {
+    text: 'Sceptre Lv 2',
+    effectiveLevel: '3',
+    sceptreLevel: '2',
+    tipText: 'Scores as Lv 3 (Sceptre Lv 2 + 1). Enter the level printed on your sceptre. Your + Minion skill levels adds on top automatically.',
+    badgeChanged: true,
+    poolOverflow: 0,
+    pageOverflow: 0,
+  }, `Sceptre Lv 2 with +1 bonus displays and scores Warriors at Lv 3 and updates Spirit badge live with zero overflow at ${width}px`)
   assert.equal(poolLevels.afterCustomSteps.sniperLevel, 'Lv 1')
   assert.equal(poolLevels.afterCustomSteps.sniperBadgeChanged, true, 'Stepping Sniper level updates its Spirit badge live')
   assert.equal(poolLevels.afterCustomSteps.wolfLevel, 'Lv 12')
@@ -2096,13 +2130,14 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     buttonRadius: '6px',
     floatingBarRadius: width < 500 ? '0px' : '10px',
   }, 'Corner radius tokens apply consistently across desktop and mobile')
-  assert.equal(level20.warriorLevel, '12', 'Warrior pool level edits survive shared-level edits')
+  assert.equal(level20.warriorLevel, '11', 'Warrior sceptre level 11 with bonus 0 resolves to effective level 11')
+  assert.equal(level20.warriorSceptreLevel, '11', 'Warrior pool sceptre level survives shared-level edits')
   assert.equal(warriorFollow.text, 'Lv 20 auto')
   assert.equal(warriorFollow.isAuto, true)
   assert.equal(warriorFollow.updated, 'Lv 12 auto')
   assert.equal(warriorFollow.saved.warrior_follows_common_level, true)
   assert.equal(warriorFollow.saved.groups.warrior.effective_level, 12)
-  assert.deepEqual(warriorFollow.manual, { level: '12', hasReset: true })
+  assert.deepEqual(warriorFollow.manual, { level: '12', sceptreLevel: '10', hasReset: true })
   assert.equal(level20.stormIconWidth, 64, 'The local Storm Mage icon loads')
   assert.equal(level20.bruteIconWidth, 64, 'The local Brute icon loads')
   assert.equal(level20.wolfIconWidth, 64, 'The local Wolf Pack icon loads')
@@ -2233,16 +2268,30 @@ async function checkShareFlow() {
         href: location.href, inputs: inputs(), results: results(), steps: openSteps, collapsedStep1: !document.querySelector('[data-step="step1"]').open,
         savedInputs: localStorage.getItem('path-of-summoner:inputs:v1'), savedSteps: localStorage.getItem('path-of-summoner:steps-open:v1'), alert: Boolean(document.querySelector('.share-link-error')),
       }
-      go('legacyWarrior', '/?v=1&wfollow=0&wlvl=11')
+      go('legacyWarrior', '/?v=1&wfollow=0&wlvl=3&bonus=1')
       return
     }
     if (state.phase === 'legacyWarrior') {
       await settled()
+      const readout = document.querySelector('[data-level-control="warrior"] .minion-level-readout')
       report.legacyWarrior = {
         alert: Boolean(document.querySelector('.share-link-error')),
-        warriorText: document.querySelector('[data-level-control="warrior"] .minion-level-readout')?.innerText.replace(/\s+/g, ' ').trim() ?? '',
+        warriorText: readout?.innerText.replace(/\s+/g, ' ').trim() ?? '',
+        effectiveLevel: readout?.dataset.level ?? '',
         hasReset: Boolean(field('warrior-level-reset')),
         hasResetAll: Boolean(field('reset-all-levels')),
+      }
+      go('sceptreWarrior', '/?v=1&wfollow=0&wsceptre=2&bonus=1')
+      return
+    }
+    if (state.phase === 'sceptreWarrior') {
+      await settled()
+      const readout = document.querySelector('[data-level-control="warrior"] .minion-level-readout')
+      report.sceptreWarrior = {
+        alert: Boolean(document.querySelector('.share-link-error')),
+        warriorText: readout?.innerText.replace(/\s+/g, ' ').trim() ?? '',
+        effectiveLevel: readout?.dataset.level ?? '',
+        hasReset: Boolean(field('warrior-level-reset')),
       }
       go('malformed', '/?v=1&spirit=abc')
       return
@@ -2277,7 +2326,7 @@ if (!hasSmokeUrlFlag) test('a copied share link restores the same inputs, result
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting the share flow (${code})`)))
-  const { auto, start, shared, legacyWarrior, malformed, fractionalUllr, reset, savedInputs, savedSteps, error } = await rendered.promise
+  const { auto, start, shared, legacyWarrior, sceptreWarrior, malformed, fractionalUllr, reset, savedInputs, savedSteps, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(auto.typingSearch, '', 'Keystrokes leave the address bar alone')
   assert.equal(auto.midPauseSearch, '', 'The address bar waits for the quiet period')
@@ -2306,7 +2355,8 @@ if (!hasSmokeUrlFlag) test('a copied share link restores the same inputs, result
   assert.equal(shared.savedInputs, savedInputs, 'Opening a shared link keeps saved inputs')
   assert.equal(shared.savedSteps, savedSteps, 'Opening and collapsing during a shared view keeps the saved card state')
   assert.equal(shared.alert, false)
-  assert.deepEqual(legacyWarrior, { alert: false, warriorText: 'Lv 11', hasReset: true, hasResetAll: true }, 'Old share links with wfollow=0&wlvl=11 load cleanly in the Minion pool')
+  assert.deepEqual(legacyWarrior, { alert: false, warriorText: 'Sceptre Lv 2', effectiveLevel: '3', hasReset: true, hasResetAll: true }, 'Old share link wfollow=0&wlvl=3&bonus=1 migrates once to Sceptre Lv 2 and STILL scores Warriors at Lv 3')
+  assert.deepEqual(sceptreWarrior, { alert: false, warriorText: 'Sceptre Lv 2', effectiveLevel: '3', hasReset: true }, 'New share link wfollow=0&wsceptre=2&bonus=1 loads cleanly and scores Warriors at Lv 3')
   assert.equal(malformed.alertText, 'Shared link could not be loaded. Spirit must be a whole number. Showing your saved inputs instead.')
   assert.equal(malformed.alertVisible, true)
   assert.equal(malformed.spirit, '77', 'A malformed link falls back to saved inputs')

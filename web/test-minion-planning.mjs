@@ -90,6 +90,51 @@ test('Warrior follow mode resolves common level plus bonus without changing manu
   assert.deepEqual(overrides, before)
 })
 
+test('Warrior sceptre level adds + Minion skill levels while preserving legacy final Warrior overrides', () => {
+  const withBonus1 = normalizeMinionPlanning(journal, research, { effective_level: 7, gem_level_bonus: 1, warrior_follows_common_level: false, warrior_sceptre_level: 2 })
+  const w1 = group(withBonus1, 'warrior')
+  assert.equal(w1.inputs.effectiveLevel.value, 3, 'Sceptre level 2 + 1 bonus scores Skeletal Warriors at Lv 3')
+  assert.equal(w1.inputs.effectiveLevel.source, 'planning override: sceptre Warrior level 2 + 1 bonus')
+  assert.equal(w1.eligible, true)
+
+  const withBonus2 = normalizeMinionPlanning(journal, research, { effective_level: 7, gem_level_bonus: 2, warrior_follows_common_level: false, warrior_sceptre_level: 2 })
+  const w2 = group(withBonus2, 'warrior')
+  assert.equal(w2.inputs.effectiveLevel.value, 4, 'Raising + Minion skill levels to +2 updates Warrior to Lv 4')
+  assert.equal(w2.inputs.effectiveLevel.source, 'planning override: sceptre Warrior level 2 + 2 bonus')
+
+  const noBonus = normalizeMinionPlanning(journal, research, { effective_level: 7, gem_level_bonus: 0, warrior_follows_common_level: false, warrior_sceptre_level: 2 })
+  const w0 = group(noBonus, 'warrior')
+  assert.equal(w0.inputs.effectiveLevel.value, 2)
+  assert.equal(w0.inputs.effectiveLevel.source, 'planning override: sceptre Warrior level 2')
+
+  // Follow mode overrides warrior_sceptre_level.
+  const following = normalizeMinionPlanning(journal, research, { effective_level: 7, gem_level_bonus: 2, warrior_follows_common_level: true, warrior_sceptre_level: 2 })
+  assert.equal(group(following, 'warrior').inputs.effectiveLevel.value, 9)
+  assert.match(group(following, 'warrior').inputs.effectiveLevel.source, /follows common gem level \+ bonus/)
+
+  // When both warrior_sceptre_level and legacy groups.warrior.effective_level are supplied with follow off, warrior_sceptre_level takes precedence.
+  const dual = normalizeMinionPlanning(journal, research, { effective_level: 7, gem_level_bonus: 1, warrior_follows_common_level: false, warrior_sceptre_level: 2, groups: { warrior: { effective_level: 9 } } })
+  assert.equal(group(dual, 'warrior').inputs.effectiveLevel.value, 3)
+  assert.equal(group(dual, 'warrior').inputs.effectiveLevel.source, 'planning override: sceptre Warrior level 2 + 1 bonus')
+  assert.throws(() => normalizeMinionPlanning(journal, research, { warrior_follows_common_level: false, warrior_sceptre_level: 2, groups: { warrior: { effective_level: null } } }), /warrior effective level/)
+
+  // Legacy files without warrior_sceptre_level treat groups.warrior.effective_level as FINAL (never add gem_level_bonus).
+  const legacy3 = normalizeMinionPlanning(journal, research, { effective_level: 7, gem_level_bonus: 1, warrior_follows_common_level: false, groups: { warrior: { effective_level: 3 } } })
+  assert.equal(group(legacy3, 'warrior').inputs.effectiveLevel.value, 3, 'Legacy final Warrior Lv 3 with +1 bonus stays Lv 3')
+  const legacyEdge = normalizeMinionPlanning(journal, research, { effective_level: 7, gem_level_bonus: 2, warrior_follows_common_level: false, groups: { warrior: { effective_level: 1 } } })
+  assert.equal(group(legacyEdge, 'warrior').inputs.effectiveLevel.value, 1, 'Legacy final Warrior Lv 1 with +2 bonus stays Lv 1')
+
+  // Sceptre + bonus above 20 retains unsupported-level diagnostic.
+  const above20 = group(normalizeMinionPlanning(journal, research, { effective_level: 7, gem_level_bonus: 1, warrior_follows_common_level: false, warrior_sceptre_level: 20 }), 'warrior')
+  assert.equal(above20.inputs.effectiveLevel.value, 21)
+  assert.ok(above20.missing.includes('supported effective level 1–20'))
+
+  for (const value of [0, -1, 1.5, null, NaN, Infinity, '2', false]) {
+    assert.throws(() => normalizeMinionPlanning(journal, research, { warrior_sceptre_level: value }), /Invalid Warrior sceptre level/)
+  }
+  assert.throws(() => normalizeMinionPlanning(journal, research, { warrior_sceptre_level: Number.MAX_SAFE_INTEGER, gem_level_bonus: 1 }), /Invalid Warrior sceptre combat level/)
+})
+
 test('1.0.0 Infernal Hound non-Companion status and opt-in Loyal Pack validation', () => {
   const base = normalizeMinionPlanning(journal, research, { effective_level: 10, groups: { hound: { summoned: true } } })
   const hound = group(base, 'hound')

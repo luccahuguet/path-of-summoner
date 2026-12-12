@@ -430,7 +430,7 @@ test('public web shell uses neutral defaultPublicJournal, renders three steps wi
 test('Save inputs persists and applies the draft, restores on remount, and Reset clears it', async t => {
   const { items } = browserStorage(t)
   const legacy = { spirit: 350, effective_level: 10, quality: 7, groups: { 'frost-mage': { base_level: 9, quality: 0 }, hound: { summoned: false } }, purchases: { 'Bind Spectre': 1 } }
-  const saved = { ...defaultBudget, spirit: 350, effective_level: 10, quality: 7, groups: { 'frost-mage': {}, hound: { summoned: false }, warrior: { effective_level: 10 } } }
+  const saved = { ...defaultBudget, spirit: 350, effective_level: 10, quality: 7, warrior_follows_common_level: false, warrior_sceptre_level: 10, groups: { 'frost-mage': {}, hound: { summoned: false } } }
   const before = JSON.stringify({ journal, research })
   await t.test('save and later edits', async t => {
     const saved = { ...defaultInputs, spirit: 350, effective_level: 10, quality: 7, groups: { warrior: { effective_level: 10 } } }
@@ -987,7 +987,7 @@ test('Hound pool inclusion preserves saved values, draft/apply, refresh and rese
   assert.equal(toggle.props.checked, false)
   assert.equal(requests.length, before, 'Toggling only edits the draft')
   form.props.onSubmit({ preventDefault() {} })
-  assert.deepEqual(requests.at(-1).options.overrides, { ...defaultBudget, effective_level: 10, quality: 15, groups: { hound: { summoned: false }, warrior: { effective_level: 10 } } })
+  assert.deepEqual(requests.at(-1).options.overrides, { ...defaultBudget, effective_level: 10, quality: 15, warrior_follows_common_level: false, warrior_sceptre_level: 10, groups: { hound: { summoned: false } } })
   assert.equal(JSON.parse(items.get(savedInputsKey)).groups.hound.summoned, true, 'Compare stays temporary')
   save()
   assert.equal(JSON.parse(items.get(savedInputsKey)).groups.hound.summoned, false, 'No is saved as an explicit boolean')
@@ -1206,50 +1206,59 @@ test('Warrior effective level is controlled from the Minion pool, saved and pres
   assertAbsent(view.control('warrior-level-reset'))
   assertAbsent(view.control('reset-all-levels'))
 
-  // Increase Warrior from 7 to 12 via pool stepper.
+  // Increase Warrior from 7 to 12 via pool stepper (sets sceptre printed level 12).
   for (let i = 0; i < 5; i++) click('warrior-level-increase')
   edit('effective-level', 15)
   edit('gem-level-bonus', 4)
-  assert.match(warriorReadout(), /Lv 12/)
+  assert.match(warriorReadout(), /Sceptre Lv 12/)
   assertAbsent(view.control('warrior-level-custom'))
   assert.ok(view.control('warrior-level-reset'))
   assert.ok(view.control('reset-all-levels'))
   assert.equal(level(), 7, 'Edits stay drafts until applied')
   submit(true)
-  assert.equal(level(), 12, 'The shared bonus is not added to the custom Warrior level')
+  assert.equal(level(), 16, 'The shared + Minion skill levels adds on top of Warrior sceptre level (12 + 4 = 16)')
   assert.equal(JSON.parse(items.get(savedInputsKey)).warrior_follows_common_level, false)
-  assert.equal(JSON.parse(items.get(savedInputsKey)).groups.warrior.effective_level, 12)
+  assert.equal(JSON.parse(items.get(savedInputsKey)).warrior_sceptre_level, 12)
+  assert.equal(JSON.parse(items.get(savedInputsKey)).groups?.warrior?.effective_level, undefined)
 
   view.dispose()
   view = await clientView(t, WorkerClass)
-  assert.match(warriorReadout(), /Lv 12/)
+  assert.match(warriorReadout(), /Sceptre Lv 12/)
   assert.ok(view.control('warrior-level-reset'))
 
-  // Legacy saves without warrior_follows_common_level retain their former calculated Warrior level once.
+  // Legacy saves without warrior_follows_common_level retain their former calculated Warrior level once via one-time migration.
   view = await reloadSavedInputs(t, view, items, { effective_level: 8, gem_level_bonus: 4, groups: { warrior: { summoned: false, presence: { present: .8 }, base_spirit: [3, 3] } } }, WorkerClass)
-  assert.match(warriorReadout(), /Lv 12/, 'Legacy restore retains common 8 plus bonus 4 once')
+  assert.match(warriorReadout(), /Sceptre Lv 8/, 'Legacy restore migrates final 12 with +4 bonus once to Sceptre Lv 8')
+  assert.equal(level(), 12, 'Migrated legacy Warrior retains exact effective level 12 on restore')
   edit('effective-level', 9)
   edit('gem-level-bonus', 2)
   submit()
-  assert.equal(level(), 12)
-  assert.deepEqual(requests.at(-1).options.overrides.groups.warrior, { summoned: false, presence: { present: .8 }, base_spirit: [3, 3], effective_level: 12 })
+  assert.equal(level(), 10, 'Subsequent bonus edit updates migrated Sceptre Lv 8 + 2 = 10')
+  assert.equal(requests.at(-1).options.overrides.warrior_sceptre_level, 8)
+  assert.deepEqual(requests.at(-1).options.overrides.groups.warrior, { summoned: false, presence: { present: .8 }, base_spirit: [3, 3] })
 
-  // Step down to 1 and verify decrease disables at 1.
-  for (let i = 0; i < 11; i++) click('warrior-level-decrease')
-  assert.match(warriorReadout(), /Lv 1/)
+  // Step down to Sceptre Lv 1 and verify decrease disables at 1 (effective 1 + 2 = 3).
+  for (let i = 0; i < 7; i++) click('warrior-level-decrease')
+  assert.match(warriorReadout(), /Sceptre Lv 1/)
   assert.equal(view.control('warrior-level-decrease').props.disabled, true)
   submit(true)
-  assert.equal(level(), 1)
+  assert.equal(level(), 3)
+
+  // Unrepresentable legacy final save (effective_level 1 <= gem_level_bonus 2) stays final Lv 1 and never silently gains levels.
+  view = await reloadSavedInputs(t, view, items, { effective_level: 7, gem_level_bonus: 2, warrior_follows_common_level: false, groups: { warrior: { effective_level: 1 } } }, WorkerClass)
+  assert.match(warriorReadout(), /Lv 1/)
+  assert.doesNotMatch(warriorReadout(), /Sceptre/)
+  assert.equal(level(), 1, 'Legacy final Warrior Lv 1 with +2 bonus never silently bumps to Lv 3')
 
   // Legacy saves with unsupported positive level 21 still load cleanly and can be stepped back into range or reset.
   view = await reloadSavedInputs(t, view, items, { effective_level: 7, warrior_follows_common_level: false, groups: { warrior: { effective_level: 21 } } }, WorkerClass)
   assert.ok(prepareMinionComparison(journal, research, requests.at(-1).options).snapshot.groups.find(g => g.id === 'warrior').missing.includes('supported effective level 1–20'))
   assert.ok(view.control('reset-all-levels'), 'Reset all levels is available for legacy unsupported level')
   view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
-  assert.match(warriorReadout(), /Lv 21/)
+  assert.match(warriorReadout(), /Sceptre Lv 21/)
   assert.equal(view.control('warrior-level-increase').props.disabled, true)
   click('warrior-level-decrease')
-  assert.match(warriorReadout(), /Lv 20/)
+  assert.match(warriorReadout(), /Sceptre Lv 20/)
 
   view.nodes().find(node => node.type === 'button' && text(node) === 'Reset default assumptions').props.onClick()
   assert.ok(view.control('warrior-level-custom'))
@@ -1270,7 +1279,7 @@ test('Warrior auto/custom pool control persists, exports, restores and agrees wi
   const warriorReadout = () => text(view.nodes().find(n => n.props?.['data-level-control'] === 'warrior'))
 
   assertAbsent(view.control('warrior-level-custom'), 'Existing saves without follow flag remain manual/custom')
-  assert.match(warriorReadout(), /Lv 8/)
+  assert.match(warriorReadout(), /Sceptre Lv 5/, 'Legacy final Lv 8 with +3 bonus migrates once to Sceptre Lv 5 (effective Lv 8)')
   click('warrior-level-reset')
   assert.ok(view.control('warrior-level-custom'), 'Reset puts Warrior back on auto')
   assert.match(warriorReadout(), /Lv 13 auto/)
@@ -1280,10 +1289,10 @@ test('Warrior auto/custom pool control persists, exports, restores and agrees wi
   assert.match(warriorReadout(), /Lv 13 auto/)
   assert.equal(requests.length, 1, 'Pool level edits remain drafts')
 
-  // Clicking the auto label locks the current resolved level as custom.
+  // Clicking the auto label locks the current sceptre base level (13 - 2 = 11) as custom, keeping effective Lv 13.
   click('warrior-level-custom')
   edit('effective-level', 10)
-  assert.match(warriorReadout(), /Lv 13/, 'Locking custom retains the current resolved level')
+  assert.match(warriorReadout(), /Sceptre Lv 11/, 'Locking custom retains Sceptre Lv 11 (effective 11 + 2 = 13)')
   assert.ok(view.control('warrior-level-reset'))
   click('warrior-level-reset')
   submit()
@@ -1420,13 +1429,14 @@ test('common engraving slider and numeric entry share drafts, preserve saved val
   submit()
   assert.equal(level('warrior'), 9)
   assert.equal(level('frost-mage'), 10)
-  assert.deepEqual(requests.at(-1).options.overrides.groups.warrior, { effective_level: 9 }, 'Restore drops legacy quality and common edits preserve the Warrior level')
+  assert.equal(requests.at(-1).options.overrides.warrior_sceptre_level, 9, 'Restore drops legacy quality and common edits preserve the migrated Warrior sceptre level')
+  assert.equal(requests.at(-1).options.overrides.groups?.warrior, undefined)
   const outsideCoverage = { effective_level: 21, groups: { warrior: { effective_level: 7 }, 'frost-mage': { effective_level: 8 } } }
   view = await reloadSavedInputs(t, view, items, outsideCoverage, WorkerClass)
   const common = view.control('effective-level')
   assert.ok(common.props.max === undefined || valueOf(common) <= Number(common.props.max), 'Accepted saved inputs must not be blocked by a conflicting native field limit')
   submit()
-  assert.deepEqual(requests.at(-1).options.overrides, { ...defaultBudget, ...outsideCoverage })
+  assert.deepEqual(requests.at(-1).options.overrides, { ...defaultBudget, effective_level: 21, warrior_follows_common_level: false, warrior_sceptre_level: 7, groups: { 'frost-mage': { effective_level: 8 } } })
   assert.equal(level('frost-mage'), 8)
   const snapshot = normalizeMinionPlanning(journal, research, outsideCoverage)
   assert.ok(snapshot.groups.find(g => g.id === 'lightning-wraith').missing.includes('supported effective level 1–20'))
@@ -1487,7 +1497,7 @@ test('shared gem bonus saves, restores, uses saved defaults and never unlocks Re
   submit(true)
   assert.equal(JSON.parse(items.get(savedInputsKey)).gem_level_bonus, 3)
   assert.ok(snapshot().groups.filter(g => g.id !== 'warrior').every(g => g.inputs.effectiveLevel.value === 10))
-  assert.equal(snapshot().groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 9)
+  assert.equal(snapshot().groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 10, 'Migrated Warrior sceptre level 7 + new bonus 3 scores as 10')
   assert.equal(snapshot().groups.find(g => g.id === 'reaver').eligible, false)
   edit('')
   assert.equal(valueOf(slider()), 3, 'A blank field keeps the slider on the saved bonus')
@@ -1511,7 +1521,7 @@ test('shared gem bonus saves, restores, uses saved defaults and never unlocks Re
   submit()
   assert.equal(requests.at(-1).options.overrides.gem_level_bonus, 10)
   assert.ok(snapshot().groups.filter(g => g.id !== 'warrior').every(g => g.inputs.effectiveLevel.value === 17), 'Slider values do not clamp effective combat levels to modeled coverage')
-  assert.equal(snapshot().groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 9)
+  assert.equal(snapshot().groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 17, 'Migrated Warrior sceptre level 7 + bonus 10 scores as 17')
   edit('11')
   assert.equal(valueOf(view.control('gem-level-bonus')), 11)
   assertAbsent(slider(), 'A custom bonus beyond the slider stays numeric without clamping')
@@ -1953,16 +1963,16 @@ test('bonus-only planning files keep the same effective levels through worker, r
   for (const [i, row] of result.rows.entries()) assert.ok(cli.includes(`#${i + 1} supports: ${row.candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`))
 })
 
-test('independent Warrior level agrees across saved browser inputs, worker, Copy and CLI', async t => {
+test('independent Warrior sceptre level agrees across saved browser inputs, worker, Copy and CLI', async t => {
   const saved = { spirit: 50, free_warriors_from_sceptre: 2, effective_level: 10, gem_level_bonus: 3, quality: 20, groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, s.id === 'warrior' ? { effective_level: 8, summoned: true, presence: { present: 1 } } : { summoned: false }])) }
   const { items } = browserStorage(t, { [savedInputsKey]: JSON.stringify(saved) })
   const workers = [], requests = []
   const view = await clientView(t, class { constructor() { workers.push(this) } postMessage(request) { requests.push(request) } terminate() {} })
   const warriorControl = view.nodes().find(n => n.props?.['data-level-control'] === 'warrior')
-  assert.match(text(warriorControl), /Lv 8/)
+  assert.match(text(warriorControl), /Sceptre Lv 5/)
   assert.ok(view.control('warrior-level-reset'))
   const summary = () => view.nodes().find(node => node.props['aria-label'] === 'Current overrides')
-  assert.match(text(summary()), /Skeletal Warrior · Effective level8/)
+  assert.match(text(summary()), /Warrior sceptre level5/)
   const applied = requests.length
   for (const value of ['11', '10']) view.control('effective-level').props.onInput(inputEvent(value))
   for (const value of ['4', '3']) view.control('gem-level-bonus-slider').props.onInput(inputEvent(value))
@@ -1979,7 +1989,7 @@ test('independent Warrior level agrees across saved browser inputs, worker, Copy
   const result = response.result
   assert.deepEqual(stable(result), stable(compareMinionOptions(defaultPublicJournal, research, request.options)))
   const warrior = result.rows[0].candidate.units.find(unit => unit.damage_profile === 'warrior')
-  assert.equal(warrior.effective_level, 8)
+  assert.equal(warrior.effective_level, 7, 'Sceptre Lv 5 + 2 bonus scores Warriors at effective Lv 7')
   assert.equal(warrior.free_count, 2)
   assert.ok(warrior.count > warrior.free_count, 'Both free and paid Warriors use the same effective level')
   workers.at(-1).onmessage({ data: response })
@@ -1987,7 +1997,7 @@ test('independent Warrior level agrees across saved browser inputs, worker, Copy
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
   await view.control('copy-combination').props.onClick()
-  assert.match(writes[0], /Skeletal Warrior · level 8 · quality 20%/)
+  assert.match(writes[0], /Skeletal Warrior · level 7 · quality 20%/)
   assert.match(writes[0], /Gem level 11 · \+ Minion skill levels: \+2/)
   assert.doesNotMatch(writes[0], /;/)
   const directory = mkdtempSync(join(tmpdir(), 'poe2-warrior-level-'))
@@ -1995,9 +2005,9 @@ test('independent Warrior level agrees across saved browser inputs, worker, Copy
   const path = join(directory, 'planning.json')
   writeFileSync(path, items.get(savedInputsKey))
   const cli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
-  assert.match(cli, /warrior\.effectiveLevel=8/)
+  assert.match(cli, /warrior\.effectiveLevel=7/)
   for (const [i, row] of result.rows.entries()) assert.ok(cli.includes(`#${i + 1} supports: ${row.candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`))
-  assert.equal(JSON.parse(items.get(savedInputsKey)).groups.warrior.effective_level, 8)
+  assert.equal(JSON.parse(items.get(savedInputsKey)).warrior_sceptre_level, 5)
   assert.equal(readFileSync(researchPath, 'utf8'), source.research)
 })
 
@@ -2614,7 +2624,7 @@ test('advanced presence restores evidence, saves fractions, restores, clears and
   assert.equal(valueOf(view.control('uptime-basis')), 'encounter')
   const submit = () => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: 'save-inputs' } })
   submit()
-  assert.deepEqual(JSON.parse(items.get(savedInputsKey)), { ...defaultBudget, ...imported, groups: { ...imported.groups, warrior: { effective_level: 10 } } })
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)), { ...defaultBudget, ...imported, warrior_follows_common_level: false, warrior_sceptre_level: 10 })
   const context = prepareMinionComparison(journal, research, requests.at(-1).options)
   assert.deepEqual(context.snapshot.groups.find(g => g.id === 'frost-mage').inputs.presence.evidence, evidence)
   view.control('frost-mage-present').props.onInput(inputEvent('75.5'))
@@ -4492,7 +4502,7 @@ test('Minion pool per-skill and shared Spectre levels follow Gem level, survive 
   // Always-visible Skeletal Warrior level tip + consistent tooltips + conditional custom-level hint.
   const warriorTip = () => view.nodes().find(n => n.props?.class === 'minion-warrior-level-tip')
   const customHint = () => view.nodes().find(n => n.props?.class === 'minion-custom-level-hint')
-  assert.equal(text(warriorTip()), 'Enter the sceptre level plus your + Minion skill levels. A Level 2 sceptre with +1 is 3.', 'Skeletal Warrior row always displays the sceptre + bonus level example tip')
+  assert.equal(text(warriorTip()), 'Enter the level printed on your sceptre. Your + Minion skill levels adds on top automatically (Level 2 with +1 scores as Level 3).', 'Skeletal Warrior row always displays the sceptre printed-level tip')
   assert.equal(text(warriorTip()).includes(';'), false)
   assert.ok(rowText('warrior').includes(text(warriorTip())), 'Warrior tip renders inside the Skeletal Warrior row')
   assert.match(view.control('sniper-level-custom').props.title, /Following Gem level \+ Minion skill levels \(Lv 7\)\. Click to set a final custom level \(include your \+ Minion skill levels\)/)
@@ -4515,15 +4525,16 @@ test('Minion pool per-skill and shared Spectre levels follow Gem level, survive 
   assert.match(levelText('bind-spectre'), /Lv 9 auto/)
   edit('gem-level-bonus', 0)
 
-  // Setting Warrior 2 and Sniper 1 from the pool produces the exact same ranking as setting them via overrides directly.
+  // Setting Warrior sceptre 2 alone hides the final-level hint; adding Sniper 1 shows "Other custom levels are final".
   for (let i = 0; i < 5; i++) click('warrior-level-decrease')
+  assert.match(levelText('warrior'), /Sceptre Lv 2/)
+  assertAbsent(customHint(), 'Final custom-level hint stays hidden when only Warrior sceptre level is custom')
   for (let i = 0; i < 6; i++) click('sniper-level-decrease')
-  assert.match(levelText('warrior'), /Lv 2/)
   assert.match(levelText('sniper'), /Lv 1/)
   assert.ok(view.control('warrior-level-reset'))
   assert.ok(view.control('sniper-level-reset'))
   assert.ok(view.control('reset-all-levels'))
-  assert.equal(text(customHint()), 'Custom level is final: include your + Minion skill levels.', 'Setting a custom level displays the visible pool custom-level hint')
+  assert.equal(text(customHint()), 'Other custom levels are final: include your + Minion skill levels.', 'When Warrior sceptre level and another custom level are active, hint clarifies other custom levels are final')
   assert.equal(text(customHint()).includes(';'), false)
   const sniperCustomReadout = view.nodes().find(n => n.props?.class === 'minion-level-readout is-custom' && n.parent?.parent?.props?.['data-level-control'] === 'sniper')
   assert.equal(sniperCustomReadout.props.title, 'Custom level is final: include your + Minion skill levels')
@@ -4535,7 +4546,8 @@ test('Minion pool per-skill and shared Spectre levels follow Gem level, survive 
     overrides: {
       ...defaultInputs,
       warrior_follows_common_level: false,
-      groups: { warrior: { effective_level: 2 }, sniper: { effective_level: 1 } },
+      warrior_sceptre_level: 2,
+      groups: { sniper: { effective_level: 1 } },
     },
   })
   assert.deepEqual(poolRanking.rows.map(r => r.candidate.id), directRanking.rows.map(r => r.candidate.id), 'Warrior 2 and Sniper 1 set from the pool match direct overrides exactly')
@@ -4553,11 +4565,15 @@ test('Minion pool per-skill and shared Spectre levels follow Gem level, survive 
   assert.ok(mixNodes().some(node => /Skeletal Sniper.*· Lv 1/.test(text(node))), 'Lineup cards display Sniper Lv 1')
   click('sniper-pin')
 
-  // Custom levels survive Gem level and bonus edits; Wolf Pack wolf count updates live.
+  // Custom sceptre Warrior adds + Minion skill levels live (Sceptre Lv 2 + 1 = Lv 3) and updates pool Spirit badge live; Sniper stays final Lv 1.
+  const warriorBadgeLv2 = rowText('warrior').match(/2 free \+ \d+ Spirit/)?.[0]
   edit('effective-level', 8)
   edit('gem-level-bonus', 1)
-  assert.match(levelText('warrior'), /Lv 2/, 'Warrior custom level survives Gem level edits')
-  assert.match(levelText('sniper'), /Lv 1/, 'Sniper custom level survives Gem level edits')
+  assert.match(levelText('warrior'), /Sceptre Lv 2/, 'Warrior sceptre level stays Sceptre Lv 2 across Gem level and bonus edits')
+  assert.match(text(warriorTip()), /Scores as Lv 3 \(Sceptre Lv 2 \+ 1\)\./, 'Warrior tip displays live scored level Sceptre Lv 2 + 1 = Lv 3')
+  const warriorBadgeLv3 = rowText('warrior').match(/2 free \+ \d+ Spirit/)?.[0]
+  assert.notEqual(warriorBadgeLv3, warriorBadgeLv2, 'Warrior pool Spirit badge updates live when + Minion skill levels changes')
+  assert.match(levelText('sniper'), /Lv 1/, 'Sniper custom level survives Gem level and bonus edits')
   assert.match(levelText('frost-mage'), /Lv 9 auto/, 'Auto skills track Gem level + bonus')
   assert.match(rowText('wolf-pack'), /4 wolves per pack/)
   // Step Wolf Pack from 9 -> 13 (5 wolves) and down to 6 (3 wolves).
@@ -4571,37 +4587,60 @@ test('Minion pool per-skill and shared Spectre levels follow Gem level, survive 
   assert.match(levelText('wolf-pack'), /Lv 9 auto/)
   assert.match(rowText('wolf-pack'), /4 wolves per pack/)
 
-  // Shared Bind Spectre control sets all Spectre species and shares/saves cleanly.
+  // Shared Bind Spectre control sets all Spectre species and shares/saves cleanly (with wsceptre=2 for Warrior).
   click('bind-spectre-level-increase')
   assert.match(levelText('bind-spectre'), /Lv 10/)
   assert.ok(view.control('bind-spectre-level-reset'))
   submit(true)
+  assert.equal(group('warrior').inputs.effectiveLevel.value, 3, 'Sceptre Lv 2 + 1 bonus scores Warriors at Lv 3')
   const saved = JSON.parse(items.get(savedInputsKey))
   for (const id of spectreIds) assert.equal(saved.groups[id].effective_level, 10)
   assert.equal(saved.warrior_follows_common_level, false)
-  assert.equal(saved.groups.warrior.effective_level, 2)
+  assert.equal(saved.warrior_sceptre_level, 2)
+  assert.equal(saved.groups.warrior?.effective_level, undefined)
   assert.equal(saved.groups.sniper.effective_level, 1)
 
   const shareQuery = encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', case: 'default', includeSupportVariants: false })
+  assert.match(shareQuery, /wfollow=0&wsceptre=2/)
+  assert.doesNotMatch(shareQuery, /wlvl=/)
   const decoded = decodeShareUrl(shareQuery, research)
   assert.equal(decoded.error, undefined)
   assert.equal(decoded.state.overrides.warrior_follows_common_level, false)
-  assert.equal(decoded.state.overrides.groups.warrior.effective_level, 2)
+  assert.equal(decoded.state.overrides.warrior_sceptre_level, 2)
   assert.equal(decoded.state.overrides.groups.sniper.effective_level, 1)
   for (const id of spectreIds) assert.equal(decoded.state.overrides.groups[id].effective_level, 10)
   view.dispose()
   view = await clientView(t, WorkerClass, 'default', { share: decoded })
-  assert.match(levelText('warrior'), /Lv 2/)
+  assert.match(levelText('warrior'), /Sceptre Lv 2/)
+  assert.match(text(warriorTip()), /Scores as Lv 3 \(Sceptre Lv 2 \+ 1\)\./)
   assert.match(levelText('sniper'), /Lv 1/)
   assert.match(levelText('bind-spectre'), /Lv 10/)
   assert.ok(view.control('reset-all-levels'))
+
+  // Old share links with wfollow=0&wlvl=3&bonus=1 migrate once to Sceptre Lv 2 and STILL score Lv 3!
+  const oldBonusShare = decodeShareUrl('?v=1&wfollow=0&wlvl=3&bonus=1', research)
+  assert.equal(oldBonusShare.error, undefined)
+  view.dispose()
+  view = await clientView(t, WorkerClass, 'default', { share: oldBonusShare })
+  assert.match(levelText('warrior'), /Sceptre Lv 2/)
+  assert.match(text(warriorTip()), /Scores as Lv 3 \(Sceptre Lv 2 \+ 1\)\./)
+  assert.equal(group('warrior').inputs.effectiveLevel.value, 3, 'Old share link wfollow=0&wlvl=3&bonus=1 still scores Lv 3')
+
+  // Old share links with wfollow=0&wlvl=1&bonus=2 stay legacy final Lv 1 and NEVER silently bump to Lv 3!
+  const oldEdgeShare = decodeShareUrl('?v=1&wfollow=0&wlvl=1&bonus=2', research)
+  assert.equal(oldEdgeShare.error, undefined)
+  view.dispose()
+  view = await clientView(t, WorkerClass, 'default', { share: oldEdgeShare })
+  assert.match(levelText('warrior'), /Lv 1/)
+  assert.doesNotMatch(levelText('warrior'), /Sceptre/)
+  assert.equal(group('warrior').inputs.effectiveLevel.value, 1, 'Old share link wfollow=0&wlvl=1&bonus=2 stays Lv 1')
 
   // Old share links with wfollow=0&wlvl=11 and wfollow=1 load cleanly.
   const oldManualShare = decodeShareUrl('?v=1&wfollow=0&wlvl=11', research)
   assert.equal(oldManualShare.error, undefined)
   view.dispose()
   view = await clientView(t, WorkerClass, 'default', { share: oldManualShare })
-  assert.match(levelText('warrior'), /Lv 11/)
+  assert.match(levelText('warrior'), /Sceptre Lv 11/)
   assert.ok(view.control('warrior-level-reset'))
   assert.ok(view.control('reset-all-levels'))
 
@@ -4625,6 +4664,7 @@ test('Minion pool per-skill and shared Spectre levels follow Gem level, survive 
   submit()
   const groups = requests.at(-1).options.overrides.groups
   assert.equal(requests.at(-1).options.overrides.warrior_follows_common_level, true)
+  assert.equal(requests.at(-1).options.overrides.warrior_sceptre_level, undefined)
   assert.deepEqual(groups['frost-wraith'], { base_spirit: [42, 42] })
   assert.deepEqual(groups.hound, { summoned: true })
   assert.deepEqual(groups.warrior, { effective_level: 9 })
@@ -4644,8 +4684,8 @@ test('Minion pool per-skill and shared Spectre levels follow Gem level, survive 
   assert.match(levelText('sniper'), /Lv 20/)
   assert.equal(view.control('sniper-presence').props.disabled, false, 'Pinning Sniper back to 20 makes it eligible again')
   click('warrior-level-custom')
-  assert.match(levelText('warrior'), /Lv 20/)
-  assert.equal(view.control('warrior-presence').props.disabled, false, 'Pinning follow-mode level-21 Warrior back to 20 makes it eligible again')
+  assert.match(levelText('warrior'), /Sceptre Lv 19/)
+  assert.equal(view.control('warrior-presence').props.disabled, false, 'Pinning follow-mode level-21 Warrior sets Sceptre Lv 19 (+1 = Lv 20) and makes it eligible again')
   click('bind-spectre-level-custom')
   assert.match(levelText('bind-spectre'), /Lv 20/)
   submit()
@@ -4654,6 +4694,7 @@ test('Minion pool per-skill and shared Spectre levels follow Gem level, survive 
   assert.equal(group('warrior').eligible, true)
   assert.equal(group('warrior').inputs.effectiveLevel.value, 20)
   assert.equal(requests.at(-1).options.overrides.warrior_follows_common_level, false)
+  assert.equal(requests.at(-1).options.overrides.warrior_sceptre_level, 19)
 
   // Finding 2 & 5: a custom level from an old save/share link never unlocks a skill (engine + UI), and Reset all levels explains it clears locked overrides.
   view = await reloadSavedInputs(t, view, items, { effective_level: 7, warrior_follows_common_level: true, groups: { 'storm-mage': { effective_level: 20 } } }, WorkerClass)

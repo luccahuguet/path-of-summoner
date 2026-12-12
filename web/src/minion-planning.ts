@@ -99,6 +99,7 @@ export interface PlanningOverrides {
   effective_level?: number // Common engraving level before bonuses, also the default combat level.
   gem_level_bonus?: number
   warrior_follows_common_level?: boolean
+  warrior_sceptre_level?: number // Sceptre's printed Skeletal Warrior level before gem_level_bonus.
   quality?: number
   bones_of_ullr_efficiency_percent?: number
   reservation_efficiency?: { passives?: number[]; custom?: CustomReservationModifier[] }
@@ -710,7 +711,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   }
   for (const key of Object.keys(research.damage_assumptions)) ensure(Object.hasOwn(research.assumption_evidence, key), `Missing assumption evidence: ${key}`)
   for (const entry of Object.values(research.model_assumptions)) ensure(Object.hasOwn(entry, 'value') && entry.value !== undefined, 'Missing model assumption value')
-  keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'support_sockets', 'max_support_gems', 'support_gems_by_level', 'skill_gems_by_level', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases', 'required_groups', 'excluded_supports'], 'planning override')
+  keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'support_sockets', 'max_support_gems', 'support_gems_by_level', 'skill_gems_by_level', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'warrior_sceptre_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases', 'required_groups', 'excluded_supports'], 'planning override')
   keys(overrides.target, ['level', 'armour', 'cold_resistance', 'fire_resistance', 'lightning_resistance', 'freeze_threshold', 'life'], 'target override')
   for (const [key, value] of Object.entries(overrides.target ?? {})) {
     if (value === undefined) continue
@@ -724,8 +725,12 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   ensure(overrides.effective_level === undefined || integer(overrides.effective_level, 1), 'Invalid assumed shared effective level')
   const commonGemLevel = overrides.effective_level ?? defaultGemLevel
   ensure(overrides.gem_level_bonus === undefined || integer(overrides.gem_level_bonus), 'Invalid assumed gem level bonus')
+  const gemLevelBonus = overrides.gem_level_bonus ?? 0
   ensure(overrides.warrior_follows_common_level === undefined || typeof overrides.warrior_follows_common_level === 'boolean', 'Invalid Warrior follow common level setting')
-  const commonCombatLevel = commonGemLevel + (overrides.gem_level_bonus ?? 0)
+  ensure(overrides.warrior_sceptre_level === undefined || integer(overrides.warrior_sceptre_level, 1), 'Invalid Warrior sceptre level')
+  const warriorSceptreCombatLevel = overrides.warrior_sceptre_level === undefined ? undefined : overrides.warrior_sceptre_level + gemLevelBonus
+  ensure(warriorSceptreCombatLevel === undefined || integer(warriorSceptreCombatLevel, 1), 'Invalid Warrior sceptre combat level')
+  const commonCombatLevel = commonGemLevel + gemLevelBonus
   ensure(integer(commonCombatLevel, 1), 'Invalid assumed common combat level')
   const sharedLevel = overrides.effective_level === undefined && overrides.gem_level_bonus === undefined ? undefined : commonCombatLevel
   ensure(overrides.quality === undefined || integer(overrides.quality), 'Invalid assumed common gem quality')
@@ -755,7 +760,6 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   const supportGemsByLevel = normalizeSupportGemsByLevel(overrides.support_gems_by_level)
   const skillGemsByLevel = normalizeSkillGemsByLevel(overrides.skill_gems_by_level)
   const maxOwnedSkillGem = skillGemsByLevel !== null ? skillInventoryMaxLevel(skillGemsByLevel) : 0
-  const gemLevelBonus = overrides.gem_level_bonus ?? 0
   const maxSupportGems = supportGemsByLevel !== null ? supportInventoryTotal(supportGemsByLevel) : (overrides.max_support_gems ?? null)
   ensure(overrides.require_full_supports === undefined || typeof overrides.require_full_supports === 'boolean', 'Require full supports must be a boolean')
   const requireFullSupports = overrides.require_full_supports ?? defaultRequireFullSupports
@@ -832,13 +836,25 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     for (const key of ['unlocked', 'summoned'] as const) ensure(observation[key] == null || typeof observation[key] === 'boolean', `Invalid ${skill.id} ${key}`)
     ensure(change.summoned === undefined || typeof change.summoned === 'boolean', `Invalid ${skill.id} summoned override`)
     const usesSkillGem = usesUncutSkillGem(skill)
-    const hasCustomEffectiveLevel = change.effective_level !== undefined
-    const hasCustomBaseSpirit = change.base_spirit !== undefined
     const followsCommonLevel = skill.id === 'warrior' && overrides.warrior_follows_common_level === true
-    if (followsCommonLevel) ensure(change.effective_level === undefined || integer(change.effective_level, 1), 'Invalid assumed warrior effective level')
-    const levelOverride = followsCommonLevel ? commonCombatLevel : change.effective_level === undefined ? sharedLevel : change.effective_level
+    const usesSceptreLevel = skill.id === 'warrior' && !followsCommonLevel && warriorSceptreCombatLevel !== undefined
+    const hasCustomEffectiveLevel = change.effective_level !== undefined || usesSceptreLevel
+    const hasCustomBaseSpirit = change.base_spirit !== undefined
+    if (followsCommonLevel || usesSceptreLevel) ensure(change.effective_level === undefined || integer(change.effective_level, 1), 'Invalid assumed warrior effective level')
+    const levelOverride = followsCommonLevel
+      ? commonCombatLevel
+      : usesSceptreLevel
+        ? warriorSceptreCombatLevel
+        : change.effective_level === undefined
+          ? sharedLevel
+          : change.effective_level
     let effectiveLevel = numericInput(observation.effective_level, levelOverride, `${skill.id} effective level`, 1)
     if (followsCommonLevel) effectiveLevel.source = 'planning override: Warrior follows common gem level + bonus'
+    else if (usesSceptreLevel) {
+      effectiveLevel.source = gemLevelBonus > 0
+        ? `planning override: sceptre Warrior level ${overrides.warrior_sceptre_level} + ${gemLevelBonus} bonus`
+        : `planning override: sceptre Warrior level ${overrides.warrior_sceptre_level}`
+    }
     if (skillGemsByLevel !== null && usesSkillGem && !hasCustomEffectiveLevel && maxOwnedSkillGem > 0 && skill.model_levels) {
       const clamped = Math.min(skill.model_levels[1], Math.max(skill.model_levels[0], maxOwnedSkillGem + gemLevelBonus))
       effectiveLevel = input(clamped, 'planning override: owned uncut skill gems by level', true)

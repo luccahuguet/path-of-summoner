@@ -3,7 +3,7 @@ import test from 'node:test'
 import { deflateSync, gzipSync, inflateSync } from 'node:zlib'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { compareCustomArmy, compareMinionOptions } from './src/minion-comparison.ts'
-import { defaultPublicJournal } from './src/minion-planning.ts'
+import { defaultPublicJournal, normalizeMinionPlanning } from './src/minion-planning.ts'
 import {
   buildLineupPobXml,
   decodePobCodeToXml,
@@ -130,7 +130,9 @@ test('importPobCode decodes a real-format PoB2 v0.25.0 fixture, treats Count as 
   assert.equal(imported.overrides.support_sockets, 5)
   assert.equal(imported.overrides.loyal_pack, true)
   assert.equal(imported.overrides.warrior_follows_common_level, false)
-  assert.equal(imported.overrides.groups?.warrior?.effective_level, 16)
+  assert.equal(imported.overrides.warrior_sceptre_level, 16)
+  assert.equal(imported.overrides.groups?.warrior?.effective_level, undefined)
+  assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, imported.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 16)
   assert.equal(imported.overrides.groups?.hound?.summoned, true)
   assert.equal(imported.overrides.groups?.['frost-wraith']?.summoned, true)
   assert.deepEqual(imported.overrides.reservation_efficiency?.passives, [10315, 33240])
@@ -263,9 +265,19 @@ test('importPobCode merges PoB fields onto current overrides without wiping non-
   assert.deepEqual(imported.overrides.combat, { shock_uptime: 0.25, pack_targets: 5 })
   assert.deepEqual(imported.overrides.groups?.['frost-mage']?.base_spirit, [28, 28])
   assert.deepEqual(imported.overrides.groups?.['frost-mage']?.presence, { present: 0.9, acting: 0.8 })
-  // Per-skill effective levels keep the PoB gem level (14) even with existing +2 bonus.
+  // Per-skill effective levels keep the PoB gem level (14) even with existing +2 bonus (never double-adding bonus).
   assert.equal(imported.overrides.groups?.['frost-mage']?.effective_level, 14)
-  assert.equal(imported.overrides.groups?.warrior?.effective_level, 14)
+  assert.equal(imported.overrides.warrior_sceptre_level, 12)
+  assert.equal(imported.overrides.groups?.warrior?.effective_level, undefined)
+  assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, imported.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 14)
+  // Low PoB Warrior level (<= existingBonus) preserves final level without going <= 0 or adding bonus.
+  const lowWarriorXml = xml.replace('SummonSkeletalWarriorsPlayer" level="14"', 'SummonSkeletalWarriorsPlayer" level="2"')
+  const lowWarriorImported = await importPobCode(pobEncodeWithNodeZlib(lowWarriorXml), research, existingOverrides)
+  assert.equal(lowWarriorImported.ok, true)
+  assert.equal(lowWarriorImported.overrides.warrior_follows_common_level, false)
+  assert.equal(lowWarriorImported.overrides.warrior_sceptre_level, undefined)
+  assert.equal(lowWarriorImported.overrides.groups?.warrior?.effective_level, 2)
+  assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, lowWarriorImported.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 2)
   // Sandbox Warrior count floors to preserved free_warriors_from_sceptre (3).
   assert.equal(imported.sandboxRows.find(r => r.group === 'warrior')?.count, 3)
   // Warnings mention preserved bonus and excluded support.
@@ -392,7 +404,9 @@ test('importPobCode handles gzip, whitespace, unpadded base64url, level capping,
   assert.equal(imported.commonQuality, 23)
   // Default free_warriors_from_sceptre (2) is never overwritten by PoB count="1".
   assert.equal(imported.overrides.free_warriors_from_sceptre, 2)
-  assert.equal(imported.overrides.groups?.warrior?.effective_level, 12)
+  assert.equal(imported.overrides.warrior_sceptre_level, 12)
+  assert.equal(imported.overrides.groups?.warrior?.effective_level, undefined)
+  assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, imported.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 12)
   assert.equal(imported.sandboxRows.find(r => r.group === 'warrior')?.count, 2)
   assert.deepEqual(imported.sandboxRows.find(r => r.group === 'frost-mage')?.supports, ['Cold Attunement'])
   assert.ok(imported.ignored.some(line => line.includes('level 21 was capped to 20')))
