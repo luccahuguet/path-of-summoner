@@ -6,7 +6,7 @@ import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
 import { defaultFreezeWindow, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
-import { candidateAttributeUsage, candidateSupportInventoryUsage, createDefaultPlanningJournal, formatAttributeUsage, formatSupportInventoryUsage, reservationGroupSummary, reservationSummary, searchConstraintSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
+import { candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, createDefaultPlanningJournal, formatAttributeUsage, formatSkillGemAssignments, formatSkillInventoryUsage, formatSupportInventoryUsage, reservationGroupSummary, reservationSummary, searchConstraintSummary, skillGemBudgetSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
 const build = createDefaultPlanningJournal()
 const research = loadResolvedMinionCatalog()
@@ -27,6 +27,8 @@ const socketSummary = sockets.mixed ? `${sockets.min}–${sockets.max} support s
 console.log(`Generated top ten for ${metric}, ${generated.case}; ${socketSummary}:`)
 console.log(`Priority: ${rankingObjectiveLabel(generated.objective)}. Score weights are user ranking preferences, not measured survival probabilities.`)
 console.log(`Common engraving level before bonuses: ${generated.commonGemLevel}. Shared gem level bonus: +${generated.gemLevelBonus}. Effective-level overrides do not unlock skills.`)
+const skillBudget = skillGemBudgetSummary(generated.snapshot)
+if (skillBudget) console.log(skillBudget)
 console.log(supportGemBudgetSummary(generated.snapshot))
 const constraints = searchConstraintSummary(generated.snapshot)
 if (constraints) console.log(`Search constraints: ${constraints}.`)
@@ -55,7 +57,7 @@ for (const { skill } of generated.snapshot.groups) {
   for (const entry of minionDeliveryDetails(generated.snapshot.catalog, skill)) console.log(`  ${entry.label}: ${entry.text} (${entry.kind}, ${entry.confidence} confidence). ${entry.note} Source: ${entry.source}`)
 }
 if (!generated.rows.length) {
-  const reason = generated.diagnostics.find(d => ['full-supports-limit', 'full-supports-pool', 'no-enabled-minions', 'insufficient-spirit'].includes(d.code) || d.scope === 'pins')
+  const reason = generated.diagnostics.find(d => ['full-supports-limit', 'full-supports-pool', 'no-enabled-minions', 'insufficient-spirit', 'insufficient-skill-gems'].includes(d.code) || d.scope === 'pins')
   console.log(reason ? `No feasible lineups: ${reason.message}` : 'No feasible generated proposals; supply the missing inputs/resources shown above.')
 } else {
   console.table(generated.rows.map(({ candidate, fitScore, safetyScore, controlScore, firstFreeze, freezeControl, rawDamage, capacity }, index) => ({
@@ -74,6 +76,8 @@ for (const [index, row] of generated.rows.entries()) {
   const { candidate } = row
   for (const hit of row.hitComponents) console.log(`${hit.unit} ${hit.component}: ${hit.packTargets} expected pack targets${hit.impactRadiusMetres === undefined ? '' : `, ${hit.impactRadiusMetres} m impact radius`}${hit.packOnly ? ', pack only, 20% less damage' : ''}${hit.poison ? `, ${Math.round(hit.poison.chance * 100)}% Poison chance, ${hit.poison.duration} s Poison` : ''}.`)
   console.log(`#${index + 1} supports: ${candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`)
+  const skillUsage = candidateSkillInventoryUsage(generated.snapshot, candidate.allocations)
+  if (skillUsage) console.log(`#${index + 1} skill gems used: ${formatSkillInventoryUsage(skillUsage)} (${skillUsage.totalUsed}/${skillUsage.totalOwned})${skillUsage.assignments.length ? ` · ${formatSkillGemAssignments(skillUsage)}` : ''}`)
   const inventoryUsage = candidateSupportInventoryUsage(generated.snapshot, candidate.allocations)
   if (inventoryUsage) console.log(`#${index + 1} support gems used: ${formatSupportInventoryUsage(inventoryUsage)} (${inventoryUsage.totalUsed}/${inventoryUsage.totalOwned})`)
   const attributeUsage = candidateAttributeUsage(generated.snapshot, candidate.allocations)

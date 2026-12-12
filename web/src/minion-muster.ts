@@ -1,6 +1,6 @@
 import { calculateArmyMetrics, defaultRankingObjective } from './minion-budget.ts'
 import type { ArmyMetricBound, ArmyScoreReference, DamageAssumptions, DamageMetric, RankingObjective } from './minion-budget.ts'
-import { attributeIndex, isUndeadMinion, supportInventorySuffixes, supportInventoryTotal } from './minion-planning.ts'
+import { attributeIndex, isUndeadMinion, matchSkillInventory, supportInventorySuffixes, supportInventoryTotal } from './minion-planning.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
 import { companionsFit, createMinionRankingSearch, evaluateMinionCandidate } from './minion-search.ts'
 import type { MinionAllocation, MinionCandidate, MinionSearchPolicy } from './minion-search.ts'
@@ -43,13 +43,19 @@ function searchConstraints(snapshot: PlanningSnapshot, allowedSupports?: string[
 }
 
 // Re-evaluate fixed allocations under new inputs; availability never follows from a previous result.
-export function evaluateMusterCandidate(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allocations: MinionAllocation[], objective: RankingObjective = defaultRankingObjective) {
+export function evaluateMusterCandidate(
+  snapshot: PlanningSnapshot,
+  assumptions: DamageAssumptions,
+  allocations: MinionAllocation[],
+  objective: RankingObjective = defaultRankingObjective,
+  scoring?: { metric: DamageMetric; reference: ArmyScoreReference },
+) {
   const active = Array.isArray(allocations) ? allocations.filter(a => a?.count > 0) : []
   const muster = snapshot.catalog.supports.find(s => s.name === 'Muster')
   const supportedGroups = active.filter(a => Array.isArray(a.supports) && a.supports.some(name => name === muster?.name || muster?.aliases.includes(name))).map(a => a.group).sort()
   const types = [...new Set(snapshot.groups.filter(g => active.some(a => a.group === g.id) && isUndeadMinion(g.skill)).map(g => g.revivingType))].sort()
   const multiplier = supportedGroups.length ? musterDamageMultiplier(types) : 1
-  const result = evaluateMinionCandidate(snapshot, assumptions, allocations, { ...searchConstraints(snapshot).policy, ...placementPolicy(supportedGroups, multiplier) }, objective)
+  const result = evaluateMinionCandidate(snapshot, assumptions, allocations, { ...searchConstraints(snapshot).policy, ...placementPolicy(supportedGroups, multiplier) }, objective, scoring)
   if (!result.candidate) return result
   return { ...result, candidate: Object.assign(result.candidate, { scenario: {
     id: supportedGroups.length ? JSON.stringify(['muster', types, supportedGroups]) : 'regular',
@@ -116,6 +122,7 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
   // Spirit or support gem budget. Such scenarios have no legal army to search.
   const spirit = snapshot.resources.spirit.value
   const inventory = snapshot.resources.supportGemsByLevel ?? null
+  const skillInventory = snapshot.resources.skillGemsByLevel ?? null
   const attributeLimits = snapshot.resources.attributeLimits ?? null
   const maxSupportGems = inventory !== null ? supportInventoryTotal(inventory) : snapshot.resources.maxSupportGems
   const musterSupport = snapshot.catalog.supports.find(s => s.name === 'Muster')
@@ -123,8 +130,21 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
   const musterCap = inventory !== null ? supportInventorySuffixes(inventory)[musterTier - 1] : null
   const musterAttrLimit = musterSupport && attributeLimits !== null ? attributeLimits[attributeIndex(musterSupport.attribute)] : null
   const musterAttrCap = musterSupport && musterAttrLimit !== null ? Math.floor(musterAttrLimit / musterSupport.attribute_cost) : null
+  const skillGemsFit = (req: Group[], revivingTypes: string[]) => {
+    if (skillInventory === null) return true
+    const needed = req.filter(g => g.usesSkillGem).map(g => g.skill.min_cut_level!)
+    for (const type of revivingTypes) {
+      if (req.some(g => isUndeadMinion(g.skill) && g.revivingType === type)) continue
+      const suppliers = undeadGroups.filter(g => g.revivingType === type)
+      if (suppliers.length && suppliers.every(g => g.usesSkillGem)) {
+        needed.push(Math.min(...suppliers.map(g => g.skill.min_cut_level!)))
+      }
+    }
+    return matchSkillInventory(needed, skillInventory) !== null
+  }
   const fits = (required: Group[], revivingTypes: string[], supportedGroups: string[]) => mode === 'exhaustive' || spirit === null
     || reservation(required, revivingTypes, undeadGroups, g => minimumSpirit.get(g)!) <= spirit
+    && skillGemsFit(required, revivingTypes)
     && (maxSupportGems === null || reservation(required, revivingTypes, undeadGroups, g => fullSupportSets ? g.inputs.supportSockets.value! : Number(supportedGroups.includes(g.id))) <= maxSupportGems)
     && (musterCap === null || supportedGroups.length <= musterCap)
     && (musterAttrCap === null || supportedGroups.length <= musterAttrCap)

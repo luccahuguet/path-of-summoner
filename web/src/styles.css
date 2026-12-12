@@ -447,9 +447,19 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .support-attribute-row.is-blocked .support-attribute-input { border-color: #c8864d; }
 .support-inventory-hint { display: block; margin-top: 0.55rem; color: #989d96; font-size: 0.74rem; line-height: 1.4; }
 .support-attribute-warning { display: block; margin-top: 0.35rem; color: #e0a96d; font-size: 0.73rem; line-height: 1.4; }
-.support-inventory-stat dd, .support-attribute-stat dd { flex-wrap: wrap; }
+.support-inventory-stat dd, .support-attribute-stat dd, .skill-inventory-stat dd { flex-wrap: wrap; }
 .support-inventory-levels { color: #c7b58d; font-size: 0.74rem; font-variant-numeric: tabular-nums; }
-.support-inventory-detail, .support-attribute-detail { margin: 0.35rem 0 0; color: #ddd8ca; font-size: 0.8rem; }
+.support-inventory-detail, .support-attribute-detail, .skill-inventory-detail { margin: 0.35rem 0 0; color: #ddd8ca; font-size: 0.8rem; }
+.skill-inventory { margin-top: 1rem; }
+.skill-inventory-controls { display: grid; gap: 0.6rem; margin-top: 0.35rem; }
+.skill-inventory-grid { margin-top: 0; }
+.skill-inventory-row-head { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; }
+.skill-inventory-remove { padding: 0 0.35rem; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: #989d96; font: inherit; font-size: 0.82rem; line-height: 1.2; cursor: pointer; }
+.skill-inventory-remove:hover { border-color: #65553c; color: #f3e6c8; }
+.skill-inventory-add { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.skill-inventory-add-label { display: inline-flex; align-items: center; }
+.skill-inventory-select { min-width: 5.5rem; padding: 0.42rem 0.55rem; border: 1px solid #65553c; border-radius: var(--radius-sm); background: #111416; color: #f3e6c8; font: inherit; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.skill-inventory-select:focus-visible { outline: 2px solid #ead099; outline-offset: 2px; }
 .advanced-options { margin-bottom: 1rem; }
 .advanced-options > .eyebrow { margin-bottom: 0.85rem; }
 .planning-fields label { display: grid; align-content: start; min-width: 0; gap: 0.4rem; color: #c7b58d; font-size: 0.78rem; }

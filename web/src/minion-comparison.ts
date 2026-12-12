@@ -2,8 +2,8 @@ import { calculateArmy, calculateArmyCapacity, defaultRankingObjective, rankingO
 import type { ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
-import { attributeCostsForSupports, attributeLimitExcess, defaultGemLevel, defaultGemQuality, formatAttributeLimits, formatSupportInventory, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, normalizeMinionPlanning, reservationEfficiency } from './minion-planning.ts'
-import { unitFor } from './minion-search.ts'
+import { attributeCostsForSupports, attributeLimitExcess, defaultGemLevel, defaultGemQuality, formatAttributeLimits, formatSkillInventory, formatSupportInventory, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, normalizeMinionPlanning, reservationEfficiency } from './minion-planning.ts'
+import { minimumPinnedSkillSpirit, minimumSpiritSkillAssignment, unitFor } from './minion-search.ts'
 import type { MinionAllocation } from './minion-search.ts'
 import type { PlanningJournal, PlanningOverrides, PlanningResearch, PlanningSnapshot } from './minion-planning.ts'
 import { compareCodeUnits } from './minion-search.ts'
@@ -269,10 +269,19 @@ function explainNoLineups(snapshot: PlanningSnapshot, existing: readonly { scope
   if (limitIssue) return [{ scope: 'supports', code: limitIssue.code, message: limitIssue.message }]
   const active = snapshot.groups.filter(g => g.eligible && g.inputs.summoned.value !== false && (g.skill.grant !== 'ascendancy' || g.inputs.summoned.value === true))
   if (!active.length) {
+    if (snapshot.resources.skillGemsByLevel !== null && snapshot.groups.some(g => g.usesSkillGem && !g.eligible && g.inputs.summoned.value !== false)) {
+      return [{ scope: 'search', code: 'insufficient-skill-gems', message: `No enabled minions are available with your owned skill gems (${formatSkillInventory(snapshot.resources.skillGemsByLevel)}). Add skill gems, enable a sceptre Warrior or Companion, or clear Skill gems by level.` }]
+    }
     if (snapshot.eligibleGroups.length) return [{ scope: 'search', code: 'no-enabled-minions', message: 'No minions are enabled in the minion pool. Enable at least one minion to compare lineups.' }]
     return existing.some(d => d.code === 'empty-domain') ? [] : [{ scope: 'search', code: 'empty-domain', message: 'No feasible lineups under the declared inputs and resources.' }]
   }
   const spirit = snapshot.resources.spirit.value
+  if (spirit !== null && snapshot.resources.skillGemsByLevel !== null && snapshot.resources.requiredGroups.length) {
+    const pinnedMin = minimumPinnedSkillSpirit(snapshot, snapshot.resources.requiredGroups)
+    if (pinnedMin !== null && pinnedMin > spirit) {
+      return [{ scope: 'pins', code: 'pinned-spirit', message: `Pinned minions require at least ${pinnedMin} Spirit at your owned skill gem levels (${formatSkillInventory(snapshot.resources.skillGemsByLevel)}), available Spirit is ${spirit}.` }]
+    }
+  }
   const minSpirit = (g: PlanningSnapshot['groups'][number]) => g.freeCount >= 1
     ? 0
     : calculateArmy([{ name: g.skill.name, count: 1, free_count: 0, base_spirit: g.inputs.baseSpirit.value!, role: 'Spirit floor' }], reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)).max
@@ -394,10 +403,10 @@ export interface CustomArmyVsTop {
   capacityDelta: number
 }
 const allocationKey = (allocations: readonly MinionAllocation[]) =>
-  JSON.stringify(allocations.filter(a => a.count > 0).map(a => [a.group, a.count, [...a.supports].sort()] as const).sort((a, b) => a[0].localeCompare(b[0])))
+  JSON.stringify(allocations.filter(a => a.count > 0).map(a => [a.group, a.count, [...a.supports].sort(), a.skillGemLevel ?? null] as const).sort((a, b) => a[0].localeCompare(b[0])))
 const percentChange = (value: number, top: number) => top !== 0 ? 100 * (value - top) / Math.abs(top) : value === top ? 0 : null
-// These codes mean the counts or supports themselves are invalid, so even an unranked preview would mislead.
-const unpreviewable = ['Invalid allocation', 'Count bounds', 'Support socket limit', 'Unknown support', 'Support families/model exclusions', 'Incompatible support', 'Unresolved contextual support']
+// These codes mean the counts, gem matching, or supports themselves are invalid, so even an unranked preview would mislead.
+const unpreviewable = ['Invalid allocation', 'Count bounds', 'Skill gem inventory', 'Support socket limit', 'Unknown support', 'Support families/model exclusions', 'Incompatible support', 'Unresolved contextual support']
 
 // Plain-English text for evaluateMinionCandidate reason codes, naming minions instead of ids.
 function describeReason(snapshot: PlanningSnapshot, reason: string, active: MinionAllocation[]) {
@@ -414,6 +423,8 @@ function describeReason(snapshot: PlanningSnapshot, reason: string, active: Mini
   if (code === 'Incompatible support') return `Incompatible support: ${name} cannot use one of its selected supports`
   if (code === 'Excluded support') return `Excluded support: ${name} uses a support excluded from the support pool`
   if (code === 'Unresolved contextual support') return `${name}: Muster has no modeled context here`
+  if (code === 'Skill gem inventory') return `Skill gems exceed owned inventory (${snapshot.resources.skillGemsByLevel ? formatSkillInventory(snapshot.resources.skillGemsByLevel) : 'by level'}). Each distinct Uncut Skill Gem skill or Bind Spectre species needs its own gem at or above its unlock level`
+  if (code === 'Invalid skill gem level') return `${name}: invalid skill gem level for owned inventory`
   if (code === 'Support gem inventory') return `Support gems exceed owned inventory (${snapshot.resources.supportGemsByLevel ? formatSupportInventory(snapshot.resources.supportGemsByLevel) : 'by level'})`
   if (code === 'Support gem budget') return `More support gems than the support gem limit (${snapshot.resources.maxSupportGems})`
   if (code === 'Support attribute limits') {
@@ -441,16 +452,18 @@ function describeReason(snapshot: PlanningSnapshot, reason: string, active: Mini
 // Unranked Spirit, DPS and capacity for a draft the search would reject. Never carries a Fit score.
 function previewArmy(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, active: MinionAllocation[]): CustomArmyPreview | null {
   try {
+    const resolved = minimumSpiritSkillAssignment(snapshot, active)
+    if (!resolved) return null
     const supports = new Map(snapshot.catalog.supports.flatMap(s => [s.name, ...s.aliases].map(name => [name, s.name] as const)))
-    const groups = active.map(a => snapshot.groups.find(g => g.id === a.group))
+    const groups = resolved.map(a => snapshot.groups.find(g => g.id === a.group))
     if (groups.some(g => !g || g.inputs.baseSpirit.value === null)) return null
     // Same Muster context as evaluateMusterCandidate: Undead groups with Muster, counting distinct Undead reviving types.
-    const supported = active.filter((a, i) => isUndeadMinion(groups[i]!.skill) && a.supports.some(name => supports.get(name) === 'Muster')).map(a => a.group)
+    const supported = resolved.filter((a, i) => isUndeadMinion(groups[i]!.skill) && a.supports.some(name => supports.get(name) === 'Muster')).map(a => a.group)
     const multiplier = supported.length ? musterDamageMultiplier([...new Set(groups.filter(g => isUndeadMinion(g!.skill)).map(g => g!.revivingType))]) : 1
     const spirit = { min: 0, max: 0 }
-    const units = active.map((a, i) => {
+    const units = resolved.map((a, i) => {
       const g = groups[i]!
-      const unit = unitFor(g, { ...a, supports: a.supports.map(name => supports.get(name)!) }, supported.includes(g.id) ? { damageMultipliers: { [g.id]: multiplier } } : {})
+      const unit = unitFor(g, { ...a, supports: a.supports.map(name => supports.get(name)!) }, supported.includes(g.id) ? { damageMultipliers: { [g.id]: multiplier } } : {}, snapshot.resources.gemLevelBonus)
       const cost = calculateArmy([unit], reservationEfficiency(g.skill, snapshot.resources.reservationModifiers))
       spirit.min += cost.min
       spirit.max += cost.max
@@ -474,7 +487,7 @@ export function compareCustomArmy(result: Pick<Comparison, 'snapshot' | 'assumpt
   let evaluated: { candidate: MusterCandidate | null; reasons: string[] }
   if (invalid.length) evaluated = { candidate: null, reasons: [...new Set(invalid.map(a => `Invalid allocation: ${a.group}`))] }
   else {
-    try { evaluated = evaluateMusterCandidate(snapshot, assumptions, active.map(a => ({ group: a.group, count: a.count, supports: [...a.supports] })), result.objective) }
+    try { evaluated = evaluateMusterCandidate(snapshot, assumptions, active.map(a => ({ group: a.group, count: a.count, supports: [...a.supports] })), result.objective, { metric: result.metric, reference: result.reference }) }
     catch (error) { evaluated = { candidate: null, reasons: [error instanceof Error ? error.message : String(error)] } }
   }
   if (!evaluated.candidate) {

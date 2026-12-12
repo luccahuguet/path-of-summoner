@@ -3704,6 +3704,90 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Skill gems by level compact UI, add/clear, sidebar jump, cards, Copy, and skinv share URL work in real Chrome at 1280px and 390px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-skill-gem-inv-'))
+    let server, cdp
+    t.after(async () => { await cdp?.close(); await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+    server = await serveDist()
+    cdp = await openCdpChrome(join(directory, 'chrome'))
+
+    for (const viewport of [{ width: 1280, height: 900, mobile: false }, { width: 390, height: 844, mobile: true }]) {
+      const page = await cdp.openPage(`${server.origin}/?v=1&spirit=120&fw=0&skinv=1x1,2x1,3x1`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `skill gem inventory share page settled at ${viewport.width}px`)
+        const state = await cdp.evaluate(page.sessionId, `(async () => {
+          const step2 = document.querySelector('details[data-step="step2"]')
+          if (step2) step2.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const fieldset = document.querySelector('#skill-gems-by-level')
+          const rows = [...document.querySelectorAll('#skill-gems-by-level [data-skill-level]')].map(el => ({
+            level: Number(el.dataset.skillLevel),
+            value: el.querySelector('input')?.value ?? '',
+          }))
+          const firstCard = document.querySelector('.generated-card')
+          const details = firstCard?.querySelector(':scope > details')
+          if (details) details.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const skillStat = firstCard?.querySelector('.skill-inventory-stat')
+          const skillDetail = firstCard?.querySelector('.skill-inventory-detail')
+          const sidebarLink = document.querySelector('button[name="sidebar-open-skill-inventory"]')
+          const addBtn = document.querySelector('button[name="skill-level-add"]')
+          const clearBtn = document.querySelector('button[name="clear-skill-inventory"]')
+          return {
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            fieldsetVisible: Boolean(fieldset?.checkVisibility()),
+            fieldsetText: fieldset?.innerText ?? '',
+            rows,
+            cardCount: document.querySelectorAll('.generated-card').length,
+            skillStatAttr: skillStat?.dataset?.skillInventory ?? '',
+            skillDetailText: skillDetail?.innerText ?? '',
+            sidebarText: sidebarLink?.innerText ?? '',
+            hasAddBtn: Boolean(addBtn),
+            hasClearBtn: Boolean(clearBtn),
+            urlSearch: location.search,
+          }
+        })()`)
+
+        assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow with Skill gems by level`)
+        assert.equal(state.fieldsetVisible, true, `${viewport.width}px: Skill gems by level fieldset is visible`)
+        assert.deepEqual(state.rows, [
+          { level: 1, value: '1' },
+          { level: 2, value: '1' },
+          { level: 3, value: '1' },
+        ], `${viewport.width}px: compact control shows only the 3 active rows`)
+        assert.match(state.fieldsetText, /one Level 7\+ gem per Spectre species/)
+        assert.match(state.fieldsetText, /Wolf Pack, Rhoa Companion \(Spirit gems\), sceptre Warriors, and Infernal Hound do not use these gems/)
+        assert.doesNotMatch(state.fieldsetText, /;/)
+        assert.ok(state.cardCount > 0, `${viewport.width}px: ranked lineup cards render`)
+        assert.match(state.skillStatAttr, /^Lv1 \d\/1 · Lv2 \d\/1 · Lv3 \d\/1$/)
+        assert.match(state.skillDetailText, /Skill gems used:/)
+        assert.match(state.sidebarText, /Lv1 ×1 · Lv2 ×1 · Lv3 ×1/)
+        assert.equal(state.hasAddBtn, true)
+        assert.equal(state.hasClearBtn, true)
+        assert.match(state.urlSearch, /skinv=1x1,2x1,3x1/)
+
+        // Test adding a level and clearing removes all compact rows and strips skinv from the URL on Compare.
+        const afterClear = await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="skill-level-add"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const countAfterAdd = document.querySelectorAll('#skill-gems-by-level [data-skill-level]').length
+          document.querySelector('button[name="clear-skill-inventory"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const countAfterClear = document.querySelectorAll('#skill-gems-by-level [data-skill-level]').length
+          const sidebarAfterClear = Boolean(document.querySelector('button[name="sidebar-open-skill-inventory"]'))
+          return { countAfterAdd, countAfterClear, sidebarAfterClear, pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }
+        })()`)
+        assert.equal(afterClear.countAfterAdd, 4, `${viewport.width}px: Add level appends one compact row`)
+        assert.equal(afterClear.countAfterClear, 0, `${viewport.width}px: Clear removes all compact rows`)
+        assert.equal(afterClear.sidebarAfterClear, false, `${viewport.width}px: Clear hides sidebar Skill gems link`)
+        assert.equal(afterClear.pageOverflow, 0, `${viewport.width}px: zero overflow after Clear`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

@@ -4,7 +4,7 @@ import { minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjectiv
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
-import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSupportInventoryUsage, canonicalAttributeLimits, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, normalizeAttributeLimits, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SupportGemLevel, type SupportGemsByLevel } from './minion-planning'
+import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAttributeLimits, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, normalizeAttributeLimits, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemsByLevel, type SupportGemLevel, type SupportGemsByLevel } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
@@ -115,7 +115,7 @@ const currentOverrides = ({ attributes, purchases, groups, ...rest }: PlanningOv
   return { ...rest, ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), groups: { ...cleanedGroups, warrior: { ...cleanedGroups.warrior, effective_level: cleanedGroups.warrior?.effective_level ?? (rest.effective_level ?? defaultGemLevel) + (rest.gem_level_bonus ?? 0) } } }
 }
 const planningLabels: Record<string, string> = {
-  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
+  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
   gem_level_bonus: '+ Minion skill levels',
   warrior_follows_common_level: 'Warrior follows Gem level + Minion skill levels',
   bones_of_ullr_efficiency_percent: 'Bones of Ullr efficiency',
@@ -152,6 +152,14 @@ function planningValues(inputs: object, path: string[] = []): { label: string; v
         return normalized ? [{ label: 'Support gems by level', value: formatSupportInventory(normalized) }] : []
       } catch {
         return [{ label: 'Support gems by level', value: 'Invalid value' }]
+      }
+    }
+    if (key === 'skill_gems_by_level') {
+      try {
+        const normalized = normalizeSkillGemsByLevel(value)
+        return normalized ? [{ label: 'Skill gems by level', value: formatSkillInventory(normalized) }] : []
+      } catch {
+        return [{ label: 'Skill gems by level', value: 'Invalid value' }]
       }
     }
     if (key === 'attributes') {
@@ -350,13 +358,14 @@ const poolCommandNotes: Record<string, string> = {
 const isGroupIncluded = (group: PlanningSnapshot['groups'][number]) =>
   group.eligible && (group.inputs.summoned.value ?? (group.skill.grant !== 'ascendancy'))
 const canShowLevelControl = (group: PlanningSnapshot['groups'][number]) =>
-  group.eligible || !group.missing.some(reason => reason.startsWith('common gem level') || reason === 'ascendancy grant' || reason === 'ordinary attack/pool model')
+  group.eligible || !group.missing.some(reason => reason.startsWith('common gem level') || reason.startsWith('an owned skill gem') || reason === 'ascendancy grant' || reason === 'ordinary attack/pool model')
 function PoolLevelControl(props: {
   id: string
   label: string
   level: number
   isCustom: boolean
   autoLevel: number
+  usesSkillInventory?: boolean
   mixed?: boolean
   onSet: (level: number) => void
   onReset: () => void
@@ -381,7 +390,9 @@ function PoolLevelControl(props: {
           name={`${props.id}-level-custom`}
           class="minion-level-readout is-auto"
           aria-label={`Set custom level for ${props.label}, currently Lv ${props.level} auto`}
-          title={`Following Gem level + Minion skill levels (Lv ${props.autoLevel}). Click to set a final custom level (include your + Minion skill levels)`}
+          title={props.usesSkillInventory
+            ? `Uses owned skill gems (shown at best owned gem, Lv ${props.autoLevel}). Click to set a final custom level (include your + Minion skill levels)`
+            : `Following Gem level + Minion skill levels (Lv ${props.autoLevel}). Click to set a final custom level (include your + Minion skill levels)`}
           onClick={() => props.onSet(clamp(props.level))}
         >Lv {props.level} <span class="minion-level-auto">auto</span></button>
       }>
@@ -402,7 +413,7 @@ function PoolLevelControl(props: {
         name={`${props.id}-level-reset`}
         class="minion-level-reset"
         aria-label={`Reset ${props.label} level to auto`}
-        title={`Reset to auto (Lv ${props.autoLevel})`}
+        title={props.usesSkillInventory ? `Reset to owned skill gems (Lv ${props.autoLevel})` : `Reset to auto (Lv ${props.autoLevel})`}
         onClick={() => props.onReset()}
       >↺</button>
     </Show>
@@ -414,8 +425,9 @@ function MinionPool(props: {
   pinned: string[]
   commonCombatLevel: number
   hasCustomLevels: boolean
-  levelStateFor: (id: string) => { level: number; isCustom: boolean }
-  spectreLevelState: { level: number; isCustom: boolean; mixed: boolean }
+  hasSkillInventory: boolean
+  levelStateFor: (id: string) => { level: number; isCustom: boolean; autoLevel: number }
+  spectreLevelState: { level: number; isCustom: boolean; autoLevel: number; mixed: boolean }
   onSetLevel: (id: string, level: number) => void
   onResetLevel: (id: string) => void
   onSetSpectreLevel: (level: number) => void
@@ -460,7 +472,8 @@ function MinionPool(props: {
                   label="Bind Spectre"
                   level={props.spectreLevelState.level}
                   isCustom={props.spectreLevelState.isCustom}
-                  autoLevel={props.commonCombatLevel}
+                  autoLevel={props.spectreLevelState.autoLevel}
+                  usesSkillInventory={props.hasSkillInventory}
                   mixed={props.spectreLevelState.mixed}
                   onSet={level => props.onSetSpectreLevel(level)}
                   onReset={() => props.onResetSpectreLevel()}
@@ -479,7 +492,7 @@ function MinionPool(props: {
                 <div class="minion-pool-row" classList={{ 'is-pinned': pinned() }}>
                 <label class="minion-pool-option" classList={{ 'is-unavailable': !group().eligible }}>
                   <input name={`${id}-presence`} type="checkbox" form="minion-planning" aria-label={`Allow ${group().skill.name}`} aria-describedby={!group().eligible ? `${id}-requirements` : undefined} checked={included()} disabled={!group().eligible} onChange={event => props.onInclude(id, event.currentTarget.checked)} />
-                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={group().eligible && formatGroupSpiritBadge(snapshot(), group())}>{badge => <span class="minion-cost-badge" title={reservationGroupSummary(snapshot(), group())}>{badge()}</span>}</Show><Show when={poolCommandNotes[id]}>{note => <small>{note()}</small>}</Show><Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · Infernalist · Instability command and Ignite aura not scored</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves per pack`} · Companion · basic attacks only</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled</small></Show><Show when={id === 'vaal-guard'}><small>Opt-in · Explosive Grenade only · 1.0 estimate</small></Show><Show when={id === 'gargantuan-wasp'}><small>Opt-in · combo scored as one hit · 1.0 estimate</small></Show><Show when={id === 'plague-harvester'}><small>Opt-in · combo scored as one hit · 1.0 estimate</small></Show><Show when={id === 'powered-zealot'}><small>Opt-in · 1 Spark hit/cast estimate · rotation unmodeled</small></Show><Show when={id === 'unearthed-runecaster'}><small>Opt-in · Basic Spell only · Rune Blast unscored</small></Show><Show when={id === 'faridun-impaler'}><small>Opt-in · Basic Attack only · 10 skills + Bleed unscored</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show><Show when={pinned() && !included()}><small class="minion-pin-warning" id={`${id}-pin-warning`}>Pinned but not available. Unpin it or enable it to get lineups.</small></Show></span>
+                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={group().eligible && formatGroupSpiritBadge(snapshot(), group())}>{badge => <span class="minion-cost-badge" title={`${reservationGroupSummary(snapshot(), group())}${props.hasSkillInventory && group().usesSkillGem && !levelState().isCustom ? ' · shown at best owned skill gem' : ''}`}>{badge()}</span>}</Show><Show when={poolCommandNotes[id]}>{note => <small>{note()}</small>}</Show><Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · Infernalist · Instability command and Ignite aura not scored</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves per pack`} · Companion · basic attacks only</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled</small></Show><Show when={id === 'vaal-guard'}><small>Opt-in · Explosive Grenade only · 1.0 estimate</small></Show><Show when={id === 'gargantuan-wasp'}><small>Opt-in · combo scored as one hit · 1.0 estimate</small></Show><Show when={id === 'plague-harvester'}><small>Opt-in · combo scored as one hit · 1.0 estimate</small></Show><Show when={id === 'powered-zealot'}><small>Opt-in · 1 Spark hit/cast estimate · rotation unmodeled</small></Show><Show when={id === 'unearthed-runecaster'}><small>Opt-in · Basic Spell only · Rune Blast unscored</small></Show><Show when={id === 'faridun-impaler'}><small>Opt-in · Basic Attack only · 10 skills + Bleed unscored</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show><Show when={pinned() && !included()}><small class="minion-pin-warning" id={`${id}-pin-warning`}>Pinned but not available. Unpin it or enable it to get lineups.</small></Show></span>
                 </label>
                 <div class="minion-pool-controls">
                   <Show when={showLevel()}>
@@ -488,7 +501,8 @@ function MinionPool(props: {
                       label={group().skill.name}
                       level={levelState().level}
                       isCustom={levelState().isCustom}
-                      autoLevel={props.commonCombatLevel}
+                      autoLevel={levelState().autoLevel}
+                      usesSkillInventory={props.hasSkillInventory && group().usesSkillGem}
                       onSet={level => props.onSetLevel(id, level)}
                       onReset={() => props.onResetLevel(id)}
                     />
@@ -629,8 +643,19 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
     setPobCopyStatus('Copying…')
     try {
       const active = props.rows.filter(r => Number.isSafeInteger(r.count) && r.count > 0)
+      const evaluated = feasible()
+      const evaluatedLevelByGroup = new Map<string, number>()
+      if (evaluated) {
+        evaluated.candidate.allocations.forEach((alloc, idx) => {
+          const level = evaluated.candidate.units[idx]?.effective_level
+          if (level !== undefined) evaluatedLevelByGroup.set(alloc.group, level)
+        })
+      }
       const code = await exportLineupToPobCode({
-        allocations: active.map(r => ({ group: r.group, count: r.count, supports: r.supports.filter(Boolean) })),
+        allocations: active.map(r => {
+          const level = evaluatedLevelByGroup.get(r.group)
+          return { group: r.group, count: r.count, supports: r.supports.filter(Boolean), ...(level === undefined ? {} : { level }) }
+        }),
         snapshot: snapshot(),
         commonLevel: props.result.commonGemLevel,
         quality: snapshot().groups[0]?.inputs.quality.value ?? defaultGemQuality,
@@ -704,6 +729,7 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
             <div><dt>First Freeze</dt><dd><strong>{c().firstFreeze ? freezeTime(c().firstFreeze!.seconds) : 'Threshold unknown'}</strong><small>{freezeVsTop(c().vsTop ? c().vsTop!.firstFreezeDelta : undefined)}</small></dd></div>
             <div><dt>Available minion HP pool</dt><dd><strong>{number.format(c().capacity.available)}</strong><small>{c().vsTop ? `${signed(c().vsTop!.capacityDelta)} vs #1` : 'No ranked #1'}</small></dd></div>
             <div><dt>Muster</dt><dd><strong>{c().candidate.scenario.supportedGroups.length ? `+${Math.round((c().candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</strong><small>{c().candidate.scenario.supportedGroups.length ? `${c().candidate.scenario.revivingTypes.length} Undead ${c().candidate.scenario.revivingTypes.length === 1 ? 'type' : 'types'}` : 'No Muster bonus'}</small></dd></div>
+            <Show when={candidateSkillInventoryUsage(snapshot(), c().candidate.allocations)}>{usage => <div><dt>Skill gems</dt><dd><strong>{usage().totalUsed}/{usage().totalOwned}</strong><small>{formatSkillInventoryUsage(usage())}{usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</small></dd></div>}</Show>
             <Show when={candidateAttributeUsage(snapshot(), c().candidate.allocations)}>{usage => <div><dt>Support attributes</dt><dd><strong>{formatAttributeUsage(usage())}</strong><small>Cumulative +5 per support</small></dd></div>}</Show>
           </dl>
           <p class="army-score-note">Feasible under current inputs. Score uses the ranked list's reference and the {rankingObjectives[props.result.objective ?? defaultRankingObjective].label} priority, so it compares directly with the cards below.</p>
@@ -731,7 +757,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
   const result = () => props.result
   const downloadBlob = useBlobDownload()
   const groupFor = (id: string) => result().snapshot.groups.find(g => g.id === id)
-  const lockedSkills = () => result().snapshot.groups.filter(g => g.skill.min_cut_level !== null && g.skill.min_cut_level > result().commonGemLevel)
+  const lockedSkills = () => result().snapshot.groups.filter(g => g.missing.some(m => m.startsWith('common gem level') || m.startsWith('an owned skill gem')))
   const groupName = (id: string) => groupFor(id)?.skill.name ?? id
   const supportAttribute = (name: string | undefined) => result().snapshot.catalog.supports.find(s => s.name === name)?.attribute
   const damageExplanation = () => `${encounterLabels[result().metric]}: Estimated damage per second ${result().metric === 'averageDps' ? `averaged between one boss and a pack of ${result().assumptions.pack_targets} enemies` : result().metric === 'singleTarget' ? 'against one boss' : `combined across ${result().assumptions.pack_targets} pack enemies`}. Includes target defenses, assumed Shock and declared minion activity.`
@@ -744,7 +770,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
     const socketText = summary.mixed ? `${summary.min}–${summary.max} support sockets per active skill (per-skill overrides).` : `${summary.max} support sockets per active skill.`
     const excludedCount = result().snapshot.resources.excludedSupports.length
     const poolText = excludedCount ? `${supportTotal - excludedCount} of ${supportTotal} modeled supports are available.` : 'All supports in the modeled pool are available.'
-    return `${socketText} Partial support sets are allowed by default (0–${summary.max} per skill). Turn on Require full support sets to fill every socket on each active skill. Copies of the same minion share one set. The support gem limit counts filled slots across all skills, or enter owned uncut gems under Support gems by level to match support tiers (a Level N gem cuts any support of Tier N or lower). Optional Strength, Dexterity and Intelligence limits enforce the cumulative +5 per socketed support rule across the lineup (blank leaves attributes unconstrained). ${poolText} Skill gem inventory, active skill gem and equipment requirements, and supports on non-minion skills are ignored.`
+    return `${socketText} Partial support sets are allowed by default (0–${summary.max} per skill). Turn on Require full support sets to fill every socket on each active skill. Copies of the same minion share one set. The support gem limit counts filled slots across all skills, or enter owned uncut gems under Support gems by level to match support tiers (a Level N gem cuts any support of Tier N or lower). Optional Strength, Dexterity and Intelligence limits enforce the cumulative +5 per socketed support rule across the lineup (blank leaves attributes unconstrained). ${poolText} Optional Skill gems by level matches Uncut Skill Gem minions and Bind Spectre species (one Level 7+ gem per Spectre species) to your owned gems (blank uses Gem level). Active skill gem and equipment requirements, and supports on non-minion skills are ignored.`
   }
   const pinDiagnostics = () => result().diagnostics.filter(d => d.scope === 'pins')
   const retiredReservationDiagnostics = () => result().diagnostics.filter(d => d.code === 'retired-reservation-passive')
@@ -752,7 +778,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
     ? result().diagnostics.filter(d => d.code === 'full-supports-limit' || d.code === 'full-supports-pool')
     : []
   const noLineupDiagnostics = () => result().completion === 'complete' && !result().rows.length
-    ? result().diagnostics.filter(d => d.code === 'no-enabled-minions' || d.code === 'insufficient-spirit')
+    ? result().diagnostics.filter(d => d.code === 'no-enabled-minions' || d.code === 'insufficient-spirit' || d.code === 'insufficient-skill-gems')
     : []
   const emptyDomainDiagnostics = () => result().completion === 'complete' && !result().rows.length
     ? result().diagnostics.filter(d => d.code === 'empty-domain')
@@ -813,6 +839,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         <p class="army-score-note">Target-adjusted hits. Score combines modeled DPS, Durability (minion HP pools) and timely first Freeze. Player survival and Freeze uptime remain unmeasured.</p>
         <p class="army-score-note">{result().snapshot.resources.requireFullSupports ? `Every selected skill has ${sockets().mixed ? `${sockets().min}–${sockets().max}` : sockets().max} supports. Utility effects remain unscored.` : 'Numeric supports determine ranking. Utility fills spare slots afterward. Its benefits are unscored.'}</p>
         <Show when={searchConstraintSummary(result().snapshot)}>{summary => <p class="army-score-note search-constraints">{summary()}.</p>}</Show>
+        <Show when={skillGemBudgetSummary(result().snapshot)}>{summary => <p class="army-score-note">{summary()}</p>}</Show>
         <p class="army-score-note">{supportGemBudgetSummary(result().snapshot)}</p>
         <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'brute' && g.inputs.summoned.value !== false)}><p class="generated-limit">{bruteCoverageWarning}</p></Show>
         <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'wolf-pack' && g.inputs.summoned.value === true)}><p class="generated-limit">{wolfCoverageWarning}</p></Show>
@@ -868,6 +895,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         const lineup = arrangedLineup(candidate.allocations.map(a => ({ supports: a.supports, sockets: groupFor(a.group)?.inputs.supportSockets.value ?? result().snapshot.resources.supportSockets })))
         const skillGems = candidate.allocations.filter(a => !groupFor(a.group)!.skill.grant).length
         const supportGems = candidate.allocations.reduce((total, a) => total + a.supports.length, 0)
+        const skillInventoryUsage = candidateSkillInventoryUsage(result().snapshot, candidate.allocations)
         const inventoryUsage = candidateSupportInventoryUsage(result().snapshot, candidate.allocations)
         const attributeUsage = candidateAttributeUsage(result().snapshot, candidate.allocations)
         const totalSpirit = result().snapshot.resources.spirit.value ?? 0
@@ -892,6 +920,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                   group: candidate.allocations[index].group,
                   count: candidate.allocations[index].count,
                   supports: candidate.allocations[index].supports,
+                  level: candidate.units[index].effective_level,
                 })),
                 spiritUsed: candidate.resources.spirit,
               },
@@ -921,6 +950,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                 group: candidate.allocations[index].group,
                 count: candidate.allocations[index].count,
                 supports: candidate.allocations[index].supports,
+                level: candidate.units[index].effective_level,
               })),
               snapshot: result().snapshot,
               commonLevel: result().commonGemLevel,
@@ -934,14 +964,19 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         const copy = async () => {
           setCopyStatus('Copying…')
           try {
+            const skillPart = skillInventoryUsage
+              ? `${skillInventoryUsage.totalUsed}/${skillInventoryUsage.totalOwned} skill gems (${formatSkillInventoryUsage(skillInventoryUsage)}${skillInventoryUsage.assignments.length ? ` · ${formatSkillGemAssignments(skillInventoryUsage)}` : ''})`
+              : `${skillGems} skill gems`
+            const supportPart = inventoryUsage
+              ? `${supportGems}/${inventoryUsage.totalOwned} support gems (${formatSupportInventoryUsage(inventoryUsage)})`
+              : `${supportGems} support gems`
             const contents = [
               `PoE2 minion combination #${index() + 1} (${armyCode(candidate.units)}) · ${result().case}`,
               `Spirit: ${range(candidate.resources.spirit.min, candidate.resources.spirit.max)} / ${result().snapshot.resources.spirit.value} (${number.format(candidate.resources.spirit.remaining)} spare)`,
               ...reservationSummary(result().snapshot),
-              inventoryUsage
-                ? `Gems: ${skillGems} skill gems · ${supportGems}/${inventoryUsage.totalOwned} support gems (${formatSupportInventoryUsage(inventoryUsage)})`
-                : `Gems: ${skillGems} skill gems · ${supportGems} support gems`,
+              `Gems: ${skillPart} · ${supportPart}`,
               ...(attributeUsage ? [`Support attributes: ${formatAttributeUsage(attributeUsage)}`] : []),
+              ...(skillGemBudgetSummary(result().snapshot) ? [skillGemBudgetSummary(result().snapshot)!] : []),
               supportGemBudgetSummary(result().snapshot),
               ...(searchConstraintSummary(result().snapshot) ? [searchConstraintSummary(result().snapshot)!] : []),
               `Gem levels: Gem level ${result().commonGemLevel} · + Minion skill levels: +${result().gemLevelBonus}. Per-minion levels below include bonuses and overrides.`,
@@ -963,9 +998,11 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               candidate.scenario.supportedGroups.length ? `Muster: +${Math.round((candidate.scenario.multiplier - 1) * 100)}% (${candidate.scenario.revivingTypes.length} types)` : 'Regular supports. No Muster bonus.',
               '',
               ...lineup.map(({ index, supports }) => {
+                const allocation = candidate.allocations[index]
                 const unit = candidate.units[index]
-                const skill = groupFor(candidate.allocations[index].group)!.skill
-                return `${unit.count} × ${unit.name}${actorCountNote(unit)} · level ${unit.effective_level} · quality ${unit.quality}%${result().snapshot.resources.reservationModifiers.length > 1 ? ` · ${reservationEfficiency(skill, result().snapshot.resources.reservationModifiers)}% efficiency` : ''} · present ${percent(unit.presence!.present!)}% · able to act ${percent(unit.presence!.acting!)}%\nSupports: ${supports.map(name => name ?? 'Empty slot').join(' | ')}\nShare: ${attributionLine(row, index, result().metric)}\n${minionActionSummary(skill, candidate.allocations[index].supports)}`
+                const skill = groupFor(allocation.group)!.skill
+                const gemNote = allocation.skillGemLevel !== undefined ? ` · Lv ${allocation.skillGemLevel} skill gem` : ''
+                return `${unit.count} × ${unit.name}${actorCountNote(unit)} · level ${unit.effective_level}${gemNote} · quality ${unit.quality}%${result().snapshot.resources.reservationModifiers.length > 1 ? ` · ${reservationEfficiency(skill, result().snapshot.resources.reservationModifiers)}% efficiency` : ''} · present ${percent(unit.presence!.present!)}% · able to act ${percent(unit.presence!.acting!)}%\nSupports: ${supports.map(name => name ?? 'Empty slot').join(' | ')}\nShare: ${attributionLine(row, index, result().metric)}\n${minionActionSummary(skill, allocation.supports)}`
               }),
             ].join('\n')
             await navigator.clipboard.writeText(contents)
@@ -986,14 +1023,16 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
             </summary>
             <div class="generated-detail">
               <p class="fit-breakdown" title={`Priority: ${rankingObjectiveLabel(result().objective)}. Weights are your ranking preference, not measured survival.`}>{fitBreakdownLine(row, result().objective)}</p>
+              <Show when={skillInventoryUsage}>{usage => <p class="skill-inventory-detail"><strong>Skill gems used:</strong> {formatSkillInventoryUsage(usage())} ({usage().totalUsed} of {usage().totalOwned} owned){usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</p>}</Show>
               <Show when={inventoryUsage}>{usage => <p class="support-inventory-detail"><strong>Support gems used:</strong> {formatSupportInventoryUsage(usage())} ({usage().totalUsed} of {usage().totalOwned} owned)</p>}</Show>
               <Show when={attributeUsage}>{usage => <p class="support-attribute-detail"><strong>Support attributes used:</strong> {formatAttributeUsageDetail(usage())}</p>}</Show>
               <Show when={candidate.scenario.supportedGroups.length} fallback={<p>Regular supports. No Muster bonus.</p>}><p><strong>Muster:</strong> {candidate.scenario.revivingTypes.length} distinct Undead reviving types → {Math.round((candidate.scenario.multiplier - 1) * 100)}% more damage on {candidate.scenario.supportedGroups.map(groupName).join(', ')}. Spectre species share one type. Extra copies add no type bonus.</p></Show>
               <ul class="generated-lineup"><For each={lineup}>{entry => {
                 const allocation = candidate.allocations[entry.index]
+                const unit = candidate.units[entry.index]
                 const group = groupFor(allocation.group)!
                 return <li data-minion={group.skill.name}>
-                  <strong><GameIcon name={group.skill.name} tint />{allocation.count} × {group.skill.name}{actorCountNote(candidate.units[entry.index])}</strong><small>Level {group.inputs.effectiveLevel.value} · quality {group.inputs.quality.value ?? 'unreported'} · {group.inputs.supportSockets.value} planned sockets</small>
+                  <strong><GameIcon name={group.skill.name} tint />{allocation.count} × {group.skill.name}{actorCountNote(unit)}</strong><small>Level {unit.effective_level}{allocation.skillGemLevel !== undefined ? ` · Lv ${allocation.skillGemLevel} skill gem` : ''} · quality {group.inputs.quality.value ?? 'unreported'} · {group.inputs.supportSockets.value} planned sockets</small>
                   <div class="minion-attribution" data-group={allocation.group}>
                     <p><span>{attributionSummary(row, entry.index, result().metric)}</span><For each={attributionTags(row.unitBreakdowns[entry.index])}>{tag => <span class="attribution-tag">{tag}</span>}</For></p>
                     <div class="attribution-track" aria-hidden="true" title={`${encounterLabels[result().metric]} share`}><div class="attribution-fill" style={{ width: `${Math.round(row.unitBreakdowns[entry.index].damageShare[result().metric] * 1000) / 10}%` }} /></div>
@@ -1011,7 +1050,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                   <ul class="generated-inputs"><For each={lineup}>{entry => {
                     const allocation = candidate.allocations[entry.index]
                     const group = groupFor(allocation.group)!
-                    return <li>{reservationGroupSummary(result().snapshot, group)} · present {percent(group.inputs.presence.value!.present)}% · able to act {percent(group.inputs.presence.value!.acting)}%</li>
+                    return <li>{reservationGroupSummary(result().snapshot, group, allocation.skillGemLevel)} · present {percent(group.inputs.presence.value!.present)}% · able to act {percent(group.inputs.presence.value!.acting)}%</li>
                   }}</For></ul>
                   <dl class="generated-raw">
                     <div><dt>Boss DPS before defenses & Shock</dt><dd>{number.format(row.rawDamage.singleTarget)}</dd></div><div><dt>Boss DPS</dt><dd>{number.format(candidate.metrics.damage.singleTarget)}</dd></div><div><dt>Pack DPS ({result().assumptions.pack_targets} targets)</dt><dd>{number.format(candidate.metrics.damage.multipleMobs)}</dd></div><div><dt>Average DPS</dt><dd>{number.format(candidate.metrics.damage.averageDps)}</dd></div><div><dt>Raw minion HP pool</dt><dd>{number.format(row.capacity.raw)}</dd></div><div><dt>Available minion HP pool</dt><dd>{number.format(row.capacity.available)}</dd></div><div><dt>Freeze pressure</dt><dd>{number.format(candidate.metrics.freezePressure[result().metric])}</dd></div><div><dt>Timely control</dt><dd>{controlScore} / 100</dd></div><div><dt>DPS / Durability scores</dt><dd>{number.format(row.dpsScore)} / {number.format(row.durabilityScore)}</dd></div>
@@ -1052,7 +1091,14 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                   <dd><strong>{formatAttributeUsage(usage())}</strong><span class="army-stat-unit">attributes</span></dd>
                 </div>
               }</Show>
-              <div title="Skill gems: One gem per selected skill or bound Spectre species. Sceptre- and ascendancy-granted skills need no gem. Total for this setup. Owned gems are not deducted."><dt class="sr-only">Skill gems</dt><dd><strong>{skillGems}</strong><span class="army-stat-unit">skill gems</span></dd></div>
+              <Show when={skillInventoryUsage} fallback={
+                <div title="Skill gems: One gem per selected skill or bound Spectre species. Sceptre- and ascendancy-granted skills need no gem. Total for this setup. Owned gems are not deducted."><dt class="sr-only">Skill gems</dt><dd><strong>{skillGems}</strong><span class="army-stat-unit">skill gems</span></dd></div>
+              }>{usage =>
+                <div class="skill-inventory-stat" data-skill-inventory={formatSkillInventoryUsage(usage())} title={`Uncut Skill Gems used versus owned by level (${formatSkillInventoryUsage(usage())}). Wolf Pack, Rhoa Companion (Spirit gems), sceptre Warriors, and Infernal Hound do not use these gems.`}>
+                  <dt class="sr-only">Skill gems</dt>
+                  <dd><strong>{usage().totalUsed}/{usage().totalOwned}</strong><span class="army-stat-unit">skill gems</span><span class="support-inventory-levels">{formatSkillInventoryUsage(usage())}</span></dd>
+                </div>
+              }</Show>
               <Show when={inventoryUsage} fallback={
                 <div title="Support gems: One copy per filled support slot, including repeated supports on different skills and granted skills. Empty slots need no gem. Copies of the same minion share one set. Owned gems are not deducted."><dt class="sr-only">Support gems</dt><dd><strong>{supportGems}</strong><span class="army-stat-unit">support gems</span></dd></div>
               }>{usage =>
@@ -1222,17 +1268,27 @@ export default function GeneratedMinions(props: {
     isWarriorCustomLevel() ||
     allModeledLevelSkillIds.some(id => id !== 'warrior' && draft().groups?.[id]?.effective_level !== undefined)
   const levelStateFor = (id: string) => {
-    if (id === 'warrior') return { level: warriorLevel(), isCustom: isWarriorCustomLevel() }
+    const common = commonCombatLevel()
+    if (id === 'warrior') return { level: warriorLevel(), isCustom: isWarriorCustomLevel(), autoLevel: common }
+    const group = poolSnapshot()?.groups.find(g => g.id === id)
+    const autoLevel = hasSkillInventory() && group?.usesSkillGem && group.inputs.effectiveLevel.value !== null
+      ? group.inputs.effectiveLevel.value
+      : common
     const custom = draft().groups?.[id]?.effective_level
-    return custom !== undefined ? { level: custom, isCustom: true } : { level: commonCombatLevel(), isCustom: false }
+    if (custom !== undefined) return { level: custom, isCustom: true, autoLevel }
+    return { level: autoLevel, isCustom: false, autoLevel }
   }
   const spectreLevelState = () => {
     const common = commonCombatLevel()
+    const inventorySpectreLevel = hasSkillInventory()
+      ? poolSnapshot()?.groups.find(g => g.species !== null && g.usesSkillGem && g.inputs.effectiveLevel.value !== null)?.inputs.effectiveLevel.value ?? null
+      : null
+    const autoLevel = inventorySpectreLevel ?? common
     const raw = spectreSkillIds.map(id => draft().groups?.[id]?.effective_level)
     const customLevels = raw.filter((v): v is number => v !== undefined)
-    if (!customLevels.length) return { level: common, isCustom: false, mixed: false }
-    const uniqueResolved = [...new Set(raw.map(v => v ?? common))]
-    return { level: customLevels[0], isCustom: true, mixed: uniqueResolved.length > 1 }
+    if (!customLevels.length) return { level: autoLevel, isCustom: false, autoLevel, mixed: false }
+    const uniqueResolved = [...new Set(raw.map(v => v ?? autoLevel))]
+    return { level: customLevels[0], isCustom: true, autoLevel, mixed: uniqueResolved.length > 1 }
   }
   const setPoolGroupLevel = (id: string, level: number) => {
     if (id === 'warrior') {
@@ -1302,6 +1358,36 @@ export default function GeneratedMinions(props: {
     return prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, objective: objective(), case: props.case, overrides: inputs })
   }
   const draftComparison = createMemo(() => { try { return prepareDraft(currentInputs()) } catch { return undefined } })
+  const hasSkillInventory = createMemo(() => {
+    const map = draft().skill_gems_by_level
+    return map !== undefined && skillGemLevels.some(level => map[level] !== undefined)
+  })
+  const draftSkillInventory = createMemo(() => {
+    try { return normalizeSkillGemsByLevel(draft().skill_gems_by_level) } catch { return null }
+  })
+  const activeSkillLevels = createMemo(() => {
+    const map = draft().skill_gems_by_level
+    if (!map) return [] as SkillGemLevel[]
+    return skillGemLevels.filter(level => map[level] !== undefined)
+  })
+  const availableSkillLevels = createMemo(() => {
+    const active = new Set(activeSkillLevels())
+    return skillGemLevels.filter(level => !active.has(level))
+  })
+  const [addSkillLevel, setAddSkillLevel] = createSignal<SkillGemLevel>(1)
+  const selectedAddSkillLevel = createMemo<SkillGemLevel>(() => {
+    const available = availableSkillLevels()
+    if (!available.length) return 1
+    const preferred = addSkillLevel()
+    if (available.includes(preferred)) return preferred
+    return available.find(level => level > preferred) ?? available[0]
+  })
+  const sidebarSkillInventory = createMemo(() => {
+    const inv = draftSkillInventory()
+    if (!inv) return 'Invalid inventory'
+    const parts = skillGemLevels.flatMap((level, i) => inv[i] > 0 ? [`Lv${level} ×${inv[i]}`] : [])
+    return parts.length ? parts.join(' · ') : '0 gems'
+  })
   const hasSupportInventory = createMemo(() => {
     const map = draft().support_gems_by_level
     return map !== undefined && supportGemLevels.some(level => map[level] !== undefined)
@@ -1446,6 +1532,7 @@ export default function GeneratedMinions(props: {
       parts.push('Gem level unset')
     }
     parts.push(`${supportSockets()} sockets`)
+    if (hasSkillInventory()) parts.push(`Skill gems ${sidebarSkillInventory()}`)
     if (hasSupportInventory()) parts.push(sidebarSupportInventory())
     if (hasAttributeLimits()) parts.push(sidebarAttributeLimits())
     const count = enabledMinionCount()
@@ -1533,6 +1620,48 @@ export default function GeneratedMinions(props: {
       ? Math.max(0, Number.isInteger(current) ? current - 1 : Math.floor(current))
       : Math.max(0, Number.isInteger(current) ? current + 1 : Math.ceil(current))
     setDraft(previous => ({ ...previous, max_support_gems: next }))
+  }
+  const setSkillLevel = (level: SkillGemLevel, value: number | undefined) => setDraft(previous => {
+    const nextMap: SkillGemsByLevel = { ...previous.skill_gems_by_level }
+    if (value === undefined) delete nextMap[level]
+    else nextMap[level] = value
+    const hasAny = skillGemLevels.some(l => nextMap[l] !== undefined)
+    const next: PlanningOverrides = { ...previous }
+    if (hasAny) next.skill_gems_by_level = nextMap
+    else delete next.skill_gems_by_level
+    return next
+  })
+  const stepSkillLevel = (level: SkillGemLevel, delta: -1 | 1) => {
+    const current = draft().skill_gems_by_level?.[level]
+    if (current === undefined || !Number.isFinite(current)) {
+      if (delta > 0) setSkillLevel(level, 1)
+      return
+    }
+    const next = delta < 0
+      ? (Number.isInteger(current) ? current - 1 : Math.floor(current))
+      : (Number.isInteger(current) ? current + 1 : Math.ceil(current))
+    setSkillLevel(level, Math.max(0, next))
+  }
+  const addSkillLevelRow = () => {
+    const level = selectedAddSkillLevel()
+    if (!availableSkillLevels().includes(level)) return
+    setSkillLevel(level, 1)
+    const remaining = availableSkillLevels().filter(l => l !== level)
+    if (remaining.length) setAddSkillLevel(remaining.find(l => l > level) ?? remaining[0])
+  }
+  const clearSkillInventory = () => setDraft(previous => {
+    const next: PlanningOverrides = { ...previous }
+    delete next.skill_gems_by_level
+    return next
+  })
+  const openSkillInventory = () => {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
+    const target = document.getElementById('skill-gems-by-level')
+    if (!target) return
+    revealDetailsFor(target)
+    const behavior = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    target.scrollIntoView?.({ behavior, block: 'start' })
+    target.querySelector<HTMLElement>('input, select, button')?.focus?.({ preventScroll: true })
   }
   const setSupportLevel = (level: SupportGemLevel, value: number | undefined) => setDraft(previous => {
     const nextMap: SupportGemsByLevel = { ...previous.support_gems_by_level }
@@ -2238,7 +2367,7 @@ export default function GeneratedMinions(props: {
                 <Show when={gemLevel() >= 1 && gemLevel() <= 20 && Number.isInteger(gemLevel())}><input name="gem-level-slider" type="range" min="1" max="20" step="1" aria-label="Gem level slider" value={gemLevel()} onInput={event => setLevels({ effective_level: Number(event.currentTarget.value) })} /></Show>
                 <NumberInput name="effective-level" min="1" step="1" required aria-label="Gem level" value={draft().effective_level ?? ''} onValue={value => setLevels({ effective_level: value })} />
               </span>
-              <small>Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked.<Show when={props.case === 'conservative'}> Conservative uses level 7 Spectres.</Show></small>
+              <small>{hasSkillInventory() ? 'Used for Spirit-gem companions, Warrior (when following) and enemy-level estimate. Uncut Skill Gem minions use Skill gems by level below.' : "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked."}<Show when={props.case === 'conservative'}> Conservative uses level 7 Spectres.</Show></small>
             </label>
             <label class="planning-option-third"><span class="field-label"><InputIcon path={inputIconPaths.gemBonus} />+ Minion skill levels</span>
               <span class="planning-slider-control">
@@ -2269,6 +2398,72 @@ export default function GeneratedMinions(props: {
               <Show when={fullSupportsLimitWarning()}>{warning => <small class="support-limit-warning" role="status">{warning()}</small>}</Show>
             </label>
           </div>
+          <fieldset id="skill-gems-by-level" class="support-inventory skill-inventory">
+            <legend>
+              <span class="field-label"><InputIcon path={inputIconPaths.gemLevel} />Skill gems by level</span>
+              <Show when={hasSkillInventory()}>
+                <button type="button" name="clear-skill-inventory" class="support-inventory-clear" aria-label="Clear Skill gems by level" onClick={clearSkillInventory}>Clear</button>
+              </Show>
+            </legend>
+            <div class="skill-inventory-controls">
+              <Show when={activeSkillLevels().length}>
+                <div class="support-inventory-grid skill-inventory-grid">
+                  <For each={activeSkillLevels()}>{level => {
+                    const count = () => draft().skill_gems_by_level?.[level]
+                    const decreaseDisabled = () => {
+                      const current = count()
+                      return current === undefined || (typeof current === 'number' && Number.isFinite(current) && current <= 0)
+                    }
+                    return <div class="support-inventory-row is-set" data-skill-level={level}>
+                      <div class="skill-inventory-row-head">
+                        <span class="support-inventory-label">Level {level}</span>
+                        <button type="button" name={`skill-level-${level}-remove`} class="skill-inventory-remove" aria-label={`Remove Level ${level} skill gems`} title={`Remove Level ${level}`} onClick={event => {
+                          const container = event?.currentTarget?.closest?.('fieldset')
+                          const currentLevels = activeSkillLevels()
+                          const idx = currentLevels.indexOf(level)
+                          const nextLevel = currentLevels[idx + 1] ?? currentLevels[idx - 1]
+                          setSkillLevel(level, undefined)
+                          queueMicrotask(() => {
+                            if (!container) return
+                            const target = (nextLevel !== undefined
+                              ? container.querySelector<HTMLElement>(`button[name="skill-level-${nextLevel}-remove"]`)
+                              : null)
+                              ?? container.querySelector<HTMLElement>('select[name="skill-level-add-select"], button[name="skill-level-add"]')
+                            target?.focus()
+                          })
+                        }}>×</button>
+                      </div>
+                      <div class="sidebar-stepper support-inventory-stepper" role="group" aria-label={`Level ${level} skill gems`}>
+                        <button type="button" name={`skill-level-${level}-decrease`} class="sidebar-step" aria-label={`Decrease Level ${level} skill gems`} disabled={decreaseDisabled()} onClick={() => stepSkillLevel(level, -1)}>−</button>
+                        <div class="sidebar-stepper-value">
+                          <NumberInput name={`skill-level-${level}`} class="sidebar-stepper-input" min="0" step="1" inputmode="numeric" aria-label={`Level ${level} skill gems`} placeholder="0" value={count() ?? ''} onValue={value => setSkillLevel(level, value)} />
+                        </div>
+                        <button type="button" name={`skill-level-${level}-increase`} class="sidebar-step" aria-label={`Increase Level ${level} skill gems`} onClick={() => stepSkillLevel(level, 1)}>+</button>
+                      </div>
+                    </div>
+                  }}</For>
+                </div>
+              </Show>
+              <Show when={availableSkillLevels().length}>
+                <div class="skill-inventory-add">
+                  <label class="skill-inventory-add-label">
+                    <span class="sr-only">Skill gem level to add</span>
+                    <select name="skill-level-add-select" class="skill-inventory-select" aria-label="Skill gem level to add" value={String(selectedAddSkillLevel())} onChange={event => setAddSkillLevel(Number(event.currentTarget.value) as SkillGemLevel)}>
+                      <For each={availableSkillLevels()}>{level => <option value={String(level)}>Lv {level}</option>}</For>
+                    </select>
+                  </label>
+                  <button type="button" name="skill-level-add" class="journal-button" onClick={addSkillLevelRow}>Add level</button>
+                </div>
+              </Show>
+            </div>
+            <small class="support-inventory-hint">
+              {draftSkillInventory()
+                ? `Using owned skill gems: ${formatSkillInventory(draftSkillInventory()!)}. Applies to Uncut Skill Gem minions and Spectres (one Level 7+ gem per Spectre species). Wolf Pack, Rhoa Companion (Spirit gems), sceptre Warriors, and Infernal Hound do not use these gems.`
+                : hasSkillInventory()
+                  ? 'Enter whole numbers of 0 or more for each Skill gems by level row.'
+                  : 'Optional uncut skill gems you own (Lv 1–Lv 20). Blank uses Gem level above. Applies to Uncut Skill Gem minions and Spectres (one Level 7+ gem per Spectre species). Wolf Pack, Rhoa Companion (Spirit gems), sceptre Warriors, and Infernal Hound do not use these gems.'}
+            </small>
+          </fieldset>
           <div class="support-constraints-grid">
             <fieldset id="support-gems-by-level" class="support-inventory">
               <legend>
@@ -2349,6 +2544,7 @@ export default function GeneratedMinions(props: {
             pinned={pinnedGroups()}
             commonCombatLevel={commonCombatLevel()}
             hasCustomLevels={hasCustomLevels()}
+            hasSkillInventory={hasSkillInventory()}
             levelStateFor={levelStateFor}
             spectreLevelState={spectreLevelState()}
             onSetLevel={setPoolGroupLevel}
@@ -2562,6 +2758,18 @@ export default function GeneratedMinions(props: {
               </button>
             </dd>
           </div>
+          <Show when={hasSkillInventory()}>
+            <div>
+              <dt>Skill gems</dt>
+              <dd classList={{ 'is-invalid': draftSkillInventory() === null }}>
+                <span class="setup-sidebar-static">{sidebarSkillInventory()}</span>
+                <button type="button" name="sidebar-open-skill-inventory" class="setup-sidebar-pool-link setup-sidebar-quick" classList={{ 'is-invalid': draftSkillInventory() === null }} aria-label={`Edit Skill gems by level (${sidebarSkillInventory()})`} onClick={openSkillInventory}>
+                  <span>{sidebarSkillInventory()}</span>
+                  <span class="setup-sidebar-pool-arrow" aria-hidden="true">→</span>
+                </button>
+              </dd>
+            </div>
+          </Show>
           <Show when={hasAttributeLimits()}>
             <div>
               <dt>Attributes</dt>

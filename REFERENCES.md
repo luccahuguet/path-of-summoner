@@ -1798,6 +1798,33 @@ Mandatory references gate for **`pos-t206.2`**, checked **2026-12-12** against p
 
 The mandatory references gate **passes** (2026-12-12, Content Update 1.0.0.1: high confidence on imported `dcfa74d1` + live `.datc64` actor and skill inspection, explicit low-confidence modeling assumption on basic-attack-only scoring, unscored 10-skill rotation and 34% Bleed, and pre-1.0 Spirit 67). [data/minions.yml](data/minions.yml) adds opt-in `faridun-impaler` (`profile: faridun_impaler`, `default_included: false`, unlock level 7, 67 pre-1.0 Spirit, `scope: undead`, shared `spectre` reviving type) wired onto [data/generated/poe2-1.0.0.1.json](data/generated/poe2-1.0.0.1.json) (`19` actors, `14` minion/Spectre skills, `862` exact PoB2 parity checks + `1` documented PoB2 delta, `0` unexplained mismatches). [minion-budget.ts](web/src/minion-budget.ts) scores `'Basic Attack (10 skills + Bleed unscored)'` (`spectreAttackHit(actor, 1.5, 0.2)`, 5% crit, 1.5 s base attack time, `packTargets = 1`, melee uptime, `lifeMultiplier = 1.5`), rejects `Multishot II`, `Pierce I`, and `Magnified Area I`, and accepts `Heavy Swing`, `Rage I`, `Rapid Attacks I`, and `Muster`. Coverage warnings appear in UI, Copy, CLI, and calculation trace (`1.0 Spectre basic-attack estimate`, confidence `low`). PoB2 export writes `Metadata/Monsters/Mutewind/MutewindWomanSpearCorrodedEliteSpectre_` and GGG `.build` export writes `SkillGemSummonSpectre` with `Faridun Impaler` in `additional_text`. Historical level-20 benchmark domains keep `faridun-impaler` off.
 
+## Uncut Skill Gem inventory and per-species Bind Spectre rules (`pos-lpiw`, checked 2026-12-12)
+
+Mandatory references gate for **`pos-lpiw`**, checked **2026-12-12** for **Content Update 1.0.0** against pinned PoB2 commit **`dcfa74d121b8c4763270b2524bf000428176a774`** (`src/Data/Gems.lua`), PoE2DB skill and uncut gem pages, and GGG 0.2.0 notes.
+
+### Verified 1.0.0 gem classes and unlock levels
+
+| Skill / class | Gem source in 1.0.0 | Unlock level | Matched by `skill_gems_by_level`? | Direct source | Confidence |
+| --- | --- | ---: | --- | --- | --- |
+| **Skeletal Sniper** | Uncut Skill Gem | 1 | Yes (1 gem) | [PoB2 `dcfa74d1` Gems.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Gems.lua), [data/generated/poe2-1.0.0.1.json](data/generated/poe2-1.0.0.1.json) | High |
+| **Skeletal Arsonist** | Uncut Skill Gem | 3 | Yes (1 gem) | Same | High |
+| **Skeletal Frost Mage** | Uncut Skill Gem | 5 | Yes (1 gem) | Same | High |
+| **Bind Spectre** (each distinct Spectre species) | Uncut Skill Gem (permanently transforms into one captured species `Spectre: X`) | 7 | Yes (**1 separate Lv 7+ gem per distinct Spectre species**) | [Skill availability](#skill-availability), PoE2DB Bind Spectre, PoB2 `dcfa74d1` `Gems.lua` | High for per-species gem transformation, medium for Lv 7 engraving tier (see [Skill availability](#skill-availability)) |
+| **Skeletal Reaver** | Uncut Skill Gem | 9 | Yes (1 gem) | [PoB2 `dcfa74d1` Gems.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Gems.lua) | High |
+| **Skeletal Storm Mage** | Uncut Skill Gem | 11 | Yes (1 gem) | Same | High |
+| **Skeletal Brute** | Uncut Skill Gem | 13 | Yes (1 gem) | Same | High |
+| **Skeletal Cleric** | Uncut Skill Gem | 13 | Yes (1 gem) | Same | High |
+| **Wolf Pack** | **Uncut Spirit Gem** (not Uncut Skill Gem) | 8 | **No** (keeps common Gem level rules) | [PoB2 `dcfa74d1` Gems.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Gems.lua) | High |
+| **Rhoa Companion** (`Rhoa Mount`) | **Uncut Spirit Gem** (not Uncut Skill Gem) | 14 | **No** (keeps common Gem level rules) | Same | High |
+| **Skeletal Warrior** | **Sceptre-granted** (`SkillGemSkeletalWarriorWeaponSkill`, since 0.2.0) | None | **No** (keeps sceptre checkbox and Warrior level rules unchanged) | [GGG 0.2.0 notes](https://www.pathofexile.com/forum/view-thread/3740562/filter-account-type/staff), [Warrior effective-level control](#warrior-effective-level-control) | High |
+| **Infernal Hound** | **Ascendancy-granted** (Loyal Hellhound) | None | **No** (keeps Ascendancy rules unchanged) | [PoB2 `dcfa74d1` Gems.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Gems.lua) | High |
+
+### Modeling contract and calculator behavior
+
+- **1-to-1 matching and exact optimal level assignment:** When optional `skill_gems_by_level` (`1`–`20` → nonnegative integer counts, `skinv` in share links as `1x1,2x1,3x1`) is non-empty, each distinct selected Uncut Skill Gem minion skill or Bind Spectre species must match one-to-one to a distinct owned Uncut Skill Gem of level `L ≥ min_cut_level`. Each matched skill's effective level is `clamp(L + gem_level_bonus, 1, 20)` (and its base Spirit cost updates to that effective level unless custom base Spirit is set), unless an explicit custom level was set in the Minion pool (where the custom level governs combat stats and Spirit while the inventory still enforces ownership of a gem `≥ min_cut_level`).
+- **Exact search across Spirit cost and DPS:** Because higher-level gems can simultaneously reduce Spirit reservation cost (for example, Skeletal Sniper costs 90 Spirit at Lv 1, 65 at Lv 2, and 50 at Lv 3) and raise DPS and Durability, the search evaluates all feasible optimal skill-to-gem assignments exactly rather than greedily.
+- **Unmodeled / explicit limits:** Uncut Spirit Gem inventories (for Wolf Pack and Rhoa Companion), already-engraved skill-specific gems (as distinct from uncut or reshaped gems), and Gold costs for reshaping at The Hooded One remain unmodeled. Leaving `skill_gems_by_level` blank preserves common Gem level behavior identically.
+
 ## Maintaining references
 
 For each mechanic, record the rule, direct links, source date or patch, confidence, remaining uncertainty and the calculator's actual behavior. Prefer GGG statements and pinned game data. Label firsthand observations, calculator implementations and community advice separately. Keep speculative modeling assumptions out of confirmed mechanics, and retain known implementation mismatches rather than documenting intended behavior as shipped.

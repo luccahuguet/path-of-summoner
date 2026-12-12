@@ -44,7 +44,7 @@ const faqItems: readonly FaqItem[] = [
     question: "What isn't modeled?",
     answer: () => (
       <p>
-        Triggered command skills (like Gas Arrow, Explosive Demise and Ice Armour), your own player damage, enemy aggro and real minion or player survival are not scored. Gear mods, active skill gem and equipment attribute requirements, supports on non-minion skills and passives you have not entered are left out too. If you only have certain uncut support gem levels or limited Strength, Dexterity or Intelligence for supports, enter them under Support gems by level in Step 2 and optional Support attribute limits beside it so the search only picks supports you can use.
+        Triggered command skills (like Gas Arrow, Explosive Demise and Ice Armour), your own player damage, enemy aggro and real minion or player survival are not scored. Gear mods, active skill gem and equipment attribute requirements, supports on non-minion skills and passives you have not entered are left out too. If you only have certain uncut skill gems, uncut support gem levels, or limited Strength, Dexterity or Intelligence for supports, enter them under Support gems by level in Step 2, Skill gems by level beside Gem level, and optional Support attribute limits so the search matches your owned gems. Skill gems by level applies to Uncut Skill Gem minions and Bind Spectre species (one Level 7+ gem per Spectre species), while Wolf Pack and Rhoa Companion (Uncut Spirit Gems), sceptre-granted Skeletal Warriors, and Ascendancy-granted Infernal Hound do not use those gems.
       </p>
     ),
   },

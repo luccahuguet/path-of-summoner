@@ -6574,3 +6574,118 @@ test('Download .build on ranked cards downloads valid GGG .build JSON, notes omi
   t.mock.timers.tick(view.downloadRevokeDelayMs * 2)
   assert.equal(revoked.length, 3, 'Flushed timers never revoke twice')
 })
+
+test('Skill gems by level compact UI, sidebar jump, lineup cards, Copy text, share URL, and impossible pin notice', async t => {
+  browserStorage(t)
+  const address = browserAddress(t, '?v=1&spirit=120&fw=0&skinv=1x1,2x1,3x1')
+  const workers = []
+  const WorkerClass = class {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request }
+    terminate() {}
+  }
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+
+  // Restored share link populates only the 3 active compact rows (Lv 1, Lv 2, Lv 3), not all 20 levels.
+  const activeRows = view.nodes().filter(n => n.props?.['data-skill-level'] !== undefined)
+  assert.deepEqual(activeRows.map(n => n.props['data-skill-level']), [1, 2, 3], 'Compact control renders only active level rows')
+  assert.equal(valueOf(view.control('skill-level-1')), 1)
+  assert.equal(valueOf(view.control('skill-level-2')), 1)
+  assert.equal(valueOf(view.control('skill-level-3')), 1)
+  assert.ok(view.control('clear-skill-inventory'), 'Clear button renders when inventory is active')
+  assert.ok(view.control('skill-level-add-select'), 'Add-level selector renders')
+  assert.ok(view.control('skill-level-add'), 'Add level button renders')
+
+  // Explicit UI note names per-species Bind Spectre, Spirit-gem companions, and granted skills with zero semicolons.
+  const skillFieldset = view.nodes().find(n => n.props?.id === 'skill-gems-by-level')
+  assert.ok(skillFieldset)
+  const fieldsetText = text(skillFieldset)
+  assert.match(fieldsetText, /one Level 7\+ gem per Spectre species/)
+  assert.match(fieldsetText, /Wolf Pack, Rhoa Companion \(Spirit gems\), sceptre Warriors, and Infernal Hound do not use these gems/)
+  assert.doesNotMatch(fieldsetText, /;/)
+
+  // Sidebar displays Skill gems summary and jump link.
+  const sidebarLink = view.control('sidebar-open-skill-inventory')
+  assert.ok(sidebarLink, 'Sidebar shows jump link when Skill gems by level is set')
+  assert.match(text(sidebarLink), /Lv1 ×1 · Lv2 ×1 · Lv3 ×1/)
+
+  // Run worker response for restored setup (Sniper + Arsonist active).
+  const req = workers.at(-1).request
+  const result = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    overrides: {
+      ...req.options.overrides,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'sniper' || s.id === 'arsonist' }])),
+    },
+  })
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+
+  // Lineup cards show skill gem usage stat and detail with zero semicolons.
+  const skillStats = view.nodes().filter(n => n.props?.['data-skill-inventory'])
+  assert.equal(skillStats.length, result.rows.length)
+  for (const node of skillStats) assert.match(node.props['data-skill-inventory'], /^Lv1 \d\/1 · Lv2 \d\/1 · Lv3 \d\/1$/)
+  const skillDetails = view.nodes().filter(n => n.props?.class === 'skill-inventory-detail')
+  assert.equal(skillDetails.length, result.rows.length)
+  assert.match(text(skillDetails[0]), /Skill gems used:/)
+  assert.match(text(skillDetails[0]), /Lv3 gem/)
+
+  // Copy text includes skill gems usage, per-minion skill gem label, and zero semicolons.
+  let copied = ''
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async value => { copied = value } } } })
+  t.after(() => { if (clipboardDescriptor) Object.defineProperty(globalThis, 'navigator', clipboardDescriptor); else delete globalThis.navigator })
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied, /Gems: \d\/3 skill gems \(Lv1 \d\/1 · Lv2 \d\/1 · Lv3 \d\/1/)
+  assert.match(copied, /Skill gems owned: Lv1 ×1 · Lv2 ×1 · Lv3 ×1 \(3 total\)/)
+  assert.match(copied, /Lv [123] skill gem/)
+  assert.doesNotMatch(copied, /;/)
+
+  // Load a mixed Arsonist (Lv 3) + Sniper (Lv 2) combination into Sandbox, verify per-minion gem assignment text,
+  // and verify Sandbox Copy PoB exports the matched effective level (Sniper Lv 2, NOT best-owned Lv 3).
+  const mixedIdx = result.rows.findIndex(r => r.candidate.allocations.some(a => a.group === 'sniper' && a.skillGemLevel === 2) && r.candidate.allocations.some(a => a.group === 'arsonist' && a.skillGemLevel === 3))
+  assert.ok(mixedIdx >= 0, 'Found mixed Arsonist Lv 3 + Sniper Lv 2 lineup')
+  const loadButtons = view.nodes().filter(n => n.type === 'button' && n.props?.name === 'load-into-sandbox')
+  loadButtons[mixedIdx].props.onClick()
+  const sandboxResult = view.nodes().find(n => n.props?.class === 'sandbox-result')
+  assert.match(text(sandboxResult), /Skeletal Arsonist \(Lv3 gem\), Skeletal Sniper \(Lv2 gem\)/)
+  copied = ''
+  await view.control('sandbox-copy-pob').props.onClick()
+  assert.ok(copied.length > 0, 'Sandbox Copy PoB wrote encoded PoB2 code')
+  const decodedPob = await importPobCode(copied, research)
+  assert.equal(decodedPob.ok, true)
+  const importedMinions = decodedPob.importedSummary.find(line => /Skeletal Sniper/.test(line))
+  assert.match(importedMinions, /Skeletal Sniper \(L2\b/, 'Sandbox Copy PoB exports Sniper at matched L2, not best owned L3')
+  assert.match(importedMinions, /Skeletal Arsonist \(L3\b/, 'Sandbox Copy PoB exports Arsonist at matched L3')
+
+  // Pool auto-level tooltips clarify owned skill gems when inventory is set (not common Gem level).
+  const sniperAutoBtn = view.control('sniper-level-custom')
+  assert.match(sniperAutoBtn.props.title, /Uses owned skill gems \(shown at best owned gem, Lv 3\)/)
+
+  // Add level adds Lv 4 (next unused level), remove button removes it, Clear clears all rows and sidebar link.
+  view.control('skill-level-add').props.onClick()
+  assert.equal(valueOf(view.control('skill-level-4')), 1)
+  view.control('skill-level-4-remove').props.onClick()
+  assertAbsent(view.control('skill-level-4'))
+  view.control('clear-skill-inventory').props.onClick()
+  assert.equal(view.nodes().filter(n => n.props?.['data-skill-level'] !== undefined).length, 0)
+  assertAbsent(view.control('clear-skill-inventory'))
+  assertAbsent(view.control('sidebar-open-skill-inventory'))
+
+  // Impossible pin explanation renders cleanly in GeneratedResults with zero ranked cards.
+  const impossible = compareMinionOptions(defaultPublicJournal, research, {
+    overrides: { spirit: 200, skill_gems_by_level: { 7: 1 }, required_groups: ['frost-wraith', 'lightning-wraith'] },
+  })
+  const ssr = await views(t)
+  const impossibleHtml = render(() => ssr.GeneratedResults({ result: impossible }))
+  assert.match(impossibleHtml, /No feasible lineups for these inputs/)
+  assert.match(impossibleHtml, /cannot fit in your owned skill gems/)
+  assert.doesNotMatch(impossibleHtml.replace(/<[^>]*>/g, ''), /;/)
+
+  // FAQ mentions Skill gems by level and Spirit-gem / granted-skill exclusions.
+  const faqSource = readFileSync(new URL('./src/FaqSection.tsx', import.meta.url), 'utf8')
+  assert.match(faqSource, /Skill gems by level/)
+  assert.match(faqSource, /Uncut Spirit Gems/)
+
+  assert.ok(Array.isArray(address.replaced))
+  view.dispose()
+})

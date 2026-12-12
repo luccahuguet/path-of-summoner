@@ -82,6 +82,10 @@ export type SupportGemLevel = 1 | 2 | 3 | 4 | 5
 export const supportGemLevels = [1, 2, 3, 4, 5] as const
 export type SupportGemsByLevel = Partial<Record<SupportGemLevel, number>>
 export type SupportGemInventory = readonly [number, number, number, number, number]
+export type SkillGemLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20
+export const skillGemLevels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] as const
+export type SkillGemsByLevel = Partial<Record<SkillGemLevel, number>>
+export type SkillGemInventory = readonly number[]
 
 export interface PlanningOverrides {
   spirit?: number
@@ -89,6 +93,7 @@ export interface PlanningOverrides {
   support_sockets?: number
   max_support_gems?: number
   support_gems_by_level?: SupportGemsByLevel
+  skill_gems_by_level?: SkillGemsByLevel
   require_full_supports?: boolean
   loyal_pack?: boolean
   effective_level?: number // Common engraving level before bonuses, also the default combat level.
@@ -131,6 +136,10 @@ export const isKnownReservationPassive = (id: number) =>
 export const reservationScopeLabel = (modifier: CustomReservationModifier) => modifier.scope === 'group' ? modifier.group ?? 'Select a skill' : reservationScopeLabels[modifier.scope]
 export const reservationModifierText = (modifier: CustomReservationModifier) => `${modifier.name}: ${Number.isFinite(modifier.percent) ? `${modifier.percent}%` : 'Invalid percentage'} ${modifier.scope === 'undead' ? 'undead reservation efficiency' : `reservation efficiency · ${reservationScopeLabel(modifier)}`}`
 export const isUndeadMinion = (skill: Pick<PlanningCatalog['skills'][number], 'tags'>) => skill.tags.includes('undead')
+// Verified 1.0.0 Uncut Skill Gem skills (8 skill types, one Lv7+ gem per distinct Bind Spectre species).
+// Excludes Uncut Spirit Gem companions (Wolf Pack, Rhoa Companion) and granted skills (sceptre Warrior, Ascendancy Hound).
+export const usesUncutSkillGem = (skill: Pick<PlanningCatalog['skills'][number], 'grant' | 'min_cut_level' | 'tags'>) =>
+  skill.grant === null && skill.min_cut_level !== null && !skill.tags.includes('companion')
 const appliesReservation = (skill: Pick<PlanningCatalog['skills'][number], 'id' | 'tags' | 'reservation'>, modifier: CustomReservationModifier) =>
   modifier.scope === 'minion' ? skill.tags.includes('minion') : modifier.scope === 'undead' ? skill.reservation.scope === 'undead' : modifier.scope === 'companion' ? skill.tags.includes('companion') : modifier.scope === 'group' && modifier.group === skill.id
 
@@ -152,18 +161,19 @@ export function reservationSummary(snapshot: PlanningSnapshot) {
     return `${reservationModifierText(modifier)}${feedback}`
   })
 }
-export function reservationGroupSummary(snapshot: PlanningSnapshot, group: PlanningSnapshot['groups'][number]) {
+export function reservationGroupSummary(snapshot: PlanningSnapshot, group: PlanningSnapshot['groups'][number], skillGemLevel?: number) {
   const efficiency = reservationEfficiency(group.skill, snapshot.resources.reservationModifiers)
-  const base = group.inputs.baseSpirit.value
+  const base = skillGemLevel === undefined ? group.inputs.baseSpirit.value : baseSpiritForSkillGem(group, skillGemLevel, snapshot.resources.gemLevelBonus)
   const cost = base && calculateArmy([{ name: group.skill.name, count: 1, base_spirit: base, role: 'Reservation summary' }], efficiency)
   return `${group.skill.name}: ${efficiency}% applicable efficiency · ${cost ? cost.min === cost.max ? cost.max : `${cost.min}–${cost.max}` : 'unknown'} Spirit per paid ${group.skill.pack ? 'pack' : 'allocation'}`
 }
 export type PlanningGroup = PlanningSnapshot['groups'][number]
 const spiritRange = (min: number, max: number) => min === max ? `${max}` : `${min}–${max}`
 // Live per-skill readout. Matches search: one calculateArmy row per paid allocation and max cost bounds the count.
-export function groupSpiritAffordability(snapshot: PlanningSnapshot, group: PlanningGroup, modifiers = snapshot.resources.reservationModifiers) {
+export function groupSpiritAffordability(snapshot: PlanningSnapshot, group: PlanningGroup, modifiers = snapshot.resources.reservationModifiers, skillGemLevel?: number) {
   const efficiency = reservationEfficiency(group.skill, modifiers)
-  const base = group.inputs.baseSpirit.value, freeCount = group.freeCount
+  const base = skillGemLevel === undefined ? group.inputs.baseSpirit.value : baseSpiritForSkillGem(group, skillGemLevel, snapshot.resources.gemLevelBonus)
+  const freeCount = group.freeCount
   if (base === null) return { minCost: null, maxCost: null, freeCount, maxAffordable: null, efficiency }
   const { min: minCost, max: maxCost } = calculateArmy([{ name: group.skill.name, count: 1, base_spirit: base, role: 'Affordability' }], efficiency)
   const spirit = snapshot.resources.spirit.value
@@ -179,15 +189,18 @@ export function formatGroupSpiritBadge(snapshot: PlanningSnapshot, group: Planni
 }
 const isCompanion = (group: PlanningGroup) => group.skill.tags.includes('companion')
 // Spirit-only readout for a ranked lineup. Adding a minion may change support or score trade-offs that this does not rerank.
-export function nextSpiritBreakpoints(snapshot: PlanningSnapshot, allocations: readonly { group: string; count: number }[], spareSpirit: number) {
-  const active = allocations.filter(a => a.count > 0).map(a => ({ count: a.count, group: snapshot.groups.find(g => g.id === a.group)! }))
+export function nextSpiritBreakpoints(snapshot: PlanningSnapshot, allocations: readonly { group: string; count: number; skillGemLevel?: number }[], spareSpirit: number) {
+  const active = allocations.filter(a => a.count > 0).map(a => ({ count: a.count, skillGemLevel: a.skillGemLevel, group: snapshot.groups.find(g => g.id === a.group)! }))
   const companions = active.reduce((n, a) => n + (isCompanion(a.group) ? a.count : 0), 0)
   const expandable = active.filter(a => a.count < a.group.skill.max_count && !(isCompanion(a.group) && companions >= 1))
-  const additions = (modifiers: ReservationModifier[], spare: number) => expandable.flatMap(({ group }) => {
-    const { minCost, maxCost } = groupSpiritAffordability(snapshot, group, modifiers)
+  const additions = (modifiers: ReservationModifier[], spare: number) => expandable.flatMap(({ group, skillGemLevel }) => {
+    const { minCost, maxCost } = groupSpiritAffordability(snapshot, group, modifiers, skillGemLevel)
     return maxCost ? [{ group: group.id, name: group.skill.name, minCost: minCost!, maxCost, extraSpiritNeeded: Math.max(0, maxCost - spare) }] : []
   }).sort((a, b) => a.extraSpiritNeeded - b.extraSpiritNeeded || a.name.localeCompare(b.name))
-  const spent = (modifiers: ReservationModifier[]) => active.reduce((total, { count, group }) => total + calculateArmy([{ name: group.skill.name, count, free_count: group.freeCount, base_spirit: group.inputs.baseSpirit.value!, role: 'Breakpoint' }], reservationEfficiency(group.skill, modifiers)).max, 0)
+  const spent = (modifiers: ReservationModifier[]) => active.reduce((total, { count, skillGemLevel, group }) => {
+    const base = skillGemLevel === undefined ? group.inputs.baseSpirit.value! : baseSpiritForSkillGem(group, skillGemLevel, snapshot.resources.gemLevelBonus)!
+    return total + calculateArmy([{ name: group.skill.name, count, free_count: group.freeCount, base_spirit: base, role: 'Breakpoint' }], reservationEfficiency(group.skill, modifiers)).max
+  }, 0)
   const current = snapshot.resources.reservationModifiers, spentNow = spent(current)
   const passives = reservationPassives.filter(p => !current.some(m => m.id === `passive:${p.node_id}`)).flatMap(p => {
     const modifiers = [...current, { ...p, id: `passive:${p.node_id}`, source: `breakpoint check: ${p.name}` }]
@@ -293,6 +306,143 @@ export function candidateSupportInventoryUsage(snapshot: Pick<PlanningSnapshot, 
 export function formatSupportInventoryUsage(usage: NonNullable<ReturnType<typeof candidateSupportInventoryUsage>>) {
   if (!usage.levels.length) return '0/0'
   return usage.levels.map(({ level, used, owned }) => `Lv${level} ${used}/${owned}`).join(' · ')
+}
+const skillLevelKeys = skillGemLevels.map(String)
+export const skillInventoryTotal = (inventory: SkillGemInventory) => inventory.reduce((sum, count) => sum + count, 0)
+export function skillInventorySuffixes(inventory: SkillGemInventory): number[] {
+  const suffixes = new Array<number>(20).fill(0)
+  let running = 0
+  for (let i = 19; i >= 0; i--) {
+    running += inventory[i]
+    suffixes[i] = running
+  }
+  return suffixes
+}
+export function skillInventoryMaxLevel(inventory: SkillGemInventory) {
+  for (let i = 19; i >= 0; i--) if (inventory[i] > 0) return i + 1
+  return 0
+}
+export function skillInventoryOwnedLevels(inventory: SkillGemInventory): SkillGemLevel[] {
+  const levels: SkillGemLevel[] = []
+  for (const level of skillGemLevels) if (inventory[level - 1] > 0) levels.push(level)
+  return levels
+}
+// Exact Hall's-condition matcher: highest min_cut_level first to lowest available owned gem >= min_cut_level.
+// Returns the matched gem level per entry (parallel to input), or null if no valid 1-to-1 matching exists.
+export function matchSkillInventory(minCutLevels: Iterable<number>, inventory: SkillGemInventory): number[] | null {
+  const entries = [...minCutLevels].map((minCut, index) => ({ minCut, index }))
+  if (entries.some(e => !integer(e.minCut, 1) || e.minCut > 20)) return null
+  const remaining = [...inventory]
+  const assigned = new Array<number>(entries.length)
+  entries.sort((a, b) => b.minCut - a.minCut || a.index - b.index)
+  for (const entry of entries) {
+    let matched = 0
+    for (let level = entry.minCut; level <= 20; level++) {
+      if (remaining[level - 1] > 0) {
+        remaining[level - 1]--
+        matched = level
+        break
+      }
+    }
+    if (!matched) return null
+    assigned[entry.index] = matched
+  }
+  return assigned
+}
+export function normalizeSkillGemsByLevel(value: unknown): SkillGemInventory | null {
+  if (value === undefined) return null
+  ensure(object(value), 'Skill gems by level must be an object')
+  for (const key of Object.keys(value)) ensure(skillLevelKeys.includes(key), `Unsupported skill gems by level field: ${key}`)
+  let hasDefined = false
+  const counts = new Array<number>(20).fill(0)
+  for (const level of skillGemLevels) {
+    const raw = value[String(level)]
+    if (raw === undefined) continue
+    hasDefined = true
+    ensure(integer(raw), 'Skill gems by level counts must be nonnegative whole numbers')
+    counts[level - 1] = raw
+  }
+  if (!hasDefined) return null
+  ensure(Number.isSafeInteger(skillInventoryTotal(counts)), 'Skill gems by level total must be a safe whole number')
+  return counts
+}
+export function canonicalSkillGemsByLevel(value: SkillGemsByLevel | undefined): SkillGemsByLevel | undefined {
+  if (value === undefined) return undefined
+  const entries = skillGemLevels.filter(level => value[level] !== undefined)
+  if (!entries.length) return undefined
+  const positive = entries.filter(level => (value[level] as number) > 0)
+  if (!positive.length) return { 1: 0 }
+  return Object.fromEntries(positive.map(level => [level, value[level]!])) as SkillGemsByLevel
+}
+export function formatSkillInventory(inventory: SkillGemInventory) {
+  const parts = skillGemLevels.flatMap((level, i) => inventory[i] > 0 ? [`Lv${level} ×${inventory[i]}`] : [])
+  if (!parts.length) return '0 gems'
+  return `${parts.join(' · ')} (${skillInventoryTotal(inventory)} total)`
+}
+export function baseSpiritForSkillAtLevel(skill: PlanningCatalog['skills'][number], level: number | null): [number, number] | null {
+  const reservation = skill.reservation
+  if (reservation.constant) return [...reservation.constant] as [number, number]
+  if (level !== null && reservation.levels && reservation.costs && level >= reservation.levels[0] && level <= reservation.levels[1]) {
+    const cost = reservation.costs[level - reservation.levels[0]]
+    return [cost, cost]
+  }
+  return null
+}
+export function effectiveLevelForSkillGem(group: Pick<PlanningGroup, 'skill' | 'inputs' | 'hasCustomEffectiveLevel'>, skillGemLevel: number | undefined, gemLevelBonus: number) {
+  if (group.hasCustomEffectiveLevel || skillGemLevel === undefined) return group.inputs.effectiveLevel.value!
+  const [minLv, maxLv] = group.skill.model_levels ?? [1, 20]
+  return Math.min(maxLv, Math.max(minLv, skillGemLevel + gemLevelBonus))
+}
+export function baseSpiritForSkillGem(group: Pick<PlanningGroup, 'skill' | 'inputs' | 'hasCustomEffectiveLevel' | 'hasCustomBaseSpirit'>, skillGemLevel: number | undefined, gemLevelBonus: number): [number, number] | null {
+  if (group.hasCustomBaseSpirit || skillGemLevel === undefined) return group.inputs.baseSpirit.value
+  return baseSpiritForSkillAtLevel(group.skill, effectiveLevelForSkillGem(group, skillGemLevel, gemLevelBonus))
+}
+export function candidateSkillInventoryUsage(
+  snapshot: Pick<PlanningSnapshot, 'groups' | 'resources'>,
+  allocations: readonly { group: string; count: number; skillGemLevel?: number }[],
+) {
+  const owned = snapshot.resources.skillGemsByLevel
+  if (!owned) return null
+  const used = new Array<number>(20).fill(0)
+  const assignments: { group: string; name: string; skillGemLevel: number; effectiveLevel: number }[] = []
+  const groupById = new Map(snapshot.groups.map(g => [g.id, g]))
+  for (const allocation of allocations) {
+    if (allocation.count <= 0) continue
+    const group = groupById.get(allocation.group)
+    if (!group || !group.usesSkillGem) continue
+    const gemLevel = allocation.skillGemLevel
+    if (gemLevel === undefined || !integer(gemLevel, 1) || gemLevel > 20) return null
+    used[gemLevel - 1]++
+    if (used[gemLevel - 1] > owned[gemLevel - 1]) return null
+    assignments.push({
+      group: group.id,
+      name: group.skill.name,
+      skillGemLevel: gemLevel,
+      effectiveLevel: effectiveLevelForSkillGem(group, gemLevel, snapshot.resources.gemLevelBonus),
+    })
+  }
+  const levels = skillGemLevels
+    .map((level, i) => ({ level, used: used[i], owned: owned[i] }))
+    .filter(entry => entry.owned > 0 || entry.used > 0)
+  return {
+    used,
+    owned,
+    totalUsed: assignments.length,
+    totalOwned: skillInventoryTotal(owned),
+    levels,
+    assignments,
+  }
+}
+export function formatSkillInventoryUsage(usage: NonNullable<ReturnType<typeof candidateSkillInventoryUsage>>) {
+  if (!usage.levels.length) return '0/0'
+  return usage.levels.map(({ level, used, owned }) => `Lv${level} ${used}/${owned}`).join(' · ')
+}
+export function formatSkillGemAssignments(usage: NonNullable<ReturnType<typeof candidateSkillInventoryUsage>>) {
+  return usage.assignments.map(a => `${a.name} (Lv${a.skillGemLevel} gem)`).join(', ')
+}
+export function skillGemBudgetSummary(snapshot: PlanningSnapshot) {
+  const inventory = snapshot.resources.skillGemsByLevel
+  return inventory !== null ? `Skill gems owned: ${formatSkillInventory(inventory)}` : null
 }
 export function normalizeAttributeLimits(value: unknown): AttributeLimitTuple | null {
   if (value === undefined) return null
@@ -560,7 +710,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   }
   for (const key of Object.keys(research.damage_assumptions)) ensure(Object.hasOwn(research.assumption_evidence, key), `Missing assumption evidence: ${key}`)
   for (const entry of Object.values(research.model_assumptions)) ensure(Object.hasOwn(entry, 'value') && entry.value !== undefined, 'Missing model assumption value')
-  keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'support_sockets', 'max_support_gems', 'support_gems_by_level', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases', 'required_groups', 'excluded_supports'], 'planning override')
+  keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'support_sockets', 'max_support_gems', 'support_gems_by_level', 'skill_gems_by_level', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases', 'required_groups', 'excluded_supports'], 'planning override')
   keys(overrides.target, ['level', 'armour', 'cold_resistance', 'fire_resistance', 'lightning_resistance', 'freeze_threshold', 'life'], 'target override')
   for (const [key, value] of Object.entries(overrides.target ?? {})) {
     if (value === undefined) continue
@@ -603,6 +753,9 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   const supportSockets = overrides.support_sockets ?? defaultSupportSockets
   ensure(overrides.max_support_gems === undefined || integer(overrides.max_support_gems), 'Support gem limit must be a nonnegative whole number')
   const supportGemsByLevel = normalizeSupportGemsByLevel(overrides.support_gems_by_level)
+  const skillGemsByLevel = normalizeSkillGemsByLevel(overrides.skill_gems_by_level)
+  const maxOwnedSkillGem = skillGemsByLevel !== null ? skillInventoryMaxLevel(skillGemsByLevel) : 0
+  const gemLevelBonus = overrides.gem_level_bonus ?? 0
   const maxSupportGems = supportGemsByLevel !== null ? supportInventoryTotal(supportGemsByLevel) : (overrides.max_support_gems ?? null)
   ensure(overrides.require_full_supports === undefined || typeof overrides.require_full_supports === 'boolean', 'Require full supports must be a boolean')
   const requireFullSupports = overrides.require_full_supports ?? defaultRequireFullSupports
@@ -678,11 +831,18 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     else if (skill.id === 'arsonist') assumedLevel = research.damage_assumptions.arsonist_effective_level
     for (const key of ['unlocked', 'summoned'] as const) ensure(observation[key] == null || typeof observation[key] === 'boolean', `Invalid ${skill.id} ${key}`)
     ensure(change.summoned === undefined || typeof change.summoned === 'boolean', `Invalid ${skill.id} summoned override`)
+    const usesSkillGem = usesUncutSkillGem(skill)
+    const hasCustomEffectiveLevel = change.effective_level !== undefined
+    const hasCustomBaseSpirit = change.base_spirit !== undefined
     const followsCommonLevel = skill.id === 'warrior' && overrides.warrior_follows_common_level === true
     if (followsCommonLevel) ensure(change.effective_level === undefined || integer(change.effective_level, 1), 'Invalid assumed warrior effective level')
     const levelOverride = followsCommonLevel ? commonCombatLevel : change.effective_level === undefined ? sharedLevel : change.effective_level
     let effectiveLevel = numericInput(observation.effective_level, levelOverride, `${skill.id} effective level`, 1)
     if (followsCommonLevel) effectiveLevel.source = 'planning override: Warrior follows common gem level + bonus'
+    if (skillGemsByLevel !== null && usesSkillGem && !hasCustomEffectiveLevel && maxOwnedSkillGem > 0 && skill.model_levels) {
+      const clamped = Math.min(skill.model_levels[1], Math.max(skill.model_levels[0], maxOwnedSkillGem + gemLevelBonus))
+      effectiveLevel = input(clamped, 'planning override: owned uncut skill gems by level', true)
+    }
     if (effectiveLevel.value === null && assumedLevel !== undefined) {
       ensure(integer(assumedLevel, 1), `Invalid research ${skill.id} level`)
       effectiveLevel = input(assumedLevel, `research.damage_assumptions: ${skill.id}`, true)
@@ -701,7 +861,13 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     if (baseSpirit.value) calculateArmy([{ name: skill.name, count: 1, base_spirit: baseSpirit.value, role: 'Reservation validation' }], applicableEfficiency)
     const grantAvailable = skill.grant === 'sceptre' ? observation.base_level != null : skill.grant === 'ascendancy' && observation.unlocked === true
     const missing: string[] = []
-    if (skill.min_cut_level !== null && commonGemLevel < skill.min_cut_level) missing.push(`common gem level ${skill.min_cut_level} to engrave ${skill.gem} (current: ${commonGemLevel})`)
+    if (skill.min_cut_level !== null) {
+      if (skillGemsByLevel !== null && usesSkillGem) {
+        if (maxOwnedSkillGem < skill.min_cut_level) missing.push(`an owned skill gem of level ${skill.min_cut_level}+ to engrave ${skill.gem} (highest owned: ${maxOwnedSkillGem > 0 ? `Lv ${maxOwnedSkillGem}` : 'none'})`)
+      } else if (commonGemLevel < skill.min_cut_level) {
+        missing.push(`common gem level ${skill.min_cut_level} to engrave ${skill.gem} (current: ${commonGemLevel})`)
+      }
+    }
     if (skill.grant === 'ascendancy' && !grantAvailable) missing.push('ascendancy grant')
     if (skill.model_levels === null || Object.values(skill.coverage).some(c => c === 'unscored')) missing.push('ordinary attack/pool model')
     if (level === null) missing.push('effective level')
@@ -710,6 +876,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     for (const reason of missing) diagnostic(skill.id, 'incomplete-group', `Missing ${reason}. This does not invalidate candidates without ${skill.name}.`)
     return {
       id: skill.id, skill, gem: skill.gem, species: skill.species, revivingType: skill.reviving_type,
+      usesSkillGem, hasCustomEffectiveLevel, hasCustomBaseSpirit,
       actorsPerCount: skill.pack ? level !== null && skill.model_levels && level >= skill.model_levels[0] && level <= skill.model_levels[1] ? skill.pack.sizes[level - skill.model_levels[0]] + Math.floor(quality.value! / skill.pack.quality_per_actor) : null : skill.id === 'hound' && loyalPack ? 3 : 1,
       observed: { unlocked: observation.unlocked ?? null, summoned: input(observation.summoned, `journal: ${skill.id} summoned`) },
       inputs: { effectiveLevel, quality, summoned, baseSpirit, presence, supportSockets: groupSupportSockets },
@@ -728,13 +895,19 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   }
   const pinnedCompanions = pinned.filter(g => g.skill.tags.includes('companion'))
   if (pinnedCompanions.length > 1) diagnostic('pins', 'pinned-companions', `Pinned ${pinnedCompanions.map(g => g.skill.name).join(' and ')} exceed the default limit of one Companion. Unpin all but one.`)
+  if (skillGemsByLevel !== null) {
+    const pinnedSkillGems = pinned.filter(g => g.eligible && g.usesSkillGem)
+    if (pinnedSkillGems.length && matchSkillInventory(pinnedSkillGems.map(g => g.skill.min_cut_level!), skillGemsByLevel) === null) {
+      diagnostic('pins', 'pinned-skill-gems', `Pinned ${pinnedSkillGems.map(g => g.skill.name).join(', ')} cannot fit in your owned skill gems (${formatSkillInventory(skillGemsByLevel)}). Each distinct Uncut Skill Gem skill or Bind Spectre species needs its own gem at or above its unlock level. Unpin a minion or add skill gems.`)
+    }
+  }
   if (spirit.value !== null && pinned.every(g => g.inputs.baseSpirit.value !== null)) {
     const minimum = pinned.reduce((total, g) => total + calculateArmy([{ name: g.skill.name, count: Math.max(1, g.freeCount), free_count: g.freeCount, base_spirit: g.inputs.baseSpirit.value!, role: 'Pinned minimum' }], reservationEfficiency(g.skill, reservationModifiers)).max, 0)
     if (minimum > spirit.value) diagnostic('pins', 'pinned-spirit', `Pinned minions require at least ${minimum} Spirit, available Spirit is ${spirit.value}.`)
   }
   diagnostic('presence', 'buff-correlation-unmodeled', 'Configured reviving types retain Muster credit at zero living presence. Zero-present groups provide no automatic Shock. Shock reliability and correlation are unmodeled. Spirit uses selected integer counts throughout.')
   return {
-    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => [key, { ...evidence, value: research.damage_assumptions[key as keyof DamageAssumptions] }])), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, supportSockets, maxSupportGems, supportGemsByLevel, attributeLimits, requireFullSupports, loyalPack, reservationModifiers, requiredGroups, excludedSupports, allowedSupports }, groups,
+    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => [key, { ...evidence, value: research.damage_assumptions[key as keyof DamageAssumptions] }])), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, supportSockets, maxSupportGems, supportGemsByLevel, skillGemsByLevel, gemLevelBonus, attributeLimits, requireFullSupports, loyalPack, reservationModifiers, requiredGroups, excludedSupports, allowedSupports }, groups,
     eligibleGroups: groups.filter(g => g.eligible),
     diagnostics,
   }

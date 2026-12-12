@@ -1,7 +1,7 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
 import { defaultRankingObjective, isRankingObjective, type DamageMetric, type RankingObjective } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
-import { attributeLabels, canonicalAttributeLimits, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SupportGemLevel } from './minion-planning.ts'
+import { attributeLabels, canonicalAttributeLimits, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SupportGemLevel } from './minion-planning.ts'
 
 export interface ShareState {
   overrides: PlanningOverrides
@@ -22,9 +22,10 @@ const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'lvl', 'bonus', 'qual', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
+const params = ['v', 'spirit', 'fw', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
 type Param = typeof params[number]
 const supportLevelKeys = ['1', '2', '3', '4', '5'] as const
+const skillLevelKeys = skillGemLevels.map(String)
 const attributeParamByName: Record<Attribute, 'str' | 'dex' | 'int'> = { strength: 'str', dexterity: 'dex', intelligence: 'int' }
 const attributeNameByParam: Record<string, Attribute> = { str: 'strength', dex: 'dexterity', int: 'intelligence' }
 const attributeParamKeys = ['str', 'dex', 'int'] as const
@@ -62,6 +63,8 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
     gem_level_bonus: bonus,
   }
   if (overrides.quality !== undefined && overrides.quality !== defaultGemQuality) result.quality = overrides.quality
+  const skillByLevel = canonicalSkillGemsByLevel(overrides.skill_gems_by_level)
+  if (skillByLevel) result.skill_gems_by_level = skillByLevel
   if (overrides.support_sockets !== undefined && overrides.support_sockets !== defaultSupportSockets) result.support_sockets = overrides.support_sockets
   const byLevel = canonicalSupportGemsByLevel(overrides.support_gems_by_level)
   if (byLevel) result.support_gems_by_level = byLevel
@@ -107,6 +110,7 @@ export function encodeShareUrl(state: ShareState) {
   number('lvl', o.effective_level, defaultGemLevel)
   number('bonus', o.gem_level_bonus, publicDefaultBudget.gem_level_bonus)
   number('qual', o.quality)
+  if (o.skill_gems_by_level) values.skinv = skillGemLevels.filter(level => o.skill_gems_by_level![level] !== undefined).map(level => `${level}x${formatNumber(o.skill_gems_by_level![level]!)}`).join(',')
   number('sock', o.support_sockets)
   number('maxsup', o.max_support_gems)
   if (o.support_gems_by_level) values.supinv = pairs(supportGemLevels.filter(level => o.support_gems_by_level![level] !== undefined).map(level => [String(level), formatNumber(o.support_gems_by_level![level]!)]))
@@ -201,6 +205,16 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     overrides.effective_level = integerParam('lvl', 'Common gem level', 1)
     overrides.gem_level_bonus = integerParam('bonus', 'Gem level bonus')
     overrides.quality = integerParam('qual', 'Gem quality')
+    if (raw('skinv') !== undefined) {
+      const entries = parseList(raw('skinv')!, 'Skill gems by level').map(item => {
+        const split = item.indexOf('x')
+        const key = item.slice(0, split), value = item.slice(split + 1)
+        if (split < 1 || !skillLevelKeys.includes(key)) fail('Skill gems by level has an unknown field.')
+        return [key, value] as const
+      })
+      if (new Set(entries.map(([key]) => key)).size !== entries.length) fail('Skill gems by level repeats a field.')
+      overrides.skill_gems_by_level = Object.fromEntries(entries.map(([key, value]) => [Number(key) as SkillGemLevel, parseInteger(value, `Level ${key} skill gems`)]))
+    }
     overrides.support_sockets = integerParam('sock', 'Support sockets', 2, 5)
     overrides.max_support_gems = integerParam('maxsup', 'Support gem limit')
     if (raw('supinv') !== undefined) {
