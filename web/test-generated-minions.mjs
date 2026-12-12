@@ -6256,3 +6256,91 @@ test('pos-r5um: require_full_supports defaults OFF, warns when limit < sockets, 
   assert.match(text(fallbackWarnings[0]), /Full support sets need 3 support gems per minion, but your support gem limit is 1\./)
   mixedView.dispose()
 })
+
+test('Support gems by level UI, lineup usage display, sidebar jump, Clear button and updated FAQ copy', async t => {
+  const { items } = browserStorage(t)
+  const workers = []
+  const requests = []
+  const WorkerClass = class {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request; requests.push(request) }
+    terminate() {}
+  }
+  const view = await clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 0 })
+  const respond = () => {
+    const worker = workers.at(-1)
+    const result = compareMinionOptions(worker.request.journal, worker.request.research, worker.request.options)
+    worker.onmessage({ data: { result, requestId: worker.request.requestId } })
+    return result
+  }
+  const submit = () => view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning').props.onSubmit({ preventDefault() {} })
+
+  // Blank by default: Support gem limit is enabled, Lv1..Lv5 are blank, sidebar shows Support gem limit stepper.
+  assert.equal(view.control('max-support-gems').props.disabled, false)
+  for (const level of [1, 2, 3, 4, 5]) {
+    assert.equal(valueOf(view.control(`support-level-${level}`)), '')
+    assert.equal(view.control(`support-level-${level}-decrease`).props.disabled, true)
+  }
+  assert.ok(view.control('sidebar-support-limit'))
+  assertAbsent(view.control('clear-support-inventory'))
+
+  // Enter Lucca's case via steppers: Lv1 x1 + Lv2 x1.
+  view.control('support-level-1-increase').props.onClick()
+  view.control('support-level-2-increase').props.onClick()
+  assert.equal(valueOf(view.control('support-level-1')), 1)
+  assert.equal(valueOf(view.control('support-level-2')), 1)
+  assert.equal(view.control('max-support-gems').props.disabled, true, 'Flat Support gem limit disables when by-level inventory is active')
+  assert.equal(valueOf(view.control('max-support-gems')), 2, 'Disabled Support gem limit displays the inventory sum')
+  assert.ok(view.control('clear-support-inventory'))
+  assert.ok(view.control('sidebar-open-support-inventory'), 'Sidebar switches to by-level summary jump button')
+  assert.match(text(view.control('sidebar-open-support-inventory')), /Lv1 ×1 · Lv2 ×1/)
+
+  submit()
+  assert.deepEqual(requests.at(-1).options.overrides.support_gems_by_level, { 1: 1, 2: 1 })
+  const result = respond()
+  assert.ok(result.rows.length > 0)
+
+  // Every lineup card renders used vs owned per level.
+  const usageNodes = view.nodes().filter(n => n.props?.['data-support-inventory'])
+  assert.equal(usageNodes.length, result.rows.length)
+  for (const node of usageNodes) {
+    assert.match(node.props['data-support-inventory'], /^Lv1 [01]\/1 · Lv2 [01]\/1$/)
+    assert.match(text(node), /\/2/)
+    assert.match(text(node), /Lv1 [01]\/1 · Lv2 [01]\/1/)
+  }
+
+  // Copy text includes used vs owned per level and inventory summary.
+  let copied = ''
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async value => { copied = value } } } })
+  t.after(() => { if (clipboardDescriptor) Object.defineProperty(globalThis, 'navigator', clipboardDescriptor); else delete globalThis.navigator })
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied, /Support gems owned: Lv1 ×1 · Lv2 ×1 \(2 total\)/)
+  assert.match(copied, /support gems \(Lv1 [01]\/1 · Lv2 [01]\/1\)/)
+
+  // Clear button returns to blank inventory and re-enables Support gem limit.
+  view.control('clear-support-inventory').props.onClick()
+  assert.equal(view.control('max-support-gems').props.disabled, false)
+  assert.equal(valueOf(view.control('support-level-1')), '')
+  assert.equal(valueOf(view.control('support-level-2')), '')
+  assert.ok(view.control('sidebar-support-limit'))
+
+  // Stepping the last gem down to 0 keeps an explicit zero inventory, not a blank (unlimited) one.
+  view.control('support-level-1-increase').props.onClick()
+  view.control('support-level-1-decrease').props.onClick()
+  assert.equal(valueOf(view.control('support-level-1')), 0)
+  assert.equal(view.control('max-support-gems').props.disabled, true, 'A zero inventory still replaces the flat limit')
+  submit()
+  assert.deepEqual(requests.at(-1).options.overrides.support_gems_by_level, { 1: 0 })
+  respond()
+  view.control('clear-support-inventory').props.onClick()
+  assert.equal(view.control('max-support-gems').props.disabled, false)
+
+  // FAQ removes the old "not checked yet" caveat and explains Support gems by level in Step 2.
+  const faqSource = readFileSync(new URL('./src/FaqSection.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(faqSource, /Support gem levels are not checked yet/)
+  assert.match(faqSource, /Support gems by level in Step 2/)
+
+  assert.equal(items.size, 0)
+  view.dispose()
+})

@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { parse } from 'yaml'
 import { calculateArmyMetrics } from './src/minion-budget.ts'
-import { normalizeMinionPlanning } from './src/minion-planning.ts'
-import { compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
+import { candidateSupportInventoryUsage, formatSupportInventory, formatSupportInventoryUsage, matchSupportInventory, normalizeMinionPlanning, supportGemBudgetSummary } from './src/minion-planning.ts'
+import { compareCustomArmy, compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate } from './src/minion-muster.ts'
 import { createMinionRankingSearch, evaluateMinionCandidate, searchRegularMinions } from './src/minion-search.ts'
 import { createTestJournal } from './test-fixtures.mjs'
@@ -204,4 +204,190 @@ test('utility reports retain group/name ordering when the support catalog is reo
     assert.deepEqual(actual.rows, expected.rows)
     assert.deepEqual(actual.reference, expected.reference)
   }
+})
+
+test('support_gems_by_level normalization, validation, greedy matching and replacement of max_support_gems', () => {
+  assert.equal(normalizeMinionPlanning(journal, research).resources.supportGemsByLevel, null)
+  assert.equal(normalizeMinionPlanning(journal, research, { support_gems_by_level: {} }).resources.supportGemsByLevel, null)
+  const lucca = normalizeMinionPlanning(journal, research, { max_support_gems: 9, support_gems_by_level: { 1: 1, 2: 1 } })
+  assert.deepEqual(lucca.resources.supportGemsByLevel, [1, 1, 0, 0, 0])
+  assert.equal(lucca.resources.maxSupportGems, 2, 'Inventory replaces flat max_support_gems with its sum')
+  assert.equal(formatSupportInventory(lucca.resources.supportGemsByLevel), 'Lv1 ×1 · Lv2 ×1 (2 total)')
+  assert.equal(supportGemBudgetSummary(lucca), 'Support gems owned: Lv1 ×1 · Lv2 ×1 (2 total) · 0–4 supports per skill')
+
+  const zero = normalizeMinionPlanning(journal, research, { support_gems_by_level: { 1: 0 } })
+  assert.deepEqual(zero.resources.supportGemsByLevel, [0, 0, 0, 0, 0])
+  assert.equal(zero.resources.maxSupportGems, 0)
+  assert.equal(formatSupportInventory(zero.resources.supportGemsByLevel), '0 gems')
+
+  // Reject malformed inventory shapes, keys, counts and overflowing sums.
+  for (const bad of [null, [], '1:1', 3, { 0: 1 }, { 6: 1 }, { foo: 1 }, { 1: -1 }, { 2: 1.5 }, { 3: '1' }, { 4: NaN }, { 5: Infinity }, { 1: Number.MAX_SAFE_INTEGER, 2: 1 }]) {
+    assert.throws(() => normalizeMinionPlanning(journal, research, { support_gems_by_level: bad }), /Support gems by level|Unsupported support gems by level/)
+  }
+  assert.throws(() => normalizeMinionPlanning(journal, research, { max_support_gems: -1, support_gems_by_level: { 1: 1 } }), /Support gem limit/)
+
+  // Exact greedy matching saves higher-level gems whenever lower levels suffice.
+  assert.deepEqual(matchSupportInventory([1, 2], [1, 1, 0, 0, 0]), [1, 1, 0, 0, 0])
+  assert.deepEqual(matchSupportInventory([1, 1], [1, 1, 0, 0, 0]), [1, 1, 0, 0, 0])
+  assert.deepEqual(matchSupportInventory([1], [1, 1, 0, 0, 0]), [1, 0, 0, 0, 0])
+  assert.deepEqual(matchSupportInventory([2], [1, 1, 0, 0, 0]), [0, 1, 0, 0, 0])
+  assert.deepEqual(matchSupportInventory([1, 2], [1, 1, 1, 0, 0]), [1, 1, 0, 0, 0], 'Lv3 stays untouched when Lv1 + Lv2 cover T1 + T2')
+  assert.deepEqual(matchSupportInventory([1], [0, 1, 1, 0, 0]), [0, 1, 0, 0, 0], 'Lv2 covers T1 before Lv3')
+  assert.equal(matchSupportInventory([2, 2], [1, 1, 0, 0, 0]), null, 'Two T2 supports cannot fit in Lv1 x1 + Lv2 x1')
+  assert.equal(matchSupportInventory([3], [1, 1, 0, 0, 0]), null, 'T3 support cannot fit without Lv3+')
+  assert.equal(matchSupportInventory([4], [2, 2, 2, 0, 0]), null)
+  assert.equal(matchSupportInventory([5], [2, 2, 2, 2, 0]), null)
+  assert.deepEqual(matchSupportInventory([5, 4, 3, 2, 1], [1, 1, 1, 1, 1]), [1, 1, 1, 1, 1])
+
+  // Public mutable snapshots are validated.
+  const { snapshot, assumptions } = prepareMinionComparison(journal, research, { overrides: { spirit: 100, effective_level: 10, support_gems_by_level: { 1: 1, 2: 1 } } })
+  snapshot.resources.supportGemsByLevel = [1, -1, 0, 0, 0]
+  assert.throws(() => evaluateMinionCandidate(snapshot, assumptions, []), /Support gems by level/)
+})
+
+test('Lucca case (Lv1 x1 + Lv2 x1) never yields two tier-2 supports or any tier 3+, and blank inventory is identical to today', () => {
+  const tierByName = new Map(research.planning_catalog.supports.map(s => [s.name, s.tier]))
+  const baseOverrides = { spirit: 150, effective_level: 10, free_warriors_from_sceptre: 2, groups: { warrior: { effective_level: 10 } } }
+  const plain = compareMinionOptions(journal, research, { overrides: baseOverrides })
+  const blank = compareMinionOptions(journal, research, { overrides: { ...baseOverrides, support_gems_by_level: {} } })
+  assert.deepEqual(blank.reference, plain.reference)
+  assert.deepEqual(blank.rows.map(r => r.candidate.id), plain.rows.map(r => r.candidate.id))
+
+  const result = compareMinionOptions(journal, research, { overrides: { ...baseOverrides, support_gems_by_level: { 1: 1, 2: 1 } } })
+  assert.ok(result.rows.length > 0)
+  for (const row of result.rows) {
+    const allSupports = row.candidate.allocations.flatMap(a => a.supports)
+    const tiers = allSupports.map(name => tierByName.get(name))
+    assert.ok(allSupports.length <= 2, 'Total supports <= 2')
+    assert.ok(tiers.every(t => t <= 2), `No tier 3+ supports (got ${allSupports.join(', ')})`)
+    assert.ok(tiers.filter(t => t === 2).length <= 1, `At most one tier-2 support (got ${allSupports.join(', ')})`)
+    const usage = candidateSupportInventoryUsage(result.snapshot, row.candidate.allocations)
+    assert.ok(usage)
+    assert.equal(usage.totalOwned, 2)
+    assert.equal(usage.totalUsed, allSupports.length)
+    assert.match(formatSupportInventoryUsage(usage), /^Lv1 [01]\/1 · Lv2 [01]\/1$/)
+    assert.deepEqual(evaluateMusterCandidate(result.snapshot, result.assumptions, row.candidate.allocations).candidate, row.candidate)
+  }
+
+  // Sandbox rejects two tier-2 supports or a tier-3 Muster with a clear reason and unranked preview.
+  const twoT2 = compareCustomArmy(result, [allocation('warrior', 2, ['Elemental Armament II']), allocation('sniper', 1, ['Multishot II'])])
+  assert.equal(twoT2.status, 'infeasible')
+  assert.ok(twoT2.reasons.includes('Support gem inventory'))
+  assert.ok(twoT2.messages.some(m => m.includes('Lv1 ×1 · Lv2 ×1 (2 total)')))
+  assert.ok(twoT2.preview !== null)
+  const tier3 = compareCustomArmy(result, [allocation('warrior', 2, ['Muster'])])
+  assert.equal(tier3.status, 'infeasible')
+  assert.ok(tier3.reasons.includes('Support gem inventory'))
+})
+
+test('support_gems_by_level matches independent exhaustive oracle across metrics, modes, regular/Muster search, equivalence classes and full/partial sets', () => {
+  const b = structuredClone(journal), r = structuredClone(research)
+  const ids = ['warrior', 'frost-mage', 'sniper']
+  // Spans all 5 tiers: T1 Cold Attunement + Elemental Army, T2 Elemental Armament II + Multishot II, T3 Muster, T4 Heavy Swing, T5 Heft (neutral on Frost Mage).
+  const names = ['Cold Attunement', 'Elemental Army', 'Elemental Armament II', 'Multishot II', 'Muster', 'Heavy Swing', 'Heft']
+  const tierByName = new Map(r.planning_catalog.supports.map(s => [s.name, s.tier]))
+  r.planning_catalog.supports = r.planning_catalog.supports.filter(s => names.includes(s.name))
+  for (const skill of r.planning_catalog.skills) skill.max_count = 1
+  b.current_minions.free_warriors_from_sceptre = 1
+  const overrides = {
+    require_full_supports: false,
+    support_sockets: 2,
+    spirit: 4,
+    effective_level: 10,
+    quality: 0,
+    bones_of_ullr_efficiency_percent: 0,
+    target: { armour: 0, cold_resistance: 0, fire_resistance: 0, lightning_resistance: 0, freeze_threshold: 210 },
+    groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, ids.includes(s.id) ? { base_spirit: [2, 2] } : { summoned: false }])),
+  }
+  const fitsInventory = (candidate, inv) => {
+    if (inv === null) return true
+    const tiers = candidate.allocations.flatMap(a => a.supports.map(name => tierByName.get(name)))
+    return matchSupportInventory(tiers, inv) !== null
+  }
+  const mapFromTuple = inv => inv === null ? undefined : { 1: inv[0], 2: inv[1], 3: inv[2], 4: inv[3], 5: inv[4] }
+
+  for (const require_full_supports of [false, true]) {
+    const modeOverrides = { ...overrides, require_full_supports }
+    const { snapshot, assumptions } = prepareMinionComparison(b, r, { overrides: modeOverrides })
+    const exhaustive = []
+    const visit = (index, rows) => {
+      if (index === ids.length) {
+        const candidate = evaluateMusterCandidate(snapshot, assumptions, rows).candidate
+        if (candidate) exhaustive.push(candidate)
+        return
+      }
+      visit(index + 1, rows)
+      const compatible = r.planning_catalog.supports
+        .filter(s => s.compatible_groups.includes(ids[index]) && (require_full_supports || Object.values(s.coverage).includes('scored')))
+        .map(s => s.name)
+      const sets = subsets(compatible).filter(s => require_full_supports ? s.length === 2 : s.length <= 2)
+      for (const supports of sets) visit(index + 1, [...rows, allocation(ids[index], 1, supports)])
+    }
+    visit(0, [])
+    assert.ok(exhaustive.length > 0)
+
+    const inventories = [
+      [1, 1, 0, 0, 0], // Lucca's case: no Muster/Heavy Swing/Heft, max 1 T2
+      [0, 1, 1, 0, 0], // Lv2 + Lv3: 1 Muster allowed, max 2 total
+      [1, 0, 1, 1, 1], // Lv1 + Lv3 + Lv4 + Lv5: allows Heavy Swing + Heft + Muster
+      [0, 0, 0, 0, 0], // Explicit zero inventory
+      null,            // Blank inventory
+      [1, 1, 0, 0, 0], // Replay back to restricted inventory on cached searcher
+    ]
+    const numericNames = r.planning_catalog.supports.filter(s => Object.values(s.coverage).includes('scored')).map(s => s.name)
+    for (const metric of ['averageDps', 'singleTarget', 'multipleMobs']) for (const variants of [false, true]) {
+      const replay = createMusterRankingSearch(snapshot, assumptions, require_full_supports ? undefined : numericNames, metric, !variants, require_full_supports)
+      const regularReplay = createMinionRankingSearch(snapshot, assumptions, metric, !variants, require_full_supports)
+      for (const inv of inventories) {
+        snapshot.resources.supportGemsByLevel = inv
+        snapshot.resources.maxSupportGems = inv === null ? null : inv.reduce((a, b) => a + b, 0)
+        const allowed = exhaustive.filter(c => fitsInventory(c, inv))
+        const expected = rankMinionCandidates(consume => allowed.forEach(consume), metric, variants, assumptions)
+        const actual = rankMinionCandidates((consume, canImprove, reference) => replay.batch(consume, undefined, canImprove, reference ? undefined : metric, reference), metric, variants, assumptions)
+        const label = `full=${require_full_supports}/${metric}/${variants}/${JSON.stringify(inv)}`
+        assert.deepEqual(actual.reference, expected.reference, label)
+        assert.deepEqual(actual.rows.map(row => row.candidate.id), expected.rows.map(row => row.candidate.id), label)
+
+        const result = compareMinionOptions(b, r, { metric, includeSupportVariants: variants, overrides: { ...modeOverrides, ...(inv === null ? {} : { support_gems_by_level: mapFromTuple(inv) }) } })
+        assert.deepEqual(result.reference, expected.reference, label)
+        if (require_full_supports) {
+          assert.deepEqual(result.rows.map(row => row.candidate.id), expected.rows.map(row => row.candidate.id), label)
+        } else {
+          // Partial mode fills spare utility slots afterward without changing numeric ranks, scores or inventory validity.
+          assert.equal(result.rows.length, expected.rows.length, label)
+          for (const [i, row] of result.rows.entries()) {
+            assert.ok(fitsInventory(row.candidate, inv), `${label} row ${i} fits inventory`)
+            assert.deepEqual(row.candidate.metrics, expected.rows[i].candidate.metrics, label)
+            assert.equal(row.fitScore, expected.rows[i].fitScore, label)
+            assert.deepEqual(evaluateMusterCandidate(result.snapshot, result.assumptions, row.candidate.allocations).candidate, row.candidate, label)
+          }
+        }
+        // Regular search parity (no Muster).
+        const regularAllowed = allowed.filter(c => c.allocations.every(a => !a.supports.includes('Muster'))).map(c => evaluateMinionCandidate(snapshot, assumptions, c.allocations).candidate)
+        const regularExpected = rankMinionCandidates(consume => regularAllowed.forEach(consume), metric, variants, assumptions)
+        const regularActual = rankMinionCandidates((consume, canImprove, reference) => regularReplay(require_full_supports ? {} : { allowedSupports: numericNames }, consume, undefined, canImprove, reference ? undefined : metric, reference), metric, variants, assumptions)
+        assert.deepEqual(regularActual.reference, regularExpected.reference, `${label}/regular`)
+        assert.deepEqual(regularActual.rows.map(row => row.candidate.id), regularExpected.rows.map(row => row.candidate.id), `${label}/regular`)
+      }
+    }
+  }
+})
+
+test('utility fill obeys remaining support gem levels (blocks Tier 2 Maim when only Lv1 remains)', () => {
+  const b = structuredClone(journal), r = structuredClone(research)
+  b.current_minions.free_warriors_from_sceptre = 1
+  // Elemental Armament II (T2) is scored, Maim (T2) and Elemental Army (T1) are utility.
+  r.planning_catalog.supports = r.planning_catalog.supports.filter(s => ['Elemental Armament II', 'Maim', 'Elemental Army'].includes(s.name))
+  for (const skill of r.planning_catalog.skills) skill.max_count = 1
+  const overrides = {
+    spirit: 100, effective_level: 10, support_sockets: 3,
+    support_gems_by_level: { 1: 1, 2: 1 },
+    groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' }])),
+  }
+  const result = compareMinionOptions(b, r, { overrides })
+  assert.equal(result.rows.length, 1)
+  const supports = result.rows[0].candidate.allocations[0].supports
+  assert.ok(supports.includes('Elemental Armament II'), 'Uses Lv2 for scored Tier 2 support')
+  assert.ok(supports.includes('Elemental Army'), 'Uses remaining Lv1 for Tier 1 utility')
+  assert.ok(!supports.includes('Maim'), 'Tier 2 utility Maim cannot consume the remaining Lv1 gem')
 })

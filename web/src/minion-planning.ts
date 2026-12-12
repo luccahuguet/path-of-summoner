@@ -71,11 +71,17 @@ export interface PlanningResearch {
   assumption_evidence: Record<string, AssumptionEvidence>
   model_assumptions: Record<string, AssumptionEvidence & { value: unknown }>
 }
+export type SupportGemLevel = 1 | 2 | 3 | 4 | 5
+export const supportGemLevels = [1, 2, 3, 4, 5] as const
+export type SupportGemsByLevel = Partial<Record<SupportGemLevel, number>>
+export type SupportGemInventory = readonly [number, number, number, number, number]
+
 export interface PlanningOverrides {
   spirit?: number
   free_warriors_from_sceptre?: number
   support_sockets?: number
   max_support_gems?: number
+  support_gems_by_level?: SupportGemsByLevel
   require_full_supports?: boolean
   loyal_pack?: boolean
   effective_level?: number // Common engraving level before bonuses, also the default combat level.
@@ -198,6 +204,89 @@ export type PlanningSnapshot = ReturnType<typeof normalizeMinionPlanning>
 export const defaultSupportSockets = 4
 export const defaultRequireFullSupports = false
 export const supportSocketRange = [2, 5] as const
+const supportLevelKeys = ['1', '2', '3', '4', '5']
+export const supportInventoryTotal = (inventory: SupportGemInventory) => inventory[0] + inventory[1] + inventory[2] + inventory[3] + inventory[4]
+export function supportInventorySuffixes(inventory: SupportGemInventory): [number, number, number, number, number] {
+  const s5 = inventory[4]
+  const s4 = inventory[3] + s5
+  const s3 = inventory[2] + s4
+  const s2 = inventory[1] + s3
+  const s1 = inventory[0] + s2
+  return [s1, s2, s3, s4, s5]
+}
+// Exact greedy match from highest tier down: each tier-k support uses the lowest available gem of level >= k.
+// Matches iff count(tier >= k) <= owned(level >= k) for every k in 1..5, and saves higher-level gems whenever lower ones suffice.
+export function matchSupportInventory(tiers: Iterable<number>, inventory: SupportGemInventory): [number, number, number, number, number] | null {
+  const needed = [0, 0, 0, 0, 0]
+  for (const tier of tiers) {
+    if (!integer(tier, 1) || tier > 5) return null
+    needed[tier - 1]++
+  }
+  const remaining = [inventory[0], inventory[1], inventory[2], inventory[3], inventory[4]]
+  const used: [number, number, number, number, number] = [0, 0, 0, 0, 0]
+  for (let tier = 5; tier >= 1; tier--) {
+    let rem = needed[tier - 1]
+    for (let level = tier; level <= 5 && rem > 0; level++) {
+      const take = Math.min(rem, remaining[level - 1])
+      remaining[level - 1] -= take
+      used[level - 1] += take
+      rem -= take
+    }
+    if (rem > 0) return null
+  }
+  return used
+}
+export function normalizeSupportGemsByLevel(value: unknown): SupportGemInventory | null {
+  if (value === undefined) return null
+  ensure(object(value), 'Support gems by level must be an object')
+  for (const key of Object.keys(value)) ensure(supportLevelKeys.includes(key), `Unsupported support gems by level field: ${key}`)
+  let hasDefined = false
+  const counts: [number, number, number, number, number] = [0, 0, 0, 0, 0]
+  for (const level of supportGemLevels) {
+    const raw = value[String(level)]
+    if (raw === undefined) continue
+    hasDefined = true
+    ensure(integer(raw), 'Support gems by level counts must be nonnegative whole numbers')
+    counts[level - 1] = raw
+  }
+  if (!hasDefined) return null
+  ensure(Number.isSafeInteger(supportInventoryTotal(counts)), 'Support gems by level total must be a safe whole number')
+  return counts
+}
+export function canonicalSupportGemsByLevel(value: SupportGemsByLevel | undefined): SupportGemsByLevel | undefined {
+  if (value === undefined) return undefined
+  const entries = supportGemLevels.filter(level => value[level] !== undefined)
+  if (!entries.length) return undefined
+  const positive = entries.filter(level => (value[level] as number) > 0)
+  if (!positive.length) return { 1: 0 }
+  return Object.fromEntries(positive.map(level => [level, value[level]!])) as SupportGemsByLevel
+}
+export function formatSupportInventory(inventory: SupportGemInventory) {
+  const parts = supportGemLevels.flatMap((level, i) => inventory[i] > 0 ? [`Lv${level} ×${inventory[i]}`] : [])
+  if (!parts.length) return '0 gems'
+  return `${parts.join(' · ')} (${supportInventoryTotal(inventory)} total)`
+}
+export function candidateSupportInventoryUsage(snapshot: Pick<PlanningSnapshot, 'catalog' | 'resources'>, allocations: readonly { supports: readonly string[] }[]) {
+  const owned = snapshot.resources.supportGemsByLevel
+  if (!owned) return null
+  const tierByName = new Map(snapshot.catalog.supports.flatMap(s => [s.name, ...s.aliases].map(name => [name, s.tier] as const)))
+  const tiers: number[] = []
+  for (const allocation of allocations) {
+    for (const name of allocation.supports) {
+      const tier = tierByName.get(name)
+      if (tier === undefined) return null
+      tiers.push(tier)
+    }
+  }
+  const used = matchSupportInventory(tiers, owned)
+  if (!used) return null
+  const levels = supportGemLevels.map((level, i) => ({ level, used: used[i], owned: owned[i] })).filter(entry => entry.owned > 0 || entry.used > 0)
+  return { used, owned, totalUsed: tiers.length, totalOwned: supportInventoryTotal(owned), levels }
+}
+export function formatSupportInventoryUsage(usage: NonNullable<ReturnType<typeof candidateSupportInventoryUsage>>) {
+  if (!usage.levels.length) return '0/0'
+  return usage.levels.map(({ level, used, owned }) => `Lv${level} ${used}/${owned}`).join(' · ')
+}
 export function supportSocketSummary(snapshot: PlanningSnapshot) {
   const active = snapshot.groups.filter(g => g.eligible && g.inputs.summoned.value !== false)
   const scoped = active.length ? active : snapshot.groups
@@ -214,35 +303,39 @@ export function supportGemBudgetSummary(snapshot: PlanningSnapshot) {
   const mode = snapshot.resources.requireFullSupports
     ? mixed ? `${min}–${max} supports per skill (per-skill sockets)` : `${max} supports per skill`
     : mixed ? `0–${max} supports per skill (per-skill sockets)` : `0–${max} supports per skill`
+  const inventory = snapshot.resources.supportGemsByLevel
+  if (inventory !== null) return `Support gems owned: ${formatSupportInventory(inventory)} · ${mode}`
   return `Support gem limit: ${snapshot.resources.maxSupportGems ?? 'Unlimited'} · ${mode}`
 }
 export function fullSupportsLimitIssue(snapshot: PlanningSnapshot) {
-  const { maxSupportGems, requireFullSupports, requiredGroups } = snapshot.resources
-  if (!requireFullSupports || maxSupportGems === null) return null
+  const { maxSupportGems, supportGemsByLevel, requireFullSupports, requiredGroups } = snapshot.resources
+  const effectiveCap = supportGemsByLevel !== null ? supportInventoryTotal(supportGemsByLevel) : maxSupportGems
+  if (!requireFullSupports || effectiveCap === null) return null
   const active = snapshot.groups.filter(g => g.eligible && g.inputs.summoned.value !== false && (g.skill.grant !== 'ascendancy' || g.inputs.summoned.value === true))
   if (!active.length) return null
   const counts = active.map(g => g.inputs.supportSockets.value ?? snapshot.resources.supportSockets)
   const minSockets = Math.min(...counts)
   const maxSockets = Math.max(...counts)
-  if (maxSupportGems < minSockets) {
+  const capPhrase = supportGemsByLevel !== null ? `your support gem inventory has ${effectiveCap}` : `your support gem limit is ${effectiveCap}`
+  if (effectiveCap < minSockets) {
     const needed = minSockets === maxSockets ? `${minSockets}` : `at least ${minSockets}`
     return {
       code: 'full-supports-limit' as const,
       kind: 'per-minion' as const,
       neededSockets: minSockets,
       mixed: minSockets !== maxSockets,
-      message: `Full support sets need ${needed} support gems per minion, but your support gem limit is ${maxSupportGems}.`,
+      message: `Full support sets need ${needed} support gems per minion, but ${capPhrase}.`,
     }
   }
   const pinned = requiredGroups.map(id => active.find(g => g.id === id)).filter((g): g is NonNullable<typeof g> => g !== undefined)
   const pinnedSockets = pinned.reduce((sum, g) => sum + (g.inputs.supportSockets.value ?? snapshot.resources.supportSockets), 0)
-  if (pinned.length && maxSupportGems < pinnedSockets) {
+  if (pinned.length && effectiveCap < pinnedSockets) {
     return {
       code: 'full-supports-limit' as const,
       kind: 'pinned' as const,
       neededSockets: pinnedSockets,
       mixed: false,
-      message: `Full support sets need ${pinnedSockets} support gems for your pinned minions, but your support gem limit is ${maxSupportGems}.`,
+      message: `Full support sets need ${pinnedSockets} support gems for your pinned minions, but ${capPhrase}.`,
     }
   }
   return null
@@ -349,7 +442,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   }
   for (const key of Object.keys(research.damage_assumptions)) ensure(Object.hasOwn(research.assumption_evidence, key), `Missing assumption evidence: ${key}`)
   for (const entry of Object.values(research.model_assumptions)) ensure(Object.hasOwn(entry, 'value') && entry.value !== undefined, 'Missing model assumption value')
-  keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'support_sockets', 'max_support_gems', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases', 'required_groups', 'excluded_supports'], 'planning override')
+  keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'support_sockets', 'max_support_gems', 'support_gems_by_level', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases', 'required_groups', 'excluded_supports'], 'planning override')
   keys(overrides.target, ['level', 'armour', 'cold_resistance', 'fire_resistance', 'lightning_resistance', 'freeze_threshold', 'life'], 'target override')
   for (const [key, value] of Object.entries(overrides.target ?? {})) {
     if (value === undefined) continue
@@ -392,7 +485,8 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   ensure(overrides.support_sockets === undefined || validSupportSockets(overrides.support_sockets), 'Support sockets must be a whole number from 2 to 5')
   const supportSockets = overrides.support_sockets ?? defaultSupportSockets
   ensure(overrides.max_support_gems === undefined || integer(overrides.max_support_gems), 'Support gem limit must be a nonnegative whole number')
-  const maxSupportGems = overrides.max_support_gems ?? null
+  const supportGemsByLevel = normalizeSupportGemsByLevel(overrides.support_gems_by_level)
+  const maxSupportGems = supportGemsByLevel !== null ? supportInventoryTotal(supportGemsByLevel) : (overrides.max_support_gems ?? null)
   ensure(overrides.require_full_supports === undefined || typeof overrides.require_full_supports === 'boolean', 'Require full supports must be a boolean')
   const requireFullSupports = overrides.require_full_supports ?? defaultRequireFullSupports
   ensure(overrides.loyal_pack === undefined || typeof overrides.loyal_pack === 'boolean', 'Loyal Pack must be a boolean')
@@ -523,7 +617,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   }
   diagnostic('presence', 'buff-correlation-unmodeled', 'Configured reviving types retain Muster credit at zero living presence. Zero-present groups provide no automatic Shock. Shock reliability and correlation are unmodeled. Spirit uses selected integer counts throughout.')
   return {
-    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => [key, { ...evidence, value: research.damage_assumptions[key as keyof DamageAssumptions] }])), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, supportSockets, maxSupportGems, requireFullSupports, loyalPack, reservationModifiers, requiredGroups, excludedSupports, allowedSupports }, groups,
+    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => [key, { ...evidence, value: research.damage_assumptions[key as keyof DamageAssumptions] }])), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, supportSockets, maxSupportGems, supportGemsByLevel, requireFullSupports, loyalPack, reservationModifiers, requiredGroups, excludedSupports, allowedSupports }, groups,
     eligibleGroups: groups.filter(g => g.eligible),
     diagnostics,
   }

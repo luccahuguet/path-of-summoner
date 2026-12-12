@@ -37,6 +37,10 @@ test('common inputs round-trip through short readable parameters', () => {
   for (const sockets of [2, 3, 5]) roundTrip(state({ ...publicDefaultInputs, support_sockets: sockets }))
   assert.equal(roundTrip(state({ ...publicDefaultInputs, warrior_follows_common_level: false, groups: { warrior: { effective_level: 11 } } })), '?v=1&wfollow=0&wlvl=11')
   assert.equal(roundTrip(state({ ...publicDefaultInputs, warrior_follows_common_level: false })), '?v=1&wfollow=0', 'A manual Warrior level equal to the common level is implied')
+  assert.equal(roundTrip(state({ ...publicDefaultInputs, support_gems_by_level: { 1: 1, 2: 1 } })), '?v=1&supinv=1:1,2:1', 'Support gems by level encodes as supinv and round-trips')
+  assert.equal(roundTrip(state({ ...publicDefaultInputs, support_gems_by_level: { 1: 0 } })), '?v=1&supinv=1:0', 'Explicit zero inventory round-trips')
+  assert.equal(encodeShareUrl(state({ ...publicDefaultInputs, max_support_gems: 5, support_gems_by_level: { 1: 1, 2: 1, 3: 0 } })), '?v=1&supinv=1:1,2:1', 'Inventory replaces max_support_gems and drops zero tiers when positive tiers exist')
+  assert.equal(encodeShareUrl(state({ ...publicDefaultInputs, support_gems_by_level: {} })), '', 'Empty inventory stays out of the URL')
   roundTrip(state(publicDefaultInputs, { metric: 'multipleMobs' }))
   for (const selected of ['reducedUptime', 'rangedDowntime', 'equalUptime']) roundTrip(state(publicDefaultInputs, { case: selected }))
 })
@@ -83,6 +87,7 @@ test('malformed, truncated, out-of-range and unknown-version links fail with a p
     '?spirit=150', '?v=2&spirit=150', '?v=abc', '?v=1&v=1',
     '?v=1&spirit=', '?v=1&spirit=abc', '?v=1&spirit=-5', '?v=1&spirit=1.5', '?v=1&spirit=Infinity', '?v=1&spirit=1e400', '?v=1&spirit=99999999999999999999', '?v=1&spirit=0x10', '?v=1&spirit=150&spirit=200',
     '?v=1&lvl=0', '?v=1&sock=1', '?v=1&sock=6', '?v=1&fw=999', '?v=1&ullr=-1', '?v=1&ullr=-0', '?v=1&ullr=25.5', '?v=1&ullr=NaN', '?v=1&full=2', '?v=1&loyal=yes', '?v=1&variants=true',
+    '?v=1&supinv=', '?v=1&supinv=0:1', '?v=1&supinv=6:1', '?v=1&supinv=1:-1', '?v=1&supinv=1:1.5', '?v=1&supinv=1:1,1:2', '?v=1&maxsup=2&supinv=1:1',
     '?v=1&wlvl=9', '?v=1&wfollow=0&wlvl=0',
     '?v=1&metric=maxDps', '?v=1&case=nightmare', '?v=1&case=toString', '?v=1&case=constructor',
     '?v=1&passives=1', '?v=1&passives=33240,33240', '?v=1&passives=52971,52971', '?v=1&passives=33240,',
