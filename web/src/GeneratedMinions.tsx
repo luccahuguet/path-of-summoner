@@ -85,9 +85,9 @@ const currentOverrides = ({ attributes, purchases, groups, ...rest }: PlanningOv
   return { ...rest, groups: { ...cleanedGroups, warrior: { ...cleanedGroups.warrior, effective_level: cleanedGroups.warrior?.effective_level ?? (rest.effective_level ?? defaultGemLevel) + (rest.gem_level_bonus ?? 0) } } }
 }
 const planningLabels: Record<string, string> = {
-  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Common gem level', quality: 'Common gem quality',
-  gem_level_bonus: 'Gem level bonus',
-  warrior_follows_common_level: 'Warrior follows common gem level + bonus',
+  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
+  gem_level_bonus: '+ Minion skill levels',
+  warrior_follows_common_level: 'Warrior follows Gem level + Minion skill levels',
   bones_of_ullr_efficiency_percent: 'Bones of Ullr efficiency',
   'target.level': 'Enemy level', 'target.armour': 'Enemy armour', 'target.life': 'Target Life',
   cold_resistance: 'Effective Cold resistance', fire_resistance: 'Effective Fire resistance', lightning_resistance: 'Effective Lightning resistance',
@@ -291,7 +291,83 @@ const poolCommandNotes: Record<string, string> = {
 }
 const isGroupIncluded = (group: PlanningSnapshot['groups'][number]) =>
   group.eligible && (group.inputs.summoned.value ?? (group.skill.grant !== 'ascendancy'))
-function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pinned: string[]; onInclude: (id: string, included: boolean) => void; onIncludeAll: (ids: string[], included: boolean) => void; onLoyalPack: (enabled: boolean) => void; onPin: (id: string, pinned: boolean) => void }) {
+const canShowLevelControl = (group: PlanningSnapshot['groups'][number]) =>
+  group.eligible || !group.missing.some(reason => reason.startsWith('common gem level') || reason === 'ascendancy grant' || reason === 'ordinary attack/pool model')
+function PoolLevelControl(props: {
+  id: string
+  label: string
+  level: number
+  isCustom: boolean
+  autoLevel: number
+  mixed?: boolean
+  onSet: (level: number) => void
+  onReset: () => void
+}) {
+  const minLevel = 1
+  const maxLevel = 20
+  const clamp = (value: number) => Math.min(maxLevel, Math.max(minLevel, value))
+  const step = (delta: number) => props.onSet(clamp(props.level + delta))
+  return <div class="minion-level-control" classList={{ 'is-custom': props.isCustom }} data-level-control={props.id}>
+    <div class="minion-level-stepper" role="group" aria-label={`${props.label} level`}>
+      <button
+        type="button"
+        name={`${props.id}-level-decrease`}
+        class="minion-level-step"
+        aria-label={`Decrease ${props.label} level`}
+        disabled={!props.mixed && props.level <= minLevel}
+        onClick={() => step(-1)}
+      >−</button>
+      <Show when={props.isCustom} fallback={
+        <button
+          type="button"
+          name={`${props.id}-level-custom`}
+          class="minion-level-readout is-auto"
+          aria-label={`Set custom level for ${props.label}, currently Lv ${props.level} auto`}
+          title={`Following Gem level + Minion skill levels (Lv ${props.autoLevel}). Click to set a custom level`}
+          onClick={() => props.onSet(clamp(props.level))}
+        >Lv {props.level} <span class="minion-level-auto">auto</span></button>
+      }>
+        <span class="minion-level-readout is-custom" data-level={props.level}>{props.mixed ? 'Mixed' : `Lv ${props.level}`}</span>
+      </Show>
+      <button
+        type="button"
+        name={`${props.id}-level-increase`}
+        class="minion-level-step"
+        aria-label={`Increase ${props.label} level`}
+        disabled={!props.mixed && props.level >= maxLevel}
+        onClick={() => step(1)}
+      >+</button>
+    </div>
+    <Show when={props.isCustom}>
+      <button
+        type="button"
+        name={`${props.id}-level-reset`}
+        class="minion-level-reset"
+        aria-label={`Reset ${props.label} level to auto`}
+        title={`Reset to auto (Lv ${props.autoLevel})`}
+        onClick={() => props.onReset()}
+      >↺</button>
+    </Show>
+  </div>
+}
+function MinionPool(props: {
+  snapshot?: PlanningSnapshot
+  loyalPack: boolean
+  pinned: string[]
+  commonCombatLevel: number
+  hasCustomLevels: boolean
+  levelStateFor: (id: string) => { level: number; isCustom: boolean }
+  spectreLevelState: { level: number; isCustom: boolean; mixed: boolean }
+  onSetLevel: (id: string, level: number) => void
+  onResetLevel: (id: string) => void
+  onSetSpectreLevel: (level: number) => void
+  onResetSpectreLevel: () => void
+  onResetAllLevels: () => void
+  onInclude: (id: string, included: boolean) => void
+  onIncludeAll: (ids: string[], included: boolean) => void
+  onLoyalPack: (enabled: boolean) => void
+  onPin: (id: string, pinned: boolean) => void
+}) {
   const [showUnavailable, setShowUnavailable] = createSignal(false)
   const eligibleGroups = () => props.snapshot?.eligibleGroups ?? []
   const eligibleIds = () => eligibleGroups().map(group => group.id)
@@ -299,30 +375,66 @@ function MinionPool(props: { snapshot?: PlanningSnapshot; loyalPack: boolean; pi
   const disableAllDisabled = () => !props.snapshot || (!eligibleGroups().some(isGroupIncluded) && props.pinned.length === 0)
   return <details class="minion-pool army-guidance" aria-labelledby="minion-pool-title" open>
     <summary id="minion-pool-title">Minion pool</summary>
-    <p class="army-score-note">Choose what the search may use. Pin a minion to require it in every ranked lineup. Disable all clears any pins. Lineups update once you pause editing.</p>
+    <p class="army-score-note">Choose what the search may use and adjust individual gem levels. Pin a minion to require it in every ranked lineup. Disable all clears any pins. Lineups update once you pause editing.</p>
     <div class="minion-pool-actions">
       <button type="button" name="minion-pool-enable-all" class="journal-button" disabled={enableAllDisabled()} onClick={() => props.onIncludeAll(eligibleIds(), true)}>Enable all</button>
       <button type="button" name="minion-pool-disable-all" class="journal-button" disabled={disableAllDisabled()} onClick={() => props.onIncludeAll(eligibleIds(), false)}>Disable all</button>
+      <Show when={props.hasCustomLevels}>
+        <button type="button" name="reset-all-levels" class="journal-button" title="Also clears levels on locked minions" onClick={() => props.onResetAllLevels()}>Reset all levels</button>
+      </Show>
       <label class="army-ranking"><input name="show-unavailable-minions" type="checkbox" checked={showUnavailable()} onChange={event => setShowUnavailable(event.currentTarget.checked)} />Show unavailable</label>
     </div>
     <Show when={props.snapshot} fallback={<p class="army-score-note">Enter valid planning inputs to see the pool.</p>}>{snapshot => <div class="minion-pool-columns">
       <For each={[false, true]}>{spectres => {
         const groups = () => snapshot().groups.filter(group => (group.species !== null) === spectres)
         const visible = () => groups().filter(group => group.eligible || showUnavailable() || props.pinned.includes(group.id)).map(group => group.id)
-        return <fieldset><legend>{spectres ? 'Spectres' : 'Minions'}</legend>
+        const showSpectreLevel = () => spectres && groups().some(canShowLevelControl)
+        return <fieldset>
+          <Show when={showSpectreLevel()} fallback={<legend>{spectres ? 'Spectres' : 'Minions'}</legend>}>
+            <legend class="spectre-legend">
+              <span class="spectre-legend-row">
+                <span class="spectre-legend-title">Bind Spectre</span>
+                <PoolLevelControl
+                  id="bind-spectre"
+                  label="Bind Spectre"
+                  level={props.spectreLevelState.level}
+                  isCustom={props.spectreLevelState.isCustom}
+                  autoLevel={props.commonCombatLevel}
+                  mixed={props.spectreLevelState.mixed}
+                  onSet={level => props.onSetSpectreLevel(level)}
+                  onReset={() => props.onResetSpectreLevel()}
+                />
+              </span>
+            </legend>
+          </Show>
           <Show when={visible().length} fallback={<p class="army-score-note">No available {spectres ? 'Spectres' : 'minions'} at these inputs.</p>}>
             <div><For each={visible()}>{id => {
               const group = () => groups().find(group => group.id === id)!
               const included = () => isGroupIncluded(group())
               const pinned = () => props.pinned.includes(id)
+              const levelState = () => props.levelStateFor(id)
+              const showLevel = () => !spectres && canShowLevelControl(group())
               return <>
                 <div class="minion-pool-row" classList={{ 'is-pinned': pinned() }}>
                 <label class="minion-pool-option" classList={{ 'is-unavailable': !group().eligible }}>
                   <input name={`${id}-presence`} type="checkbox" form="minion-planning" aria-label={`Allow ${group().skill.name}`} aria-describedby={!group().eligible ? `${id}-requirements` : undefined} checked={included()} disabled={!group().eligible} onChange={event => props.onInclude(id, event.currentTarget.checked)} />
                   <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={group().eligible && formatGroupSpiritBadge(snapshot(), group())}>{badge => <span class="minion-cost-badge" title={reservationGroupSummary(snapshot(), group())}>{badge()}</span>}</Show><Show when={poolCommandNotes[id]}>{note => <small>{note()}</small>}</Show><Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · Infernalist · Instability command and Ignite aura not scored</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves per pack`} · Companion · basic attacks only</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled</small></Show><Show when={id === 'vaal-guard'}><small>Opt-in · Explosive Grenade only · 1.0 estimate</small></Show><Show when={id === 'gargantuan-wasp'}><small>Opt-in · combo scored as one hit · 1.0 estimate</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show><Show when={pinned() && !included()}><small class="minion-pin-warning" id={`${id}-pin-warning`}>Pinned but not available. Unpin it or enable it to get lineups.</small></Show></span>
                 </label>
-                {/* A pinned minion stays unpinnable even when locked, so a stale pin never blocks editing. */}
-                <button type="button" name={`${id}-pin`} class="minion-pin" aria-pressed={pinned()} aria-label={`${pinned() ? 'Unpin' : 'Pin'} ${group().skill.name}`} aria-describedby={pinned() && !included() ? `${id}-pin-warning` : undefined} title="Require at least one in every ranked lineup" disabled={!pinned() && !included()} onClick={() => props.onPin(id, !pinned())}>{pinned() ? 'Pinned' : 'Pin'}</button>
+                <div class="minion-pool-controls">
+                  <Show when={showLevel()}>
+                    <PoolLevelControl
+                      id={id}
+                      label={group().skill.name}
+                      level={levelState().level}
+                      isCustom={levelState().isCustom}
+                      autoLevel={props.commonCombatLevel}
+                      onSet={level => props.onSetLevel(id, level)}
+                      onReset={() => props.onResetLevel(id)}
+                    />
+                  </Show>
+                  {/* A pinned minion stays unpinnable even when locked, so a stale pin never blocks editing. */}
+                  <button type="button" name={`${id}-pin`} class="minion-pin" aria-pressed={pinned()} aria-label={`${pinned() ? 'Unpin' : 'Pin'} ${group().skill.name}`} aria-describedby={pinned() && !included() ? `${id}-pin-warning` : undefined} title="Require at least one in every ranked lineup" disabled={!pinned() && !included()} onClick={() => props.onPin(id, !pinned())}>{pinned() ? 'Pinned' : 'Pin'}</button>
+                </div>
                 </div>
                 <Show when={id === 'hound' && group().eligible && group().inputs.summoned.value === true}>
                   <label class="minion-pool-option minion-pool-suboption">
@@ -616,7 +728,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         <p><strong>Timely control:</strong> {controlSummary()}. Pack control uses buildup and DPS divided by target count, against the pack threshold. A supplied Freeze threshold applies to boss and pack. Average mixes boss/pack control equally. Unknown threshold earns zero credit. Timing assumes constant average buildup, omitting hit timing, decay, immunity and repeated Freeze. It is not Freeze uptime.</p>
         <p><strong>Presence:</strong> Present is the mean fraction each selected minion exists. Able to act is a fraction of the whole encounter, bounded by presence. Firing multiplies acting only in conditional mode. Omitted presence assumes 100%. Omitted ability follows presence. Configured reviving types retain Muster credit while dead. Zero-present groups provide no automatic Shock. Shock reliability and correlation are unmodeled. Counts still reserve full Spirit.</p>
         <p><strong>Spirit:</strong> {result().snapshot.resources.spirit.value ?? 'Unknown'} ({result().snapshot.resources.spirit.kind}).</p>
-        <p><strong>Common gem level:</strong> {result().commonGemLevel} before bonuses. Shared bonus: +{result().gemLevelBonus}. Combat-level overrides do not unlock skills.</p>
+        <p><strong>Gem level:</strong> {result().commonGemLevel} before bonuses. + Minion skill levels: +{result().gemLevelBonus}. Combat-level overrides do not unlock skills.</p>
         <p><strong>Support sockets:</strong> {sockets().mixed ? `${sockets().min}–${sockets().max} per skill (per-skill overrides)` : `${sockets().max} per active skill`} (PoE2 range {supportSocketRange[0]}–{supportSocketRange[1]}).</p>
         <Show when={result().snapshot.resources.loyalPack && result().snapshot.eligibleGroups.some(g => g.id === 'hound' && g.inputs.summoned.value === true)}><p><strong>Loyal Pack:</strong> Allocated (+2 Infernal Hounds, 3 total sharing one skill setup at 0 Spirit).</p></Show>
         <p><strong>Reservation efficiency:</strong> {reservationSummary(result().snapshot).join(' · ')}.</p>
@@ -692,7 +804,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               `Gems: ${skillGems} skill gems · ${supportGems} support gems`,
               supportGemBudgetSummary(result().snapshot),
               ...(searchConstraintSummary(result().snapshot) ? [searchConstraintSummary(result().snapshot)!] : []),
-              `Gem levels: common gem level ${result().commonGemLevel} + shared bonus ${result().gemLevelBonus}. Per-minion levels below include bonuses and overrides.`,
+              `Gem levels: Gem level ${result().commonGemLevel} · + Minion skill levels: +${result().gemLevelBonus}. Per-minion levels below include bonuses and overrides.`,
               `${encounterLabels[result().metric]}: ${number.format(candidate.metrics.damage[result().metric])} · Score: ${fitScore}/100 · Safety: ${Math.round(row.safetyScore * 10) / 10}/100`,
               `Priority: ${rankingObjectiveLabel(result().objective)} · ${fitBreakdownLine(row, result().objective)}`,
               `Target: ${targetSummary()}`,
@@ -728,7 +840,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                 <div class="army-identity"><span class="generated-mechanic">{candidate.scenario.supportedGroups.length ? `Muster +${Math.round((candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</span></div>
                 <h4 class="army-mix"><For each={lineup}>{entry => {
                   const unit = candidate.units[entry.index]
-                  return <span class="minion-type" data-minion={unit.name}><GameIcon name={unit.name} tint /><strong>{unit.count}</strong><span>{unit.name}{actorCountNote(unit)}</span></span>
+                  return <span class="minion-type" data-minion={unit.name}><GameIcon name={unit.name} tint /><strong>{unit.count}</strong><span>{unit.name}{actorCountNote(unit)}<span class="minion-type-level"> · Lv {unit.effective_level}</span></span></span>
                 }}</For><Show when={!candidate.units.length}><span class="minion-type">No minions</span></Show></h4>
               </div>
               <div class="army-budget"><span>Spirit</span><strong>{range(candidate.resources.spirit.min, candidate.resources.spirit.max)}</strong><small>{number.format(candidate.resources.spirit.remaining)} spare</small></div>
@@ -940,10 +1052,51 @@ export default function GeneratedMinions(props: {
   const setGroupValue = <K extends keyof GroupOverride>(id: string, key: K, value: GroupOverride[K] | undefined) => value === undefined
     ? setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, [id], key) }))
     : setGroup(id, { [key]: value })
-  const perSkillLevelSkills = minions.planning_catalog.skills.filter(s => s.id !== 'warrior' && s.model_levels !== null)
+  const allModeledLevelSkillIds = minions.planning_catalog.skills.filter(s => s.model_levels !== null).map(s => s.id)
+  const spectreSkillIds = minions.planning_catalog.skills.filter(s => s.species !== null && s.model_levels !== null).map(s => s.id)
   const commonCombatLevel = () => gemLevel() + gemLevelBonus()
-  const customSkillLevelCount = () => perSkillLevelSkills.filter(skill => draft().groups?.[skill.id]?.effective_level !== undefined).length
-  const resetSkillLevels = () => setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, perSkillLevelSkills.map(skill => skill.id), 'effective_level') }))
+  const isWarriorCustomLevel = () => draft().warrior_follows_common_level !== true
+  const hasCustomLevels = () =>
+    isWarriorCustomLevel() ||
+    allModeledLevelSkillIds.some(id => id !== 'warrior' && draft().groups?.[id]?.effective_level !== undefined)
+  const levelStateFor = (id: string) => {
+    if (id === 'warrior') return { level: warriorLevel(), isCustom: isWarriorCustomLevel() }
+    const custom = draft().groups?.[id]?.effective_level
+    return custom !== undefined ? { level: custom, isCustom: true } : { level: commonCombatLevel(), isCustom: false }
+  }
+  const spectreLevelState = () => {
+    const common = commonCombatLevel()
+    const raw = spectreSkillIds.map(id => draft().groups?.[id]?.effective_level)
+    const customLevels = raw.filter((v): v is number => v !== undefined)
+    if (!customLevels.length) return { level: common, isCustom: false, mixed: false }
+    const uniqueResolved = [...new Set(raw.map(v => v ?? common))]
+    return { level: customLevels[0], isCustom: true, mixed: uniqueResolved.length > 1 }
+  }
+  const setPoolGroupLevel = (id: string, level: number) => {
+    if (id === 'warrior') {
+      setDraft(previous => ({ ...previous, warrior_follows_common_level: false, groups: { ...previous.groups, warrior: { ...previous.groups?.warrior, effective_level: level } } }))
+      return
+    }
+    setGroup(id, { effective_level: level })
+  }
+  const resetPoolGroupLevel = (id: string) => {
+    if (id === 'warrior') {
+      setDraft(previous => ({ ...previous, warrior_follows_common_level: true, groups: withoutGroupKeys(previous.groups, ['warrior'], 'effective_level') }))
+      return
+    }
+    setGroupValue(id, 'effective_level', undefined)
+  }
+  const setSpectreLevel = (level: number) => setDraft(previous => {
+    const groups = { ...previous.groups }
+    for (const id of spectreSkillIds) groups[id] = { ...groups[id], effective_level: level }
+    return { ...previous, groups }
+  })
+  const resetSpectreLevel = () => setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, spectreSkillIds, 'effective_level') }))
+  const resetAllLevels = () => setDraft(previous => ({
+    ...previous,
+    warrior_follows_common_level: true,
+    groups: withoutGroupKeys(previous.groups, allModeledLevelSkillIds, 'effective_level'),
+  }))
   const baseSpiritSkills = minions.planning_catalog.skills
   const customBaseSpiritCount = () => baseSpiritSkills.filter(skill => draft().groups?.[skill.id]?.base_spirit !== undefined).length
   const resetBaseSpirit = () => setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, baseSpiritSkills.map(skill => skill.id), 'base_spirit') }))
@@ -983,7 +1136,7 @@ export default function GeneratedMinions(props: {
     return { ...previous, target: { ...previous.target, ...change }, ...(previous.combat ? { combat } : {}) }
   })
   const prepareDraft = (inputs: PlanningOverrides) => {
-    if (inputs.effective_level === undefined) throw new Error('Common gem level is required.')
+    if (inputs.effective_level === undefined) throw new Error('Gem level is required.')
     return prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, objective: objective(), case: props.case, overrides: inputs })
   }
   const draftComparison = createMemo(() => { try { return prepareDraft(currentInputs()) } catch { return undefined } })
@@ -1723,19 +1876,19 @@ export default function GeneratedMinions(props: {
         <div class="step-body" onFocusIn={markStep2Interacted} onPointerDown={markStep2Interacted}>
           <p class="step-lede">Set gem levels, support sockets and available minions. Lineups update once you pause editing or press Compare. Save inputs keeps them in this browser.</p>
           <div class="planning-fields planning-options-grid">
-            <label><span class="field-label"><InputIcon path={inputIconPaths.gemLevel} />Common gem level</span>
+            <label><span class="field-label"><InputIcon path={inputIconPaths.gemLevel} />Gem level</span>
               <span class="planning-slider-control">
-                <Show when={gemLevel() >= 1 && gemLevel() <= 20 && Number.isInteger(gemLevel())}><input name="gem-level-slider" type="range" min="1" max="20" step="1" aria-label="Common gem level slider" value={gemLevel()} onInput={event => setLevels({ effective_level: Number(event.currentTarget.value) })} /></Show>
-                <NumberInput name="effective-level" min="1" step="1" required aria-label="Common gem level" value={draft().effective_level ?? ''} onValue={value => setLevels({ effective_level: value })} />
+                <Show when={gemLevel() >= 1 && gemLevel() <= 20 && Number.isInteger(gemLevel())}><input name="gem-level-slider" type="range" min="1" max="20" step="1" aria-label="Gem level slider" value={gemLevel()} onInput={event => setLevels({ effective_level: Number(event.currentTarget.value) })} /></Show>
+                <NumberInput name="effective-level" min="1" step="1" required aria-label="Gem level" value={draft().effective_level ?? ''} onValue={value => setLevels({ effective_level: value })} />
               </span>
-              <small>Base level 1–20 before bonuses. Sets skill unlocks and enemy level.<Show when={props.case === 'conservative'}> Conservative uses level 7 Spectres.</Show></small>
+              <small>Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked.<Show when={props.case === 'conservative'}> Conservative uses level 7 Spectres.</Show></small>
             </label>
-            <label><span class="field-label"><InputIcon path={inputIconPaths.gemBonus} />Gem level bonus</span>
+            <label><span class="field-label"><InputIcon path={inputIconPaths.gemBonus} />+ Minion skill levels</span>
               <span class="planning-slider-control">
-                <Show when={gemLevelBonus() >= 0 && gemLevelBonus() <= 10 && Number.isInteger(gemLevelBonus())}><input name="gem-level-bonus-slider" type="range" min="0" max="10" step="1" aria-label="Gem level bonus slider" value={gemLevelBonus()} onInput={event => setLevels({ gem_level_bonus: Number(event.currentTarget.value) })} /></Show>
-                <NumberInput name="gem-level-bonus" waitOnClear min="0" step="1" aria-label="Gem level bonus" placeholder="0" value={draft().gem_level_bonus ?? ''} onValue={value => setLevels({ gem_level_bonus: value })} />
+                <Show when={gemLevelBonus() >= 0 && gemLevelBonus() <= 10 && Number.isInteger(gemLevelBonus())}><input name="gem-level-bonus-slider" type="range" min="0" max="10" step="1" aria-label="+ Minion skill levels slider" value={gemLevelBonus()} onInput={event => setLevels({ gem_level_bonus: Number(event.currentTarget.value) })} /></Show>
+                <NumberInput name="gem-level-bonus" waitOnClear min="0" step="1" aria-label="+ Minion skill levels" placeholder="0" value={draft().gem_level_bonus ?? ''} onValue={value => setLevels({ gem_level_bonus: value })} />
               </span>
-              <small>Extra gem levels from gear or passives. Added to common level.</small>
+              <small>From gear, such as +1 to Level of all Minion Skills. Adds to every minion. Does not unlock skills.</small>
             </label>
             <label><span class="gem-slider-label"><span class="field-label"><InputIcon path={inputIconPaths.gemQuality} />Common gem quality %</span><Show when={gemQuality() > 20 && gemQuality() <= 23 && Number.isInteger(gemQuality())}><span class="gem-corruption-label">Corrupt / bonus</span></Show></span>
               <span class="planning-slider-control" classList={{ 'is-corrupted': gemQuality() > 20 }}>
@@ -1758,25 +1911,42 @@ export default function GeneratedMinions(props: {
             <label class="planning-toggle"><input name="require-full-supports" type="checkbox" checked={draft().require_full_supports ?? true} onChange={event => setDraft(previous => ({ ...previous, require_full_supports: event.currentTarget.checked }))} /><span>Require full support sets ({supportSockets()} per skill)<small>Turn off to allow 0–{supportSockets()} supports per skill.</small></span></label>
           </div>
 
-          <MinionPool snapshot={poolSnapshot()} loyalPack={draft().loyal_pack ?? false} pinned={pinnedGroups()} onInclude={(id, included) => setDraft(previous => {
-            let next: PlanningOverrides = { ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], summoned: included } } }
-            if (id === 'hound' && !included) delete next.loyal_pack
-            // An excluded minion cannot stay required.
-            if (!included && next.required_groups?.includes(id)) next = withList(next, 'required_groups', next.required_groups.filter(group => group !== id))
-            return next
-          })} onIncludeAll={(ids, included) => setDraft(previous => {
-            let next: PlanningOverrides = { ...previous }
-            if (ids.length) {
-              const groups = { ...previous.groups }
-              for (const id of ids) groups[id] = { ...groups[id], summoned: included }
-              next.groups = groups
-            }
-            if (!included) {
-              if (ids.includes('hound')) delete next.loyal_pack
-              next = withList(next, 'required_groups', [])
-            }
-            return next
-          })} onLoyalPack={enabled => setDraft(previous => ({ ...previous, loyal_pack: enabled }))} onPin={(id, pin) => setDraft(previous => withList(previous, 'required_groups', pin ? [...previous.required_groups ?? [], id] : (previous.required_groups ?? []).filter(group => group !== id)))} />
+          <MinionPool
+            snapshot={poolSnapshot()}
+            loyalPack={draft().loyal_pack ?? false}
+            pinned={pinnedGroups()}
+            commonCombatLevel={commonCombatLevel()}
+            hasCustomLevels={hasCustomLevels()}
+            levelStateFor={levelStateFor}
+            spectreLevelState={spectreLevelState()}
+            onSetLevel={setPoolGroupLevel}
+            onResetLevel={resetPoolGroupLevel}
+            onSetSpectreLevel={setSpectreLevel}
+            onResetSpectreLevel={resetSpectreLevel}
+            onResetAllLevels={resetAllLevels}
+            onInclude={(id, included) => setDraft(previous => {
+              let next: PlanningOverrides = { ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], summoned: included } } }
+              if (id === 'hound' && !included) delete next.loyal_pack
+              // An excluded minion cannot stay required.
+              if (!included && next.required_groups?.includes(id)) next = withList(next, 'required_groups', next.required_groups.filter(group => group !== id))
+              return next
+            })}
+            onIncludeAll={(ids, included) => setDraft(previous => {
+              let next: PlanningOverrides = { ...previous }
+              if (ids.length) {
+                const groups = { ...previous.groups }
+                for (const id of ids) groups[id] = { ...groups[id], summoned: included }
+                next.groups = groups
+              }
+              if (!included) {
+                if (ids.includes('hound')) delete next.loyal_pack
+                next = withList(next, 'required_groups', [])
+              }
+              return next
+            })}
+            onLoyalPack={enabled => setDraft(previous => ({ ...previous, loyal_pack: enabled }))}
+            onPin={(id, pin) => setDraft(previous => withList(previous, 'required_groups', pin ? [...previous.required_groups ?? [], id] : (previous.required_groups ?? []).filter(group => group !== id)))}
+          />
 
           <SupportPool excluded={excludedSupports()} pinned={pinnedGroups().length} onExcluded={excluded => setDraft(previous => withList(previous, 'excluded_supports', excluded))} onClearPins={() => setDraft(previous => withList(previous, 'required_groups', []))} />
 
@@ -1794,17 +1964,6 @@ export default function GeneratedMinions(props: {
                     <NumberInput name="enemy-level" min="1" max="85" step="1" placeholder={String(draftTarget()?.enemy_level ?? 'Unknown')} value={draft().target?.level ?? ''} onValue={value => setTarget({ level: value })} />
                     <small>Optional area level. Leave blank to estimate from gem level.</small>
                   </label>
-                  <label class="warrior-level-field">Warrior effective level
-                    <span class="planning-slider-control">
-                      <Show when={warriorLevel() >= 1 && warriorLevel() <= 20 && Number.isInteger(warriorLevel())}><input name="warrior-level-slider" type="range" min="1" max="20" step="1" aria-label="Warrior effective level slider" disabled={draft().warrior_follows_common_level} value={warriorLevel()} onInput={event => setGroup('warrior', { effective_level: Number(event.currentTarget.value) })} /></Show>
-                      <NumberInput name="warrior-level" waitOnClear min="1" step="1" aria-label="Warrior effective level" placeholder={String(defaultGemLevel)} disabled={draft().warrior_follows_common_level} value={draft().warrior_follows_common_level ? warriorLevel() : draft().groups?.warrior?.effective_level ?? ''} onValue={value => setGroup('warrior', { effective_level: value })} />
-                    </span>
-                    <small>Final level shown in your skill panel (1–20). Applies to free and paid Warriors.</small>
-                  </label>
-                  <label class="planning-toggle warrior-follow-toggle"><input name="warrior-follow-common" type="checkbox" checked={draft().warrior_follows_common_level ?? false} onChange={event => {
-                    const level = warriorLevel()
-                    setDraft(previous => ({ ...previous, warrior_follows_common_level: event.currentTarget.checked, groups: { ...previous.groups, warrior: { ...previous.groups?.warrior, effective_level: level } } }))
-                  }} /><span>Follow common gem level + bonus<small>Turn off to set a separate Warrior level.</small></span></label>
                   <label for="army-scenario">Sensitivity preset
                     <select id="army-scenario" value={props.case} onChange={event => props.onCaseChange?.(event.currentTarget.value as MinionComparisonCase)}>
                       <For each={Object.entries(comparisonCaseLabels)}>{([value, label]) => <option value={value}>{label}</option>}</For>
@@ -1813,17 +1972,6 @@ export default function GeneratedMinions(props: {
                   </label>
                 </div>
               </div>
-              <details class="calibration-inputs per-skill-levels">
-                <summary>Per-skill effective levels<Show when={customSkillLevelCount()}>{count => <span class="per-skill-count"> · {count()} custom</span>}</Show></summary>
-                <p>Blank follows common gem level + bonus. Effective level changes combat scaling without unlocking higher-tier skills.</p>
-                <div class="planning-fields">
-                  <For each={perSkillLevelSkills}>{skill => <label>{skill.name}
-                    <NumberInput name={`${skill.id}-effective-level`} waitOnClear min="1" step="1" inputmode="numeric" aria-label={`${skill.name} effective level`} placeholder={Number.isFinite(commonCombatLevel()) ? String(commonCombatLevel()) : ''} value={draft().groups?.[skill.id]?.effective_level ?? ''} onValue={value => setGroupValue(skill.id, 'effective_level', value)} />
-                    <small>{draft().groups?.[skill.id]?.effective_level === undefined ? 'Follows common level' : 'Custom level'}</small>
-                  </label>}</For>
-                </div>
-                <div class="planning-actions"><button type="button" name="reset-per-skill-levels" class="journal-button" disabled={!customSkillLevelCount()} onClick={resetSkillLevels}>Reset per-skill levels</button></div>
-              </details>
               <details class="calibration-inputs custom-base-spirit">
                 <summary>Custom base Spirit on your gems<Show when={customBaseSpiritCount()}>{count => <span class="per-skill-count"> · {count()} custom</span>}</Show></summary>
                 <p>{baseSpiritCaption}</p>

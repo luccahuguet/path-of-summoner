@@ -817,7 +817,7 @@ test('reservation checkboxes and multiple custom rows preserve drafts, saves, ex
   const exportsBefore = blobs.length, requestsBefore = requests.length
   for (const format of ['json', 'yaml']) await view.control(`export-planning-${format}`).props.onClick()
   assert.equal(blobs.length, exportsBefore, 'A cleared required level cannot be exported with an implicit default')
-  assert.match(text(view.nodes().find(n => n.props?.role === 'alert')), /Common gem level is required/)
+  assert.match(text(view.nodes().find(n => n.props?.role === 'alert')), /Gem level is required/)
   assert.equal(requests.length, requestsBefore, 'Rejected exports keep the applied inputs')
   assert.equal(items.get(savedInputsKey), saved, 'Rejected exports keep the save')
   edit('effective-level', '8')
@@ -896,7 +896,7 @@ test('one collapsed input summary preserves readable drafts and saved status thr
   assert.equal(view.nodes().some(n => n.props?.['aria-label'] === 'Saved values'), false, 'Saved inputs do not duplicate the draft summary')
   assert.equal(text(savedStatus()), 'Saved')
   for (const [label, value] of Object.entries({
-    'Common gem level': '10', 'Gem level bonus': '0', 'Total Spirit': '344', 'Free Warriors from sceptre': '2', 'Common gem quality': '0%',
+    'Gem level': '10', '+ Minion skill levels': '0', 'Total Spirit': '344', 'Free Warriors from sceptre': '2', 'Common gem quality': '0%',
     'Ranged uptime': '75%', 'Firing basis': 'While able to act', 'Freeze usefulness window': '4.5 seconds',
     'Effective Cold resistance': '-12.5%', 'Enemy level': '38', 'Target Life': '100000.5',
     'Infernal Hound · Available': 'No', 'Skeletal Warrior · Base Spirit reservation': '22–25',
@@ -920,7 +920,7 @@ test('one collapsed input summary preserves readable drafts and saved status thr
   assert.equal(text(savedStatus()), 'Saved')
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(items.has(savedInputsKey), false)
-  assert.equal(pairs()['Common gem level'], '7')
+  assert.equal(pairs()['Gem level'], '7')
   assert.equal(text(savedStatus()), 'Default setup')
 })
 
@@ -1036,7 +1036,9 @@ test('collapsible minion pool filters eligibility and preserves inclusion choice
   assert.equal(pool().props.open, true, 'The pool starts open on first load')
   assert.equal(text(pool().children.find(node => node.type === 'summary')), 'Minion pool')
   assert.equal(pool().parent.parent.props['aria-labelledby'], 'step-options-title', 'The pool lives inside Step 2 outside collapsed disclosures')
-  assert.deepEqual(pool().children.find(node => node.props?.class === 'minion-pool-columns').children.map(node => text(node.children.find(child => child.type === 'legend'))), ['Minions', 'Spectres'])
+  const legends = () => pool().children.find(node => node.props?.class === 'minion-pool-columns').children.map(node => text(node.children.find(child => child.type === 'legend')))
+  assert.equal(legends()[0], 'Minions')
+  assert.match(legends()[1], /^Bind Spectre.*Lv 7 auto/)
   assert.equal(view.control('frost-wraith-presence').props.checked, true)
   assert.equal(view.control('lightning-wraith-presence').props.checked, true)
   assertAbsent(view.control('reaver-presence'), 'Level 7 hides the locked Reaver')
@@ -1182,108 +1184,117 @@ test('common quality slider shares numeric drafts, marks corruption range and pr
   assertAbsent(corruptionLabel())
 })
 
-test('Warrior effective level is independent, saved, validated and preserved across legacy saves', async t => {
+test('Warrior effective level is controlled from the Minion pool, saved and preserved across legacy saves', async t => {
   const { items } = browserStorage(t)
   const requests = []
   const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
   let view = await clientView(t, WorkerClass)
-  assert.equal(view.control('warrior-follow-common').props.checked, true, 'Fresh setups follow the common level by default')
-  view.control('warrior-follow-common').props.onChange({ currentTarget: { checked: false } })
   const edit = (name, value) => view.control(name).props.onInput(inputEvent(String(value)))
+  const click = name => view.control(name).props.onClick()
   const submit = (save = false) => view.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
   const level = () => prepareMinionComparison(journal, research, requests.at(-1).options).snapshot.groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value
-  const slider = () => view.control('warrior-level-slider')
-  assert.equal(slider().props.min, '1')
-  assert.equal(slider().props.max, '20')
-  assert.equal(slider().props.step, '1')
-  assert.equal(valueOf(slider()), 7)
-  assert.equal(view.control('warrior-level').props.placeholder, '7')
-  edit('warrior-level-slider', 12)
+  const warriorControl = () => view.nodes().find(n => n.props?.['data-level-control'] === 'warrior')
+  const warriorReadout = () => text(warriorControl())
+  assertAbsent(view.control('warrior-follow-common'), 'Old Warrior follow checkbox is removed')
+  assertAbsent(view.control('warrior-level-slider'), 'Old Warrior slider is removed')
+  assertAbsent(view.control('warrior-level'), 'Old Warrior number input is removed')
+  assert.ok(view.control('warrior-level-custom'), 'Fresh setups show Warrior on auto by default')
+  assert.match(warriorReadout(), /Lv 7 auto/)
+  assertAbsent(view.control('warrior-level-reset'))
+  assertAbsent(view.control('reset-all-levels'))
+
+  // Increase Warrior from 7 to 12 via pool stepper.
+  for (let i = 0; i < 5; i++) click('warrior-level-increase')
   edit('effective-level', 15)
   edit('gem-level-bonus', 4)
-  assert.equal(valueOf(view.control('warrior-level')), 12)
+  assert.match(warriorReadout(), /Lv 12/)
+  assertAbsent(view.control('warrior-level-custom'))
+  assert.ok(view.control('warrior-level-reset'))
+  assert.ok(view.control('reset-all-levels'))
   assert.equal(level(), 7, 'Edits stay drafts until applied')
   submit(true)
-  assert.equal(level(), 12, 'The shared bonus is not added to the final Warrior level')
+  assert.equal(level(), 12, 'The shared bonus is not added to the custom Warrior level')
+  assert.equal(JSON.parse(items.get(savedInputsKey)).warrior_follows_common_level, false)
   assert.equal(JSON.parse(items.get(savedInputsKey)).groups.warrior.effective_level, 12)
+
   view.dispose()
   view = await clientView(t, WorkerClass)
-  assert.equal(valueOf(slider()), 12)
-  edit('warrior-level', '')
-  assert.equal(valueOf(slider()), 12, 'Blank uses the saved Warrior level')
-  submit()
-  assert.equal(level(), 12)
-  const previous = requests.length
-  for (const value of [0, -1, 1.5]) {
-    edit('warrior-level', value)
-    assert.equal(valueOf(view.control('warrior-level')), value)
-    assertAbsent(slider(), 'Invalid values must not be rounded or clamped by a range control')
-    submit(true)
-    assert.equal(requests.length, previous)
-    assert.equal(JSON.parse(items.get(savedInputsKey)).groups.warrior.effective_level, 12)
-    assert.match(text(view.nodes().find(node => node.props?.role === 'alert')), /warrior effective level/)
-  }
+  assert.match(warriorReadout(), /Lv 12/)
+  assert.ok(view.control('warrior-level-reset'))
+
+  // Legacy saves without warrior_follows_common_level retain their former calculated Warrior level once.
   view = await reloadSavedInputs(t, view, items, { effective_level: 8, gem_level_bonus: 4, groups: { warrior: { summoned: false, presence: { present: .8 }, base_spirit: [3, 3] } } }, WorkerClass)
-  assert.equal(valueOf(slider()), 12, 'Legacy restore retains common 8 plus bonus 4 once')
+  assert.match(warriorReadout(), /Lv 12/, 'Legacy restore retains common 8 plus bonus 4 once')
   edit('effective-level', 9)
   edit('gem-level-bonus', 2)
   submit()
   assert.equal(level(), 12)
   assert.deepEqual(requests.at(-1).options.overrides.groups.warrior, { summoned: false, presence: { present: .8 }, base_spirit: [3, 3], effective_level: 12 })
-  edit('warrior-level', 1)
-  assert.equal(valueOf(slider()), 1)
+
+  // Step down to 1 and verify decrease disables at 1.
+  for (let i = 0; i < 11; i++) click('warrior-level-decrease')
+  assert.match(warriorReadout(), /Lv 1/)
+  assert.equal(view.control('warrior-level-decrease').props.disabled, true)
   submit(true)
-  edit('warrior-level', '')
-  assert.equal(valueOf(slider()), 1, 'A saved level 1 wins over the default 7')
-  edit('warrior-level', 21)
-  assertAbsent(slider())
-  submit(true)
-  assert.equal(level(), 21, 'Unsupported positive levels are preserved')
+  assert.equal(level(), 1)
+
+  // Legacy saves with unsupported positive level 21 still load cleanly and can be stepped back into range or reset.
+  view = await reloadSavedInputs(t, view, items, { effective_level: 7, warrior_follows_common_level: false, groups: { warrior: { effective_level: 21 } } }, WorkerClass)
   assert.ok(prepareMinionComparison(journal, research, requests.at(-1).options).snapshot.groups.find(g => g.id === 'warrior').missing.includes('supported effective level 1–20'))
-  view.dispose()
-  view = await clientView(t, WorkerClass)
-  assert.equal(valueOf(view.control('warrior-level')), 21)
-  assertAbsent(slider())
+  assert.ok(view.control('reset-all-levels'), 'Reset all levels is available for legacy unsupported level')
+  view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
+  assert.match(warriorReadout(), /Lv 21/)
+  assert.equal(view.control('warrior-level-increase').props.disabled, true)
+  click('warrior-level-decrease')
+  assert.match(warriorReadout(), /Lv 20/)
+
   view.nodes().find(node => node.type === 'button' && text(node) === 'Reset default assumptions').props.onClick()
-  assert.equal(valueOf(slider()), 7)
+  assert.ok(view.control('warrior-level-custom'))
+  assert.match(warriorReadout(), /Lv 7 auto/)
   assert.equal(level(), 7)
   assert.equal(items.has(savedInputsKey), false)
 })
 
-test('Warrior follow toggle persists, exports, restores and agrees with worker and CLI levels', async t => {
+test('Warrior auto/custom pool control persists, exports, restores and agrees with worker and CLI levels', async t => {
   const saved = { spirit: 50, free_warriors_from_sceptre: 2, effective_level: 10, gem_level_bonus: 3, groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, s.id === 'warrior' ? { effective_level: 8, presence: { present: .8 } } : { summoned: false }])) }
   const { items } = browserStorage(t, { [savedInputsKey]: JSON.stringify(saved) })
   const requests = [], workers = []
   const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { requests.push(request) } terminate() {} }
   let view = await clientView(t, WorkerClass)
   const edit = (name, value) => view.control(name).props.onInput(inputEvent(value))
-  const follow = checked => view.control('warrior-follow-common').props.onChange({ currentTarget: { checked } })
+  const click = name => view.control(name).props.onClick()
   const submit = () => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: 'save-inputs' } })
-  assert.equal(view.control('warrior-follow-common').props.checked, false, 'Existing saves remain manual')
-  follow(true)
-  assert.equal(valueOf(view.control('warrior-level')), 13)
-  assert.equal(view.control('warrior-level').props.disabled, true)
-  assert.equal(view.control('warrior-level-slider').props.disabled, true)
+  const warriorReadout = () => text(view.nodes().find(n => n.props?.['data-level-control'] === 'warrior'))
+
+  assertAbsent(view.control('warrior-level-custom'), 'Existing saves without follow flag remain manual/custom')
+  assert.match(warriorReadout(), /Lv 8/)
+  click('warrior-level-reset')
+  assert.ok(view.control('warrior-level-custom'), 'Reset puts Warrior back on auto')
+  assert.match(warriorReadout(), /Lv 13 auto/)
   edit('effective-level', 11)
-  assert.equal(valueOf(view.control('warrior-level')), 14)
+  assert.match(warriorReadout(), /Lv 14 auto/)
   edit('gem-level-bonus-slider', 2)
-  assert.equal(valueOf(view.control('warrior-level-slider')), 13)
-  assert.equal(requests.length, 1, 'Follow edits remain drafts')
-  follow(false)
+  assert.match(warriorReadout(), /Lv 13 auto/)
+  assert.equal(requests.length, 1, 'Pool level edits remain drafts')
+
+  // Clicking the auto label locks the current resolved level as custom.
+  click('warrior-level-custom')
   edit('effective-level', 10)
-  assert.equal(valueOf(view.control('warrior-level')), 13, 'Turning off retains the current resolved level')
-  assert.equal(view.control('warrior-level').props.disabled, false)
-  follow(true)
+  assert.match(warriorReadout(), /Lv 13/, 'Locking custom retains the current resolved level')
+  assert.ok(view.control('warrior-level-reset'))
+  click('warrior-level-reset')
   submit()
   let inputs = JSON.parse(items.get(savedInputsKey))
   assert.equal(inputs.warrior_follows_common_level, true)
   assert.deepEqual(inputs.groups.warrior, { effective_level: 12, presence: { present: .8 } })
+
   view.dispose()
   view = await clientView(t, WorkerClass)
-  assert.equal(view.control('warrior-follow-common').props.checked, true)
-  assert.equal(valueOf(view.control('warrior-level')), 12)
+  assert.ok(view.control('warrior-level-custom'))
+  assert.match(warriorReadout(), /Lv 12 auto/)
   const summary = view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')
   assert.match(text(summary), /Skeletal Warrior · Effective level12/)
+
   const blobs = []
   t.mock.method(URL, 'createObjectURL', blob => { blobs.push(blob); return 'blob:follow-test' })
   t.mock.method(URL, 'revokeObjectURL', () => {})
@@ -1295,8 +1306,9 @@ test('Warrior follow toggle persists, exports, restores and agrees with worker a
     assert.equal(blobs.at(-1).type, format === 'json' ? 'application/json' : 'application/yaml')
     assert.deepEqual(parse(await blobs.at(-1).text()), inputs)
   }
+
   view = await reloadSavedInputs(t, view, items, { ...inputs, effective_level: 8, groups: { ...inputs.groups, warrior: { ...inputs.groups.warrior, effective_level: 1 } } }, WorkerClass)
-  assert.equal(valueOf(view.control('warrior-level')), 10, 'A saved stale absolute level cannot override follow mode')
+  assert.match(warriorReadout(), /Lv 10 auto/, 'A saved stale absolute level cannot override follow mode')
   submit()
   inputs = JSON.parse(items.get(savedInputsKey))
   const request = requests.at(-1), response = await runWorker(request)
@@ -1315,6 +1327,7 @@ test('Warrior follow toggle persists, exports, restores and agrees with worker a
   await view.control('copy-combination').props.onClick()
   assert.match(writes[0], /Skeletal Warrior · level 10/)
   assert.doesNotMatch(writes[0], /;/)
+
   const directory = mkdtempSync(join(tmpdir(), 'poe2-follow-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const path = join(directory, 'planning.json')
@@ -1322,41 +1335,34 @@ test('Warrior follow toggle persists, exports, restores and agrees with worker a
   const cli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
   assert.match(cli, /warrior\.effectiveLevel=10/)
   for (const [i, row] of response.result.rows.entries()) assert.ok(cli.includes(`#${i + 1} supports: ${row.candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`))
-  edit('effective-level', 19)
-  assert.equal(valueOf(view.control('warrior-level')), 21)
-  assertAbsent(view.control('warrior-level-slider'), 'Unsupported positive levels are preserved')
+
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
-  assert.equal(view.control('warrior-follow-common').props.checked, true)
-  assert.equal(valueOf(view.control('warrior-level-slider')), 7)
+  assert.ok(view.control('warrior-level-custom'))
+  assert.match(warriorReadout(), /Lv 7 auto/)
   assert.equal(items.has(savedInputsKey), false)
   edit('effective-level', 10)
   edit('gem-level-bonus', 3)
-  assert.equal(valueOf(view.control('warrior-level')), 13, 'Reset restores following both shared controls')
+  assert.match(warriorReadout(), /Lv 13 auto/, 'Reset restores following both shared controls')
 })
 
 test('reverted Warrior defaults keep unchanged searches and saved status', async t => {
   browserStorage(t)
   const requests = []
   const view = await clientView(t, class { postMessage(request) { requests.push(request) } terminate() {} })
-  const edit = (name, value) => view.control(name).props.onInput(inputEvent(String(value)))
+  const click = name => view.control(name).props.onClick()
   const save = () => view.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: 'save-inputs' } })
   const pending = () => view.nodes().some(node => node.props?.class === 'floating-action-bar')
   assert.equal(view.nodes().some(node => node.type === 'p' && text(node) === 'Compare or Save inputs to apply the current overrides.'), false, 'Old stale-results notice is replaced by the floating action bar')
   for (const visit of ['fresh visit', 'after reset']) {
-    view.control('warrior-follow-common').props.onChange({ currentTarget: { checked: false } })
+    click('warrior-level-custom')
     save()
     const before = requests.length
-    edit('warrior-level-slider', 8)
+    click('warrior-level-increase')
     assert.equal(pending(), true)
-    edit('warrior-level-slider', 7)
-    assert.equal(pending(), false, `${visit}: returning to the default clears the notice`)
+    click('warrior-level-decrease')
+    assert.equal(pending(), false, `${visit}: returning to the saved custom level clears the notice`)
     save()
     assert.equal(requests.length, before, `${visit}: saving equal values keeps the current search`)
-    edit('warrior-level', 8)
-    edit('warrior-level', '')
-    assert.equal(pending(), false, 'Blank resolves to the saved level without changing applied inputs')
-    save()
-    assert.equal(requests.length, before)
     if (visit === 'fresh visit') view.nodes().find(node => node.type === 'button' && text(node) === 'Reset default assumptions').props.onClick()
   }
 })
@@ -1399,7 +1405,7 @@ test('common engraving slider and numeric entry share drafts, preserve saved val
   submit()
   assert.equal(level('frost-mage'), 10, 'Blank is rejected and leaves the applied level unchanged')
   assert.equal(level('warrior'), 10)
-  assert.match(text(view.nodes().find(node => node.props?.role === 'alert')), /Common gem level is required/)
+  assert.match(text(view.nodes().find(node => node.props?.role === 'alert')), /Gem level is required/)
   assert.equal(view.control('effective-level').props.required, true)
   view = await reloadSavedInputs(t, view, items, { effective_level: 8, groups: { warrior: { effective_level: 9, quality: 10 } } }, WorkerClass)
   assert.equal(valueOf(view.control('effective-level')), 8)
@@ -1950,8 +1956,9 @@ test('independent Warrior level agrees across saved browser inputs, worker, Copy
   const { items } = browserStorage(t, { [savedInputsKey]: JSON.stringify(saved) })
   const workers = [], requests = []
   const view = await clientView(t, class { constructor() { workers.push(this) } postMessage(request) { requests.push(request) } terminate() {} })
-  assert.equal(valueOf(view.control('warrior-level')), 8)
-  assert.equal(valueOf(view.control('warrior-level-slider')), 8)
+  const warriorControl = view.nodes().find(n => n.props?.['data-level-control'] === 'warrior')
+  assert.match(text(warriorControl), /Lv 8/)
+  assert.ok(view.control('warrior-level-reset'))
   const summary = () => view.nodes().find(node => node.props['aria-label'] === 'Current overrides')
   assert.match(text(summary()), /Skeletal Warrior · Effective level8/)
   const applied = requests.length
@@ -1979,7 +1986,7 @@ test('independent Warrior level agrees across saved browser inputs, worker, Copy
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
   await view.control('copy-combination').props.onClick()
   assert.match(writes[0], /Skeletal Warrior · level 8 · quality 20%/)
-  assert.match(writes[0], /common gem level 11 \+ shared bonus 2/)
+  assert.match(writes[0], /Gem level 11 · \+ Minion skill levels: \+2/)
   assert.doesNotMatch(writes[0], /;/)
   const directory = mkdtempSync(join(tmpdir(), 'poe2-warrior-level-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
@@ -2361,7 +2368,7 @@ test('native Reaver/Hound proposals agree in the worker, rendered four-slot card
   writeFileSync(path, JSON.stringify(overrides))
   const cli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
   assert.match(cli, /Common engraving level before bonuses: 9\. Shared gem level bonus: \+1/)
-  assert.match(html, /Common gem level:[\s\S]*9 before bonuses\. Shared bonus: \+1/)
+  assert.match(html, /Gem level:[\s\S]*9 before bonuses\. \+ Minion skill levels: \+1/)
   for (const [i, row] of result.rows.entries()) assert.ok(cli.includes(`#${i + 1} supports: ${row.candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ')}`))
   const lockedOverrides = { ...overrides, effective_level: 7, gem_level_bonus: 2 }
   const locked = await runWorker({ journal, research, options: { overrides: lockedOverrides } })
@@ -2892,14 +2899,17 @@ test('collapsible Step 1/2 cards, one-line summaries, path-of-summoner localStor
   for (const name of ['effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'require-full-supports']) {
     assert.equal(insideAdvanced(view.control(name)), false, `${name} stays outside Advanced`)
   }
-  for (const name of ['max-support-gems', 'enemy-level', 'warrior-level', 'warrior-level-slider', 'warrior-follow-common']) {
+  for (const name of ['max-support-gems', 'enemy-level']) {
     assert.equal(insideAdvanced(view.control(name)), true, `${name} lives inside Advanced`)
+  }
+  for (const removed of ['warrior-level', 'warrior-level-slider', 'warrior-follow-common', 'reset-per-skill-levels']) {
+    assertAbsent(view.control(removed), `${removed} is removed now that levels live in the Minion pool`)
   }
   // Plain-English hints across Step 1 and Step 2 contain zero internal jargon.
   const step1And2Text = `${text(stepNode('step1'))}\n${text(stepNode('step2'))}`
   assert.doesNotMatch(step1And2Text, /Blank uses saved input|Engraving|Planning assumption/i)
-  assert.match(text(view.control('effective-level').parent.parent), /Base level 1–20 before bonuses\. Sets skill unlocks and enemy level\./)
-  assert.match(text(view.control('warrior-follow-common').parent), /Turn off to set a separate Warrior level\./)
+  assert.match(text(view.control('effective-level').parent.parent), /Sets every minion you haven't changed in the Minion pool\. Also decides which skills are unlocked\./)
+  assert.match(text(view.control('gem-level-bonus').parent.parent), /From gear, such as \+1 to Level of all Minion Skills\. Adds to every minion\. Does not unlock skills\./)
   // Step 1 and Step 2 default open without writing to localStorage.
   assert.equal(stepNode('step1').props.open, true)
   assert.equal(stepNode('step2').props.open, true)
@@ -3700,7 +3710,7 @@ test('auto-compare waits through cleared or invalid fields without clearing resu
   // Explicit Compare still validates and explains the problem.
   ui.compare()
   assert.equal(ui.alerts().length, 1)
-  assert.match(ui.alerts()[0], /Common gem level is required\. Previous applied inputs remain active\./)
+  assert.match(ui.alerts()[0], /Gem level is required\. Previous applied inputs remain active\./)
   ui.view.control('effective-level').props.onInput(inputEvent('7'))
   t.mock.timers.tick(ui.view.autoCompareDelayMs)
   assert.equal(ui.allRequests.length, requests + 1, 'Finishing the edit auto-compares the valid draft')
@@ -4365,110 +4375,214 @@ test('Spectre base Spirit inputs show catalog costs, update live badges and requ
   assert.deepEqual(requests.at(-1).options.overrides.groups['lightning-wraith'], { summoned: true })
 })
 
-test('Per-skill effective levels follow the common level, survive level edits, never unlock skills, reset cleanly and share', async t => {
+test('Minion pool per-skill and shared Spectre levels follow Gem level, survive edits, never unlock skills, reset cleanly, match rankings and share', async t => {
   const { items } = browserStorage(t)
-  const requests = []
-  const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { requests.push(request) } terminate() {} }
   let view = await clientView(t, WorkerClass)
-  const ancestors = node => node.parent ? [node.parent, ...ancestors(node.parent)] : []
-  const edit = (name, value) => view.control(name).props.onInput(inputEvent(value))
+  const edit = (name, value) => view.control(name).props.onInput(inputEvent(String(value)))
+  const click = name => view.control(name).props.onClick()
   const submit = (save = false) => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
-  const panel = () => view.nodes().find(n => n.type === 'details' && n.props?.class === 'calibration-inputs per-skill-levels')
-  const summary = () => text(panel().children.find(n => n.type === 'summary'))
   const group = id => normalizeMinionPlanning(journal, research, requests.at(-1).options.overrides).groups.find(g => g.id === id)
-  const resetLevels = () => view.control('reset-per-skill-levels')
-  const modeled = research.planning_catalog.skills.filter(s => s.id !== 'warrior' && s.model_levels !== null)
-  assert.ok(modeled.length >= 10)
+  const levelControl = id => view.nodes().find(n => n.props?.['data-level-control'] === id)
+  const levelText = id => text(levelControl(id))
+  const rowText = id => text(view.control(`${id}-presence`).parent.parent)
+  const spectreIds = research.planning_catalog.skills.filter(s => s.species !== null && s.model_levels !== null).map(s => s.id)
 
-  const advanced = view.nodes().find(n => n.type === 'details' && n.props?.class === 'army-method army-guidance generated-advanced')
-  assert.ok(ancestors(panel()).includes(advanced), 'The panel lives in Advanced assumptions')
-  assert.equal(panel().props.open, undefined, 'The panel starts collapsed')
-  const detail = panel().parent
-  const options = detail.children.find(n => n.props?.class === 'advanced-options')
-  assert.equal(detail.children.indexOf(panel()), detail.children.indexOf(options) + 1, 'The panel follows Skill & target overrides')
-  assert.equal(summary(), 'Per-skill effective levels')
-  assert.match(text(panel()), /Blank follows common gem level \+ bonus\. Effective level changes combat scaling without unlocking higher-tier skills\./)
-  assertAbsent(view.control('warrior-effective-level'), 'Warrior keeps its own control')
-  for (const skill of modeled) {
-    const input = view.control(`${skill.id}-effective-level`)
-    assert.deepEqual([input.props['aria-label'], input.props.placeholder, input.props.min, input.props.step, input.props.max], [`${skill.name} effective level`, '7', '1', '1', undefined])
-    assert.equal(valueOf(input), '')
-    assert.ok(ancestors(input).includes(panel()))
-  }
-  assert.equal(resetLevels().props.disabled, true)
-  assert.equal(resetLevels().props.type, 'button')
+  // Old Advanced per-skill levels panel is gone.
+  assert.equal(view.nodes().some(n => n.props?.class?.includes('per-skill-levels')), false)
+  assertAbsent(view.control('reset-per-skill-levels'))
+  assertAbsent(view.control('reset-all-levels'), 'Reset all levels is hidden when nothing is custom')
 
-  edit('gem-level-bonus', '2')
-  assert.equal(view.control('frost-mage-effective-level').props.placeholder, '9', 'Placeholders track common level + bonus')
-  edit('effective-level', '10')
-  assert.equal(view.control('sniper-effective-level').props.placeholder, '12')
+  // Eligible non-Spectre rows get a level control; individual Spectre rows do not (they share the legend control).
+  assert.match(levelText('warrior'), /Lv 7 auto/)
+  assert.match(levelText('sniper'), /Lv 7 auto/)
+  assert.match(levelText('frost-mage'), /Lv 7 auto/)
+  assert.match(levelText('bind-spectre'), /Lv 7 auto/)
+  for (const id of spectreIds) assertAbsent(levelControl(id), `${id} uses the shared Bind Spectre control`)
 
-  // A higher combat level never engraves a locked skill.
-  edit('storm-mage-effective-level', '20')
+  // Locked rows show no level control even when Show unavailable is checked.
+  view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
+  assertAbsent(levelControl('reaver'), 'Locked Reaver shows no level control')
+  assertAbsent(levelControl('storm-mage'), 'Locked Storm Mage shows no level control')
+
+  // Lowering Gem level below 7 hides the Bind Spectre level control because Spectres are locked.
+  edit('effective-level', 5)
+  assertAbsent(levelControl('bind-spectre'), 'Locked Spectres show no legend level control')
+  edit('effective-level', 7)
+  assert.match(levelText('bind-spectre'), /Lv 7 auto/)
+
+  // Gem level bonus updates auto controls live.
+  edit('gem-level-bonus', 2)
+  assert.match(levelText('frost-mage'), /Lv 9 auto/)
+  assert.match(levelText('bind-spectre'), /Lv 9 auto/)
+  edit('gem-level-bonus', 0)
+
+  // Setting Warrior 2 and Sniper 1 from the pool produces the exact same ranking as setting them via overrides directly.
+  for (let i = 0; i < 5; i++) click('warrior-level-decrease')
+  for (let i = 0; i < 6; i++) click('sniper-level-decrease')
+  assert.match(levelText('warrior'), /Lv 2/)
+  assert.match(levelText('sniper'), /Lv 1/)
+  assert.ok(view.control('warrior-level-reset'))
+  assert.ok(view.control('sniper-level-reset'))
+  assert.ok(view.control('reset-all-levels'))
   submit()
-  assert.equal(group('storm-mage').inputs.effectiveLevel.value, 20)
-  assert.equal(group('storm-mage').eligible, false)
-  assert.ok(group('storm-mage').missing.some(reason => reason.startsWith('common gem level 11 to engrave')))
-  edit('storm-mage-effective-level', '')
+  const poolRequest = requests.at(-1)
+  const poolRanking = compareMinionOptions(defaultPublicJournal, research, poolRequest.options)
+  const directRanking = compareMinionOptions(defaultPublicJournal, research, {
+    ...poolRequest.options,
+    overrides: {
+      ...defaultInputs,
+      warrior_follows_common_level: false,
+      groups: { warrior: { effective_level: 2 }, sniper: { effective_level: 1 } },
+    },
+  })
+  assert.deepEqual(poolRanking.rows.map(r => r.candidate.id), directRanking.rows.map(r => r.candidate.id), 'Warrior 2 and Sniper 1 set from the pool match direct overrides exactly')
+  assert.deepEqual(poolRanking.rows.map(r => r.fitScore), directRanking.rows.map(r => r.fitScore))
 
-  edit('frost-mage-effective-level', '15')
-  edit('sniper-effective-level', '4')
-  assert.equal(summary(), 'Per-skill effective levels · 2 custom')
-  assert.equal(resetLevels().props.disabled, false)
-  edit('effective-level', '11')
-  edit('gem-level-bonus', '1')
-  assert.equal(valueOf(view.control('frost-mage-effective-level')), 15, 'Common level edits keep explicit per-skill levels')
-  assert.equal(valueOf(view.control('sniper-effective-level')), 4)
-  assert.equal(view.control('arsonist-effective-level').props.placeholder, '12')
+  // Lineup cards show per-minion levels (for example Lv 2 for Warrior and Lv 1 when Sniper is included).
+  workers.at(-1).onmessage({ data: { result: poolRanking } })
+  const mixNodes = () => view.nodes().filter(n => n.props?.class === 'army-mix')
+  assert.ok(mixNodes().length > 0)
+  assert.ok(mixNodes().some(node => /Skeletal Warrior.*· Lv 2/.test(text(node))), 'Lineup cards display per-minion Lv N')
+  click('sniper-pin')
   submit()
-  assert.equal(group('frost-mage').inputs.effectiveLevel.value, 15)
-  assert.equal(group('sniper').inputs.effectiveLevel.value, 4)
-  assert.equal(group('arsonist').inputs.effectiveLevel.value, 12, 'Blank skills follow common level + bonus')
-  assert.equal(group('warrior').inputs.effectiveLevel.value, 12, 'Warrior keeps following the common level')
-  assert.equal(group('storm-mage').eligible, true, 'Common level 11 engraves Storm Mage')
-  assert.equal(requests.at(-1).options.overrides.groups['storm-mage'], undefined, 'A cleared level leaves no empty group behind')
-  assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Skeletal Frost Mage · Effective level15/)
+  const pinnedSniperRanking = compareMinionOptions(defaultPublicJournal, research, requests.at(-1).options)
+  workers.at(-1).onmessage({ data: { result: pinnedSniperRanking } })
+  assert.ok(mixNodes().some(node => /Skeletal Sniper.*· Lv 1/.test(text(node))), 'Lineup cards display Sniper Lv 1')
+  click('sniper-pin')
 
-  // Share links and saved inputs carry per-skill levels.
+  // Custom levels survive Gem level and bonus edits; Wolf Pack wolf count updates live.
+  edit('effective-level', 8)
+  edit('gem-level-bonus', 1)
+  assert.match(levelText('warrior'), /Lv 2/, 'Warrior custom level survives Gem level edits')
+  assert.match(levelText('sniper'), /Lv 1/, 'Sniper custom level survives Gem level edits')
+  assert.match(levelText('frost-mage'), /Lv 9 auto/, 'Auto skills track Gem level + bonus')
+  assert.match(rowText('wolf-pack'), /4 wolves per pack/)
+  // Step Wolf Pack from 9 -> 13 (5 wolves) and down to 6 (3 wolves).
+  for (let i = 0; i < 4; i++) click('wolf-pack-level-increase')
+  assert.match(levelText('wolf-pack'), /Lv 13/)
+  assert.match(rowText('wolf-pack'), /5 wolves per pack/, 'Wolf Pack wolf count updates live in the pool')
+  for (let i = 0; i < 7; i++) click('wolf-pack-level-decrease')
+  assert.match(levelText('wolf-pack'), /Lv 6/)
+  assert.match(rowText('wolf-pack'), /3 wolves per pack/)
+  click('wolf-pack-level-reset')
+  assert.match(levelText('wolf-pack'), /Lv 9 auto/)
+  assert.match(rowText('wolf-pack'), /4 wolves per pack/)
+
+  // Shared Bind Spectre control sets all Spectre species and shares/saves cleanly.
+  click('bind-spectre-level-increase')
+  assert.match(levelText('bind-spectre'), /Lv 10/)
+  assert.ok(view.control('bind-spectre-level-reset'))
   submit(true)
   const saved = JSON.parse(items.get(savedInputsKey))
-  assert.equal(saved.groups['frost-mage'].effective_level, 15)
-  const decoded = decodeShareUrl(encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', case: 'default', includeSupportVariants: false }), research)
+  for (const id of spectreIds) assert.equal(saved.groups[id].effective_level, 10)
+  assert.equal(saved.warrior_follows_common_level, false)
+  assert.equal(saved.groups.warrior.effective_level, 2)
+  assert.equal(saved.groups.sniper.effective_level, 1)
+
+  const shareQuery = encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', case: 'default', includeSupportVariants: false })
+  const decoded = decodeShareUrl(shareQuery, research)
   assert.equal(decoded.error, undefined)
-  assert.deepEqual([decoded.state.overrides.groups['frost-mage'], decoded.state.overrides.groups.sniper], [{ effective_level: 15 }, { effective_level: 4 }])
+  assert.equal(decoded.state.overrides.warrior_follows_common_level, false)
+  assert.equal(decoded.state.overrides.groups.warrior.effective_level, 2)
+  assert.equal(decoded.state.overrides.groups.sniper.effective_level, 1)
+  for (const id of spectreIds) assert.equal(decoded.state.overrides.groups[id].effective_level, 10)
   view.dispose()
   view = await clientView(t, WorkerClass, 'default', { share: decoded })
-  assert.equal(valueOf(view.control('frost-mage-effective-level')), 15)
-  assert.equal(summary(), 'Per-skill effective levels · 2 custom')
-  view = await reloadSavedInputs(t, view, items, saved, WorkerClass)
-  assert.equal(valueOf(view.control('frost-mage-effective-level')), 15)
-  assert.equal(valueOf(view.control('sniper-effective-level')), 4)
+  assert.match(levelText('warrior'), /Lv 2/)
+  assert.match(levelText('sniper'), /Lv 1/)
+  assert.match(levelText('bind-spectre'), /Lv 10/)
+  assert.ok(view.control('reset-all-levels'))
 
-  // Reset per-skill levels keeps every other group setting and the Warrior level.
-  edit('frost-wraith-base-spirit', '42')
+  // Old share links with wfollow=0&wlvl=11 and wfollow=1 load cleanly.
+  const oldManualShare = decodeShareUrl('?v=1&wfollow=0&wlvl=11', research)
+  assert.equal(oldManualShare.error, undefined)
+  view.dispose()
+  view = await clientView(t, WorkerClass, 'default', { share: oldManualShare })
+  assert.match(levelText('warrior'), /Lv 11/)
+  assert.ok(view.control('warrior-level-reset'))
+  assert.ok(view.control('reset-all-levels'))
+
+  const oldFollowShare = decodeShareUrl('?v=1&lvl=10&wfollow=1', research)
+  assert.equal(oldFollowShare.error, undefined)
+  view.dispose()
+  view = await clientView(t, WorkerClass, 'default', { share: oldFollowShare })
+  assert.match(levelText('warrior'), /Lv 10 auto/)
+  assertAbsent(view.control('reset-all-levels'))
+
+  // Reset all levels clears Warrior, non-Spectre and Spectre levels while keeping other group settings.
+  view = await reloadSavedInputs(t, view, items, saved, WorkerClass)
+  edit('frost-wraith-base-spirit', 42)
   view.control('hound-presence').props.onChange({ currentTarget: { checked: true } })
-  view.control('warrior-follow-common').props.onChange({ currentTarget: { checked: false } })
-  edit('warrior-level', '9')
-  edit('frost-mage-present', '80')
-  resetLevels().props.onClick()
-  assert.equal(summary(), 'Per-skill effective levels')
-  assert.equal(resetLevels().props.disabled, true)
-  for (const skill of modeled) assert.equal(valueOf(view.control(`${skill.id}-effective-level`)), '')
+  edit('frost-mage-present', 80)
+  click('reset-all-levels')
+  assertAbsent(view.control('reset-all-levels'))
+  assert.match(levelText('warrior'), /Lv 9 auto/)
+  assert.match(levelText('sniper'), /Lv 9 auto/)
+  assert.match(levelText('bind-spectre'), /Lv 9 auto/)
   submit()
   const groups = requests.at(-1).options.overrides.groups
+  assert.equal(requests.at(-1).options.overrides.warrior_follows_common_level, true)
   assert.deepEqual(groups['frost-wraith'], { base_spirit: [42, 42] })
   assert.deepEqual(groups.hound, { summoned: true })
   assert.deepEqual(groups.warrior, { effective_level: 9 })
   assert.deepEqual(groups['frost-mage'], { presence: { present: 0.8 } })
   assert.equal(groups.sniper, undefined)
-  assert.equal(group('frost-mage').inputs.effectiveLevel.value, 12)
+  assert.equal(group('frost-mage').inputs.effectiveLevel.value, 9)
+
+  // Finding 1 + follow-mode level-21: auto skills resolving above 20 (Gem level 20 + bonus 1) stay editable so any skill can be pinned back to 20.
+  edit('effective-level', 20)
+  edit('gem-level-bonus', 1)
+  view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
+  assert.match(levelText('sniper'), /Lv 21 auto/)
+  assert.match(levelText('warrior'), /Lv 21 auto/)
+  assert.match(levelText('bind-spectre'), /Lv 21 auto/)
+  assert.equal(view.control('warrior-level-increase').props.disabled, true)
+  click('sniper-level-custom')
+  assert.match(levelText('sniper'), /Lv 20/)
+  assert.equal(view.control('sniper-presence').props.disabled, false, 'Pinning Sniper back to 20 makes it eligible again')
+  click('warrior-level-custom')
+  assert.match(levelText('warrior'), /Lv 20/)
+  assert.equal(view.control('warrior-presence').props.disabled, false, 'Pinning follow-mode level-21 Warrior back to 20 makes it eligible again')
+  click('bind-spectre-level-custom')
+  assert.match(levelText('bind-spectre'), /Lv 20/)
+  submit()
+  assert.equal(group('sniper').eligible, true)
+  assert.equal(group('sniper').inputs.effectiveLevel.value, 20)
+  assert.equal(group('warrior').eligible, true)
+  assert.equal(group('warrior').inputs.effectiveLevel.value, 20)
+  assert.equal(requests.at(-1).options.overrides.warrior_follows_common_level, false)
+
+  // Finding 2 & 5: a custom level from an old save/share link never unlocks a skill (engine + UI), and Reset all levels explains it clears locked overrides.
+  view = await reloadSavedInputs(t, view, items, { effective_level: 7, warrior_follows_common_level: true, groups: { 'storm-mage': { effective_level: 20 } } }, WorkerClass)
+  assert.equal(group('storm-mage').inputs.effectiveLevel.value, 20)
+  assert.equal(group('storm-mage').eligible, false, 'A higher custom level never unlocks Storm Mage below common gem level 11')
+  assert.ok(group('storm-mage').missing.some(reason => reason.startsWith('common gem level 11 to engrave')))
+  view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
+  assertAbsent(levelControl('storm-mage'), 'Locked Storm Mage shows no level control even with a saved custom level')
+  assert.equal(view.control('reset-all-levels').props.title, 'Also clears levels on locked minions')
+  click('reset-all-levels')
+  assertAbsent(view.control('reset-all-levels'))
+  submit()
+  assert.equal(requests.at(-1).options.overrides.groups['storm-mage'], undefined)
+
+  // Finding 3: Bind Spectre legend shows Mixed when one Spectre species is custom and other species stay on auto at a different common level.
+  view = await reloadSavedInputs(t, view, items, { effective_level: 7, warrior_follows_common_level: true, groups: { 'frost-wraith': { effective_level: 12 } } }, WorkerClass)
+  assert.match(levelText('bind-spectre'), /Mixed/, 'One custom Spectre species (Lv 12) plus auto species (Lv 7) shows Mixed')
+  edit('effective-level', 12)
+  assert.match(levelText('bind-spectre'), /Lv 12/, 'When auto species match the custom Spectre level, Mixed clears')
+  edit('effective-level', 13)
+  assert.match(levelText('bind-spectre'), /Mixed/, 'When auto species diverge again, Mixed returns')
+  click('bind-spectre-level-reset')
+  assert.match(levelText('bind-spectre'), /Lv 13 auto/)
 
   // Reset default assumptions clears everything.
-  edit('sniper-effective-level', '3')
+  click('sniper-level-decrease')
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
-  assert.equal(valueOf(view.control('sniper-effective-level')), '')
-  assert.equal(view.control('sniper-effective-level').props.placeholder, '7')
-  assert.deepEqual(requests.at(-1).options.overrides, defaultInputs)
+  assert.match(levelText('sniper'), /Lv 7 auto/)
+  assertAbsent(view.control('reset-all-levels'))
+  assert.deepEqual(requests.at(-1).options.overrides, { ...defaultInputs, groups: { warrior: { effective_level: 7 } } })
 })
 
 test('setup sidebar renders live setup summary, status transitions, Compare/Save buttons, and #1 lineup preview states', async t => {
@@ -4992,8 +5106,8 @@ test('plain hero badge, monochrome setup input SVG icons, and collapsed Bones of
     ['spirit', 'Total Spirit'],
     ['free-warriors-from-sceptre', 'Free Warriors from sceptre'],
     ['bones-of-ullr-efficiency', 'Bones of Ullr efficiency %'],
-    ['effective-level', 'Common gem level'],
-    ['gem-level-bonus', 'Gem level bonus'],
+    ['effective-level', 'Gem level'],
+    ['gem-level-bonus', '+ Minion skill levels'],
     ['quality', 'Common gem quality %'],
     ['support-sockets', 'Support sockets per skill'],
   ]
@@ -5379,13 +5493,13 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   assert.equal(baseSpiritFieldCaption('wolf-pack'), 'Blank uses fixed Spirit cost')
   assert.equal(baseSpiritFieldCaption('rhoa-companion'), 'Blank uses fixed Spirit cost')
 
-  // Placeholders react to common gem level, per-skill effective level, and manual Warrior level.
+  // Placeholders react to Gem level, per-skill effective level, and manual Warrior level.
   edit('effective-level', '10')
   assert.equal(view.control('frost-mage-base-spirit').props.placeholder, '43', 'Frost Mage placeholder updates to level 10 table cost')
   assert.equal(view.control('warrior-base-spirit').props.placeholder, '22', 'Warrior placeholder tracks common level when following')
-  edit('frost-mage-effective-level', '1')
+  for (let i = 0; i < 9; i++) view.control('frost-mage-level-decrease').props.onClick()
   assert.equal(view.control('frost-mage-base-spirit').props.placeholder, '120', 'Frost Mage placeholder tracks its per-skill effective level')
-  edit('frost-mage-effective-level', '')
+  view.control('frost-mage-level-reset').props.onClick()
   edit('effective-level', '8')
   assert.equal(view.control('frost-mage-base-spirit').props.placeholder, '46')
 
@@ -5453,7 +5567,7 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
 
   // Reset base Spirit costs clears all base Spirit overrides (non-Spectre and Spectre) in one click while keeping other group settings.
   edit('frost-wraith-base-spirit', '42')
-  edit('frost-mage-effective-level', '12')
+  for (let i = 0; i < 4; i++) view.control('frost-mage-level-increase').props.onClick()
   assert.equal(summary(), 'Custom base Spirit on your gems · 3 custom')
   resetCosts().props.onClick()
   assert.equal(summary(), 'Custom base Spirit on your gems')

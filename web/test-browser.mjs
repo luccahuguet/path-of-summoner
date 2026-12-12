@@ -173,7 +173,13 @@ async function checkPage() {
       floatingBarInitiallyHidden: !document.querySelector('.floating-action-bar'),
       oldStaleNoticePresent: document.body.innerText.includes('Compare or Save inputs to apply the current overrides.'),
     }
-    report.warriorDefault = { follows: form.elements.namedItem('warrior-follow-common').checked, disabled: form.elements.namedItem('warrior-level').disabled }
+    report.warriorDefault = {
+      autoButton: Boolean(form.elements.namedItem('warrior-level-custom')),
+      text: document.querySelector('[data-level-control="warrior"] .minion-level-readout')?.innerText.replace(/\s+/g, ' ').trim() ?? '',
+      resetVisible: Boolean(form.elements.namedItem('warrior-level-reset')),
+      resetAllVisible: Boolean(form.elements.namedItem('reset-all-levels')),
+      oldControlsAbsent: !form.elements.namedItem('warrior-follow-common') && !form.elements.namedItem('warrior-level') && !form.elements.namedItem('warrior-level-slider') && !document.querySelector('.per-skill-levels'),
+    }
     const reveal = element => { for (let details = element.closest('details'); details; details = details.parentElement?.closest('details')) details.open = true }
     const advanced = document.querySelector('.generated-advanced')
     const steps = [...document.querySelectorAll('.planner-step')]
@@ -193,7 +199,7 @@ async function checkPage() {
         const drawer = el?.closest('details.gear-reservation')
         return Boolean(drawer && !drawer.open && !el.checkVisibility() && drawer.closest('[data-step="step1"]'))
       })(),
-      movedInsideAdvanced: ['max-support-gems', 'enemy-level', 'warrior-level', 'warrior-follow-common', 'frost-mage-base-spirit', 'wolf-pack-base-spirit', 'frost-wraith-base-spirit', 'lightning-wraith-base-spirit'].every(name => {
+      movedInsideAdvanced: ['max-support-gems', 'enemy-level', 'frost-mage-base-spirit', 'wolf-pack-base-spirit', 'frost-wraith-base-spirit', 'lightning-wraith-base-spirit'].every(name => {
         const el = form.elements.namedItem(name)
         return Boolean(el?.closest('.generated-advanced')) && !el.checkVisibility()
       }),
@@ -593,8 +599,6 @@ async function checkPage() {
         overflow: label.scrollWidth - label.clientWidth,
       }
     })
-    reveal(form.elements.namedItem('warrior-follow-common'))
-    form.elements.namedItem('warrior-follow-common').click()
     let submitted = 0
     form.addEventListener('submit', () => submitted++)
     const exportDraft = () => {
@@ -607,7 +611,7 @@ async function checkPage() {
       } finally { URL.createObjectURL = createObjectURL; HTMLAnchorElement.prototype.click = click }
       return exports
     }
-    report.validation = [['effective-level', '', ''], ['free-warriors-from-sceptre', '256', 'save-inputs'], ['bones-of-ullr-efficiency', '25.5', 'save-inputs'], ['warrior-level', '0', 'save-inputs'], ['max-support-gems', '1.5', 'save-inputs'], ['pack-targets', '0', 'save-inputs'], ['sniper-present', '101', ''], ['frost-mage-effective-level', '0', 'save-inputs'], ['frost-mage-base-spirit', '1.5', ''], ['frost-wraith-base-spirit', '1.5', '']].map(([name, value, submitter]) => {
+    report.validation = [['effective-level', '', ''], ['free-warriors-from-sceptre', '256', 'save-inputs'], ['bones-of-ullr-efficiency', '25.5', 'save-inputs'], ['max-support-gems', '1.5', 'save-inputs'], ['pack-targets', '0', 'save-inputs'], ['sniper-present', '101', ''], ['frost-mage-base-spirit', '1.5', ''], ['frost-wraith-base-spirit', '1.5', '']].map(([name, value, submitter]) => {
       const input = form.elements.namedItem(name)
       const previous = input.value
       input.value = value
@@ -645,7 +649,7 @@ async function checkPage() {
     })
     report.reservation.draft = document.querySelector('[aria-label="Current overrides"]').innerText
     report.numeric = [
-      ['effective-level', '1e1'], ['gem-level-bonus', '1e0'], ['quality', '2e1'], ['spirit', '1e2'], ['free-warriors-from-sceptre', '2'], ['max-support-gems', '5'], ['enemy-level', '3e1'], ['warrior-level', '1e1'],
+      ['effective-level', '1e1'], ['gem-level-bonus', '1e0'], ['quality', '2e1'], ['spirit', '1e2'], ['free-warriors-from-sceptre', '2'], ['max-support-gems', '5'], ['enemy-level', '3e1'],
       ['bones-of-ullr-efficiency', '25'], ['pack-targets', '7'], ['pack-radius', '2.5'],
       ['melee-uptime', '29.5'], ['ranged-uptime', '57.5'], ['shock-uptime', '7.5'], ['freeze-window', '4.5'],
       ['freeze-threshold', '2093.5'], ['enemy-armour', '250.5'], ['enemy-life', '600.5'],
@@ -676,9 +680,8 @@ async function checkPage() {
     report.externalNumber = form.elements.namedItem('bones-of-ullr-efficiency').value
     document.querySelector('[name="save-inputs"]').click()
     report.typedSave = JSON.parse(localStorage.getItem('path-of-summoner:inputs:v1'))
-    const warrior = form.elements.namedItem('warrior-level-slider')
-    warrior.value = '12'
-    warrior.dispatchEvent(new Event('input', { bubbles: true }))
+    // Effective level is 10 + bonus 1 = 11 here, so clicking Warrior + once sets custom level 12.
+    form.elements.namedItem('warrior-level-increase').click()
     const level = form.elements.namedItem('effective-level')
     level.value = '20'
     level.dispatchEvent(new Event('input', { bubbles: true }))
@@ -686,7 +689,7 @@ async function checkPage() {
     bonus.value = '0'
     bonus.dispatchEvent(new Event('input', { bubbles: true }))
     report.level20 = {
-      warriorLevel: form.elements.namedItem('warrior-level').value,
+      warriorLevel: document.querySelector('[data-level-control="warrior"] .minion-level-readout')?.dataset.level ?? '',
       planningOverflow: form.scrollWidth - form.clientWidth,
       pool: [...document.querySelectorAll('.minion-pool input[type="checkbox"]')].filter(input => input.name.endsWith('-presence')).map(input => ({ name: input.name, disabled: input.disabled })),
       commandNotes: Object.fromEntries([...document.querySelectorAll('.minion-pool .minion-pool-row')].map(row => {
@@ -697,8 +700,8 @@ async function checkPage() {
       viewport: window.innerWidth,
       overflow: document.querySelector('.minion-pool').scrollWidth - document.querySelector('.minion-pool').clientWidth,
       badges: [...document.querySelectorAll('.minion-pool .minion-cost-badge')].map(badge => {
-        const row = badge.closest('.minion-pool-row'), rect = badge.getBoundingClientRect(), pin = row.querySelector('.minion-pin').getBoundingClientRect()
-        return { minion: row.querySelector('input').name, text: badge.innerText, visible: badge.checkVisibility(), overflow: badge.scrollWidth - badge.clientWidth, insideRow: rect.left >= row.getBoundingClientRect().left - 1 && rect.right <= pin.left + 1 }
+        const row = badge.closest('.minion-pool-row'), rect = badge.getBoundingClientRect(), rowRect = row.getBoundingClientRect()
+        return { minion: row.querySelector('input').name, text: badge.innerText, visible: badge.checkVisibility(), overflow: badge.scrollWidth - badge.clientWidth, insideRow: rect.left >= rowRect.left - 1 && rect.right <= rowRect.right + 1 }
       }),
     }
     const icon = document.querySelector('.minion-pool img[src="/icons/skeletal-storm-mage.webp"]')
@@ -794,28 +797,110 @@ async function checkPage() {
     report.spectreBaseSpirit.pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
     baseSpiritPanel.open = false
     advanced.open = wasAdvancedOpenForBaseSpirit
-    // The per-skill level panel opens inside Advanced assumptions without overflow.
-    const perSkill = document.querySelector('.generated-advanced .per-skill-levels')
-    const wasAdvancedOpen = advanced.open
-    advanced.open = true
-    perSkill.open = true
-    await frame()
-    const levelInputs = [...perSkill.querySelectorAll('input[name$="-effective-level"]')]
-    report.perSkillLevels = {
-      summary: perSkill.querySelector('summary').innerText,
-      afterSkillOverrides: perSkill.previousElementSibling?.classList.contains('advanced-options') ?? false,
-      names: levelInputs.map(input => input.name),
-      placeholders: [...new Set(levelInputs.map(input => input.placeholder))],
-      allVisible: levelInputs.every(input => input.checkVisibility()),
-      allInside: levelInputs.every(input => inside(input, perSkill)),
-      noNativeMax: levelInputs.every(input => !input.hasAttribute('max')),
-      reset: { visible: form.elements.namedItem('reset-per-skill-levels').checkVisibility(), disabled: form.elements.namedItem('reset-per-skill-levels').disabled },
-      overflow: perSkill.scrollWidth - perSkill.clientWidth,
-      gridOverflow: perSkill.querySelector('.planning-fields').scrollWidth - perSkill.querySelector('.planning-fields').clientWidth,
-      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    // Minion pool level controls: touch targets, aria-labels, live badge/wolf updates, Bind Spectre legend, reset & Reset all levels.
+    {
+      const minionPool = document.querySelector('.minion-pool')
+      minionPool.open = true
+      await frame()
+      const controls = [...minionPool.querySelectorAll('[data-level-control]')]
+      const controlIds = controls.map(el => el.dataset.levelControl)
+      const allButtons = controls.flatMap(el => [...el.querySelectorAll('button')])
+      const buttonMetrics = allButtons.map(button => {
+        const rect = button.getBoundingClientRect()
+        return {
+          name: button.name,
+          ariaLabel: button.getAttribute('aria-label') ?? '',
+          width: rect.width,
+          height: rect.height,
+          insidePool: inside(button, minionPool),
+        }
+      })
+      const spectreLegend = minionPool.querySelector('legend.spectre-legend')
+      const spectreRowsWithLevel = ['frost-wraith', 'lightning-wraith', 'vaal-guard', 'gargantuan-wasp'].filter(id => Boolean(minionPool.querySelector(`[data-level-control="${id}"]`)))
+      // Click Sniper Lv 20 auto to lock custom, step down to 19, step Wolf Pack from 20 down to 12 (7 -> 5 wolves at quality 20), step Bind Spectre down to 19.
+      const sniperRow = form.elements.namedItem('sniper-presence').closest('.minion-pool-row')
+      const wolfRow = form.elements.namedItem('wolf-pack-presence').closest('.minion-pool-row')
+      const sniperBadgeBefore = sniperRow.querySelector('.minion-cost-badge')?.innerText ?? ''
+      const wolfTextBefore = wolfRow.innerText
+      form.elements.namedItem('sniper-level-custom').click()
+      await frame()
+      const sniperCustomAfterClick = {
+        text: minionPool.querySelector('[data-level-control="sniper"] .minion-level-readout')?.innerText ?? '',
+        hasReset: Boolean(form.elements.namedItem('sniper-level-reset')),
+        resetAllVisible: Boolean(form.elements.namedItem('reset-all-levels')?.checkVisibility()),
+      }
+      // Step Sniper from 20 down to 1 to verify live Spirit badge change.
+      for (let i = 0; i < 19; i++) form.elements.namedItem('sniper-level-decrease').click()
+      for (let i = 0; i < 8; i++) form.elements.namedItem('wolf-pack-level-decrease').click()
+      form.elements.namedItem('bind-spectre-level-decrease').click()
+      await frame()
+      const customButtons = [...minionPool.querySelectorAll('[data-level-control] button')].map(button => {
+        const rect = button.getBoundingClientRect()
+        return { name: button.name, ariaLabel: button.getAttribute('aria-label') ?? '', width: rect.width, height: rect.height, insidePool: inside(button, minionPool) }
+      })
+      const afterCustomSteps = {
+        sniperLevel: minionPool.querySelector('[data-level-control="sniper"] .minion-level-readout')?.innerText ?? '',
+        sniperBadge: sniperRow.querySelector('.minion-cost-badge')?.innerText ?? '',
+        sniperBadgeChanged: (sniperRow.querySelector('.minion-cost-badge')?.innerText ?? '') !== sniperBadgeBefore,
+        wolfLevel: minionPool.querySelector('[data-level-control="wolf-pack"] .minion-level-readout')?.innerText ?? '',
+        wolfText: wolfRow.innerText,
+        wolfTextChanged: wolfRow.innerText !== wolfTextBefore,
+        spectreLevel: minionPool.querySelector('[data-level-control="bind-spectre"] .minion-level-readout')?.innerText ?? '',
+        poolOverflow: minionPool.scrollWidth - minionPool.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        customButtons,
+      }
+      // Reset Sniper individually; Wolf Pack, Bind Spectre and Warrior stay custom so Reset all levels stays visible.
+      form.elements.namedItem('sniper-level-reset').click()
+      await frame()
+      const levelReadoutText = id => minionPool.querySelector(`[data-level-control="${id}"] .minion-level-readout`)?.innerText.replace(/\s+/g, ' ').trim() ?? ''
+      const afterSingleReset = {
+        sniperText: levelReadoutText('sniper'),
+        sniperResetGone: !form.elements.namedItem('sniper-level-reset'),
+        resetAllStillVisible: Boolean(form.elements.namedItem('reset-all-levels')?.checkVisibility()),
+      }
+      // Reset all levels clears every custom level and hides itself.
+      form.elements.namedItem('reset-all-levels').click()
+      await frame()
+      const afterResetAll = {
+        resetAllGone: !form.elements.namedItem('reset-all-levels'),
+        warriorText: levelReadoutText('warrior'),
+        wolfText: levelReadoutText('wolf-pack'),
+        spectreText: levelReadoutText('bind-spectre'),
+        poolOverflow: minionPool.scrollWidth - minionPool.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+      // Check locked row has no level control when Gem level is 5.
+      level.value = '5'
+      level.dispatchEvent(new Event('input', { bubbles: true }))
+      form.elements.namedItem('show-unavailable-minions').click()
+      await frame()
+      const lockedState = {
+        reaverControl: Boolean(minionPool.querySelector('[data-level-control="reaver"]')),
+        spectreControl: Boolean(minionPool.querySelector('[data-level-control="bind-spectre"]')),
+      }
+      form.elements.namedItem('show-unavailable-minions').click()
+      level.value = '20'
+      level.dispatchEvent(new Event('input', { bubbles: true }))
+      await frame()
+      // Restore Warrior to custom Lv 12 for the subsequent warriorFollow check below.
+      for (let i = 0; i < 8; i++) form.elements.namedItem('warrior-level-decrease').click()
+      await frame()
+      report.poolLevels = {
+        viewport: window.innerWidth,
+        oldPanelAbsent: !document.querySelector('.generated-advanced .per-skill-levels'),
+        controlIds,
+        spectreLegendText: spectreLegend?.querySelector('.spectre-legend-title')?.innerText ?? '',
+        spectreRowsWithLevel,
+        buttonMetrics,
+        sniperCustomAfterClick,
+        afterCustomSteps,
+        afterSingleReset,
+        afterResetAll,
+        lockedState,
+        lineupLevels: [...document.querySelectorAll('#generated-minion-options .army-mix .minion-type')].map(el => el.innerText.replace(/\s+/g, ' ').trim()),
+      }
     }
-    perSkill.open = false
-    advanced.open = wasAdvancedOpen
     // Pin a minion and filter the support pool, measure layout, then restore the draft.
     const supportPool = document.querySelector('.support-pool')
     supportPool.open = true
@@ -841,25 +926,29 @@ async function checkPage() {
     report.constraints.restored = { pinPressed: brutePin.getAttribute('aria-pressed'), summary: supportPool.querySelector('summary').textContent }
     supportPool.open = false
     report.level20.wolfChecked = form.elements.namedItem('wolf-pack-presence').checked
-    const follow = form.elements.namedItem('warrior-follow-common')
-    follow.click()
-    report.warriorFollow = { level: form.elements.namedItem('warrior-level').value, disabled: form.elements.namedItem('warrior-level').disabled }
+    form.elements.namedItem('warrior-level-reset').click()
+    report.warriorFollow = {
+      text: document.querySelector('[data-level-control="warrior"] .minion-level-readout')?.innerText.replace(/\s+/g, ' ').trim() ?? '',
+      isAuto: Boolean(form.elements.namedItem('warrior-level-custom')),
+    }
     level.value = '10'
     level.dispatchEvent(new Event('input', { bubbles: true }))
     bonus.value = '2'
     bonus.dispatchEvent(new Event('input', { bubbles: true }))
-    report.warriorFollow.updated = form.elements.namedItem('warrior-level').value
-    report.warriorFollow.sliderDisabled = form.elements.namedItem('warrior-level-slider').disabled
+    report.warriorFollow.updated = document.querySelector('[data-level-control="warrior"] .minion-level-readout')?.innerText.replace(/\s+/g, ' ').trim() ?? ''
     document.querySelector('[name="save-inputs"]').click()
     report.warriorFollow.saved = JSON.parse(localStorage.getItem('path-of-summoner:inputs:v1'))
-    follow.click()
-    report.warriorFollow.manual = { level: form.elements.namedItem('warrior-level').value, disabled: form.elements.namedItem('warrior-level').disabled }
+    form.elements.namedItem('warrior-level-custom').click()
+    report.warriorFollow.manual = {
+      level: document.querySelector('[data-level-control="warrior"] .minion-level-readout')?.dataset.level ?? '',
+      hasReset: Boolean(form.elements.namedItem('warrior-level-reset')),
+    }
     windowInput.focus()
     windowInput.select()
     document.execCommand('insertText', false, '-')
     const reset = [...document.querySelectorAll('button')].find(button => button.textContent === 'Reset default assumptions')
     reset.click()
-    report.warriorReset = form.elements.namedItem('warrior-follow-common').checked
+    report.warriorReset = Boolean(form.elements.namedItem('warrior-level-custom')) && !form.elements.namedItem('reset-all-levels')
     report.resetNumber = { value: windowInput.value, badInput: windowInput.validity.badInput, saved: localStorage.getItem('path-of-summoner:inputs:v1') }
     const hiddenAfterReset = !document.querySelector('.floating-action-bar')
     for (let attempt = 0; attempt < 200 && !document.querySelector('#generated-minion-options .army-card'); attempt++) {
@@ -1252,7 +1341,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting its rendered page (${code})`)))
-  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, calculationTrace, priority, sandbox, duplicateSummary, validation, level20, spectreBaseSpirit, perSkillLevels, constraints, minionPoolBulk, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
+  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, calculationTrace, priority, sandbox, duplicateSummary, validation, level20, spectreBaseSpirit, poolLevels, constraints, minionPoolBulk, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
   assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
@@ -1302,7 +1391,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     ullrCollapsedInStep1: true,
     movedInsideAdvanced: true,
     filePicker: false,
-    nested: ['Per-skill effective levels', 'Custom base Spirit on your gems', 'Spirit reservation efficiency', 'Pack coverage', 'Target defenses & combat uptime', 'Minion presence & ability'].map(title => ({ title, closed: true })),
+    nested: ['Custom base Spirit on your gems', 'Spirit reservation efficiency', 'Pack coverage', 'Target defenses & combat uptime', 'Minion presence & ability'].map(title => ({ title, closed: true })),
     svgIcons: ['spirit', 'free-warriors-from-sceptre', 'bones-of-ullr-efficiency', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets'].map(name => ({
       name, present: true, width: '15', height: '15', stroke: 'currentColor', fill: 'none', strokeWidth: '1.75', ariaHidden: 'true',
     })),
@@ -1502,10 +1591,16 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.match(bar.text, new RegExp(`${bar.used} / 100 Spirit`))
     assert.match(bar.text, new RegExp(`${bar.remaining} remaining`))
   }
-  assert.deepEqual(warriorDefault, { follows: true, disabled: true })
+  assert.deepEqual(warriorDefault, {
+    autoButton: true,
+    text: 'Lv 7 auto',
+    resetVisible: false,
+    resetAllVisible: false,
+    oldControlsAbsent: true,
+  })
   assert.equal(warriorReset, true)
   assert.equal(missingLevel.exports, 0, 'A cleared required level cannot be exported with an implicit default')
-  assert.match(missingLevel.error, /Common gem level is required/, 'Export explains the required level')
+  assert.match(missingLevel.error, /Gem level is required/, 'Export explains the required level')
   for (const { name, invalid, revealed, focused, submitted, saved } of validation) {
     assert.equal(invalid, true, `${name} fails native validation`)
     assert.equal(revealed, true, `${name} opens every enclosing disclosure`)
@@ -1562,12 +1657,34 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     resetDisabled: true,
   })
   assert.deepEqual([spectreBaseSpirit.poolOverflow, spectreBaseSpirit.pageOverflow], [0, 0])
-  assert.deepEqual(perSkillLevels, {
-    summary: 'Per-skill effective levels', afterSkillOverrides: true,
-    names: research.planning_catalog.skills.filter(s => s.id !== 'warrior' && s.model_levels !== null).map(s => `${s.id}-effective-level`),
-    placeholders: ['20'], allVisible: true, allInside: true, noNativeMax: true, reset: { visible: true, disabled: true },
-    overflow: 0, gridOverflow: 0, pageOverflow: 0,
-  }, 'The per-skill level panel lists every non-Warrior modeled skill without overflow')
+  assert.equal(poolLevels.oldPanelAbsent, true, 'Old Advanced per-skill effective levels panel is removed')
+  assert.equal(poolLevels.spectreLegendText, 'Bind Spectre', 'Spectres fieldset legend labels the shared Bind Spectre level control')
+  assert.deepEqual(poolLevels.spectreRowsWithLevel, [], 'Individual Spectre rows do not render separate level controls')
+  assert.ok(poolLevels.controlIds.includes('warrior') && poolLevels.controlIds.includes('sniper') && poolLevels.controlIds.includes('bind-spectre'))
+  for (const button of [...poolLevels.buttonMetrics, ...poolLevels.afterCustomSteps.customButtons]) {
+    assert.ok(button.ariaLabel.length > 0, `${button.name} has an aria-label`)
+    assert.ok(button.width >= 43.5 && button.height >= 43.5, `${button.name} has a 44px touch target (${button.width}x${button.height} at ${width}px)`)
+    assert.equal(button.insidePool, true, `${button.name} stays inside Minion pool at ${width}px`)
+  }
+  assert.deepEqual(poolLevels.sniperCustomAfterClick, { text: 'Lv 20', hasReset: true, resetAllVisible: true }, 'Clicking Lv N auto makes it custom and reveals reset + Reset all levels')
+  assert.equal(poolLevels.afterCustomSteps.sniperLevel, 'Lv 1')
+  assert.equal(poolLevels.afterCustomSteps.sniperBadgeChanged, true, 'Stepping Sniper level updates its Spirit badge live')
+  assert.equal(poolLevels.afterCustomSteps.wolfLevel, 'Lv 12')
+  assert.equal(poolLevels.afterCustomSteps.wolfTextChanged, true, 'Stepping Wolf Pack level updates its wolf count live')
+  assert.match(poolLevels.afterCustomSteps.wolfText, /5 wolves per pack/)
+  assert.equal(poolLevels.afterCustomSteps.spectreLevel, 'Lv 19')
+  assert.deepEqual([poolLevels.afterCustomSteps.poolOverflow, poolLevels.afterCustomSteps.pageOverflow], [0, 0], `Pool level controls fit without overflow at ${width}px`)
+  assert.deepEqual(poolLevels.afterSingleReset, { sniperText: 'Lv 20 auto', sniperResetGone: true, resetAllStillVisible: true })
+  assert.deepEqual(poolLevels.afterResetAll, {
+    resetAllGone: true,
+    warriorText: 'Lv 20 auto',
+    wolfText: 'Lv 20 auto',
+    spectreText: 'Lv 20 auto',
+    poolOverflow: 0,
+    pageOverflow: 0,
+  }, 'Reset all levels restores every skill to auto and hides itself')
+  assert.deepEqual(poolLevels.lockedState, { reaverControl: false, spectreControl: false }, 'Locked rows and locked Spectres show no level control')
+  assert.ok(poolLevels.lineupLevels.length > 0 && poolLevels.lineupLevels.every(text => /· Lv \d+/.test(text)), 'Lineup cards show per-minion Lv N')
   const [, warriorCost, warriorMax] = level20.badges.find(b => b.minion === 'warrior-presence')?.text.match(/^2 free \+ (\d+) Spirit · max (\d+)$/) ?? []
   assert.equal(Number(warriorMax), 2 + Math.floor(100 / Number(warriorCost)), 'Warrior max counts 2 sceptre-free Warriors plus paid ones within 100 Spirit')
   assert.deepEqual([constraints.pinPressed, constraints.pinText, constraints.pinInsideRow], ['true', 'Pinned', true], 'The Pin toggle presses and stays inside its minion row')
@@ -1754,14 +1871,13 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     buttonRadius: '6px',
     floatingBarRadius: width < 500 ? '0px' : '10px',
   }, 'Corner radius tokens apply consistently across desktop and mobile')
-  assert.equal(level20.warriorLevel, '12', 'Warrior slider edits survive shared-level edits')
-  assert.equal(warriorFollow.level, '20')
-  assert.equal(warriorFollow.disabled, true)
-  assert.equal(warriorFollow.updated, '12')
-  assert.equal(warriorFollow.sliderDisabled, true)
+  assert.equal(level20.warriorLevel, '12', 'Warrior pool level edits survive shared-level edits')
+  assert.equal(warriorFollow.text, 'Lv 20 auto')
+  assert.equal(warriorFollow.isAuto, true)
+  assert.equal(warriorFollow.updated, 'Lv 12 auto')
   assert.equal(warriorFollow.saved.warrior_follows_common_level, true)
   assert.equal(warriorFollow.saved.groups.warrior.effective_level, 12)
-  assert.deepEqual(warriorFollow.manual, { level: '12', disabled: false })
+  assert.deepEqual(warriorFollow.manual, { level: '12', hasReset: true })
   assert.equal(level20.stormIconWidth, 64, 'The local Storm Mage icon loads')
   assert.equal(level20.bruteIconWidth, 64, 'The local Brute icon loads')
   assert.equal(level20.wolfIconWidth, 64, 'The local Wolf Pack icon loads')
@@ -1780,7 +1896,8 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.ok(level20.commandNotes[id]?.texts.includes(expectedNote), `${id} shows verified unscored command note in MinionPool`)
     assert.equal(level20.commandNotes[id]?.overflow, 0, `${id} MinionPool row fits with zero horizontal overflow`)
   }
-  assert.match(level20.text, /Final level shown in your skill panel \(1–20\)/)
+  assert.match(level20.text, /Sets every minion you haven't changed in the Minion pool\. Also decides which skills are unlocked\./)
+  assert.match(level20.text, /From gear, such as \+1 to Level of all Minion Skills\. Adds to every minion\. Does not unlock skills\./)
   assert.ok(/<h2 id="step-spirit-title"><span class="step-number">1\.<\/span> Your Spirit<\/h2>/.test(html), 'Native rendering mounts Step 1')
   assert.ok(/<h2 id="step-options-title"><span class="step-number">2\.<\/span> Your unlocked minions and options<\/h2>/.test(html), 'Native rendering mounts Step 2')
   assert.ok(/<h2 id="step-lineups-title"><span class="step-number">3\.<\/span> Your best lineups<\/h2>/.test(html), 'Native rendering mounts Step 3')
@@ -1794,13 +1911,14 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.match(html, /<input\b[^>]*name="sniper-presence"[^>]*aria-label="Allow Skeletal Sniper"/)
   assert.match(html, /\/icons\/skeletal-sniper.webp/)
   assert.match(html, /<button\b[^>]*type="submit"[^>]*form="minion-planning"[^>]*>Compare<\/button>/)
-  assert.match(html.match(/<input\b[^>]*name="effective-level"[^>]*>/)?.[0] ?? '', /required/, 'Common gem level uses native required validation')
+  assert.match(html.match(/<input\b[^>]*name="effective-level"[^>]*>/)?.[0] ?? '', /required/, 'Gem level uses native required validation')
   const slider = html.match(/<input\b[^>]*name="gem-level-slider"[^>]*>/)?.[0] ?? ''
-  for (const attribute of ['type="range"', 'min="1"', 'max="20"', 'step="1"', 'aria-label="Common gem level slider"']) assert.ok(slider.includes(attribute), `Native engraving slider includes ${attribute}`)
+  for (const attribute of ['type="range"', 'min="1"', 'max="20"', 'step="1"', 'aria-label="Gem level slider"']) assert.ok(slider.includes(attribute), `Native engraving slider includes ${attribute}`)
   const bonusSlider = html.match(/<input\b[^>]*name="gem-level-bonus-slider"[^>]*>/)?.[0] ?? ''
-  for (const attribute of ['type="range"', 'min="0"', 'max="10"', 'step="1"', 'aria-label="Gem level bonus slider"']) assert.ok(bonusSlider.includes(attribute), `Native bonus slider includes ${attribute}`)
-  const warriorSlider = html.match(/<input\b[^>]*name="warrior-level-slider"[^>]*>/)?.[0] ?? ''
-  for (const attribute of ['type="range"', 'min="1"', 'max="20"', 'step="1"', 'aria-label="Warrior effective level slider"']) assert.ok(warriorSlider.includes(attribute), `Native Warrior slider includes ${attribute}`)
+  for (const attribute of ['type="range"', 'min="0"', 'max="10"', 'step="1"', 'aria-label="+ Minion skill levels slider"']) assert.ok(bonusSlider.includes(attribute), `Native bonus slider includes ${attribute}`)
+  assert.doesNotMatch(html, /name="warrior-level-slider"|name="warrior-follow-common"|per-skill-levels/)
+  assert.match(html, /data-level-control="warrior"/)
+  assert.match(html, /data-level-control="bind-spectre"/)
   const qualitySlider = html.match(/<input\b[^>]*name="gem-quality-slider"[^>]*>/)?.[0] ?? ''
   for (const attribute of ['type="range"', 'min="0"', 'max="23"', 'step="1"', 'aria-label="Common gem quality slider"']) assert.ok(qualitySlider.includes(attribute), `Native quality slider includes ${attribute}`)
   const ullrSlider = html.match(/<input\b[^>]*name="bones-of-ullr-slider"[^>]*>/)?.[0] ?? ''
@@ -1888,6 +2006,17 @@ async function checkShareFlow() {
         href: location.href, inputs: inputs(), results: results(), steps: openSteps, collapsedStep1: !document.querySelector('[data-step="step1"]').open,
         savedInputs: localStorage.getItem('path-of-summoner:inputs:v1'), savedSteps: localStorage.getItem('path-of-summoner:steps-open:v1'), alert: Boolean(document.querySelector('.share-link-error')),
       }
+      go('legacyWarrior', '/?v=1&wfollow=0&wlvl=11')
+      return
+    }
+    if (state.phase === 'legacyWarrior') {
+      await settled()
+      report.legacyWarrior = {
+        alert: Boolean(document.querySelector('.share-link-error')),
+        warriorText: document.querySelector('[data-level-control="warrior"] .minion-level-readout')?.innerText.replace(/\s+/g, ' ').trim() ?? '',
+        hasReset: Boolean(field('warrior-level-reset')),
+        hasResetAll: Boolean(field('reset-all-levels')),
+      }
       go('malformed', '/?v=1&spirit=abc')
       return
     }
@@ -1921,7 +2050,7 @@ if (!hasSmokeUrlFlag) test('a copied share link restores the same inputs, result
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting the share flow (${code})`)))
-  const { auto, start, shared, malformed, fractionalUllr, reset, savedInputs, savedSteps, error } = await rendered.promise
+  const { auto, start, shared, legacyWarrior, malformed, fractionalUllr, reset, savedInputs, savedSteps, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(auto.typingSearch, '', 'Keystrokes leave the address bar alone')
   assert.equal(auto.midPauseSearch, '', 'The address bar waits for the quiet period')
@@ -1950,6 +2079,7 @@ if (!hasSmokeUrlFlag) test('a copied share link restores the same inputs, result
   assert.equal(shared.savedInputs, savedInputs, 'Opening a shared link keeps saved inputs')
   assert.equal(shared.savedSteps, savedSteps, 'Opening and collapsing during a shared view keeps the saved card state')
   assert.equal(shared.alert, false)
+  assert.deepEqual(legacyWarrior, { alert: false, warriorText: 'Lv 11', hasReset: true, hasResetAll: true }, 'Old share links with wfollow=0&wlvl=11 load cleanly in the Minion pool')
   assert.equal(malformed.alertText, 'Shared link could not be loaded. Spirit must be a whole number. Showing your saved inputs instead.')
   assert.equal(malformed.alertVisible, true)
   assert.equal(malformed.spirit, '77', 'A malformed link falls back to saved inputs')
