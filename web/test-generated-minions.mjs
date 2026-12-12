@@ -496,7 +496,7 @@ test('Save inputs persists and applies the draft, restores on remount, and Reset
 })
 
 test('support gem limits save, restore, clear, export and agree across worker, Copy and CLI', async t => {
-  const saved = { spirit: 100, effective_level: 7, max_support_gems: 4, groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ['warrior', 'frost-mage'].includes(s.id) }])) }
+  const saved = { spirit: 100, effective_level: 7, max_support_gems: 4, require_full_supports: true, groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ['warrior', 'frost-mage'].includes(s.id) }])) }
   const { items } = browserStorage(t, { [savedInputsKey]: JSON.stringify(saved) })
   const requests = [], workers = []
   const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { requests.push(request) } terminate() {} }
@@ -580,7 +580,7 @@ test('support gem limits save, restore, clear, export and agree across worker, C
   assert.equal(prepareMinionComparison(journal, research, requests.at(-1).options).snapshot.resources.maxSupportGems, null)
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(valueOf(view.control('max-support-gems')), '')
-  assert.equal(view.control('require-full-supports').props.checked, true)
+  assert.equal(view.control('require-full-supports').props.checked, false)
   assert.equal(items.has(savedInputsKey), false)
 })
 
@@ -1704,7 +1704,7 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
     assert.match(html, /Details for theorycrafters/)
     assert.doesNotMatch(html, /Assumptions &(?:amp;)? evidence/)
     assert.match(html, /Source ↗/)
-    assert.match(html, /Utility effects remain unscored/)
+    assert.match(html, /Numeric supports determine ranking\. Utility fills spare slots afterward\. Its benefits are unscored\./)
     if (result.rows.some(row => row.utilitySupports.length)) assert.match(html, /Utility suggestions \(unscored\)/)
     assert.equal((html.match(/data-candidate-id=/g) ?? []).length, 10)
     assert.equal(new Set([...html.matchAll(/data-candidate-id="([^"]+)"/g)].map(m => m[1])).size, 10)
@@ -2488,18 +2488,18 @@ test('planning controls, public shell copy, patch badge, assumptions panel, and 
   const scarce = await runWorker({ journal, research, options: { overrides: { spirit: 0 } } })
   assert.ok(scarce.result.rows.some(row => row.candidate.allocations.some(a => a.group === 'warrior')), 'Free Warriors remain available without inherited support locks')
   assert.ok(scarce.result.rows.every(row => row.candidate.resources.spirit.max === 0))
+  const freeOnlyView = render(() => view.GeneratedResults({ result: scarce.result }))
+  assert.match(freeOnlyView, /class="spirit-budget-bar"/)
+  assert.match(freeOnlyView, /0 \/ 0 Spirit/)
+  assert.match(freeOnlyView, /0 remaining/)
+  assert.doesNotMatch(freeOnlyView, /NaN|Infinity/)
+  assert.match(freeOnlyView, /width:\s*0%/)
   const emptyOnly = await runWorker({ journal, research, options: { overrides: { spirit: 0, free_warriors_from_sceptre: 2, groups: { warrior: { summoned: false } } } } })
-  assert.equal(emptyOnly.result.rows.length, 1)
-  assert.ok(emptyOnly.result.rows.every(row => row.candidate.allocations.every(a => a.group !== 'warrior')), 'Unchecking Skeletal Warrior excludes free Warriors even when free_warriors_from_sceptre is 2')
+  assert.equal(emptyOnly.result.rows.length, 0, 'Unchecking Skeletal Warrior excludes free Warriors and never ranks an empty army')
   const scarceView = render(() => view.GeneratedResults({ result: emptyOnly.result }))
-  assert.match(scarceView, /1 lineup for 0 Spirit ·/)
-  assert.match(scarceView, /No minions/)
-  assert.match(scarceView, />Regular</)
-  assert.match(scarceView, /class="spirit-budget-bar"/)
-  assert.match(scarceView, /0 \/ 0 Spirit/)
-  assert.match(scarceView, /0 remaining/)
-  assert.doesNotMatch(scarceView, /NaN|Infinity/)
-  assert.match(scarceView, /width:\s*0%/)
+  assert.match(scarceView, /No feasible lineups for these inputs/)
+  assert.match(scarceView, /No enabled minion fits in 0 Spirit/)
+  assert.doesNotMatch(scarceView, /data-candidate-id=|<span class="minion-type">No minions<\/span>/)
 
 })
 
@@ -2811,11 +2811,14 @@ test('Support sockets control (2–5) updates labels, worker/CLI results, render
   }
   // Test 2-socket full-set search, Copy summary, rendered slots, Save/restore, and CLI parity.
   socketSelect().props.onChange({ currentTarget: { value: '2' } })
+  view.control('require-full-supports').props.onChange({ currentTarget: { checked: true } })
   view.control('spirit').props.onInput(inputEvent('60'))
   view.control('free-warriors-from-sceptre').props.onInput(inputEvent('1'))
   submit(true)
   assert.equal(JSON.parse(items.get(savedInputsKey)).support_sockets, 2)
+  assert.equal(JSON.parse(items.get(savedInputsKey)).require_full_supports, true)
   assert.equal(requests.at(-1).options.overrides.support_sockets, 2)
+  assert.equal(requests.at(-1).options.overrides.require_full_supports, true)
   const twoResponse = await runWorker(requests.at(-1))
   assert.ok(twoResponse.result, twoResponse.error)
   assert.deepEqual(stable(twoResponse.result), stable(compareMinionOptions(defaultPublicJournal, research, requests.at(-1).options)))
@@ -5407,17 +5410,18 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   assert.equal(enableBtn().props.disabled, false)
   assert.equal(disableBtn().props.disabled, true)
 
-  // 6. Explicit Compare in all-disabled state shows friendly 'No minions' result with zero errors + pos-ix09 Compare feedback.
+  // 6. Explicit Compare in all-disabled state shows no-lineup explanation with zero cards, zero errors + pos-ix09 Compare feedback.
   submit(false)
   const allDisabledResult = respond(view)
   await new Promise(resolve => setTimeout(resolve, 40))
   assert.equal(allDisabledResult.completion, 'complete')
-  assert.equal(allDisabledResult.rows.length, 1)
-  assert.equal(allDisabledResult.rows[0].candidate.units.length, 0)
+  assert.equal(allDisabledResult.rows.length, 0)
   assert.equal(view.nodes().some(n => n.props?.role === 'alert'), false, 'All-disabled state produces zero error alerts')
-  assert.match(text(view.nodes().find(n => n.props?.class === 'army-mix')), /No minions/)
-  assert.match(text(view.nodes().find(n => n.props?.class === 'mobile-top-shortcut')), /No minions/)
-  assert.match(text(view.nodes().find(n => n.props?.class === 'setup-sidebar-composition')), /No minions/)
+  assert.equal(view.nodes().some(n => n.props?.class?.includes('army-card')), false, 'All-disabled state renders zero ranked cards')
+  assert.match(text(view.nodes().find(n => n.props?.class === 'generated-status')), /^No feasible lineups for these inputs$/)
+  assert.ok(view.nodes().some(n => n.props?.class === 'generated-limit' && /No minions are enabled in the minion pool/.test(text(n))))
+  assert.match(text(view.nodes().find(n => n.props?.class === 'mobile-top-shortcut')), /No feasible lineup/)
+  assert.match(text(view.nodes().find(n => n.props?.class === 'setup-sidebar-empty')), /No feasible lineup/)
   assert.match(text(view.nodes().find(n => n.props?.class === 'setup-sidebar-feedback compare-feedback-status')), /^Compared \d{2}:\d{2} · results updated$/)
 
   // 7. Save bar, Save inputs, and share URL round-trip cleanly in the all-disabled state.
@@ -5438,16 +5442,15 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   const reEncoded = encodeShareUrl(disabledDecoded.state)
   assert.equal(reEncoded, disabledShareQuery, 'All-disabled share URL round-trips identically')
 
-  // Reload from localStorage: restores all-disabled state and Step 2 auto-collapses cleanly on completion.
+  // Reload from localStorage: restores all-disabled state and keeps Step 2 open when no lineups exist.
   view.dispose()
   view = await clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 0 })
   for (const id of level7Eligible) assert.equal(view.control(`${id}-presence`).props.checked, false, `Restored ${id} stays unchecked`)
   assert.equal(view.control('minion-pool-disable-all').props.disabled, true, 'Disable all stays disabled after restoring all-disabled save')
   assert.equal(view.control('minion-pool-enable-all').props.disabled, false, 'Enable all stays enabled after restoring all-disabled save')
   const restoredResult = respond(view)
-  assert.equal(restoredResult.rows.length, 1)
-  assert.equal(restoredResult.rows[0].candidate.units.length, 0)
-  assert.equal(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step2').props.open, false, 'Step 2 auto-collapses cleanly once restored all-disabled search completes')
+  assert.equal(restoredResult.rows.length, 0)
+  assert.equal(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step2').props.open, true, 'Step 2 stays open when restored all-disabled search yields no lineups')
 })
 
 test('Custom base Spirit overrides work for every modeled minion and companion, update ranked lineups, reset cleanly, save and share', async t => {
@@ -5947,4 +5950,109 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
   const sandboxRoundTrip = await importPobCode(copied[1], research)
   assert.equal(sandboxRoundTrip.ok, true)
   assert.deepEqual(sandboxRoundTrip.sandboxRows, [{ group: 'frost-mage', count: 2, supports: ['Cold Attunement', 'Rapid Casting I'] }])
+})
+
+test('pos-r5um: require_full_supports defaults OFF, warns when limit < sockets, never ranks empty armies, and one-click button fixes impossible full sets', async t => {
+  const { items } = browserStorage(t)
+  const requests = [], workers = []
+  const WorkerClass = class {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request; requests.push(request) }
+    terminate() {}
+  }
+  const view = await clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 0 })
+  const submit = (save = false) => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const respond = () => {
+    const worker = workers.at(-1)
+    const result = compareMinionOptions(worker.request.journal, worker.request.research, worker.request.options)
+    worker.onmessage({ data: { result, requestId: worker.request.requestId } })
+    return result
+  }
+
+  // Fresh setup defaults Require full support sets OFF.
+  assert.equal(view.control('require-full-supports').props.checked, false)
+  assert.equal(view.nodes().some(n => n.props?.class === 'support-limit-warning'), false)
+
+  // Repro setup: Spirit 100, 0 free Warriors, gem level 1 + bonus 1, 2 sockets, support limit 1, Require full support sets ON.
+  view.control('spirit').props.onInput(inputEvent('100'))
+  view.control('free-warriors-from-sceptre').props.onInput(inputEvent('0'))
+  view.control('effective-level').props.onInput(inputEvent('1'))
+  view.control('gem-level-bonus').props.onInput(inputEvent('1'))
+  view.control('support-sockets').props.onChange({ currentTarget: { value: '2' } })
+  view.control('max-support-gems').props.onInput(inputEvent('1'))
+  // Partial mode with limit 1 < 2 sockets shows no warning.
+  assert.equal(view.nodes().some(n => n.props?.class === 'support-limit-warning'), false)
+  view.control('require-full-supports').props.onChange({ currentTarget: { checked: true } })
+  // Turning ON Require full support sets warns next to the limit field and toggle without silently unchecking it.
+  assert.equal(view.control('require-full-supports').props.checked, true)
+  const warnings = view.nodes().filter(n => n.props?.class === 'support-limit-warning')
+  assert.equal(warnings.length, 2, 'Warns next to both the support gem limit field and the Require full support sets toggle')
+  assert.equal(warnings.filter(w => w.props?.role === 'status').length, 1, 'Only one warning carries role=status to avoid double screen-reader announcements')
+  for (const warning of warnings) {
+    assert.match(text(warning), /Full support sets need 2 support gems per minion, but your support gem limit is 1\./)
+    assert.doesNotMatch(text(warning), /;/)
+  }
+
+  submit(false)
+  const impossible = respond()
+  assert.equal(impossible.rows.length, 0, 'Impossible full support sets never rank an empty #1 lineup')
+  assert.equal(view.nodes().some(n => n.props?.class?.includes('army-card')), false, 'No ranked cards render for impossible full sets')
+  assert.match(text(view.nodes().find(n => n.props?.class === 'generated-status')), /^No feasible lineups for these inputs$/)
+  const fixRow = view.nodes().find(n => n.props?.class === 'generated-limit no-lineup-fix')
+  assert.ok(fixRow, 'Shows explanation with one-click fix button')
+  assert.match(text(fixRow), /Full support sets need 2 support gems per minion, but your support gem limit is 1\./)
+  assert.doesNotMatch(text(fixRow), /;/)
+  const fixButton = view.control('disable-full-supports')
+  assert.ok(fixButton, 'One-click fix button exists')
+  assert.equal(text(fixButton), 'Turn off Require full support sets')
+
+  // Clicking the one-click button turns off Require full support sets, clears the warning, and immediately ranks real lineups.
+  const requestsBeforeFix = requests.length
+  fixButton.props.onClick()
+  assert.equal(view.control('require-full-supports').props.checked, false)
+  assert.equal(view.nodes().some(n => n.props?.class === 'support-limit-warning'), false)
+  assert.equal(requests.length, requestsBeforeFix + 1)
+  assert.equal(requests.at(-1).options.overrides.require_full_supports, false)
+  const fixed = respond()
+  assert.equal(fixed.rows.length, 3, 'Ranks only the 3 real nonempty lineups with no empty #4')
+  assert.ok(fixed.rows.every(row => row.candidate.allocations.length > 0))
+  assert.deepEqual(fixed.rows[0].candidate.allocations, [{ group: 'warrior', count: 2, supports: ['Brutality I'] }])
+  assert.deepEqual(fixed.rows[1].candidate.allocations, [{ group: 'sniper', count: 1, supports: ['Brutality I'] }])
+  assert.equal(view.nodes().filter(n => n.props?.class?.includes('army-card')).length, 3)
+
+  // Explicit saved require_full_supports: true keeps its value across reload, and Reset returns it to OFF.
+  view.control('require-full-supports').props.onChange({ currentTarget: { checked: true } })
+  submit(true)
+  assert.equal(JSON.parse(items.get(savedInputsKey)).require_full_supports, true)
+  view.dispose()
+  const reloaded = await clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 0 })
+  assert.equal(reloaded.control('require-full-supports').props.checked, true, 'Explicit saved require_full_supports: true survives reload')
+  reloaded.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(reloaded.control('require-full-supports').props.checked, false, 'Reset returns Require full support sets to OFF')
+  reloaded.dispose()
+
+  // Mixed per-skill sockets and all-disabled pool trust fullSupportsLimitIssue instead of false-warning from global sockets.
+  const mixedSaved = {
+    spirit: 100,
+    effective_level: 7,
+    support_sockets: 3,
+    max_support_gems: 2,
+    require_full_supports: true,
+    groups: { warrior: { support_sockets: 2 } },
+  }
+  items.set(savedInputsKey, JSON.stringify(mixedSaved))
+  const mixedView = await clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 0 })
+  assert.equal(mixedView.nodes().some(n => n.props?.class === 'support-limit-warning'), false, 'Mixed per-skill sockets (global 3, Warrior 2, limit 2) must not false-warn when Warriors are legal')
+  mixedView.control('max-support-gems').props.onInput(inputEvent('1'))
+  const mixedWarnings = mixedView.nodes().filter(n => n.props?.class === 'support-limit-warning')
+  assert.equal(mixedWarnings.length, 2)
+  assert.match(text(mixedWarnings[0]), /Full support sets need at least 2 support gems per minion, but your support gem limit is 1\./)
+  mixedView.control('minion-pool-disable-all').props.onClick()
+  assert.equal(mixedView.nodes().some(n => n.props?.class === 'support-limit-warning'), false, 'All-disabled pool suppresses support-limit warning')
+  // When draftComparison() is unavailable (blank required Gem level), fallback uses global support_sockets.
+  mixedView.control('effective-level').props.onInput(inputEvent(''))
+  const fallbackWarnings = mixedView.nodes().filter(n => n.props?.class === 'support-limit-warning')
+  assert.equal(fallbackWarnings.length, 2)
+  assert.match(text(fallbackWarnings[0]), /Full support sets need 3 support gems per minion, but your support gem limit is 1\./)
+  mixedView.dispose()
 })

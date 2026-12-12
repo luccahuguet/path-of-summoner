@@ -328,6 +328,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .generated-status { margin: 0.25rem 0 0.75rem; color: #aed6b3; font-size: 0.85rem; line-height: 1.45; }
 .results-preset-badge { display: inline-block; padding: 0.08rem 0.45rem; border: 1px solid #65553c; border-radius: var(--radius-sm); background: #1c1913; color: #e1c894; font-size: 0.74rem; line-height: 1.35; vertical-align: baseline; }
 .generated-limit { margin: 0.75rem 0; color: #e9b59b; font-size: 0.8rem; line-height: 1.6; }
+.no-lineup-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
 .generated-comparison > .generated-limit { margin-bottom: 1.2rem; }
 .generated-detail { min-width: 0; padding: 1rem 1.8rem; color: #b2b2a9; font-size: 0.82rem; line-height: 1.6; overflow-wrap: anywhere; }
 .generated-detail > :last-child { margin-bottom: 0; }
@@ -392,6 +393,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .input-icon { flex: none; opacity: 0.85; }
 .planning-fields label > small { display: block; color: #989d96; font-size: 0.74rem; line-height: 1.4; }
 .planning-fields label > small.spirit-high-hint { padding-left: 0.55rem; border-left: 2px solid #65553c; color: #b9ad92; overflow-wrap: anywhere; }
+.planning-fields label > small.support-limit-warning, .planning-toggle small.support-limit-warning { color: #e0a96d; }
 .planning-fields input, .planning-fields select { min-width: 0; width: 100%; padding: 0.55rem 0.65rem; border: 1px solid #65553c; border-radius: var(--radius-sm); background: #111416; color: #f3e6c8; font: inherit; }
 .planning-fields input:focus-visible, .planning-fields select:focus-visible, .planning-toggle input:focus-visible { outline: 2px solid #ead099; outline-offset: 2px; }
 .planning-slider-control { display: flex; align-items: center; gap: 0.75rem; }

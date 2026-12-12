@@ -204,7 +204,7 @@ test('importPobCode merges PoB fields onto current overrides without wiping non-
     free_warriors_from_sceptre: 3,
     warrior_follows_common_level: true,
     max_support_gems: 10,
-    require_full_supports: false,
+    require_full_supports: true,
     required_groups: ['frost-mage'],
     excluded_supports: ['Maim'],
     reservation_efficiency: {
@@ -253,7 +253,7 @@ test('importPobCode merges PoB fields onto current overrides without wiping non-
   assert.equal(imported.overrides.bones_of_ullr_efficiency_percent, 25)
   assert.equal(imported.overrides.free_warriors_from_sceptre, 3)
   assert.equal(imported.overrides.max_support_gems, 10)
-  assert.equal(imported.overrides.require_full_supports, false)
+  assert.equal(imported.overrides.require_full_supports, true)
   assert.deepEqual(imported.overrides.required_groups, ['frost-mage'])
   assert.deepEqual(imported.overrides.excluded_supports, ['Maim'])
   assert.deepEqual(imported.overrides.reservation_efficiency, {

@@ -122,8 +122,9 @@ test('utility fills only remaining budget and leaves numeric ranks and scores un
   }
 })
 
-test('full sets are the default and match independent complete-set references and ranks, including utility choices', () => {
-  assert.equal(normalizeMinionPlanning(journal, research).resources.requireFullSupports, true)
+test('partial sets are the default, and explicit full sets match independent complete-set references and ranks, including utility choices', () => {
+  assert.equal(normalizeMinionPlanning(journal, research).resources.requireFullSupports, false)
+  assert.equal(normalizeMinionPlanning(journal, research, { require_full_supports: true }).resources.requireFullSupports, true)
   assert.equal(normalizeMinionPlanning(journal, research, { require_full_supports: false }).resources.requireFullSupports, false)
   for (const value of [null, 0, 1, 'false', [], {}]) assert.throws(() => normalizeMinionPlanning(journal, research, { require_full_supports: value }), /Require full supports/)
   const b = structuredClone(journal), r = structuredClone(research)
@@ -132,7 +133,7 @@ test('full sets are the default and match independent complete-set references an
   const names = ['Cold Attunement', 'Heft', 'Meat Shield I', 'Muster', 'Deep Freeze', 'Elemental Army']
   r.planning_catalog.supports = r.planning_catalog.supports.filter(s => names.includes(s.name))
   for (const skill of r.planning_catalog.skills) skill.max_count = 1
-  const overrides = { spirit: 2, effective_level: 10, quality: 0, bones_of_ullr_efficiency_percent: 0,
+  const overrides = { spirit: 2, effective_level: 10, quality: 0, bones_of_ullr_efficiency_percent: 0, require_full_supports: true,
     groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, ids.includes(s.id) ? { base_spirit: [2, 2] } : { summoned: false }])) }
   const { snapshot, assumptions } = prepareMinionComparison(b, r, { overrides })
   const exhaustive = []
@@ -162,7 +163,12 @@ test('full sets are the default and match independent complete-set references an
       assert.deepEqual(actual.rows.map(row => row.candidate.id), expected.rows.map(row => row.candidate.id), label)
       assert.deepEqual(result.reference, expected.reference, label)
       assert.deepEqual(result.rows.map(({ utilitySupports, firstFreeze, freezeControl, hitComponents, unitBreakdowns, rawDamage, capacity, ...row }) => row), actual.rows, label)
+      if (cap !== null && cap < 4) {
+        assert.equal(result.rows.length, 0, `${label}: impossible full sets never rank an empty army`)
+        assert.ok(result.diagnostics.some(d => d.code === 'full-supports-limit' && d.message === `Full support sets need 4 support gems per minion, but your support gem limit is ${cap}.`), label)
+      }
       for (const row of result.rows) {
+        assert.ok(row.candidate.allocations.length > 0, `${label}: empty armies are never ranked`)
         assert.ok(row.candidate.allocations.every(a => a.supports.length === 4))
         assert.ok(cap === null || cost(row.candidate) <= cap)
         assert.deepEqual(evaluateMusterCandidate(result.snapshot, result.assumptions, row.candidate.allocations).candidate, row.candidate)
@@ -173,10 +179,12 @@ test('full sets are the default and match independent complete-set references an
   const sparse = structuredClone(r)
   sparse.planning_catalog.supports = sparse.planning_catalog.supports.filter(s => s.name === 'Cold Attunement')
   const full = compareMinionOptions(b, sparse, { overrides })
-  assert.deepEqual(full.rows.map(row => row.candidate.allocations), [[]], 'Unfillable skills cannot enter default full-set results')
-  assert.ok(full.diagnostics.some(d => d.code === 'no-legal-loadout' && d.message.includes('4-support')))
+  assert.deepEqual(full.rows, [], 'Unfillable skills cannot enter full-set results and never rank an empty army')
+  assert.ok(full.diagnostics.some(d => d.code === 'no-full-support-set' && d.message.includes('4-support')))
+  assert.ok(full.diagnostics.some(d => d.code === 'full-supports-pool' && /4 compatible supports/.test(d.message)))
   const partial = compareMinionOptions(b, sparse, { overrides: { ...overrides, require_full_supports: false } })
   assert.ok(partial.rows.some(row => row.candidate.allocations.length === 2), 'Turning off full sets retains unsupported and partial skills')
+  assert.ok(partial.rows.every(row => row.candidate.allocations.length > 0), 'Partial mode never ranks an empty army')
 })
 
 test('utility reports retain group/name ordering when the support catalog is reordered in either mode', () => {

@@ -196,6 +196,7 @@ export function formatSpiritBreakpoints(breakpoints: ReturnType<typeof nextSpiri
 export interface PlanningInput<T> { value: T | null; kind: 'observed' | 'assumed' | 'override' | 'unknown'; source: string; evidence?: AssumptionEvidence }
 export type PlanningSnapshot = ReturnType<typeof normalizeMinionPlanning>
 export const defaultSupportSockets = 4
+export const defaultRequireFullSupports = false
 export const supportSocketRange = [2, 5] as const
 export function supportSocketSummary(snapshot: PlanningSnapshot) {
   const active = snapshot.groups.filter(g => g.eligible && g.inputs.summoned.value !== false)
@@ -214,6 +215,37 @@ export function supportGemBudgetSummary(snapshot: PlanningSnapshot) {
     ? mixed ? `${min}–${max} supports per skill (per-skill sockets)` : `${max} supports per skill`
     : mixed ? `0–${max} supports per skill (per-skill sockets)` : `0–${max} supports per skill`
   return `Support gem limit: ${snapshot.resources.maxSupportGems ?? 'Unlimited'} · ${mode}`
+}
+export function fullSupportsLimitIssue(snapshot: PlanningSnapshot) {
+  const { maxSupportGems, requireFullSupports, requiredGroups } = snapshot.resources
+  if (!requireFullSupports || maxSupportGems === null) return null
+  const active = snapshot.groups.filter(g => g.eligible && g.inputs.summoned.value !== false && (g.skill.grant !== 'ascendancy' || g.inputs.summoned.value === true))
+  if (!active.length) return null
+  const counts = active.map(g => g.inputs.supportSockets.value ?? snapshot.resources.supportSockets)
+  const minSockets = Math.min(...counts)
+  const maxSockets = Math.max(...counts)
+  if (maxSupportGems < minSockets) {
+    const needed = minSockets === maxSockets ? `${minSockets}` : `at least ${minSockets}`
+    return {
+      code: 'full-supports-limit' as const,
+      kind: 'per-minion' as const,
+      neededSockets: minSockets,
+      mixed: minSockets !== maxSockets,
+      message: `Full support sets need ${needed} support gems per minion, but your support gem limit is ${maxSupportGems}.`,
+    }
+  }
+  const pinned = requiredGroups.map(id => active.find(g => g.id === id)).filter((g): g is NonNullable<typeof g> => g !== undefined)
+  const pinnedSockets = pinned.reduce((sum, g) => sum + (g.inputs.supportSockets.value ?? snapshot.resources.supportSockets), 0)
+  if (pinned.length && maxSupportGems < pinnedSockets) {
+    return {
+      code: 'full-supports-limit' as const,
+      kind: 'pinned' as const,
+      neededSockets: pinnedSockets,
+      mixed: false,
+      message: `Full support sets need ${pinnedSockets} support gems for your pinned minions, but your support gem limit is ${maxSupportGems}.`,
+    }
+  }
+  return null
 }
 // One shared line for results, Copy and CLI. Null when the search is unconstrained.
 export function searchConstraintSummary(snapshot: PlanningSnapshot) {
@@ -362,7 +394,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   ensure(overrides.max_support_gems === undefined || integer(overrides.max_support_gems), 'Support gem limit must be a nonnegative whole number')
   const maxSupportGems = overrides.max_support_gems ?? null
   ensure(overrides.require_full_supports === undefined || typeof overrides.require_full_supports === 'boolean', 'Require full supports must be a boolean')
-  const requireFullSupports = overrides.require_full_supports ?? true
+  const requireFullSupports = overrides.require_full_supports ?? defaultRequireFullSupports
   ensure(overrides.loyal_pack === undefined || typeof overrides.loyal_pack === 'boolean', 'Loyal Pack must be a boolean')
   const loyalPack = overrides.loyal_pack ?? false
   if (spirit.value === null) diagnostic('resources', 'unknown-spirit', 'Total Spirit must be supplied before affordability checks.')

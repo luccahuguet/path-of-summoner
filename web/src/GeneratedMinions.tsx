@@ -4,7 +4,7 @@ import { minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjectiv
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
-import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, formatGroupSpiritBadge, formatSpiritBreakpoints, isUndeadMinion, nextSpiritBreakpoints, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
+import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatGroupSpiritBadge, formatSpiritBreakpoints, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, supportGemBudgetSummary, supportSocketRange, supportSocketSummary, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, spectreAttackCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
@@ -637,7 +637,7 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
   </details>
 }
 
-export function GeneratedResults(props: { result: Comparison; completedProgress?: JSX.Element; lineupIssueUrl?: LineupIssueUrl; importedSandbox?: { id: number; rows: readonly MinionAllocation[] }; onImportedSandboxApplied?: (id: number) => void }) {
+export function GeneratedResults(props: { result: Comparison; completedProgress?: JSX.Element; lineupIssueUrl?: LineupIssueUrl; importedSandbox?: { id: number; rows: readonly MinionAllocation[] }; onImportedSandboxApplied?: (id: number) => void; onDisableFullSupports?: () => void }) {
   const result = () => props.result
   const groupFor = (id: string) => result().snapshot.groups.find(g => g.id === id)
   const lockedSkills = () => result().snapshot.groups.filter(g => g.skill.min_cut_level !== null && g.skill.min_cut_level > result().commonGemLevel)
@@ -653,10 +653,16 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
     const socketText = summary.mixed ? `${summary.min}–${summary.max} support sockets per active skill (per-skill overrides).` : `${summary.max} support sockets per active skill.`
     const excludedCount = result().snapshot.resources.excludedSupports.length
     const poolText = excludedCount ? `${supportTotal - excludedCount} of ${supportTotal} modeled supports are available.` : 'All supports in the modeled pool are available.'
-    return `${socketText} Full support sets are required by default. Copies of the same minion share one set. The support gem limit counts filled slots across all skills. ${poolText} Personal gem inventory is ignored. Attribute limits are ignored.`
+    return `${socketText} Partial support sets are allowed by default (0–${summary.max} per skill). Turn on Require full support sets to fill every socket on each active skill. Copies of the same minion share one set. The support gem limit counts filled slots across all skills. ${poolText} Personal gem inventory is ignored. Attribute limits are ignored.`
   }
   const pinDiagnostics = () => result().diagnostics.filter(d => d.scope === 'pins')
   const retiredReservationDiagnostics = () => result().diagnostics.filter(d => d.code === 'retired-reservation-passive')
+  const fullSupportsDiagnostics = () => result().completion === 'complete' && !result().rows.length
+    ? result().diagnostics.filter(d => d.code === 'full-supports-limit' || d.code === 'full-supports-pool')
+    : []
+  const noLineupDiagnostics = () => result().completion === 'complete' && !result().rows.length
+    ? result().diagnostics.filter(d => d.code === 'no-enabled-minions' || d.code === 'insufficient-spirit')
+    : []
   const emptyDomainDiagnostics = () => result().completion === 'complete' && !result().rows.length
     ? result().diagnostics.filter(d => d.code === 'empty-domain')
     : []
@@ -697,8 +703,15 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
     </p>
     <For each={pinDiagnostics()}>{d => <p class="generated-limit">{d.message}</p>}</For>
     <For each={retiredReservationDiagnostics()}>{d => <p class="generated-limit" role="status">{d.message}</p>}</For>
+    <For each={fullSupportsDiagnostics()}>{d => <p class="generated-limit no-lineup-fix" role="status">
+      <span>{d.message}</span>
+      <Show when={props.onDisableFullSupports}>{disable => <>
+        {' '}<button type="button" name="disable-full-supports" class="journal-button" onClick={disable()}>Turn off Require full support sets</button>
+      </>}</Show>
+    </p>}</For>
+    <For each={noLineupDiagnostics()}>{d => <p class="generated-limit">{d.message}</p>}</For>
     <For each={emptyDomainDiagnostics()}>{d => <p class="generated-limit">{d.message}</p>}</For>
-    <Show when={result().completion === 'complete' && !result().rows.length && !pinDiagnostics().length && !emptyDomainDiagnostics().length}>
+    <Show when={result().completion === 'complete' && !result().rows.length && !pinDiagnostics().length && !fullSupportsDiagnostics().length && !noLineupDiagnostics().length && !emptyDomainDiagnostics().length}>
       <p class="generated-limit">No feasible proposals with these inputs. Check Inputs and model coverage below.</p>
     </Show>
     <details class="results-coverage-drawer army-guidance">
@@ -1038,6 +1051,7 @@ export default function GeneratedMinions(props: {
   const gemLevel = () => draft().effective_level ?? defaultGemLevel
   const gemQuality = () => draft().quality ?? defaultGemQuality
   const supportSockets = () => draft().support_sockets ?? defaultSupportSockets
+  const requireFullSupports = () => draft().require_full_supports ?? defaultRequireFullSupports
   const gemLevelBonus = () => currentInputs().gem_level_bonus ?? defaultBudget.gem_level_bonus
   const warriorLevel = () => currentInputs().groups!.warrior.effective_level!
   const ullrEfficiency = () => currentInputs().bones_of_ullr_efficiency_percent ?? defaultBudget.bones_of_ullr_efficiency_percent
@@ -1140,6 +1154,24 @@ export default function GeneratedMinions(props: {
     return prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, objective: objective(), case: props.case, overrides: inputs })
   }
   const draftComparison = createMemo(() => { try { return prepareDraft(currentInputs()) } catch { return undefined } })
+  const fullSupportsLimitWarning = createMemo(() => {
+    if (!requireFullSupports()) return null
+    const limit = draft().max_support_gems
+    if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 0) return null
+    const comparison = draftComparison()
+    if (comparison) {
+      const issue = fullSupportsLimitIssue(comparison.snapshot)
+      if (!issue) return null
+      return issue.kind === 'pinned'
+        ? `${issue.message} Turn off Require full support sets, unpin a minion or raise this limit.`
+        : `${issue.message} Turn off Require full support sets or raise this limit.`
+    }
+    const sockets = supportSockets()
+    if (limit < sockets) {
+      return `Full support sets need ${sockets} support gems per minion, but your support gem limit is ${limit}. Turn off Require full support sets or raise this limit.`
+    }
+    return null
+  })
   // Only valid, changed drafts without cleared fields auto-apply. Invalid drafts keep the last results and stay quiet until Compare.
   const hasClearedFields = createMemo(() => clearedFields().size > 0)
   const autoComparable = () => hasUnapplied() && !hasClearedFields() && draftComparison() !== undefined
@@ -1472,6 +1504,13 @@ export default function GeneratedMinions(props: {
       setPobCode('')
       setPobImportError('')
       setPobImportResult(undefined)
+    })
+  }
+  const disableFullSupports = () => {
+    const next: PlanningOverrides = { ...draft(), require_full_supports: false }
+    batch(() => {
+      setDraft(next)
+      apply(next)
     })
   }
   const reset = () => {
@@ -1908,7 +1947,7 @@ export default function GeneratedMinions(props: {
             </label>
           </div>
           <div class="planning-toggle-bar">
-            <label class="planning-toggle"><input name="require-full-supports" type="checkbox" checked={draft().require_full_supports ?? true} onChange={event => setDraft(previous => ({ ...previous, require_full_supports: event.currentTarget.checked }))} /><span>Require full support sets ({supportSockets()} per skill)<small>Turn off to allow 0–{supportSockets()} supports per skill.</small></span></label>
+            <label class="planning-toggle"><input name="require-full-supports" type="checkbox" checked={requireFullSupports()} onChange={event => setDraft(previous => ({ ...previous, require_full_supports: event.currentTarget.checked }))} /><span>Require full support sets ({supportSockets()} per skill)<small>Off by default to allow 0–{supportSockets()} supports per skill. Turn on to require all {supportSockets()} sockets filled on every active skill.</small><Show when={fullSupportsLimitWarning()}>{warning => <small class="support-limit-warning">{warning()}</small>}</Show></span></label>
           </div>
 
           <MinionPool
@@ -1959,6 +1998,7 @@ export default function GeneratedMinions(props: {
                   <label>Support gem limit
                     <NumberInput name="max-support-gems" min="0" step="1" placeholder="Unlimited" value={draft().max_support_gems ?? ''} onValue={value => setDraft(previous => ({ ...previous, max_support_gems: value }))} />
                     <small>Optional cap on total filled support slots across all skills.</small>
+                    <Show when={fullSupportsLimitWarning()}>{warning => <small class="support-limit-warning" role="status">{warning()}</small>}</Show>
                   </label>
                   <label>Enemy level
                     <NumberInput name="enemy-level" min="1" max="85" step="1" placeholder={String(draftTarget()?.enemy_level ?? 'Unknown')} value={draft().target?.level ?? ''} onValue={value => setTarget({ level: value })} />
@@ -2191,7 +2231,7 @@ export default function GeneratedMinions(props: {
           </div>
           </Show>
           <Show when={error()}><p class="generated-limit" role="alert">{error()}</p></Show>
-          <Show when={result()}>{value => <GeneratedResults result={value()} lineupIssueUrl={lineupIssueUrl} importedSandbox={importedSandbox()} onImportedSandboxApplied={id => setImportedSandbox(previous => previous?.id === id ? undefined : previous)} completedProgress={
+          <Show when={result()}>{value => <GeneratedResults result={value()} lineupIssueUrl={lineupIssueUrl} importedSandbox={importedSandbox()} onImportedSandboxApplied={id => setImportedSandbox(previous => previous?.id === id ? undefined : previous)} onDisableFullSupports={disableFullSupports} completedProgress={
             <Show when={showCompletedProgress()}>
               <div class="search-progress">
                 <div class="search-progress-heading"><strong role="status">Search complete</strong><span>100%</span></div>

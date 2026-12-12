@@ -547,9 +547,10 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     const g = groups[i]
     const supports = context.fixed.get(g.id) ?? []
     const { reasons } = resourcesFor(snapshot, [{ group: g.id, count: Math.max(1, g.freeCount), supports }], policy, context, true)
-    if (fullSupportSets && !reasons.length) reasons.push(`No legal ${groupSockets(g)}-support set`)
+    const missingFullSet = fullSupportSets && !reasons.length
+    if (missingFullSet) reasons.push(`No legal ${groupSockets(g)}-support set`)
     excludedGroups.push({ group: g.id, reasons })
-    diagnostics.push({ scope: g.id, code: 'no-legal-loadout', message: reasons.join(' · ') })
+    diagnostics.push({ scope: g.id, code: missingFullSet ? 'no-full-support-set' : 'no-legal-loadout', message: reasons.join(' · ') })
   }
   const emit = (vector: MinionAllocation[], metrics: Metrics, resources: ResourceUse, start: number, share: number) => {
     const supported = musterMultiplier === undefined ? [] : vector.filter(a => a.supports.includes('Muster'))

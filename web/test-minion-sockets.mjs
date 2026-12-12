@@ -21,14 +21,15 @@ test('support socket constants, validation, provenance and summaries enforce int
   const defaults = normalizeMinionPlanning(defaultPublicJournal, research)
   assert.equal(defaults.resources.supportSockets, 4)
   assert.deepEqual(supportSocketSummary(defaults), { min: 4, max: 4, mixed: false })
-  assert.equal(supportGemBudgetSummary(defaults), 'Support gem limit: Unlimited · 4 supports per skill')
+  assert.equal(supportGemBudgetSummary(defaults), 'Support gem limit: Unlimited · 0–4 supports per skill')
   assert.ok(defaults.groups.every(g => g.inputs.supportSockets.value === 4 && g.inputs.supportSockets.kind === 'assumed' && g.inputs.supportSockets.source.includes('2–5')))
 
   for (const sockets of [2, 3, 4, 5]) {
     const snapshot = normalizeMinionPlanning(defaultPublicJournal, research, { support_sockets: sockets })
     assert.equal(snapshot.resources.supportSockets, sockets)
     assert.deepEqual(supportSocketSummary(snapshot), { min: sockets, max: sockets, mixed: false })
-    assert.equal(supportGemBudgetSummary(snapshot), `Support gem limit: Unlimited · ${sockets} supports per skill`)
+    assert.equal(supportGemBudgetSummary(snapshot), `Support gem limit: Unlimited · 0–${sockets} supports per skill`)
+    assert.equal(supportGemBudgetSummary(normalizeMinionPlanning(defaultPublicJournal, research, { support_sockets: sockets, require_full_supports: true })), `Support gem limit: Unlimited · ${sockets} supports per skill`)
     assert.ok(snapshot.groups.every(g => g.inputs.supportSockets.value === sockets && g.inputs.supportSockets.kind === 'override'))
   }
 
@@ -36,6 +37,7 @@ test('support socket constants, validation, provenance and summaries enforce int
     effective_level: 7,
     support_sockets: 3,
     max_support_gems: 7,
+    require_full_supports: true,
     groups: { warrior: { support_sockets: 2 }, 'frost-mage': { support_sockets: 5 } },
   })
   assert.equal(mixed.resources.supportSockets, 3)
@@ -148,7 +150,7 @@ test('mixed per-group support_sockets overrides match independent exhaustive ref
   b.current_minions.free_warriors_from_sceptre = 1
   const perGroup = { warrior: 2, 'frost-mage': 5 }
   const overrides = {
-    spirit: 2, effective_level: 10, quality: 0, bones_of_ullr_efficiency_percent: 0, support_sockets: 3,
+    spirit: 2, effective_level: 10, quality: 0, bones_of_ullr_efficiency_percent: 0, support_sockets: 3, require_full_supports: true,
     target: { armour: 0, cold_resistance: 0, fire_resistance: 0, lightning_resistance: 0, freeze_threshold: 210 },
     groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, ids.includes(s.id) ? { base_spirit: [2, 2], support_sockets: perGroup[s.id] } : { summoned: false }])),
   }
@@ -238,13 +240,14 @@ test('5 sockets on a sparse catalog excludes unfillable skills in full mode and 
     spirit: 2, effective_level: 10, support_sockets: 5,
     groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, ['warrior', 'frost-mage'].includes(s.id) ? { base_spirit: [2, 2] } : { summoned: false }])),
   }
-  const full = compareMinionOptions(b, r, { overrides })
-  assert.deepEqual(full.rows.map(row => row.candidate.allocations), [[]], 'Full 5-socket mode excludes skills with only 3 legal supports')
-  assert.ok(full.diagnostics.some(d => d.code === 'no-legal-loadout' && d.message.includes('No legal 5-support set')))
+  const full = compareMinionOptions(b, r, { overrides: { ...overrides, require_full_supports: true } })
+  assert.deepEqual(full.rows, [], 'Full 5-socket mode excludes skills with only 3 legal supports and never ranks an empty army')
+  assert.ok(full.diagnostics.some(d => d.code === 'no-full-support-set' && d.message.includes('No legal 5-support set')))
+  assert.ok(full.diagnostics.some(d => d.code === 'full-supports-pool' && /5 compatible supports/.test(d.message)))
 
-  const partial = compareMinionOptions(b, r, { overrides: { ...overrides, require_full_supports: false } })
-  assert.ok(partial.rows.some(row => row.candidate.allocations.length === 2), 'Partial mode retains skills with fewer than 5 legal supports')
-  assert.ok(partial.rows.every(row => row.candidate.allocations.every(a => a.supports.length <= 3)))
+  const partial = compareMinionOptions(b, r, { overrides })
+  assert.ok(partial.rows.some(row => row.candidate.allocations.length === 2), 'Default partial mode retains skills with fewer than 5 legal supports')
+  assert.ok(partial.rows.every(row => row.candidate.allocations.length > 0 && row.candidate.allocations.every(a => a.supports.length <= 3)))
 })
 
 test('supportSocketSummary ignores disabled or ineligible group overrides', () => {

@@ -53,18 +53,22 @@ for (const { skill } of generated.snapshot.groups) {
   console.log(`${skill.name}: ${skill.delivery.skill}. ${skill.delivery.components.join(' + ')}. One action per cycle.`)
   for (const entry of minionDeliveryDetails(generated.snapshot.catalog, skill)) console.log(`  ${entry.label}: ${entry.text} (${entry.kind}, ${entry.confidence} confidence). ${entry.note} Source: ${entry.source}`)
 }
-if (!generated.rows.length) console.log('No feasible generated proposals; supply the missing inputs/resources shown above.')
-console.table(generated.rows.map(({ candidate, fitScore, safetyScore, controlScore, firstFreeze, freezeControl, rawDamage, capacity }, index) => ({
-  Rank: index + 1, Army: candidate.units.map(u => `${u.count} ${u.name}${u.actors_per_count ? ` (${minionActorCount(u)} ${u.damage_profile === 'wolf_pack' ? 'wolves' : u.damage_profile === 'hound' ? 'hounds' : 'minions'})` : ''}`).join(' + ') || 'No minions',
-  Spirit: candidate.resources.spirit.max, Spare: candidate.resources.spirit.remaining,
-  'Before defenses / Shock': Math.round(rawDamage.singleTarget),
-  'Boss DPS': Math.round(candidate.metrics.damage.singleTarget), 'Pack DPS': Math.round(candidate.metrics.damage.multipleMobs),
-  'Average DPS': Math.round(candidate.metrics.damage.averageDps), Freeze: Math.round(candidate.metrics.freezePressure[metric]),
-  'Raw capacity': Math.round(capacity.raw), 'Available capacity': Math.round(capacity.available), Safety: Math.round(safetyScore * 10) / 10, Score: Math.round(fitScore * 10) / 10,
-  'First Freeze (s)': firstFreeze?.seconds == null ? 'No estimate' : Math.round(firstFreeze.seconds * 100) / 100,
-  'Pack Freeze (s/target)': freezeControl.multipleMobs.firstFreeze?.seconds == null ? 'No estimate' : Math.round(freezeControl.multipleMobs.firstFreeze.seconds * 100) / 100,
-  'Control /100': Math.round(controlScore),
-})))
+if (!generated.rows.length) {
+  const reason = generated.diagnostics.find(d => ['full-supports-limit', 'full-supports-pool', 'no-enabled-minions', 'insufficient-spirit'].includes(d.code) || d.scope === 'pins')
+  console.log(reason ? `No feasible lineups: ${reason.message}` : 'No feasible generated proposals; supply the missing inputs/resources shown above.')
+} else {
+  console.table(generated.rows.map(({ candidate, fitScore, safetyScore, controlScore, firstFreeze, freezeControl, rawDamage, capacity }, index) => ({
+    Rank: index + 1, Army: candidate.units.map(u => `${u.count} ${u.name}${u.actors_per_count ? ` (${minionActorCount(u)} ${u.damage_profile === 'wolf_pack' ? 'wolves' : u.damage_profile === 'hound' ? 'hounds' : 'minions'})` : ''}`).join(' + ') || 'No minions',
+    Spirit: candidate.resources.spirit.max, Spare: candidate.resources.spirit.remaining,
+    'Before defenses / Shock': Math.round(rawDamage.singleTarget),
+    'Boss DPS': Math.round(candidate.metrics.damage.singleTarget), 'Pack DPS': Math.round(candidate.metrics.damage.multipleMobs),
+    'Average DPS': Math.round(candidate.metrics.damage.averageDps), Freeze: Math.round(candidate.metrics.freezePressure[metric]),
+    'Raw capacity': Math.round(capacity.raw), 'Available capacity': Math.round(capacity.available), Safety: Math.round(safetyScore * 10) / 10, Score: Math.round(fitScore * 10) / 10,
+    'First Freeze (s)': firstFreeze?.seconds == null ? 'No estimate' : Math.round(firstFreeze.seconds * 100) / 100,
+    'Pack Freeze (s/target)': freezeControl.multipleMobs.firstFreeze?.seconds == null ? 'No estimate' : Math.round(freezeControl.multipleMobs.firstFreeze.seconds * 100) / 100,
+    'Control /100': Math.round(controlScore),
+  })))
+}
 for (const [index, row] of generated.rows.entries()) {
   const { candidate } = row
   for (const hit of row.hitComponents) console.log(`${hit.unit} ${hit.component}: ${hit.packTargets} expected pack targets${hit.impactRadiusMetres === undefined ? '' : `, ${hit.impactRadiusMetres} m impact radius`}${hit.packOnly ? ', pack only, 20% less damage' : ''}${hit.poison ? `, ${Math.round(hit.poison.chance * 100)}% Poison chance, ${hit.poison.duration} s Poison` : ''}.`)

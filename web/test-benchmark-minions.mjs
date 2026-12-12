@@ -62,7 +62,8 @@ test('late-game cases resolve distinct Warrior levels and complete explicit pool
 })
 
 test('semantic baselines retain context and complete ranked rows independently of private traversal', () => {
-  const result = compareMinionOptions(journal, research, benchmarkOptions('bounded', research))
+  const result = compareMinionOptions(journal, research, benchmarkOptions('warrior-mage', research))
+  assert.ok(result.rows.length >= 2, 'Semantic baseline fixture must produce multiple nonempty rows')
   const answer = benchmarkAnswer(result)
   const changed = structuredClone(result)
   changed.statistics.elapsedMs += 1000

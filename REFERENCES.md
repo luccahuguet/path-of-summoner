@@ -658,6 +658,8 @@ Research continuation for **poe2-k2s.19**, checked **2026-10-11**. Useful eviden
 
 **Fresh-eyes software gate, checked 2026-10-11, high confidence:** reversing the catalog's support rows changes full-mode `utilitySupports` order while candidate IDs and scores stay identical. Partial mode already fills utility by group/name order. Report utility from the final candidate in that same stable order in both modes. This corrects presentation only, without changing legal sets, utility allocation, metrics, references, IDs or game-mechanics assumptions. Full-mode loadout preparation can also defer constructing metric units until a complete set exists; incomplete prefixes still receive the same resource/compatibility validation.
 
+**Default update for pos-r5um, checked 2026-12-11 (software-only):** generated comparisons now default to `require_full_supports: false` (full support sets off by default for fresh setups, Reset, and omitted inputs, while explicit saved, shared `full=1`/`full=0`, and planning-file values keep their setting), and empty armies (0 paid and 0 free minions) are never ranked in the browser or CLI. There is no game-mechanics change.
+
 ## Content Update 1.0.0 — Spirit and reservation audit (checked 2026-12-09)
 
 Audit for **poe2-lln.4.1**, checked **2026-12-09** (local; **2026-12-10 UTC**), ahead of the Path of Exile 2 full release on **2026-12-11**. Scope is strictly Spirit, reservation costs, reservation passives, and Infernalist/item Spirit notes. Minion combat stats and support gem multipliers are audited separately in **poe2-lln.4.2** and **poe2-lln.4.3**.

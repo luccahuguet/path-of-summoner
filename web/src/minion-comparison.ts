@@ -2,7 +2,7 @@ import { calculateArmy, calculateArmyCapacity, defaultRankingObjective, rankingO
 import type { ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
-import { defaultGemLevel, defaultGemQuality, isUndeadMinion, nextSpiritBreakpoints, normalizeMinionPlanning, reservationEfficiency } from './minion-planning.ts'
+import { defaultGemLevel, defaultGemQuality, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, normalizeMinionPlanning, reservationEfficiency } from './minion-planning.ts'
 import { unitFor } from './minion-search.ts'
 import type { MinionAllocation } from './minion-search.ts'
 import type { PlanningJournal, PlanningOverrides, PlanningResearch, PlanningSnapshot } from './minion-planning.ts'
@@ -37,6 +37,9 @@ type RankedCandidate = { candidate: MusterCandidate } & ReturnType<typeof scoreA
 export const rankedRowLimit = 10
 const compare = (a: RankedCandidate, b: RankedCandidate) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || compareCodeUnits(a.candidate.id, b.candidate.id)
 
+const isEmptyArmy = (candidate: Pick<MusterCandidate, 'allocations'>) =>
+  Array.isArray(candidate.allocations) && !candidate.allocations.some(a => a.count > 0)
+
 // The optional bound rejects only branches that cannot change this pass's answer.
 // Producers ignoring it still replay the full exhaustive domain.
 export function rankMinionCandidates(visit: (consume: (candidate: MusterCandidate) => void, canImprove: (upper: ArmyMetricBound) => boolean, reference?: ArmyScoreReference) => void, metric: DamageMetric = 'averageDps', includeSupportVariants = false, calibration: FreezeCalibration = {}, objective: RankingObjective = defaultRankingObjective) {
@@ -55,6 +58,7 @@ export function rankMinionCandidates(visit: (consume: (candidate: MusterCandidat
   const reference: ArmyScoreReference = { damage: 0, durability: 0, freezePressure: 0 }
   let evaluatedCandidates = 0, passes = 1
   visit(candidate => {
+    if (isEmptyArmy(candidate)) return
     evaluatedCandidates++
     reference.damage = Math.max(reference.damage, candidate.metrics.damage[metric])
     reference.durability = Math.max(reference.durability, candidate.metrics.durability)
@@ -66,6 +70,7 @@ export function rankMinionCandidates(visit: (consume: (candidate: MusterCandidat
   if (evaluatedCandidates) {
     passes++
     visit(candidate => {
+      if (isEmptyArmy(candidate)) return
       evaluatedCandidates++
       const row = { candidate, ...scoreArmyMetrics(candidate.metrics, reference, metric, calibration, objective) }
       const identity = key(candidate)
@@ -258,6 +263,42 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   return { snapshot, assumptions, target, commonGemLevel: gem, gemLevelBonus: overrides.gem_level_bonus ?? 0, metric, objective, case: selectedCase, includeSupportVariants }
 }
 
+function explainNoLineups(snapshot: PlanningSnapshot, existing: readonly { scope: string; code: string; message: string }[]) {
+  if (existing.some(d => d.scope === 'pins')) return []
+  const limitIssue = fullSupportsLimitIssue(snapshot)
+  if (limitIssue) return [{ scope: 'supports', code: limitIssue.code, message: limitIssue.message }]
+  const active = snapshot.groups.filter(g => g.eligible && g.inputs.summoned.value !== false && (g.skill.grant !== 'ascendancy' || g.inputs.summoned.value === true))
+  if (!active.length) {
+    if (snapshot.eligibleGroups.length) return [{ scope: 'search', code: 'no-enabled-minions', message: 'No minions are enabled in the minion pool. Enable at least one minion to compare lineups.' }]
+    return existing.some(d => d.code === 'empty-domain') ? [] : [{ scope: 'search', code: 'empty-domain', message: 'No feasible lineups under the declared inputs and resources.' }]
+  }
+  const spirit = snapshot.resources.spirit.value
+  const minSpirit = (g: PlanningSnapshot['groups'][number]) => g.freeCount >= 1
+    ? 0
+    : calculateArmy([{ name: g.skill.name, count: 1, free_count: 0, base_spirit: g.inputs.baseSpirit.value!, role: 'Spirit floor' }], reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)).max
+  const affordable = spirit === null ? active : active.filter(g => minSpirit(g) <= spirit)
+  if (spirit !== null && !affordable.length) {
+    const cheapest = Math.min(...active.map(minSpirit))
+    return [{ scope: 'search', code: 'insufficient-spirit', message: `No enabled minion fits in ${spirit} Spirit. The cheapest enabled minion requires ${cheapest} Spirit.` }]
+  }
+  if (snapshot.resources.requireFullSupports) {
+    const hasSupportSetFailure = (id: string) => existing.some(d => d.scope === id && d.code === 'no-full-support-set')
+    const pinned = snapshot.resources.requiredGroups.map(id => active.find(g => g.id === id)).filter((g): g is NonNullable<typeof g> => g !== undefined)
+    const blockedPin = pinned.find(g => hasSupportSetFailure(g.id))
+    if (blockedPin) {
+      const sockets = blockedPin.inputs.supportSockets.value ?? snapshot.resources.supportSockets
+      return [{ scope: 'supports', code: 'full-supports-pool', message: `Full support sets need ${sockets} compatible supports for ${blockedPin.skill.name}, but too few supports are available in the support pool.` }]
+    }
+    if (affordable.length && affordable.every(g => hasSupportSetFailure(g.id))) {
+      const counts = affordable.map(g => g.inputs.supportSockets.value ?? snapshot.resources.supportSockets)
+      const minSockets = Math.min(...counts), maxSockets = Math.max(...counts)
+      const needed = minSockets === maxSockets ? `${minSockets}` : `at least ${minSockets}`
+      return [{ scope: 'supports', code: 'full-supports-pool', message: `Full support sets need ${needed} compatible supports per minion, but too few supports are available in the support pool.` }]
+    }
+  }
+  return existing.some(d => d.code === 'empty-domain') ? [] : [{ scope: 'search', code: 'empty-domain', message: 'No feasible lineups under the declared inputs and resources.' }]
+}
+
 export function compareMinionOptions(journal: PlanningJournal, research: MinionComparisonResearch, options: MinionComparisonOptions = {}, onProgress?: (progress: ComparisonProgress) => void) {
   if (onProgress !== undefined && typeof onProgress !== 'function') throw new Error('Progress consumer must be a function')
   const started = performance.now()
@@ -291,6 +332,7 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
     completedCandidates = 0
     report((pass - 1) / 2, stage, true)
     search = visitSearch(candidate => {
+      if (isEmptyArmy(candidate)) return
       completedCandidates++
       consume(candidate)
     }, onProgress ? value => report((pass - 1 + value) / 2, stage) : undefined, canImprove, pass === 1 ? metric : undefined, reference)
@@ -321,7 +363,9 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
     const unitBreakdowns = attributeMinions(snapshot, candidate, assumptions, hitComponents)
     return { ...row, candidate, utilitySupports, hitComponents, unitBreakdowns, rawDamage: summarizeArmyHits(hitComponents, 'raw'), capacity: calculateArmyCapacity(candidate.units, 1, assumptions, {}), freezeControl, firstFreeze: freezeControl.singleTarget.firstFreeze }
   })
-  const diagnostics = [...new Map([...search.diagnostics, ...search.scenarios[0].diagnostics].map(d => [JSON.stringify(d), d])).values()]
+  const baseDiagnostics = [...search.diagnostics, ...search.scenarios[0].diagnostics]
+  const extraDiagnostics = search.completion === 'complete' && !rows.length ? explainNoLineups(snapshot, baseDiagnostics) : []
+  const diagnostics = [...new Map([...baseDiagnostics, ...extraDiagnostics].map(d => [JSON.stringify(d), d])).values()]
   report(1, 'complete', true)
   return { ...context, rows, reference: ranked.reference, diagnostics, scenarios: search.scenarios, completion: search.completion,
     statistics: { ...search.statistics, ...ranked.statistics, prunedBranches, elapsedMs: performance.now() - started },

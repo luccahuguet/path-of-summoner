@@ -733,6 +733,7 @@ test('global top ten matches independently enumerated counts, supports, metrics 
         for (let count = Math.max(1, g.freeCount); count <= g.skill.max_count; count++) for (const supports of subsets(names)) visit(index + 1, [...rows, { group: g.id, count, supports }], spent + Math.max(0, count - g.freeCount) * cost)
         return
       }
+      if (!rows.length) return
       const { candidate } = evaluateMusterCandidate(snapshot, assumptions, rows)
       assert.ok(candidate, `Direct feasible configuration rejected: ${key(rows)}`)
       expected.push({ candidate, metrics: metricsFor(rows) })
@@ -873,8 +874,8 @@ test('sensitivity levels rerun resource legality; fixed proposals are revalidate
   f.r.conservative_scenario.damage_overrides = { warrior_effective_level: 2, shock_uptime: 0 }
   const normal = compareMinionOptions(f.b, f.r, { overrides: f.overrides })
   const conservative = compareMinionOptions(f.b, f.r, { overrides: f.overrides, case: 'conservative' })
-  assert.equal(normal.rows.length, 1)
-  assert.equal(normal.rows[0].candidate.allocations.length, 0, 'Level-one Warrior costs 60 Spirit')
+  assert.equal(normal.rows.length, 0, 'Level-one Warrior costs 60 Spirit so no nonempty lineup fits in 50 Spirit')
+  assert.ok(normal.diagnostics.some(d => d.code === 'insufficient-spirit' && /50 Spirit.*60 Spirit/.test(d.message)))
   assert.equal(conservative.rows[0].candidate.resources.spirit.max, 44)
   assert.equal(conservative.rows[0].candidate.units[0].effective_level, 2)
   const fixed = evaluateMusterCandidate(normal.snapshot, normal.assumptions, conservative.rows[0].candidate.allocations)
@@ -1290,8 +1291,8 @@ test('defaultPublicJournal runs neutral public comparisons with opt-in Hound and
     overrides: { spirit: 0, effective_level: 7, require_full_supports: false, groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' }])) },
   })
   assert.equal(neutral.snapshot.resources.freeWarriorsFromSceptre.value, 0)
-  assert.equal(neutral.rows.length, 1)
-  assert.deepEqual(neutral.rows[0].candidate.allocations, [], 'Zero Spirit with 0 free Warriors cannot summon Warriors')
+  assert.equal(neutral.rows.length, 0, 'Zero Spirit with 0 free Warriors cannot summon Warriors and never ranks an empty army')
+  assert.ok(neutral.diagnostics.some(d => d.code === 'insufficient-spirit' && /0 Spirit/.test(d.message)))
 
   const rattling = compareMinionOptions(defaultPublicJournal, research, {
     overrides: { spirit: 0, effective_level: 7, free_warriors_from_sceptre: 2, require_full_supports: false, groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' }])) },

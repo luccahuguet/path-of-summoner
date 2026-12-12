@@ -886,6 +886,9 @@ async function checkPage() {
       // Restore Warrior to custom Lv 12 for the subsequent warriorFollow check below.
       for (let i = 0; i < 8; i++) form.elements.namedItem('warrior-level-decrease').click()
       await frame()
+      for (let attempt = 0; attempt < 200 && !document.querySelector('#generated-minion-options .army-card'); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
       report.poolLevels = {
         viewport: window.innerWidth,
         oldPanelAbsent: !document.querySelector('.generated-advanced .per-skill-levels'),
@@ -1007,20 +1010,81 @@ async function checkPage() {
         poolOverflow: minionPool.scrollWidth - minionPool.clientWidth,
         pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       }
-      // Wait for auto-compare to produce the clean 'No minions' result with zero errors.
-      for (let attempt = 0; attempt < 200 && !document.querySelector('#generated-minion-options .army-mix')?.innerText.includes('No minions'); attempt++) {
+      // Wait for auto-compare to produce the clean no-lineups explanation with zero ranked cards and zero errors.
+      for (let attempt = 0; attempt < 200 && !(document.querySelector('.planner-results .generated-status')?.innerText.includes('No feasible lineups') && document.querySelectorAll('#generated-minion-options .army-card').length === 0); attempt++) {
         await new Promise(resolve => setTimeout(resolve, 25))
       }
       const noMinionsResult = {
-        mixText: document.querySelector('#generated-minion-options .army-mix')?.innerText ?? '',
+        statusText: document.querySelector('.planner-results .generated-status')?.innerText ?? '',
+        limitText: [...document.querySelectorAll('.planner-results .generated-limit')].map(n => n.innerText).join(' '),
+        cardCount: document.querySelectorAll('#generated-minion-options .army-card').length,
         alerts: [...document.querySelectorAll('[role="alert"]')].filter(n => n.checkVisibility()).length,
         pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       }
       report.minionPoolBulk = { initial, pinPressedBefore, afterEnableAll, afterDisableAll, noMinionsResult }
       reset.click()
-      for (let attempt = 0; attempt < 200 && (!document.querySelector('#generated-minion-options .army-card') || document.querySelector('#generated-minion-options .army-mix')?.innerText.includes('No minions')); attempt++) {
+      for (let attempt = 0; attempt < 200 && document.querySelectorAll('#generated-minion-options .army-card').length === 0; attempt++) {
         await new Promise(resolve => setTimeout(resolve, 25))
       }
+    }
+    // Check pos-r5um: require-full-supports defaults OFF, warns when limit < sockets, never ranks empty armies, and one-click fix works.
+    {
+      step1.open = true
+      step2.open = true
+      const advanced = form.querySelector('.generated-advanced')
+      advanced.open = true
+      const fullCheckbox = form.elements.namedItem('require-full-supports')
+      const defaultChecked = fullCheckbox.checked
+      const setNumeric = (name, value) => {
+        const input = form.elements.namedItem(name)
+        reveal(input)
+        input.value = value
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      setNumeric('spirit', '100')
+      setNumeric('free-warriors-from-sceptre', '0')
+      setNumeric('effective-level', '1')
+      setNumeric('gem-level-bonus', '1')
+      const socketsSelect = form.elements.namedItem('support-sockets')
+      socketsSelect.value = '2'
+      socketsSelect.dispatchEvent(new Event('change', { bubbles: true }))
+      setNumeric('max-support-gems', '1')
+      await frame()
+      const warningsBeforeToggle = document.querySelectorAll('.support-limit-warning').length
+      fullCheckbox.click()
+      await frame()
+      const warningsAfterToggle = [...document.querySelectorAll('.support-limit-warning')].map(n => n.innerText)
+      const checkedAfterToggle = fullCheckbox.checked
+      for (let attempt = 0; attempt < 200 && !document.querySelector('button[name="disable-full-supports"]'); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+      const impossible = {
+        cardCount: document.querySelectorAll('#generated-minion-options .army-card').length,
+        statusText: document.querySelector('.planner-results .generated-status')?.innerText ?? '',
+        fixText: document.querySelector('.planner-results .no-lineup-fix')?.innerText ?? '',
+        fixButtonVisible: Boolean(document.querySelector('button[name="disable-full-supports"]')?.checkVisibility()),
+        sidebarEmpty: document.querySelector('.setup-sidebar-empty')?.innerText ?? '',
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+      document.querySelector('button[name="disable-full-supports"]').click()
+      for (let attempt = 0; attempt < 200 && document.querySelectorAll('#generated-minion-options .army-card').length === 0; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+      const fixedCards = [...document.querySelectorAll('#generated-minion-options .army-card .army-mix')].map(n => n.innerText)
+      const afterFix = {
+        checked: fullCheckbox.checked,
+        warnings: document.querySelectorAll('.support-limit-warning').length,
+        cardCount: fixedCards.length,
+        firstCard: fixedCards[0] ?? '',
+        hasEmptyCard: fixedCards.some(text => text.includes('No minions')),
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
+      reset.click()
+      for (let attempt = 0; attempt < 200 && (document.querySelectorAll('#generated-minion-options .army-card').length < 10 || fullCheckbox.checked); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+      report.impossibleFullSupports = { defaultChecked, warningsBeforeToggle, warningsAfterToggle, checkedAfterToggle, impossible, afterFix, resetChecked: fullCheckbox.checked }
+      advanced.open = false
     }
     const isWide = window.innerWidth >= 1280
     window.scrollTo(0, 0)
@@ -1341,7 +1405,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting its rendered page (${code})`)))
-  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, calculationTrace, priority, sandbox, duplicateSummary, validation, level20, spectreBaseSpirit, poolLevels, constraints, minionPoolBulk, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
+  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, calculationTrace, priority, sandbox, duplicateSummary, validation, level20, spectreBaseSpirit, poolLevels, constraints, minionPoolBulk, impossibleFullSupports, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
   assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
@@ -1710,9 +1774,35 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(minionPoolBulk.afterDisableAll.pinCleared, 'false', 'Disable all clears pinned minions')
   assert.match(minionPoolBulk.afterDisableAll.step2Summary, /0 minions enabled/)
   assert.deepEqual([minionPoolBulk.afterDisableAll.actionsOverflow, minionPoolBulk.afterDisableAll.poolOverflow, minionPoolBulk.afterDisableAll.pageOverflow], [0, 0, 0], 'MinionPool stays overflow-free after Disable all')
-  assert.equal(minionPoolBulk.noMinionsResult.mixText, 'No minions', 'All-disabled pool cleanly renders the No minions result')
+  assert.equal(minionPoolBulk.noMinionsResult.cardCount, 0, 'All-disabled pool never renders an empty ranked card')
+  assert.match(minionPoolBulk.noMinionsResult.statusText, /No feasible lineups for these inputs/)
+  assert.match(minionPoolBulk.noMinionsResult.limitText, /No minions are enabled in the minion pool/)
   assert.equal(minionPoolBulk.noMinionsResult.alerts, 0, 'All-disabled pool renders zero error alerts')
   assert.equal(minionPoolBulk.noMinionsResult.pageOverflow, 0)
+  assert.equal(impossibleFullSupports.defaultChecked, false, 'Require full support sets defaults OFF on fresh setup')
+  assert.equal(impossibleFullSupports.warningsBeforeToggle, 0, 'Partial mode with limit < sockets shows no warning')
+  assert.equal(impossibleFullSupports.checkedAfterToggle, true, 'Warning never silently changes Require full support sets')
+  assert.equal(impossibleFullSupports.warningsAfterToggle.length, 2, 'Warns next to both Support gem limit and Require full support sets')
+  for (const warning of impossibleFullSupports.warningsAfterToggle) {
+    assert.match(warning, /Full support sets need 2 support gems per minion, but your support gem limit is 1\./)
+    assert.equal(warning.includes(';'), false)
+  }
+  assert.equal(impossibleFullSupports.impossible.cardCount, 0, 'Impossible full support sets never rank an empty #1 card')
+  assert.match(impossibleFullSupports.impossible.statusText, /No feasible lineups for these inputs/)
+  assert.match(impossibleFullSupports.impossible.fixText, /Full support sets need 2 support gems per minion, but your support gem limit is 1\./)
+  assert.equal(impossibleFullSupports.impossible.fixButtonVisible, true, 'One-click fix button is visible')
+  assert.equal(impossibleFullSupports.impossible.sidebarEmpty, 'No feasible lineup')
+  assert.equal(impossibleFullSupports.impossible.pageOverflow, 0)
+  assert.deepEqual(impossibleFullSupports.afterFix, {
+    checked: false,
+    warnings: 0,
+    cardCount: 3,
+    firstCard: impossibleFullSupports.afterFix.firstCard,
+    hasEmptyCard: false,
+    pageOverflow: 0,
+  }, 'One-click button turns off Require full support sets, clears warnings, and ranks real nonempty lineups')
+  assert.match(impossibleFullSupports.afterFix.firstCard, /Skeletal Warrior/)
+  assert.equal(impossibleFullSupports.resetChecked, false, 'Reset returns Require full support sets to OFF')
   assert.equal(level20.planningOverflow, 0, 'Planning inputs fit the viewport')
   assert.equal(reservation.sameControl && reservation.focused && reservation.groupSelector, true, 'Custom rows retain focus and expose scoped skill selection')
   assert.deepEqual(reservation.typing, [{ value: '', badInput: true }, { value: '-5', badInput: false }, { value: '-5', badInput: false }, { value: '-5.2', badInput: false }, { value: '-5.25', badInput: false }], 'Signed fractional values survive native editing')

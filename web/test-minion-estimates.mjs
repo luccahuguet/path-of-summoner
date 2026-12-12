@@ -28,7 +28,8 @@ test('estimate CLI reports an empty generated domain and unknown Spirit leaves t
     assert.match(output, /Generated top ten/)
     assert.match(output, /100% ranged, 100% Lightning Wraith firing/)
     assert.doesNotMatch(output, /Shared scoring reference|Suggested next step|Best raw DPS among|Conservative case:|historical affordability/)
-    assert.match(output, /#1 supports: none/)
+    assert.match(output, /No feasible lineups: No minions are enabled in the minion pool/)
+    assert.doesNotMatch(output, /#1 supports: none|No minions'/)
     assert.doesNotMatch(output, /Baseline:|Changes vs baseline|Proposed cuts|Hypothetical purchases/)
   }
   const journal = createDefaultPlanningJournal()
@@ -59,7 +60,7 @@ test('planning files reproduce the shared comparison, validate configurable supp
     assert.match(output, /enemy level 24 \(supplied\); armour 200; Cold \/ Fire \/ Lightning -25% \/ 0% \/ 50%/)
     assert.match(output, /Pack coverage: 3\.25 m pack disk.*aligned Pierce: yes/)
     assert.match(output, /Before defenses \/ Shock/)
-    assert.match(output, /Utility effects remain unscored/)
+    assert.match(output, /Numeric supports determine ranking/)
     assert.ok(output.includes(`DPS ${expected.reference.damage}, durability ${expected.reference.durability}, Freeze ${expected.reference.freezePressure}`))
     const table = output.split('\n').filter(line => line.startsWith('│')).map(line => line.split('│').slice(1, -1).map(cell => cell.trim()))
     const columns = table[0]
@@ -90,17 +91,36 @@ test('planning files reproduce the shared comparison, validate configurable supp
     for (const [index, row] of expected.rows.entries()) assert.ok(output.includes(`#${index + 1} ${fitBreakdownLine(row, objective)}`), `${objective} row ${index + 1} formula`)
   }
   assert.throws(() => execFileSync(process.execPath, [cli, '--objective', 'hardcore', '--planning', path], { encoding: 'utf8', stdio: 'pipe' }), error => /Objective must be balanced, dps, dpsControl, defensive/.test(error.stderr))
-  const twoSocketOverrides = { ...overrides, support_sockets: 2 }
+  const twoSocketOverrides = { ...overrides, support_sockets: 2, require_full_supports: true }
   writeFileSync(path, JSON.stringify(twoSocketOverrides))
   const twoOut = execFileSync(process.execPath, [cli, '--planning', path], { encoding: 'utf8' })
   assert.match(twoOut, /2 support sockets per active group:/)
   assert.match(twoOut, /Support gem limit: Unlimited · 2 supports per skill/)
   assert.match(twoOut, /Every selected skill has 2 supports\./)
-  const mixedOverrides = { ...overrides, support_sockets: 3, groups: { ...overrides.groups, sniper: { base_spirit: [2, 2] }, 'frost-mage': { base_spirit: [2, 2], support_sockets: 5 } } }
+  const mixedOverrides = { ...overrides, support_sockets: 3, require_full_supports: true, groups: { ...overrides.groups, sniper: { base_spirit: [2, 2] }, 'frost-mage': { base_spirit: [2, 2], support_sockets: 5 } } }
   writeFileSync(path, JSON.stringify(mixedOverrides))
   const mixedOut = execFileSync(process.execPath, [cli, '--planning', path], { encoding: 'utf8' })
   assert.match(mixedOut, /3–5 support sockets per active group \(per-skill overrides\):/)
   assert.match(mixedOut, /Support gem limit: Unlimited · 3–5 supports per skill \(per-skill sockets\)/)
   assert.match(mixedOut, /Every selected skill has its configured supports\./)
+  // Repro for pos-r5um: impossible full support sets never rank an empty army; partial mode omits any trailing empty army.
+  const impossibleFull = { spirit: 100, effective_level: 1, gem_level_bonus: 1, max_support_gems: 1, support_sockets: 2, require_full_supports: true }
+  writeFileSync(path, stringify(impossibleFull))
+  const impossibleOut = execFileSync(process.execPath, [cli, '--planning', path], { encoding: 'utf8' })
+  assert.match(impossibleOut, /No feasible lineups: Full support sets need 2 support gems per minion, but your support gem limit is 1\./)
+  assert.doesNotMatch(impossibleOut, /'No minions'|#1 supports: none/)
+  const partialRepro = { ...impossibleFull, require_full_supports: false }
+  writeFileSync(path, stringify(partialRepro))
+  const partialOut = execFileSync(process.execPath, [cli, '--planning', path], { encoding: 'utf8' })
+  assert.match(partialOut, /2 Skeletal Warrior/)
+  assert.match(partialOut, /1 Skeletal Sniper/)
+  assert.doesNotMatch(partialOut, /'No minions'|#4 supports: none/)
+  // Default omission matches require_full_supports: false.
+  const { require_full_supports: _omitted, ...omittedRepro } = impossibleFull
+  writeFileSync(path, stringify(omittedRepro))
+  const omittedOut = execFileSync(process.execPath, [cli, '--planning', path], { encoding: 'utf8' })
+  assert.match(omittedOut, /Support gem limit: 1 · 0–2 supports per skill/)
+  assert.match(omittedOut, /2 Skeletal Warrior/)
+  assert.doesNotMatch(omittedOut, /'No minions'/)
   assert.equal(readFileSync(researchPath, 'utf8'), researchBefore)
 })

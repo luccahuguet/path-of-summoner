@@ -60,7 +60,7 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
   if (overrides.quality !== undefined && overrides.quality !== defaultGemQuality) result.quality = overrides.quality
   if (overrides.support_sockets !== undefined && overrides.support_sockets !== defaultSupportSockets) result.support_sockets = overrides.support_sockets
   if (overrides.max_support_gems !== undefined) result.max_support_gems = overrides.max_support_gems
-  if (overrides.require_full_supports === false) result.require_full_supports = false
+  if (overrides.require_full_supports === true) result.require_full_supports = true
   if (overrides.loyal_pack === true) result.loyal_pack = true
   const pinned = sortedUnique(overrides.required_groups), excluded = sortedUnique(overrides.excluded_supports)
   if (pinned.length) result.required_groups = pinned
@@ -101,7 +101,7 @@ export function encodeShareUrl(state: ShareState) {
   number('qual', o.quality)
   number('sock', o.support_sockets)
   number('maxsup', o.max_support_gems)
-  if (o.require_full_supports === false) values.full = '0'
+  if (o.require_full_supports === true) values.full = '1'
   if (o.loyal_pack) values.loyal = '1'
   number('ullr', o.bones_of_ullr_efficiency_percent, publicDefaultBudget.bones_of_ullr_efficiency_percent)
   const { warrior: { effective_level: warriorLevel, ...warrior } = {}, ...otherGroups } = o.groups!
