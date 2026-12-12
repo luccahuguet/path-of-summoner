@@ -1639,6 +1639,64 @@ No source ties the community name `"Runemarked Unearth"` to either monster below
 
 The 1.0.0 recheck **completes** with **high** confidence on the patch notes and PoB2 `dcfa74d1` export across all three candidates (no direct in-game check performed). Frozen Mandibles remains disabled/absent from the export, Weeping Monument has no 1.0.0 game-data record, and Runemarked Unearth does not exist in PoB2's 1.0.0 Spectre export. None of the three gets an add bead. One P3 follow-up gate-and-add bead (**`pos-t206.6`**) is filed under `pos-t206` for **`Unearthed Runecaster`** as an independent `recommendedSpectre` candidate (with no claim that `"Runemarked Unearth"` refers to it), and non-Runemarked **`Black Strider`** is documented as a reference record only.
 
+## Upstream game-data lockfile and PoE2 dat extractor (pos-rqoc.1, checked 2026-12-12)
+
+Mandatory references gate and implementation record for **pos-rqoc.1**, checked **2026-12-12** for Content Update **1.0.0**. Scope: pin upstream game-data sources in [data/upstream.lock.json](data/upstream.lock.json), implement an on-demand local PoE2 `.datc64` extractor ([web/extract-game-data.mjs](web/extract-game-data.mjs)) using `pathofexile-dat` and `poe-tool-dev/dat-schema`, and prove numeric parity against our pinned 1.0.0 PoB2 export (`dcfa74d121b8c4763270b2524bf000428176a774`) across all modeled minions, Spectres, and support gems.
+
+### Pinned upstream sources and licenses (`data/upstream.lock.json`)
+
+| Source | Pinned ref / version | Direct link | License | What it provides |
+| --- | --- | --- | --- | --- |
+| **PoE2 Patch CDN** | `1.0.0.1` (`1.0.0.2` also verified live 2026-12-12) | `https://patch-poe2.poecdn.com/1.0.0.1/Bundles2/_.index.bin` | Grinding Gear Games proprietary (see Terms of Use note below) | Authoritative PoE2 `.datc64` balance tables (`Data/Balance/*.datc64`) fetched on demand via bundle slicing |
+| **`pathofexile-dat`** | `16.1.1` (`devDependency` in `web/package.json`) | [SnosMe/poe-dat-viewer](https://github.com/SnosMe/poe-dat-viewer) | MIT | `FileLoader`, `toCdnUrl`, `readDatFile`, `readColumn`, and `getHeaderLength` for reading PoE2 bundles and `.datc64` binaries locally |
+| **`poe-tool-dev/dat-schema`** | Commit `33e4c705913fb983645cacfa7bda4e8a7007eab9` (2026-12-11T23:37Z, PR `#270`, schema version `7`, `schema.min.json` sha256 `d01ae5ec57be65d3358132a2af4d8fb8e2c2ae6cf67e4d6706a7f069aa7533a0`) | [schema.min.json](https://github.com/poe-tool-dev/dat-schema/releases/download/latest/schema.min.json), [commit `33e4c705`](https://github.com/poe-tool-dev/dat-schema/commit/33e4c705913fb983645cacfa7bda4e8a7007eab9) | MIT | PoE2 (`validFor & 2`) binary column layouts for all 13 extracted tables (verified `schemaLen === rowLen` byte-for-byte on every table) |
+| **`PathOfBuilding-PoE2`** | Commit `dcfa74d121b8c4763270b2524bf000428176a774` (unreleased `dev`, 2026-12-11, includes PR `#2725` `"1.0 Export"`) | [tree `dcfa74d1`](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/dcfa74d121b8c4763270b2524bf000428176a774/src) | MIT | Cross-check reference for `--verify-pob` across `Gems.lua`, `Minions.lua`, `Spectres.lua`, and `Skills/*.lua` |
+| **`grindinggear/poe2-skilltree-export`** | Commit `73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18` (`1.0.0 preview`, `data.json` sha256 `765bcfa6f95d7361d8f0dbd820a38b32fe0a02ecf616bfbac75eba4b8e0f5966`) | [commit `73854d1d`](https://github.com/grindinggear/poe2-skilltree-export/commit/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18) | None (Grinding Gear Games copyright) | Official passive skill tree JSON for reservation passives and Beidat's Will |
+
+### GGG Terms of Use Section 7 reading and strict repository boundaries
+
+- **Honest Terms of Use reading (checked 2026-12-12):** Grinding Gear Games' [Terms of Use](https://www.pathofexile.com/legal/terms-of-use-and-privacy-policy) Section 7 (Restrictions) prohibits reverse engineering, decompiling, or disassembling the game client and prohibits using data-gathering or extraction tools against the website or client files. Non-commercial community tools (such as Path of Building Community PoE2, RePoE, poe2db.tw, and `poe-dat-viewer`) are widely used by players (an informal community observation only, not a GGG license or endorsement).
+- **Strict repository policy enforced in code and tests:**
+  1. **Local on-demand extraction only:** `web/extract-game-data.mjs` (`npm run extract-data`) runs live extraction only when a maintainer invokes it explicitly. It is never imported in `web/src/*` and never runs against the network during `npm test`, `npm run build`, or CI (`web/test-extract-game-data.mjs` imports only pure helpers with synthetic fixtures and zero network calls).
+  2. **Zero raw tables, bundles, or GGG art in git or browser bundles:** Downloaded CDN bundles and `schema.min.json` are cached strictly outside the repository (`assertCacheDirOutsideRepo` rejects any `--cache-dir` or `--pob-cache-dir` inside the repo root, defaulting to `$TMPDIR/pos-game-data-cache`). [web/test-public-bundle.mjs](web/test-public-bundle.mjs) verifies that `web/src/*` never imports `pathofexile-dat` or `extract-game-data.mjs` and that `web/dist/` contains zero extractor code, zero `.wasm`/`.datc64`/`.dat`/`.bin` files, and zero `ooz-wasm` or CDN references.
+  3. **Compact derived balance numbers with source provenance only:** When `--out <file>` is requested, the extractor records top-level `sources` (`poe2_patch`, `schema_commit`, `schema_sha256`, `schema_drift`, `pob2_commit`, `extractor_package`, `extractor_version`) and emits only numeric balance properties for Path of Summoner's 16 modeled minion/Spectre profiles and 21 modeled support gems, each tagged with `{ value, patch, table, row, column }` provenance.
+  4. **Schema release pin behavior:** `dat_schema.schema_url` points to `poe-tool-dev/dat-schema` `releases/download/latest/schema.min.json` and verifies `schema_sha256` fail-closed. If an upstream release later updates `latest/schema.min.json`, a fresh machine without the cached SHA must pass `--allow-schema-drift` (which sets `sources.schema_drift: true`) and re-pin `data/upstream.lock.json` after verifying `--verify-pob`.
+
+### Table and column provenance mapping (13 PoE2 `.datc64` tables)
+
+Every table below was verified directly against `patch-poe2.poecdn.com/1.0.0.1` (and `1.0.0.2`) with exact `schemaLen === rowLen` byte parity:
+
+| Table (`Data/Balance/*.datc64`) | Extracted columns | Derived field and PoB2 export transform |
+| --- | --- | --- |
+| `BaseItemTypes` | `Id`, `Name` | Joins `SkillGems.BaseItemType` to exact gem IDs (`Metadata/Items/Gems/...`) |
+| `SkillGems` | `BaseItemType`, `StrengthRequirementPercent`, `DexterityRequirementPercent`, `IntelligenceRequirementPercent`, `CraftingLevel`, `Tier`, `GemEffects` | `req_str`, `req_dex`, `req_int`, `tier` (uncut gem level = `CraftingLevel`), `roman_tier` (`Tier`) |
+| `GemEffects` | `Id`, `GrantedEffect` | Links `SkillGems` to `GrantedEffects` |
+| `GrantedEffects` | `Id`, `IsSupport`, `CastTime`, `ActiveSkill`, `StatSet`, `AdditionalStatSets` | `cast_time = CastTime / 1000` |
+| `GrantedEffectsPerLevel` | `GrantedEffect`, `Level`, `Reservation`, `ReservationMultiplier`, `CostMultiplier`, `Cooldown`, `StoredUses` | Levels 1–20: `spirit_reservation_flat = Reservation`, `mana_multiplier = CostMultiplier - 100`, `reservation_multiplier = ReservationMultiplier - 100`, `cooldown = Cooldown / 1000`, `stored_uses = StoredUses` |
+| `GrantedEffectStatSets` | `Id`, `ConstantStats`, `ConstantStatsValues`, `BaseEffectiveness`, `IncrementalEffectiveness`, `DamageIncrementalEffectiveness`, `IgnoredStats`, `UseSetAttackMulti` | Effectiveness floats (secondary sets inherit from set 1 when `1` / `0`) and merged `constant_stats` (filtering `IgnoredStats`) |
+| `GrantedEffectStatSetsPerLevel` | `StatSet`, `GemLevel`, `SpellCritChance`, `AttackCritChance`, `FloatStats`, `FloatStatsValues`, `InterpolationBases`, `AdditionalStats`, `AdditionalStatsValues`, `ActorLevel`, `BaseMultiplier` | `crit_chance = Crit / 100` (secondary stat sets add their delta to set 1, e.g. Frost Mage Explosion `11 + 12 = 23`), `base_multiplier = BaseMultiplier / 10000 + 1`, `float_stats = FloatStatsValues[i] / max(EffectivenessCostConstants.Multiplier, 0.00001)` (secondary sets inherit unignored base-set stats), `additional_stats` |
+| `GrantedEffectQualityStats` | `GrantedEffect`, `Stats`, `StatsValuesPermille` | `quality_stats = StatsValuesPermille[i] / 1000` |
+| `EffectivenessCostConstants` | `Id`, `Multiplier` | Divisor for `FloatStatsValues` (e.g. Arsonist Fire Bomb secondary burn `1 / 0.06 = 16.666667`) |
+| `ActiveSkills` | `Id`, `DisplayedName` | Links `GrantedEffects.ActiveSkill` to active skill identifier |
+| `MonsterVarieties` | `Id`, `Name`, `MonsterType`, `LifeMultiplier`, `DamageMultiplier`, `AttackSpeed`, `MaximumAttackDistance`, `AttackCrit`, `ExperienceMultiplier` | `life = LifeMultiplier / 100`, `damage = DamageMultiplier / 100`, `attack_time = AttackSpeed / 1000`, `attack_range = MaximumAttackDistance`, `crit_chance = round(AttackCrit * 100, 2)`, and PoB2 pre-1.0 Spectre formula `floor(((ExperienceMultiplier / 100) ^ 0.75) * 50)` |
+| `MonsterTypes` | `Id`, `EnergyShieldFromLife`, `DamageSpread` | `energy_shield = EnergyShieldFromLife / 100`, `damage_spread = DamageSpread / 100` |
+| `Stats` | `Id` | Resolves stat foreign keys to canonical stat string IDs (throws on invalid or null foreign keys) |
+
+### Live `--verify-pob` parity proof (checked 2026-12-12)
+
+Running `cd web && node extract-game-data.mjs --verify-pob` against live `https://patch-poe2.poecdn.com/1.0.0.1/Bundles2/...` and pinned PoB2 `dcfa74d121b8c4763270b2524bf000428176a774` with symmetric two-way comparison (matching Lua duplicate-key overwrite semantics, checking `gameId`, level/stat-set counts, and reverse PoB-to-dat presence across every compared field) produced:
+
+| Category | Entities verified | Symmetric checks | Exact matches | Documented deltas | Unexplained mismatches |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `active_skills` | 12 player minion / Spectre skills (levels 1–20) | 379 | 379 | 0 | 0 |
+| `actors` | 11 player minions + 5 Spectres | 108 | 108 | 0 | 0 |
+| `minion_skills` | 8 minion primary skills + 4 Spectre primary skills | 146 | 146 | 0 | 0 |
+| `supports` | 21 modeled support gems | 194 | 194 | 0 | 0 |
+| **Total** | **61 modeled records** | **827** | **827** | **0** | **0** |
+
+- **Patch `1.0.0.1` vs `1.0.0.2` hotfix check:** Running `node extract-game-data.mjs --patch 1.0.0.2 --verify-pob` produced the exact same `827 / 827` exact matches, `0` documented deltas, and `0` unexplained mismatches (zero diffs across all 45 extracted skills and 16 extracted actors). Comparing full table IDs confirmed that PoB2 `dcfa74d1` was exported from `1.0.0.1` (`1.0.0.2` added 7 endgame boss `GrantedEffects` and 1 `MonsterVarieties` row absent from `dcfa74d1`), so `data/upstream.lock.json` pins `poe2_patch: "1.0.0.1"`.
+- **Confidence and limits:** **High** confidence that the `.datc64` extractor matches PoB2 `dcfa74d1` across all 827 symmetric checks for the 61 modeled records. `data/minions.yml` remains unchanged in `pos-rqoc.1` (converting `minions.yml` to consume generated game data is tracked in subsequent `pos-rqoc` child beads). Pre-1.0 Bind Spectre Spirit reservation formulas remain explicitly labeled as PoB2 pre-1.0 estimates, not confirmed 1.0.0 live Spirit costs.
+
 ## Maintaining references
 
 For each mechanic, record the rule, direct links, source date or patch, confidence, remaining uncertainty and the calculator's actual behavior. Prefer GGG statements and pinned game data. Label firsthand observations, calculator implementations and community advice separately. Keep speculative modeling assumptions out of confirmed mechanics, and retain known implementation mismatches rather than documenting intended behavior as shipped.

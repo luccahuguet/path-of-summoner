@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "checked_on": "2026-12-12",
+  "poe2_patch": "1.0.0.1",
+  "poe2_cdn_base_url": "https://patch-poe2.poecdn.com",
+  "dat_schema": {
+    "repo": "poe-tool-dev/dat-schema",
+    "commit": "33e4c705913fb983645cacfa7bda4e8a7007eab9",
+    "license": "MIT",
+    "schema_url": "https://github.com/poe-tool-dev/dat-schema/releases/download/latest/schema.min.json",
+    "schema_version": 7,
+    "schema_sha256": "d01ae5ec57be65d3358132a2af4d8fb8e2c2ae6cf67e4d6706a7f069aa7533a0"
+  },
+  "pob2": {
+    "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+    "commit": "dcfa74d121b8c4763270b2524bf000428176a774",
+    "license": "MIT"
+  },
+  "skilltree": {
+    "repo": "grindinggear/poe2-skilltree-export",
+    "commit": "73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18",
+    "data_sha256": "765bcfa6f95d7361d8f0dbd820a38b32fe0a02ecf616bfbac75eba4b8e0f5966",
+    "license": "none (Grinding Gear Games)"
+  },
+  "extractor": {
+    "package": "pathofexile-dat",
+    "version": "16.1.1",
+    "license": "MIT"
+  }
+}
