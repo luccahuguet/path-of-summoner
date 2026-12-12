@@ -191,10 +191,7 @@ async function checkPage() {
       coreVisible: ['spirit', 'free-warriors-from-sceptre', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'max-support-gems', 'require-full-supports'].every(name => {
         const el = form.elements.namedItem(name)
         return Boolean(el?.checkVisibility()) && !el.closest('.generated-advanced')
-      }) && ['spirit-helper-sceptre-base', 'spirit-helper-sceptre-increased'].every(name => {
-        const el = form.querySelector(`[name="${name}"]`)
-        return Boolean(el?.checkVisibility()) && Boolean(el.closest('.sceptre-group')) && !el.closest('.spirit-helper')
-      }),
+      }) && ['spirit-helper-sceptre-base', 'spirit-helper-sceptre-increased'].every(name => !document.querySelector(`[name="${name}"]`)),
       ullrCollapsedInStep1: (() => {
         const el = form.elements.namedItem('bones-of-ullr-efficiency')
         const drawer = el?.closest('details.gear-reservation')
@@ -290,17 +287,16 @@ async function checkPage() {
     })
     const sceptreGroup = document.querySelector('.sceptre-group')
     const spiritHelper = document.querySelector('.spirit-helper')
+    const sceptreGroupInputs = [...sceptreGroup.querySelectorAll('input')]
     const sceptreSpiritInputs = [...sceptreGroup.querySelectorAll('input[type="number"]')]
     const helperInputs = [...spiritHelper.querySelectorAll('input[type="number"]')]
     const setHelper = (name, value) => {
-      const input = (sceptreGroup.querySelector(`[name="${name}"]`) ?? spiritHelper.querySelector(`[name="${name}"]`))
+      const input = spiritHelper.querySelector(`[name="${name}"]`)
       input.value = value
       input.dispatchEvent(new Event('input', { bubbles: true }))
     }
-    setHelper('spirit-helper-sceptre-base', '100')
-    setHelper('spirit-helper-sceptre-increased', '15')
-    const sceptreLiveNote = sceptreGroup.querySelector('.sceptre-spirit-note')?.innerText ?? ''
-    const collapsedHelperSummary = spiritHelper.querySelector('summary')?.innerText ?? ''
+    setHelper('spirit-helper-sceptre', '115')
+    const sceptreHelperSummary = spiritHelper.querySelector('summary')?.innerText ?? ''
     setHelper('spirit-helper-campaign', '100')
     setHelper('spirit-helper-amulet', '40')
     setHelper('spirit-helper-beidats-will', '818')
@@ -320,11 +316,13 @@ async function checkPage() {
     const sceptreNoteRechecked = sidebarSpiritSmall()
     report.spiritHelper = {
       inputCount: helperInputs.length,
+      inputNames: helperInputs.map(input => input.getAttribute('name')),
+      sceptreGroupInputs: sceptreGroupInputs.map(input => ({ name: input.getAttribute('name'), type: input.type })),
       sceptreInputCount: sceptreSpiritInputs.length,
-      hasUnsourcedMax: [...sceptreSpiritInputs, ...helperInputs].some(input => input.hasAttribute('max')),
+      hasLegacySceptreInputs: Boolean(document.querySelector('[name="spirit-helper-sceptre-base"], [name="spirit-helper-sceptre-increased"]')),
+      hasUnsourcedMax: helperInputs.some(input => input.hasAttribute('max')),
       sceptreGroupOverflow: sceptreGroup.scrollWidth - sceptreGroup.clientWidth,
-      sceptreLiveNote,
-      collapsedHelperSummary,
+      sceptreHelperSummary,
       sceptreToggle: { initialChecked: sceptreInitialChecked, before: sceptreNoteBefore, unchecked: sceptreNoteUnchecked, uncheckedState: sceptreUncheckedState, rechecked: sceptreNoteRechecked, recheckedState: sceptreCheckbox.checked },
       text: spiritHelper.innerText,
       summaryText: helperSummaryText,
@@ -332,7 +330,7 @@ async function checkPage() {
       overridesText: document.querySelector('[aria-label="Current overrides"]').innerText,
       overflow: spiritHelper.scrollWidth - spiritHelper.clientWidth,
     }
-    for (const input of [...sceptreSpiritInputs, ...helperInputs]) { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })) }
+    for (const input of helperInputs) { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })) }
     const spiritField = form.elements.namedItem('spirit')
     // A high draft shows the calm hint. Clearing it again before the quiet pause keeps the default search.
     spiritField.value = '1500'
@@ -1570,11 +1568,23 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.equal(toggle.overflow, 0, `Toggle ${toggle.name} fits viewport with zero horizontal overflow`)
   }
   for (const { selector, initial, focused, opened, collapsed } of disclosures) assert.deepEqual({ initial, focused, opened, collapsed }, { initial: true, focused: true, opened: true, collapsed: true }, `${selector} matches its first-load state and supports native focus and toggling`)
-  assert.equal(spiritHelper.inputCount, 6, 'Spirit helper exposes the 6 non-sceptre gear/campaign/Beidat inputs without duplicating sceptre fields')
-  assert.equal(spiritHelper.sceptreInputCount, 2, 'Your sceptre group exposes both sceptre Spirit inputs')
+  assert.equal(spiritHelper.inputCount, 7, 'Spirit helper exposes all 7 gear, campaign, flat Sceptre and Beidat inputs')
+  assert.deepEqual(spiritHelper.inputNames, [
+    'spirit-helper-campaign',
+    'spirit-helper-sceptre',
+    'spirit-helper-amulet',
+    'spirit-helper-body-armour',
+    'spirit-helper-helmet',
+    'spirit-helper-beidats-will',
+    'spirit-helper-other',
+  ], 'Spirit helper includes flat Sceptre Spirit beside Amulet, Body Armour and Helmet')
+  assert.deepEqual(spiritHelper.sceptreGroupInputs, [
+    { name: 'free-warriors-from-sceptre', type: 'checkbox' },
+  ], 'Your sceptre group renders only the Rattling Sceptre checkbox')
+  assert.equal(spiritHelper.sceptreInputCount, 0, 'Your sceptre group renders zero numeric Spirit inputs')
+  assert.equal(spiritHelper.hasLegacySceptreInputs, false, 'Removed sceptre base and % inputs are absent')
   assert.equal(spiritHelper.sceptreGroupOverflow, 0, 'Your sceptre group fits the viewport with zero horizontal overflow')
-  assert.match(spiritHelper.sceptreLiveNote, /Sceptre Spirit: 115 · counted in the Spirit helper below\./)
-  assert.match(spiritHelper.collapsedHelperSummary, /Calculate Spirit from gear and campaign · 115 Spirit/)
+  assert.match(spiritHelper.sceptreHelperSummary, /Calculate Spirit from gear and campaign · 115 Spirit/)
   assert.deepEqual(spiritHelper.sceptreToggle, {
     initialChecked: true,
     before: 'Rattling Sceptre (2 free Warriors)',
@@ -1586,7 +1596,6 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(spiritHelper.hasUnsourcedMax, false, 'Spirit helper omits unsourced slot maxima')
   assert.match(spiritHelper.text, /1\.0\.0 preview rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
   assert.match(spiritHelper.summaryText, /297 Spirit/)
-  assert.match(spiritHelper.summaryText, /Sceptre: 115 Spirit/)
   assert.match(spiritHelper.summaryText, /Beidat's Will: \+32 Spirit/)
   assert.equal(spiritHelper.appliedSpirit, '297', 'Use this total fills Total Spirit directly')
   assert.match(spiritHelper.overridesText, /Total Spirit\s*297/, 'Use this total updates Current overrides immediately')

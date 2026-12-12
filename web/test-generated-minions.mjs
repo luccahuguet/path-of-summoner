@@ -2809,7 +2809,7 @@ test('Rattling Sceptre free-Warrior checkbox defaults on (2), toggles to 0, pres
   assert.equal(resetResult.result.snapshot.resources.freeWarriorsFromSceptre.value, 2)
 })
 
-test("Spirit helper sums gear, campaign, Your sceptre Spirit fields and Beidat's Will without duplicating fields and fills Total Spirit", async t => {
+test("Your sceptre keeps only the Rattling Sceptre checkbox while the Spirit helper sums flat Sceptre Spirit, gear, campaign and Beidat's Will", async t => {
   const { items } = browserStorage(t)
   const requests = []
   const view = await clientView(t, class { postMessage(request) { requests.push(request) } terminate() {} })
@@ -2817,40 +2817,38 @@ test("Spirit helper sums gear, campaign, Your sceptre Spirit fields and Beidat's
   const sceptreGroup = () => view.nodes().find(n => n.type === 'fieldset' && n.props?.class === 'sceptre-group')
   const helper = () => view.nodes().find(n => n.type === 'details' && n.props?.class?.includes('spirit-helper'))
   assert.equal(helper().props.open, undefined, 'Spirit helper is collapsed by default')
-  const sceptreNames = ['spirit-helper-sceptre-base', 'spirit-helper-sceptre-increased']
+  assertAbsent(view.control('spirit-helper-sceptre-base'), 'Sceptre base Spirit input is removed')
+  assertAbsent(view.control('spirit-helper-sceptre-increased'), 'Sceptre increased Spirit % input is removed')
+  const sceptreInputs = descendants(sceptreGroup()).filter(node => node.type === 'input')
+  assert.deepEqual(sceptreInputs.map(node => ({ name: node.props?.name, type: node.props?.type })), [
+    { name: 'free-warriors-from-sceptre', type: 'checkbox' },
+  ], 'Your sceptre group renders only the Rattling Sceptre checkbox')
   const drawerNames = [
     'spirit-helper-campaign',
+    'spirit-helper-sceptre',
     'spirit-helper-amulet',
     'spirit-helper-body-armour',
     'spirit-helper-helmet',
     'spirit-helper-beidats-will',
     'spirit-helper-other',
   ]
-  for (const name of [...sceptreNames, ...drawerNames]) {
+  const drawerControls = descendants(helper())
+  for (const name of drawerNames) {
     const input = view.control(name)
     assert.ok(input, `Renders ${name}`)
     assert.equal(input.props.min, '0')
+    assert.equal(input.props.step, '1')
     assert.equal(input.props.max, undefined, `${name} must not invent an unsourced maximum`)
     assert.equal(input.props.form, 'spirit-helper-form')
+    assert.ok(drawerControls.includes(input), `${name} lives inside Spirit helper`)
   }
-  const sceptreControls = descendants(sceptreGroup())
-  const drawerControls = descendants(helper())
-  for (const name of sceptreNames) {
-    assert.ok(sceptreControls.includes(view.control(name)), `${name} lives inside Your sceptre group`)
-    assert.equal(drawerControls.includes(view.control(name)), false, `${name} is not duplicated inside Spirit helper`)
-  }
-  for (const name of drawerNames) {
-    assert.ok(drawerControls.includes(view.control(name)), `${name} lives inside Spirit helper`)
-  }
+  assert.match(text(view.control('spirit-helper-sceptre').parent), /SceptreTotal Spirit printed on your Sceptre\./)
   assert.match(text(view.control('spirit-helper-beidats-will').parent), /Beidat's Will \(Max Life\)1\.0\.0 preview rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
-  // Sceptre Spirit fields in Your sceptre feed the collapsed Spirit helper summary and live preview note.
-  view.control('spirit-helper-sceptre-base').props.onInput(inputEvent('100'))
-  view.control('spirit-helper-sceptre-increased').props.onInput(inputEvent('15'))
-  assert.match(text(sceptreGroup()), /Sceptre Spirit: 115 · counted in the Spirit helper below\./)
+  // Flat Sceptre Spirit inside the helper updates the summary badge and computed total cleanly.
+  view.control('spirit-helper-sceptre').props.onInput(inputEvent('115'))
   assert.match(text(helper().children[0]), /Calculate Spirit from gear and campaign · 115 Spirit/)
   assert.match(text(helper()), /Computed total115 Spirit/)
-  assert.match(text(helper()), /Sceptre: 115 Spirit/)
-  // Adding the remaining gear/campaign/Beidat fields computes the exact same 357 Spirit total as before.
+  // Adding the remaining gear/campaign/Beidat fields computes the exact 357 Spirit total.
   view.control('spirit-helper-campaign').props.onInput(inputEvent('100'))
   view.control('spirit-helper-amulet').props.onInput(inputEvent('40'))
   view.control('spirit-helper-body-armour').props.onInput(inputEvent('35'))
@@ -2859,7 +2857,6 @@ test("Spirit helper sums gear, campaign, Your sceptre Spirit fields and Beidat's
   view.control('spirit-helper-other').props.onInput(inputEvent('10'))
   assert.match(text(helper().children[0]), /Calculate Spirit from gear and campaign · 357 Spirit/)
   assert.match(text(helper()), /Computed total357 Spirit/)
-  assert.match(text(helper()), /Sceptre: 115 Spirit/)
   assert.match(text(helper()), /Beidat's Will: \+32 Spirit/)
   const useButton = () => view.nodes().find(n => n.type === 'button' && n.props?.name === 'use-spirit-total')
   assert.equal(useButton().props.disabled, false)
@@ -2867,18 +2864,17 @@ test("Spirit helper sums gear, campaign, Your sceptre Spirit fields and Beidat's
   assert.equal(valueOf(view.control('spirit')), 357)
   assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Total Spirit357/)
   assert.equal(items.size, 0, 'Using Spirit total updates the draft without saving')
-  view.control('spirit-helper-sceptre-base').props.onInput(inputEvent('-5'))
-  assert.equal(useButton().props.disabled, true, 'Invalid sceptre Spirit value disables Use this total')
-  assert.match(text(sceptreGroup()), /must be a whole number 0 or greater/)
-  view.control('spirit-helper-sceptre-base').props.onInput(inputEvent('100'))
+  view.control('spirit-helper-sceptre').props.onInput(inputEvent('-5'))
+  assert.equal(useButton().props.disabled, true, 'Invalid Sceptre Spirit value disables Use this total')
+  assert.match(text(helper()), /Sceptre Spirit must be a whole number 0 or greater/)
+  view.control('spirit-helper-sceptre').props.onInput(inputEvent('115'))
   view.control('spirit-helper-beidats-will').props.onInput(inputEvent('-5'))
   assert.equal(useButton().props.disabled, true, 'Invalid Spirit helper value disables Use this total')
   assert.match(text(helper()), /must be a whole number 0 or greater/)
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(valueOf(view.control('spirit')), 100)
   assert.equal(valueOf(view.control('spirit-helper-campaign')), '')
-  assert.equal(valueOf(view.control('spirit-helper-sceptre-base')), '')
-  assert.equal(valueOf(view.control('spirit-helper-sceptre-increased')), '')
+  assert.equal(valueOf(view.control('spirit-helper-sceptre')), '')
   assert.equal(valueOf(view.control('spirit-helper-beidats-will')), '')
 })
 

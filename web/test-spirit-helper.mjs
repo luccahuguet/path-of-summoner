@@ -15,23 +15,22 @@ test('calculateSpiritTotal defaults omitted slots to 0', () => {
   })
 })
 
-test('calculateSpiritTotal sums all flat Spirit slots without artificial slot maxima', () => {
+test('calculateSpiritTotal sums all flat Spirit slots including Sceptre without artificial slot maxima', () => {
   const result = calculateSpiritTotal({
     campaign: 100,
-    sceptreBase: 100,
+    sceptre: 145,
     amulet: 55,
     bodyArmour: 70,
     helmet: 60,
     other: 42,
   })
-  assert.equal(result.sceptre, 100)
+  assert.equal(result.sceptre, 145)
   assert.equal(result.beidatsWill, 0)
-  assert.equal(result.total, 427)
+  assert.equal(result.total, 472)
 
   const highValues = calculateSpiritTotal({
     campaign: 500,
-    sceptreBase: 300,
-    sceptreIncreasedPercent: 200,
+    sceptre: 900,
     amulet: 200,
     bodyArmour: 200,
     helmet: 200,
@@ -41,19 +40,6 @@ test('calculateSpiritTotal sums all flat Spirit slots without artificial slot ma
   assert.equal(highValues.sceptre, 900)
   assert.equal(highValues.beidatsWill, 400)
   assert.equal(highValues.total, 2900)
-})
-
-test('calculateSpiritTotal scales Sceptre base Spirit by local increased % and rounds down without float drift', () => {
-  assert.equal(calculateSpiritTotal({ sceptreBase: 100, sceptreIncreasedPercent: 0 }).sceptre, 100)
-  assert.equal(calculateSpiritTotal({ sceptreBase: 100, sceptreIncreasedPercent: 15 }).sceptre, 115)
-  assert.equal(calculateSpiritTotal({ sceptreBase: 200, sceptreIncreasedPercent: 15 }).sceptre, 230)
-  assert.equal(calculateSpiritTotal({ sceptreBase: 100, sceptreIncreasedPercent: 40 }).sceptre, 140)
-  assert.equal(calculateSpiritTotal({ sceptreBase: 100, sceptreIncreasedPercent: 47 }).sceptre, 147)
-  assert.equal(calculateSpiritTotal({ sceptreBase: 115, sceptreIncreasedPercent: 35 }).sceptre, 155)
-  assert.equal(calculateSpiritTotal({ sceptreBase: 100, sceptreIncreasedPercent: 33.9 }).sceptre, 133)
-  assert.equal(calculateSpiritTotal({ sceptreBase: 250, sceptreIncreasedPercent: 29.2 }).sceptre, 323)
-  assert.equal(calculateSpiritTotal({ sceptreBase: 125, sceptreIncreasedPercent: 158.4 }).sceptre, 323)
-  assert.equal(calculateSpiritTotal({ sceptreBase: 0, sceptreIncreasedPercent: 80 }).sceptre, 0)
 })
 
 test("calculateSpiritTotal computes Beidat's Will as floor(maxLife / 25)", () => {
@@ -76,11 +62,10 @@ test("calculateSpiritTotal computes Beidat's Will as floor(maxLife / 25)", () =>
   }
 })
 
-test("calculateSpiritTotal combines Sceptre scaling, Beidat's Will, and flat slots", () => {
+test("calculateSpiritTotal combines flat Sceptre Spirit, Beidat's Will, and other flat slots", () => {
   const result = calculateSpiritTotal({
     campaign: 100,
-    sceptreBase: 100,
-    sceptreIncreasedPercent: 45,
+    sceptre: 145,
     amulet: 48,
     bodyArmour: 42,
     helmet: 60,
@@ -99,8 +84,26 @@ test("calculateSpiritTotal combines Sceptre scaling, Beidat's Will, and flat slo
   })
 })
 
+test('calculateSpiritTotal keeps backward compatibility for legacy sceptreBase/sceptreIncreasedPercent when flat sceptre is omitted', () => {
+  assert.equal(calculateSpiritTotal({ sceptreBase: 100, sceptreIncreasedPercent: 0 }).sceptre, 100)
+  assert.equal(calculateSpiritTotal({ sceptreBase: 100, sceptreIncreasedPercent: 15 }).sceptre, 115)
+  assert.equal(calculateSpiritTotal({ sceptreBase: 115, sceptreIncreasedPercent: 35 }).sceptre, 155)
+  assert.equal(calculateSpiritTotal({ sceptreBase: 250, sceptreIncreasedPercent: 29.2 }).sceptre, 323)
+  assert.equal(calculateSpiritTotal({ sceptreBase: 0, sceptreIncreasedPercent: 80 }).sceptre, 0)
+  // Flat sceptre takes precedence when both new and legacy keys appear together.
+  const combined = calculateSpiritTotal({
+    campaign: 100,
+    sceptre: 180,
+    sceptreBase: 100,
+    sceptreIncreasedPercent: 15,
+    amulet: 40,
+  })
+  assert.equal(combined.sceptre, 180)
+  assert.equal(combined.total, 320)
+})
+
 test('calculateSpiritTotal rejects negative, fractional integer, NaN, and non-finite values', () => {
-  for (const field of ['campaign', 'sceptreBase', 'amulet', 'bodyArmour', 'helmet', 'beidatsWillMaxLife', 'other']) {
+  for (const field of ['campaign', 'sceptre', 'sceptreBase', 'amulet', 'bodyArmour', 'helmet', 'beidatsWillMaxLife', 'other']) {
     for (const bad of [-1, 1.5, NaN, Infinity, -Infinity]) {
       assert.throws(() => calculateSpiritTotal({ [field]: bad }), /must be a whole number 0 or greater/)
     }
