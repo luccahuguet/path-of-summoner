@@ -1530,6 +1530,38 @@ Mandatory references gate for **pos-t206.4**, checked **2026-12-12** for Content
 
 The mandatory references gate **passes** (**high** confidence on imported 1.0.0 skill types and support stats, explicit modeling convention for the conservative no-overlap single-target floor and cooldown-bound cadence assumption). Authorized scope: enable `Multishot II` on `vaal-guard` with cooldown-aware `0.5` actions/s cadence (`×0.75` damage, `primary = Math.min(targets, 3)` distinct pack targets only, no single-target overlap), keep `Pierce I` excluded by model convention, and document all assumptions in `REFERENCES.md`, `data/minions.yml`, trace, coverage warnings, docs, and tests.
 
+## GGG in-game Build Planner (.build) format (checked 2026-12-12)
+
+Mandatory references gate for **pos-afr2**, checked **2026-12-12** for **Content Update 1.0.0** (`1.0.0`) against official GGG Developer Documentation and pinned PoB2 commit **`dcfa74d121b8c4763270b2524bf000428176a774`**.
+
+### Official GGG Version 1 (Experimental) schema
+
+| Claim | Direct source | Patch / date | Confidence and limits |
+| --- | --- | --- | --- |
+| The in-game Build Planner `.build` file is a UTF-8 JSON document whose root object is `Build` (no `version` key in the JSON): required `name` (`string`), optional `author` (`?string`), `link` (`?string`), `description` (`?string`), `ascendancy` (`?string`), `passives` (`?Array`), `skills` (`?Array<string \| BuildSkill>`), and `inventory_slots` (`?object`). | [Official GGG Developer Documentation — Game (Build Planner, Version 1 Experimental)](https://www.pathofexile.com/developer/docs/game) | Checked 2026-12-12 (format version `1 (Experimental)`). | **High** for the published JSON schema. GGG marks the format `Experimental`, so future client patches may evolve fields. |
+| `BuildSkill` has required `id` (`string`, `BaseItemTypes` table ID such as `Metadata/Items/Gems/SkillGemSkeletalFrostMage`), optional `level_interval` (`?[uint, uint] \| uint`), `additional_text` (`?string`, displayed on hover in the gem crafting window), and `support_skills` (`?Array<string \| BuildSupport>`). `BuildSupport` has required `id` (`string`, `BaseItemTypes` ID), optional `level_interval`, and `additional_text`. | [Official GGG Developer Documentation — Game (Build Planner)](https://www.pathofexile.com/developer/docs/game) | Checked 2026-12-12. | **High** for documented fields and types. |
+| GGG states that `skills[]` entries are *"Accessible from an Uncut Skill Gem and/or Uncut Spirit Gem. Meta gems are currently not supported."* | [Official GGG Developer Documentation — Game (Build Planner)](https://www.pathofexile.com/developer/docs/game) | Checked 2026-12-12. | **High** for the published Uncut Gem eligibility restriction. Equipment- and Ascendancy-granted skills are outside this set. |
+| Players import `.build` files locally by placing them in `Documents/My Games/Path of Exile 2/BuildPlanner` or via account upload at `pathofexile2.com/my-account/builds`. | [Official GGG Developer Documentation — Game (Build Planner)](https://www.pathofexile.com/developer/docs/game) | Checked 2026-12-12. | **High** for documented import paths. |
+
+### Imported 1.0.0 `BaseItemTypes` gem IDs (`dcfa74d1` `Gems.lua`)
+
+All 36 `gemId` entries in [web/src/pob-code.ts](web/src/pob-code.ts) (`pobSkillMappings` and `pobSupportMappings`) were audited against [PoB2 `dcfa74d1` `src/Data/Gems.lua`](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Gems.lua) `gameId` fields on **2026-12-12** with a 100% exact match (**high** confidence):
+
+- **10 Uncut Skill / Spirit Gem minion skills (eligible for `skills[]`):** `sniper` (`Metadata/Items/Gems/SkillGemSkeletalSniper`), `arsonist` (`Metadata/Items/Gems/SkillGemSkeletalArsonist`), `frost-mage` (`Metadata/Items/Gems/SkillGemSkeletalFrostMage`), `storm-mage` (`Metadata/Items/Gems/SkillGemSkeletalStormMage`), `reaver` (`Metadata/Items/Gems/SkillGemSkeletalReaver`), `brute` (`Metadata/Items/Gems/SkillGemSkeletalBrute`), `cleric` (`Metadata/Items/Gems/SkillGemSkeletalCleric`), `wolf-pack` (`Metadata/Items/Gems/SkillGemWolfPack`), `rhoa-companion` (`Metadata/Items/Gems/SkillGemRhoaMount`), and `Bind Spectre` (`Metadata/Items/Gems/SkillGemSummonSpectre`, shared by `frost-wraith`, `lightning-wraith`, `vaal-guard`, and `gargantuan-wasp`).
+- **2 granted minion skills (excluded from `skills[]`):** `warrior` (`Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill`, granted by Rattling Sceptre) and `hound` (`Metadata/Items/Gem/SkillGemAscendancySummonInfernalHound`, granted by Infernalist Ascendancy).
+- **All 21 modeled supports (eligible for `support_skills[]`):** 17 supports use `Metadata/Items/Gems/SupportGem...` and 4 (`Heft`, `Last Gasp`, `Muster`, `Loyalty`) use singular `Metadata/Items/Gem/SupportGem...`, matching `dcfa74d1` `Gems.lua` verbatim. [web/src/ggg-build.ts](web/src/ggg-build.ts) reuses the single source of truth in [web/src/pob-code.ts](web/src/pob-code.ts) with zero duplicated ID tables.
+
+### Calculator export contract and remaining uncertainty
+
+- **Granted-skill exclusion (`warrior`, `hound`):** Because `Skeletal Warrior` (sceptre-granted) and `Infernal Hound` (Ascendancy-granted) are not Uncut Skill or Spirit Gems, `exportGggBuild` omits them from `skills[]` to stay strictly compliant with GGG's spec, records their exact counts, effective gem levels, and supports in `Build.description`, and returns `omittedGrantedSkills` so the UI displays an explicit notice on download.
+- **Bind Spectre species (`additional_text`):** The `.build` schema has no monster-species field. Each Bind Spectre allocation emits `id: "Metadata/Items/Gems/SkillGemSummonSpectre"` with `additional_text` naming the exact Spectre species, count, and effective gem level (for example `"Frost Wraith · 2x · Gem level 10"`).
+- **Omitted unmodeled sections:** `passives`, `ascendancy`, `inventory_slots`, and `level_interval` are omitted because Path of Summoner does not model passive tree node IDs, gear slots, or character leveling intervals.
+- **Unverified live client import:** Live import of exported `.build` files in the Path of Exile 2 1.0.0 client has **not yet been directly observed**. Runtime edge cases — such as how the client displays multiple `SkillGemSummonSpectre` entries in one lineup or long `additional_text` strings — remain **medium / unverified** until tested in game.
+
+### Gate result for pos-afr2
+
+The mandatory references gate **passes** (**high** confidence on GGG's Build Planner Version 1 Experimental JSON schema and 1.0.0 `BaseItemTypes` gem IDs, **medium / unverified** on live client import edge cases). Authorized scope: implement pure exporter `web/src/ggg-build.ts` reusing `web/src/pob-code.ts` gem IDs, add `Download .build` beside `Copy PoB` on each ranked lineup card with accessible status feedback and blob URL cleanup, update FAQ/README/docs, and add schema + UI download tests.
+
 ## Maintaining references
 
 For each mechanic, record the rule, direct links, source date or patch, confidence, remaining uncertainty and the calculator's actual behavior. Prefer GGG statements and pinned game data. Label firsthand observations, calculator implementations and community advice separately. Keep speculative modeling assumptions out of confirmed mechanics, and retain known implementation mismatches rather than documenting intended behavior as shipped.

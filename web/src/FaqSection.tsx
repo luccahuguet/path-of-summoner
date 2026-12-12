@@ -77,10 +77,10 @@ const faqItems: readonly FaqItem[] = [
   },
   {
     id: 'faq-pob',
-    question: 'Can I import from Path of Building?',
+    question: 'Can I import from Path of Building or export to the in-game Build Planner?',
     answer: () => (
       <p>
-        Yes. Open Import from Path of Building (PoB2) in Step 1 and paste a PoB2 code to prefill your setup and load your mapped minions into Check my current army. Each ranked lineup card and the sandbox also have a Copy PoB button to export a PoB2 code.
+        Yes. Open Import from Path of Building (PoB2) in Step 1 and paste a PoB2 code to prefill your setup and load your mapped minions into Check my current army. Each ranked lineup card and the sandbox have a Copy PoB button to export a PoB2 code. Ranked lineup cards also have a Download .build button for GGG's experimental in-game Build Planner — place the file in Documents/My Games/Path of Exile 2/BuildPlanner or upload it at pathofexile2.com/my-account/builds. Sceptre-granted Skeletal Warriors and Ascendancy-granted Infernal Hounds are recorded in the build description because .build skills only accept Uncut Skill and Spirit Gems, and Bind Spectre entries name their species in additional_text.
       </p>
     ),
   },

@@ -6438,3 +6438,108 @@ test('Support attribute limits UI pairs with Support gems by level, shows unmet 
 
   view.dispose()
 })
+
+test('Download .build on ranked cards downloads valid GGG .build JSON, notes omitted granted skills and revokes blob URLs cleanly', async t => {
+  browserStorage(t)
+  browserAddress(t)
+
+  let created = 0
+  const blobs = [], revoked = [], clicked = []
+  t.mock.method(URL, 'createObjectURL', blob => {
+    blobs.push(blob)
+    return `blob:ggg-build-${++created}`
+  })
+  t.mock.method(URL, 'revokeObjectURL', url => revoked.push(url))
+  const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  let failClick = false
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      createElement: () => {
+        const link = {
+          click() {
+            assert.ok(!revoked.includes(link.href), 'Blob URL remains alive during the download click')
+            if (failClick) throw new Error('Build download blocked')
+            clicked.push([link.href, link.download])
+          },
+        }
+        return link
+      },
+    },
+  })
+  t.after(() => {
+    if (documentDescriptor) Object.defineProperty(globalThis, 'document', documentDescriptor)
+    else delete globalThis.document
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+
+  const workers = []
+  const WorkerClass = class {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request }
+    terminate() {}
+  }
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  const worker = workers.at(-1)
+  const subsetGroups = Object.fromEntries(research.planning_catalog.skills.map(s => [
+    s.id,
+    { summoned: s.id === 'frost-mage' || s.id === 'sniper' || s.id === 'warrior' },
+  ]))
+  const fastResult = compareMinionOptions(worker.request.journal, worker.request.research, {
+    ...worker.request.options,
+    overrides: {
+      ...worker.request.options.overrides,
+      spirit: 100,
+      free_warriors_from_sceptre: 2,
+      effective_level: 7,
+      groups: subsetGroups,
+    },
+  })
+  worker.onmessage({ data: { result: fastResult, requestId: worker.request.requestId } })
+
+  const downloadButtons = view.nodes().filter(n => n.type === 'button' && n.props?.name === 'download-ggg-build')
+  assert.equal(downloadButtons.length, fastResult.rows.length, 'Every ranked lineup card renders a Download .build button')
+  assert.ok(downloadButtons.every(btn => btn.parent.props.class === 'combination-actions'), 'Download .build sits beside Copy PoB in combination-actions')
+  assert.match(downloadButtons[0].props.title, /Documents\/My Games\/Path of Exile 2\/BuildPlanner/)
+  assert.match(downloadButtons[0].props.title, /pathofexile2\.com\/my-account\/builds/)
+
+  // Click Download .build on #1 lineup (includes 2 free sceptre Skeletal Warriors).
+  downloadButtons[0].props.onClick()
+  assert.deepEqual(clicked, [['blob:ggg-build-1', 'path-of-summoner-rank-1.build']])
+  assert.deepEqual(revoked, [], 'Blob URL is not revoked synchronously during the click')
+
+  const rawJson = await blobs[0].text()
+  assert.ok(!rawJson.includes(';'), 'Downloaded .build JSON contains zero semicolons')
+  const parsed = JSON.parse(rawJson)
+  assert.equal('version' in parsed, false)
+  assert.equal(parsed.author, 'Path of Summoner')
+  assert.match(parsed.link, /^https?:\/\//)
+  assert.ok(parsed.skills.every(skill => skill.id !== 'Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill'), 'Sceptre-granted Skeletal Warrior is omitted from skills[]')
+  assert.match(parsed.description, /Skeletal Warrior \(sceptre-granted\)/)
+
+  // Accessible status announcement is visible and notes Skeletal Warrior when omitted from skills[].
+  const statusNodes = view.nodes().filter(n => typeof n.props?.class === 'string' && n.props.class.includes('build-export-status'))
+  assert.equal(statusNodes[0].props.role, 'status')
+  assert.match(text(statusNodes[0]), /Downloaded path-of-summoner-rank-1\.build for PoE2 Build Planner \(Skeletal Warrior noted in description\)/)
+  assert.ok(!statusNodes[0].props.class.includes('sr-only'), 'Status announcement becomes visible after download')
+
+  // Delayed revocation after downloadRevokeDelayMs.
+  t.mock.timers.tick(view.downloadRevokeDelayMs - 1)
+  assert.deepEqual(revoked, [])
+  t.mock.timers.tick(1)
+  assert.deepEqual(revoked, ['blob:ggg-build-1'])
+
+  // Second download stays pending until unmount, and failed click revokes immediately with error status.
+  downloadButtons[0].props.onClick()
+  assert.equal(clicked.length, 2)
+  failClick = true
+  downloadButtons[0].props.onClick()
+  assert.deepEqual(revoked, ['blob:ggg-build-1', 'blob:ggg-build-3'], 'Failed download revokes its blob URL immediately')
+  assert.match(text(statusNodes[0]), /Build Planner download failed/)
+
+  // Unmounting flushes the remaining pending blob URL cleanly without double revocation.
+  view.dispose()
+  assert.deepEqual(revoked, ['blob:ggg-build-1', 'blob:ggg-build-3', 'blob:ggg-build-2'])
+  t.mock.timers.tick(view.downloadRevokeDelayMs * 2)
+  assert.equal(revoked.length, 3, 'Flushed timers never revoke twice')
+})

@@ -9,6 +9,7 @@ import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, spect
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
 import { buildWrongNumberIssueUrl, formatBrowserContext, readConfiguredIssuesUrl, resolveIssuesUrl } from './issue-link'
+import { exportGggBuild } from './ggg-build'
 import { exportLineupToPobCode, importPobCode, type PobImportSuccess } from './pob-code'
 import type { ComparisonRequest, ComparisonResponse } from './minion-comparison.worker'
 import { CalculationTrace, type LineupIssueUrl } from './CalculationTrace'
@@ -30,6 +31,34 @@ export const autoCompareDelayMs = 500
 // Minimum visible feedback duration on every explicit Compare click.
 export const compareFeedbackMinMs = 1000
 export const downloadRevokeDelayMs = 1000
+// Some browsers cancel a download whose blob URL is revoked during the click, so revocation waits briefly and flushes on unmount.
+function useBlobDownload() {
+  const pendingDownloads = new Map<ReturnType<typeof setTimeout>, string>()
+  onCleanup(() => {
+    for (const [timer, url] of pendingDownloads) {
+      clearTimeout(timer)
+      URL.revokeObjectURL(url)
+    }
+    pendingDownloads.clear()
+  })
+  return (filename: string, contents: string, mimeType: string) => {
+    const url = URL.createObjectURL(new Blob([contents], { type: mimeType }))
+    try {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      link.click()
+    } catch (e) {
+      URL.revokeObjectURL(url)
+      throw e
+    }
+    const timer = setTimeout(() => {
+      pendingDownloads.delete(timer)
+      URL.revokeObjectURL(url)
+    }, downloadRevokeDelayMs)
+    pendingDownloads.set(timer, url)
+  }
+}
 const formatLocalTime = (date = new Date()) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 export const spectreEstimateChipLabel = 'Spectre · 1.0 estimate'
 export const spectreEstimateDetail = "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Default Spectre Spirit costs are still pre-1.0."
@@ -688,8 +717,9 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
   </details>
 }
 
-export function GeneratedResults(props: { result: Comparison; completedProgress?: JSX.Element; lineupIssueUrl?: LineupIssueUrl; importedSandbox?: { id: number; rows: readonly MinionAllocation[] }; onImportedSandboxApplied?: (id: number) => void; onDisableFullSupports?: () => void }) {
+export function GeneratedResults(props: { result: Comparison; completedProgress?: JSX.Element; lineupIssueUrl?: LineupIssueUrl; shareUrl?: () => string | undefined; importedSandbox?: { id: number; rows: readonly MinionAllocation[] }; onImportedSandboxApplied?: (id: number) => void; onDisableFullSupports?: () => void }) {
   const result = () => props.result
+  const downloadBlob = useBlobDownload()
   const groupFor = (id: string) => result().snapshot.groups.find(g => g.id === id)
   const lockedSkills = () => result().snapshot.groups.filter(g => g.skill.min_cut_level !== null && g.skill.min_cut_level > result().commonGemLevel)
   const groupName = (id: string) => groupFor(id)?.skill.name ?? id
@@ -840,8 +870,39 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         const breakpoints = formatSpiritBreakpoints(nextSpiritBreakpoints(result().snapshot, candidate.allocations, spiritRemaining))
         const [copyStatus, setCopyStatus] = createSignal('')
         const [pobCopyStatus, setPobCopyStatus] = createSignal('')
+        const [buildExportStatus, setBuildExportStatus] = createSignal('')
+        const [buildExportError, setBuildExportError] = createSignal(false)
         const [spectreNoteOpen, setSpectreNoteOpen] = createSignal(false)
         const spectreNoteId = createUniqueId()
+        const downloadGggBuild = () => {
+          try {
+            const exported = exportGggBuild(
+              {
+                allocations: lineup.map(({ index }) => ({
+                  group: candidate.allocations[index].group,
+                  count: candidate.allocations[index].count,
+                  supports: candidate.allocations[index].supports,
+                })),
+                spiritUsed: candidate.resources.spirit,
+              },
+              {
+                snapshot: result().snapshot,
+                rank: index() + 1,
+                commonLevel: result().commonGemLevel,
+                shareUrl: props.shareUrl?.(),
+              },
+            )
+            downloadBlob(exported.filename, exported.json, 'application/json')
+            const omittedNote = exported.omittedGrantedSkills.length
+              ? ` (${exported.omittedGrantedSkills.join(' and ')} noted in description)`
+              : ''
+            setBuildExportError(false)
+            setBuildExportStatus(`Downloaded ${exported.filename} for PoE2 Build Planner${omittedNote} · Place in Documents/My Games/Path of Exile 2/BuildPlanner or upload at pathofexile2.com/my-account/builds`)
+          } catch {
+            setBuildExportError(true)
+            setBuildExportStatus('Build Planner download failed. Please try again.')
+          }
+        }
         const copyPob = async () => {
           setPobCopyStatus('Copying…')
           try {
@@ -998,8 +1059,10 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               <Show when={spectreIncluded}><button type="button" name="spectre-estimate" class="spectre-estimate-chip" title={spectreEstimateDetail} aria-expanded={spectreNoteOpen()} aria-controls={spectreNoteId} onClick={() => setSpectreNoteOpen(open => !open)}>{spectreEstimateChipLabel}</button></Show>
               <button type="button" name="copy-combination" class="journal-button" aria-label={`Copy combination ${index() + 1}`} title="Copy combination summary" disabled={copyStatus() === 'Copying…'} onClick={copy}><StatIcon path={copyStatus() === 'Copied to clipboard.' ? 'M5 12l4 4L19 6' : 'M9 9h12v12H9V9ZM5 15H3V3h12v2'} /><span class="copy-label">{copyStatus() === 'Copied to clipboard.' ? 'Copied' : 'Copy'}</span></button>
               <button type="button" name="copy-pob-code" class="journal-button" aria-label={`Copy PoB2 code for combination ${index() + 1}`} title="Copy minimal Path of Building PoE2 code for this lineup" disabled={pobCopyStatus() === 'Copying…'} onClick={copyPob}><StatIcon path={pobCopyStatus() === 'PoB2 code copied.' ? 'M5 12l4 4L19 6' : 'M16 18l6-6-6-6M8 6l-6 6 6 6'} /><span class="copy-label">{pobCopyStatus() === 'PoB2 code copied.' ? 'PoB copied' : 'Copy PoB'}</span></button>
+              <button type="button" name="download-ggg-build" class="journal-button" aria-label={`Download .build for combination ${index() + 1}`} title="Download .build for PoE2 in-game Build Planner (place in Documents/My Games/Path of Exile 2/BuildPlanner or upload at pathofexile2.com/my-account/builds)" onClick={downloadGggBuild}><StatIcon path="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6ZM14 2v6h6M12 18v-6M9.5 15.5 12 18l2.5-2.5" /><span class="copy-label">Download .build</span></button>
               <button type="button" name="load-into-sandbox" class="journal-button" aria-label={`Load combination ${index() + 1} into sandbox`} title="Load into Check my current army to tweak counts or supports" onClick={() => loadSandbox(candidate.allocations)}><StatIcon path="M12 3v12M7 10l5 5 5-5M5 21h14" /><span class="copy-label">Load into sandbox</span></button>
             </div>
+            <p class="build-export-status" classList={{ 'sr-only': !buildExportStatus(), 'is-error': buildExportError() }} role="status" aria-live="polite">{buildExportStatus()}</p>
             <Show when={spectreIncluded}><p id={spectreNoteId} class="spectre-estimate-note" hidden={!spectreNoteOpen()}>{spectreEstimateDetail}</p></Show>
           </div>
         </article>
@@ -1679,31 +1742,9 @@ export default function GeneratedMinions(props: {
       focusFirstInvalid()
     }
   }
-  // Some browsers cancel a download whose blob URL is revoked during the click, so revocation waits briefly.
-  const pendingDownloads = new Map<ReturnType<typeof setTimeout>, string>()
-  onCleanup(() => {
-    for (const [timer, url] of pendingDownloads) {
-      clearTimeout(timer)
-      URL.revokeObjectURL(url)
-    }
-    pendingDownloads.clear()
-  })
+  const downloadBlob = useBlobDownload()
   const downloadPlanning = (format: 'json' | 'yaml', contents: string) => {
-    const url = URL.createObjectURL(new Blob([contents], { type: format === 'json' ? 'application/json' : 'application/yaml' }))
-    try {
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `minion-planning.${format}`
-      link.click()
-    } catch (e) {
-      URL.revokeObjectURL(url)
-      throw e
-    }
-    const timer = setTimeout(() => {
-      pendingDownloads.delete(timer)
-      URL.revokeObjectURL(url)
-    }, downloadRevokeDelayMs)
-    pendingDownloads.set(timer, url)
+    downloadBlob(`minion-planning.${format}`, contents, format === 'json' ? 'application/json' : 'application/yaml')
     setInputError('')
   }
   const exportPlanning = (format: 'json' | 'yaml') => {
@@ -1826,6 +1867,13 @@ export default function GeneratedMinions(props: {
     }
   })
   const appliedShare = (): ShareState => ({ overrides: overrides(), metric: props.metric, objective: objective(), case: props.case, includeSupportVariants: includeSupportVariants() })
+  const appliedShareUrl = () => {
+    try {
+      return globalThis.location ? shareLink(encodeShareUrl(appliedShare())) : undefined
+    } catch {
+      return undefined
+    }
+  }
   const configuredIssuesUrl = createMemo(() => resolveIssuesUrl(props.issuesUrl === undefined ? readConfiguredIssuesUrl() : props.issuesUrl))
   const readViewport = () => ({
     width: typeof globalThis.innerWidth === 'number' ? globalThis.innerWidth : undefined,
@@ -2654,7 +2702,7 @@ export default function GeneratedMinions(props: {
           </div>
           </Show>
           <Show when={error()}><p class="generated-limit" role="alert">{error()}</p></Show>
-          <Show when={result()}>{value => <GeneratedResults result={value()} lineupIssueUrl={lineupIssueUrl} importedSandbox={importedSandbox()} onImportedSandboxApplied={id => setImportedSandbox(previous => previous?.id === id ? undefined : previous)} onDisableFullSupports={disableFullSupports} completedProgress={
+          <Show when={result()}>{value => <GeneratedResults result={value()} lineupIssueUrl={lineupIssueUrl} shareUrl={appliedShareUrl} importedSandbox={importedSandbox()} onImportedSandboxApplied={id => setImportedSandbox(previous => previous?.id === id ? undefined : previous)} onDisableFullSupports={disableFullSupports} completedProgress={
             <Show when={showCompletedProgress()}>
               <div class="search-progress">
                 <div class="search-progress-heading"><strong role="status">Search complete</strong><span>100%</span></div>

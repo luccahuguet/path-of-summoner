@@ -396,6 +396,8 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .combination-actions .spectre-estimate-chip:focus-visible { outline: 2px solid #ead099; outline-offset: 2px; }
 .spectre-estimate-note { flex: 1 0 100%; margin: 0; color: #c9b48d; font-size: 0.75rem; text-align: right; }
 .spectre-estimate-note[hidden] { display: none; }
+.build-export-status { flex: 1 0 100%; margin: 0; color: #aed6b3; font-size: 0.75rem; text-align: right; overflow-wrap: anywhere; }
+.build-export-status.is-error { color: #e9b59b; }
 .generated-mechanic { color: #aed6b3; font-size: 0.75rem; }
 .generated-lineup, .generated-inputs { margin: 0 0 1rem; padding: 0; list-style: none; }
 .generated-lineup > li { padding: 0.9rem 0.65rem; border-bottom: 1px solid color-mix(in srgb, var(--card-tint, #9b9282) 30%, #393630); background: color-mix(in srgb, var(--card-tint, #9b9282) 5%, #111416); }

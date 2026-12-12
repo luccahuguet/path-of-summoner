@@ -24,6 +24,7 @@ export interface PobSkillMapping {
   variantId: string
   nameSpec: string
   skillMinion?: string
+  grantedBy?: 'sceptre' | 'ascendancy'
 }
 
 export interface PobSupportMapping {
@@ -36,7 +37,7 @@ export interface PobSupportMapping {
 // Verified directly against PoB2 v0.25.0 src/Data/Gems.lua and src/Data/Spectres.lua.
 export const pobSkillMappings: readonly PobSkillMapping[] = [
   { groupId: 'sniper', skillId: 'SummonSkeletalSnipersPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalSniper', variantId: 'SkeletalSniper', nameSpec: 'Skeletal Sniper' },
-  { groupId: 'warrior', skillId: 'SummonSkeletalWarriorsPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill', variantId: 'SkeletalWarrior', nameSpec: 'Skeletal Warrior' },
+  { groupId: 'warrior', skillId: 'SummonSkeletalWarriorsPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill', variantId: 'SkeletalWarrior', nameSpec: 'Skeletal Warrior', grantedBy: 'sceptre' },
   { groupId: 'frost-mage', skillId: 'SummonSkeletalFrostMagesPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalFrostMage', variantId: 'SkeletalFrostMage', nameSpec: 'Skeletal Frost Mage' },
   { groupId: 'storm-mage', skillId: 'SummonSkeletalStormMagesPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalStormMage', variantId: 'SkeletalStormMage', nameSpec: 'Skeletal Storm Mage' },
   { groupId: 'frost-wraith', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Frost Wraith', skillMinion: 'Metadata/Monsters/Wraith/WraithSpookyColdSpectre' },
@@ -47,7 +48,7 @@ export const pobSkillMappings: readonly PobSkillMapping[] = [
   { groupId: 'reaver', skillId: 'SummonSkeletalReaversPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalReaver', variantId: 'SkeletalReaver', nameSpec: 'Skeletal Reaver' },
   { groupId: 'brute', skillId: 'SummonSkeletalBrutesPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalBrute', variantId: 'SkeletalBrute', nameSpec: 'Skeletal Brute' },
   { groupId: 'cleric', skillId: 'SummonSkeletalClericsPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalCleric', variantId: 'SkeletalCleric', nameSpec: 'Skeletal Cleric' },
-  { groupId: 'hound', skillId: 'SummonInfernalHoundPlayer', gemId: 'Metadata/Items/Gem/SkillGemAscendancySummonInfernalHound', variantId: 'AscendancySummonInfernalHound', nameSpec: 'Summon Infernal Hound' },
+  { groupId: 'hound', skillId: 'SummonInfernalHoundPlayer', gemId: 'Metadata/Items/Gem/SkillGemAscendancySummonInfernalHound', variantId: 'AscendancySummonInfernalHound', nameSpec: 'Summon Infernal Hound', grantedBy: 'ascendancy' },
   { groupId: 'wolf-pack', skillId: 'WolfPackPlayer', gemId: 'Metadata/Items/Gems/SkillGemWolfPack', variantId: 'WolfPack', nameSpec: 'Wolf Pack' },
   { groupId: 'rhoa-companion', skillId: 'RhoaMountPlayer', gemId: 'Metadata/Items/Gems/SkillGemRhoaMount', variantId: 'RhoaMount', nameSpec: 'Rhoa Mount' },
 ]
@@ -85,6 +86,9 @@ const supportByName = new Map(pobSupportMappings.map(m => [m.name, m]))
 const supportBySkillId = new Map(pobSupportMappings.map(m => [m.skillId, m]))
 const supportByGemId = new Map(pobSupportMappings.map(m => [m.gemId, m]))
 const supportByVariantId = new Map(pobSupportMappings.map(m => [m.variantId, m]))
+
+export const findPobSkillMapping = (groupId: string): PobSkillMapping | undefined => skillByGroupId.get(groupId)
+export const findPobSupportMapping = (name: string): PobSupportMapping | undefined => supportByName.get(name)
 
 interface XmlNode {
   tag: string
