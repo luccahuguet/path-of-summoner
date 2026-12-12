@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { parse } from 'yaml'
-import { calculateArmy, calculateArmyCapacity, calculateArmyHits, calculateArmyMetrics, minionFiringUptime } from './src/minion-budget.ts'
+import { calculateArmy, calculateArmyCapacity, calculateArmyHits, calculateArmyMetrics, minionActionTiming, minionFiringUptime } from './src/minion-budget.ts'
 import { compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
 import { evaluateMusterCandidate } from './src/minion-muster.ts'
 import { evaluateMinionCandidate } from './src/minion-search.ts'
@@ -22,7 +22,7 @@ const near = (a, b, label = '') => assert.ok(Math.abs(a - b) < 1e-8, `${label} $
 const nearRange = (actual, expected, label) => actual.forEach((value, i) => near(value, expected[i], label))
 const onlyGroups = ids => Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ids.includes(s.id) }]))
 const common = ['Heft', 'Brutality I', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Elemental Armament II', 'Meat Shield I', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Muster', 'Rapid Attacks I']
-const legal = { 'vaal-guard': [...common, 'Magnified Area I'], 'gargantuan-wasp': [...common, 'Heavy Swing', 'Rage I'] }
+const legal = { 'vaal-guard': [...common, 'Magnified Area I', 'Multishot II'], 'gargantuan-wasp': [...common, 'Heavy Swing', 'Rage I'] }
 
 test('Vaal Guard Explosive Grenade matches hand-computed pinned fixtures at gem levels 7, 10 and 20', () => {
   // Grenade: base hit x 4.4, then 20% Physical converted to Fire. One grenade per 2s cooldown, 5% crit at double damage.
@@ -63,15 +63,63 @@ test('Gargantuan Wasp scores its combo attack as one hit per 1.755s from hand-co
   near(calculateArmyMetrics([unit('gargantuan_wasp', 20, 0, ['Heavy Swing'])], NaN, assumptions, {}).damage.singleTarget, (144 + 216) / 2 * 2.83 * 1.35 * 1.05 * .9 / 1.755)
 })
 
-test('Spectre attacks ignore flat added attack Cold, reject projectile supports and accept Muster', () => {
+test('Spectre attacks ignore flat added attack Cold, reject disallowed projectile/area supports and accept Muster', () => {
   const cold = { ...assumptions, added_attack_cold: [10, 20] }
   for (const profile of ['vaal_guard', 'gargantuan_wasp']) {
     assert.deepEqual(calculateArmyHits([unit(profile, 20)], NaN, cold, {})[0].nonCritical.raw.cold, [0, 0], `${profile} flat added Cold unscored`)
-    // Model convention: the game allows projectile supports on the grenade, but the calculator leaves them out.
-    for (const support of ['Multishot II', 'Pierce', 'Pierce I']) assert.throws(() => calculateArmyHits([unit(profile, 20, 0, [support])], NaN, assumptions, {}), /Projectile or area support/)
+    // Pierce I stays excluded by model convention on Vaal Guard (bouncing detonated grenade) and illegal on Gargantuan Wasp.
+    for (const support of ['Pierce', 'Pierce I']) assert.throws(() => calculateArmyHits([unit(profile, 20, 0, [support])], NaN, assumptions, {}), /Projectile or area support/)
     near(calculateArmyMetrics([unit(profile, 20, 0, ['Muster'], { damage_multiplier: 1.07 })], NaN, assumptions, {}).damage.singleTarget,
       calculateArmyMetrics([unit(profile, 20)], NaN, assumptions, {}).damage.singleTarget * 1.07)
   }
+  for (const support of ['Multishot II', 'Magnified Area I']) {
+    assert.throws(() => calculateArmyHits([unit('gargantuan_wasp', 20, 0, [support])], NaN, assumptions, {}), /Projectile or area support/)
+  }
+})
+
+test('Vaal Guard scores Multishot II with cooldown-bound 2 s cadence, x0.75 damage and distinct pack targets only', () => {
+  // Cooldown-bound cadence: max(2, 1.5 / 0.8) = 2 s alone, and max(2, 1.5 / (0.8 * 1.15)) = 2 s with Rapid Attacks I.
+  for (const supports of [['Multishot II'], ['Multishot II', 'Rapid Attacks I']]) {
+    const timing = minionActionTiming('vaal_guard', supports)
+    assert.equal(timing.attackTime, 1.5)
+    assert.equal(timing.cooldown, 2)
+    assert.equal(timing.cadence, 2)
+    assert.equal(timing.rate, 0.5, `${supports.join(' + ')} stays cooldown-bound at 2 s`)
+  }
+  const plainHit = calculateArmyHits([unit('vaal_guard', 20)], NaN, assumptions, {})[0]
+  const multiHit = calculateArmyHits([unit('vaal_guard', 20, 0, ['Multishot II'])], NaN, assumptions, {})[0]
+  nearRange(multiHit.nonCritical.raw.physical, plainHit.nonCritical.raw.physical.map(v => v * .75), 'Multishot II physical x0.75')
+  nearRange(multiHit.nonCritical.raw.fire, plainHit.nonCritical.raw.fire.map(v => v * .75), 'Multishot II fire x0.75')
+  near(multiHit.nonCritical.rate, .95 / 2)
+  near(multiHit.critical.rate, .05 / 2)
+  // Single-target boss DPS drops by x0.75 with 0% speed penalty and no invented single-target grenade overlap.
+  const plainBoss = calculateArmyMetrics([unit('vaal_guard', 20)], NaN, assumptions, {})
+  const multiBoss = calculateArmyMetrics([unit('vaal_guard', 20, 0, ['Multishot II'])], NaN, assumptions, {})
+  const multiRapidBoss = calculateArmyMetrics([unit('vaal_guard', 20, 0, ['Multishot II', 'Rapid Attacks I'])], NaN, assumptions, {})
+  near(multiBoss.damage.singleTarget, plainBoss.damage.singleTarget * .75, 'single-target boss DPS x0.75 only')
+  assert.deepEqual(multiRapidBoss, multiBoss, 'Rapid Attacks I + Multishot II keeps 0.5 actions/s on Vaal Guard')
+  // Distinct pack targets only: primary = min(targets, 3), never repeated hits on one enemy.
+  const targetsFor = (supports, extra) => calculateArmyHits([unit('vaal_guard', 20, 0, supports)], NaN, { ...assumptions, ...extra }, {})[0].packTargets
+  assert.equal(targetsFor(['Multishot II'], { pack_targets: 1 }), 1, 'Never more than 1 target on a single enemy')
+  assert.equal(targetsFor(['Multishot II'], { pack_targets: 1, pack_formation: 'spread' }), 1, 'Spread single target stays 1')
+  assert.equal(targetsFor(['Multishot II'], { pack_targets: 2, pack_formation: 'spread' }), 2, 'Primary caps at pack_targets')
+  assert.equal(targetsFor(['Multishot II'], { pack_targets: 3, pack_formation: 'spread' }), 3, 'Three grenades cover 3 spread primaries')
+  assert.equal(targetsFor(['Multishot II'], { pack_targets: 5, pack_formation: 'ideal' }), 5, 'Ideal coverage stays at distinct targets (net x0.75)')
+  assert.equal(targetsFor(['Multishot II'], { pack_targets: 5, pack_formation: 'compact' }), 5, 'Compact 1 m disk caps at distinct targets')
+  near(targetsFor(['Multishot II'], { pack_targets: 5, pack_formation: 'spread' }), 3 + 2 * (1.8 / 3) ** 2)
+  near(targetsFor(['Multishot II', 'Magnified Area I'], { pack_targets: 5, pack_formation: 'spread' }), 3 + 2 * (2 / 3) ** 2)
+  // In spread 3-target packs, 3 * 0.75 = 2.25 > 1 + 2 * 0.36 = 1.72, so Multishot II raises spread pack DPS without overlap.
+  const spread3 = { ...assumptions, pack_targets: 3, pack_formation: 'spread' }
+  const plainSpread = calculateArmyMetrics([unit('vaal_guard', 20)], NaN, spread3, {})
+  const multiSpread = calculateArmyMetrics([unit('vaal_guard', 20, 0, ['Multishot II'])], NaN, spread3, {})
+  near(multiSpread.damage.multipleMobs / plainSpread.damage.multipleMobs, (3 * .75) / (1 + 2 * (1.8 / 3) ** 2))
+  // Catalog and candidate evaluator accept Multishot II on vaal-guard and still reject it on gargantuan-wasp.
+  const { snapshot, assumptions: a } = prepareMinionComparison(journal, research, { overrides: { effective_level: 20, spirit: 400, support_sockets: 2, groups: onlyGroups(['vaal-guard', 'gargantuan-wasp']) } })
+  const accepted = evaluateMinionCandidate(snapshot, a, [{ group: 'vaal-guard', count: 1, supports: ['Multishot II', 'Rapid Attacks I'] }])
+  assert.ok(accepted.candidate, accepted.reasons?.join(', '))
+  const rejectedWasp = evaluateMinionCandidate(snapshot, a, [{ group: 'gargantuan-wasp', count: 1, supports: ['Multishot II'] }])
+  assert.equal(rejectedWasp.candidate, null)
+  assert.ok(rejectedWasp.reasons.includes('Incompatible support: gargantuan-wasp'))
 })
 
 test('Vaal Guard grenade area covers the pack through its sourced 1.8 m radius', () => {

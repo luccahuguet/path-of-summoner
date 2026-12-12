@@ -506,9 +506,11 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       add(lightning ? 'Lightning spell' : 'Frost explosion', lightning ? parts(undefined, undefined, undefined, hit) : parts(undefined, hit), lightning ? .06 : .07, true, lightning ? Math.min(coverage.targets, 11) : coverage.targets, 1, 1, { radius: lightning ? undefined : coverage.radius })
     } else if (profile === 'vaal_guard' || profile === 'gargantuan_wasp') {
       // Spectre attacks: flat added attack Cold is not applied because 1.0 changed how Spectres scale flat added attack damage.
-      // Model convention (REFERENCES.md, pos-t206): the grenade allows Multishot II and Pierce I in game, but cooldown-bound
-      // Multishot timing, grenade overlap and bouncing Pierce are unmodeled. The Wasp has no area hit for Magnified Area I.
-      if (supports.some(s => ['Multishot II', 'Pierce', 'Pierce I'].includes(s)) || profile === 'gargantuan_wasp' && supports.includes('Magnified Area I')) throw new Error('Projectile or area support is outside the Spectre attack profile')
+      // Model convention (REFERENCES.md, pos-t206 & pos-t206.4): Vaal Guard allows Multishot II using its 2 s cooldown cadence
+      // and distinct pack targets only (single-target grenade overlap is unmodeled). Pierce I stays excluded by model convention
+      // because Explosive Grenade is a bouncing detonated area grenade with no modeled direct-hit projectile. The Wasp has no
+      // projectile or area hit for Multishot II, Pierce I or Magnified Area I.
+      if (supports.some(s => ['Pierce', 'Pierce I'].includes(s)) || profile === 'gargantuan_wasp' && supports.some(s => ['Multishot II', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Spectre attack profile')
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       if (profile === 'gargantuan_wasp') {
         add('Combo attack as one hit', parts(spectreAttackHit(actor, 2, .2)), .05, false, 1)

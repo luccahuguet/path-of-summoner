@@ -212,16 +212,20 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
     { label: 'Base action time', value: t.timing.cooldown !== undefined && t.timing.attackTime !== undefined ? `1 action every ${traceNumber(t.timing.baseInterval)}s (${traceNumber(t.timing.attackTime)}s attack time, ${traceNumber(t.timing.cooldown)}s cooldown)` : `1 action every ${traceNumber(t.timing.baseInterval)}s`, sources: [src.model] },
     ...t.timing.speedFactors.map(f => {
       let value = factor(f.value)
+      const cooldownBound = t.timing.cooldown !== undefined && t.timing.attackTime !== undefined && t.timing.cadence === t.timing.cooldown
       if (f.label === 'Rapid Attacks I') {
-        if (t.timing.cooldown !== undefined && t.timing.attackTime !== undefined && t.timing.cadence === t.timing.cooldown) {
-          value = `${factor(f.value)} (cooldown-bound at ${traceNumber(t.timing.cooldown)}s · 0% Explosive Grenade speed gain, speeds only unscored basic attacks)`
+        if (cooldownBound) {
+          value = `${factor(f.value)} (cooldown-bound at ${traceNumber(t.timing.cooldown!)}s · 0% Explosive Grenade speed gain, speeds only unscored basic attacks)`
         } else if (supports.includes('Rage I') || supports.includes('Rage')) {
           value = `${factor(f.value)} (15% increased Attack Speed · stacks additively with unmodeled minion attack speed · ~13% shorter Rage I ramp-up)`
         } else {
           value = `${factor(f.value)} (15% increased Attack Speed · stacks additively with unmodeled minion attack speed)`
         }
+      } else if (f.label === 'Multishot II' && cooldownBound) {
+        value = `${factor(f.value)} (cooldown-bound at ${traceNumber(t.timing.cooldown!)}s · 0% Explosive Grenade speed penalty · extra grenades count distinct pack targets only, no single-target overlap modeled)`
       }
-      return { label: `${f.label} action speed`, value, sources: [src.support(f.label)] }
+      const extra = f.label === 'Multishot II' && cooldownBound ? known([src.model, src.scope('hit_coverage', 'Hit coverage')]) : []
+      return { label: `${f.label} action speed`, value, sources: [src.support(f.label), ...extra] }
     }),
     { label: 'Actions per second', value: traceNumber(t.timing.actionsPerSecond) },
     { label: 'Firing uptime', value: pct(t.timing.uptime), sources: known([t.timing.uptimeScope ? src.scope(t.timing.uptimeScope, uptimeTitles[t.timing.uptimeScope] ?? 'Firing uptime') : undefined, src.scope('uptime_basis', 'Firing basis')]) },

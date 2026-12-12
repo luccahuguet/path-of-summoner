@@ -90,6 +90,7 @@ test('supported action rates reuse hit timing without summing correlated Ice Sha
       continue
     }
     const supports = Object.keys(speedModifiers).filter(name => catalog.supports.find(support => support.name === name).compatible_groups.includes(s.id))
+    if (s.id === 'vaal-guard') assert.deepEqual([...supports].sort(), ['Multishot II', 'Rapid Attacks I'])
     const timing = minionActionTiming(s.profiles[0], supports)
     const speed = supports.reduce((rate, name) => rate * speedModifiers[name], 1)
     near(timing.rate, s.id === 'vaal-guard' ? 0.5 : speed / s.delivery.values.base_interval_seconds.value)

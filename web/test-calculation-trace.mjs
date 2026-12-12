@@ -209,3 +209,31 @@ test('calculation trace documents Rapid Attacks I INC assumption, Rage I ramp-up
   assert.equal(vgSpeed.value, '×1.15 (cooldown-bound at 2s · 0% Explosive Grenade speed gain, speeds only unscored basic attacks)')
   assert.equal(grenade.lines.find(line => line.label === 'Actions per second').value, '0.5')
 })
+
+test('calculation trace documents Vaal Guard Multishot II cooldown bound and distinct-pack-target assumption, alone and with Rapid Attacks I', () => {
+  const result = compareMinionOptions(journal, research, { overrides: { spirit: 200, effective_level: 10, combat: { pack_targets: 5, pack_formation: 'spread' }, groups: onlyGroups(['vaal-guard']) } })
+  // Vaal Guard with Multishot II alone
+  const multi = compareCustomArmy(result, [{ group: 'vaal-guard', count: 1, supports: ['Multishot II'] }])
+  assert.equal(multi.status, 'feasible', multi.messages.join(' · '))
+  const mTrace = assertTraceMatches(result, multi, 'Vaal Guard with Multishot II')
+  const mSections = traceSections(result, multi.candidate, mTrace)
+  assert.ok(!text(mSections).includes(';'), 'Vaal Guard Multishot II trace contains no semicolons')
+  const mGrenade = mSections[0].sections[0].sections.find(s => s.title === 'Explosive Grenade')
+  assert.equal(mGrenade.lines.find(line => line.label === 'Multishot II').value, '×0.75')
+  assert.equal(mGrenade.lines.find(line => line.label === 'Base action time').value, '1 action every 2s (1.5s attack time, 2s cooldown)')
+  const mSpeed = mGrenade.lines.find(line => line.label === 'Multishot II action speed')
+  assert.equal(mSpeed.value, '×0.8 (cooldown-bound at 2s · 0% Explosive Grenade speed penalty · extra grenades count distinct pack targets only, no single-target overlap modeled)')
+  assert.ok(mSpeed.sources.some(source => source.kind === 'Assumption' && source.title === 'Hit coverage'), 'Cooldown-bound Multishot II trace line cites the Hit coverage assumption')
+  assert.equal(mGrenade.lines.find(line => line.label === 'Actions per second').value, '0.5')
+
+  // Vaal Guard with Multishot II + Rapid Attacks I together
+  const both = compareCustomArmy(result, [{ group: 'vaal-guard', count: 1, supports: ['Multishot II', 'Rapid Attacks I'] }])
+  assert.equal(both.status, 'feasible', both.messages.join(' · '))
+  const bTrace = assertTraceMatches(result, both, 'Vaal Guard with Multishot II and Rapid Attacks I')
+  const bSections = traceSections(result, both.candidate, bTrace)
+  assert.ok(!text(bSections).includes(';'), 'Vaal Guard Multishot II + Rapid Attacks I trace contains no semicolons')
+  const bGrenade = bSections[0].sections[0].sections.find(s => s.title === 'Explosive Grenade')
+  assert.equal(bGrenade.lines.find(line => line.label === 'Rapid Attacks I action speed').value, '×1.15 (cooldown-bound at 2s · 0% Explosive Grenade speed gain, speeds only unscored basic attacks)')
+  assert.equal(bGrenade.lines.find(line => line.label === 'Multishot II action speed').value, '×0.8 (cooldown-bound at 2s · 0% Explosive Grenade speed penalty · extra grenades count distinct pack targets only, no single-target overlap modeled)')
+  assert.equal(bGrenade.lines.find(line => line.label === 'Actions per second').value, '0.5')
+})
