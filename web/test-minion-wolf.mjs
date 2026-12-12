@@ -52,7 +52,7 @@ test('Wolf Pack native basics and Life match independent fixtures, with reservat
 test('Wolf Pack opt-in, engraving, bonus and standard quality use source-specific count metadata', () => {
   const skill = research.planning_catalog.skills.find(s => s.id === 'wolf-pack')
   const compatible = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('wolf-pack')).map(s => s.name)
-  assert.deepEqual(compatible.sort(), ['Heavy Swing', 'Heft', 'Brutality I', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Elemental Armament II', 'Meat Shield I', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Loyalty', 'Rage I'].sort())
+  assert.deepEqual(compatible.sort(), ['Heavy Swing', 'Heft', 'Brutality I', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Elemental Armament II', 'Meat Shield I', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Loyalty', 'Rage I', 'Rapid Attacks I'].sort())
   for (const level of [1, 6, 7, 12, 13, 18, 19, 20]) for (const quality of [0, 19, 20, 23, 39, 40]) {
     const { snapshot, assumptions: a } = prepareMinionComparison(journal, research, { overrides: { effective_level: 8, quality, spirit: 60, bones_of_ullr_efficiency_percent: 99, groups: { 'wolf-pack': { effective_level: level, summoned: true } } } })
     const g = snapshot.groups.find(g => g.id === 'wolf-pack')

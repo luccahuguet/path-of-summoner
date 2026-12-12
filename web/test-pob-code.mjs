@@ -296,7 +296,7 @@ test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every m
         { group: 'sniper', count: 2, level: 16, quality: 20, supports: ['Multishot II', 'Elemental Armament II', 'Fire Attunement', 'Muster'] },
         { group: 'warrior', count: 2, level: 18, quality: 20, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Rage I'] },
         { group: 'arsonist', count: 1, level: 16, quality: 20, supports: ['Multishot II', 'Fire Attunement', 'Magnified Area I', 'Muster'] },
-        { group: 'reaver', count: 1, level: 16, quality: 20, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Muster'] },
+        { group: 'reaver', count: 1, level: 16, quality: 20, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Rapid Attacks I'] },
         { group: 'brute', count: 1, level: 16, quality: 20, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Muster'] },
         { group: 'cleric', count: 1, level: 16, quality: 20, supports: ['Meat Shield I', 'Elemental Army', 'Last Gasp', 'Rapid Casting I'] },
       ],
@@ -512,4 +512,38 @@ test('importPobCode combines duplicate minion groups, skips count=0 gems and rea
   assert.equal(imported.commonQuality, 20)
   assert.ok(imported.warnings.some(w => w.includes('Combined multiple Skeletal Frost Mage')))
   assert.ok(imported.ignored.some(i => i.includes('Skeletal Sniper (Count 0)')))
+})
+
+test('Rapid Attacks I PoB2 export, alias import, and unmodeled Rapid Attacks II rejection', async () => {
+  const code = await exportLineupToPobCode({
+    spirit: 100,
+    commonLevel: 3,
+    quality: 0,
+    allocations: [{ group: 'warrior', count: 2, level: 3, quality: 0, supports: ['Brutality I', 'Rapid Attacks I'] }],
+  })
+  const xml = pobDecodeWithNodeZlib(code)
+  assert.ok(xml.includes('nameSpec="Rapid Attacks I"'))
+  assert.ok(xml.includes('skillId="SupportRapidAttacksPlayer"'))
+  assert.ok(xml.includes('gemId="Metadata/Items/Gems/SupportGemMartialTempo"'))
+  assert.ok(xml.includes('variantId="RapidAttacksSupport"'))
+  const roundTrip = await importPobCode(code, research)
+  assert.equal(roundTrip.ok, true)
+  assert.deepEqual(roundTrip.sandboxRows, [{ group: 'warrior', count: 2, supports: ['Brutality I', 'Rapid Attacks I'] }])
+
+  // Alias "Rapid Attacks" without PoB IDs resolves to canonical "Rapid Attacks I", while Rapid Attacks II is ignored.
+  const aliasXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build targetVersion="0_1"><PlayerStat stat="Spirit" value="100"/></Build>
+	<Skills activeSkillSet="1"><SkillSet id="1">
+		<Skill enabled="true">
+			<Gem nameSpec="Skeletal Warrior" skillId="SummonSkeletalWarriorsPlayer" level="3" quality="0" enabled="true" count="2"/>
+			<Gem nameSpec="Rapid Attacks" level="1" quality="0" enabled="true" count="1"/>
+			<Gem nameSpec="Rapid Attacks II" skillId="SupportRapidAttacksPlayerTwo" gemId="Metadata/Items/Gems/SupportGemMartialTempoTwo" variantId="RapidAttacksSupportTwo" level="1" quality="0" enabled="true" count="1"/>
+		</Skill>
+	</SkillSet></Skills>
+</PathOfBuilding2>`
+  const imported = await importPobCode(pobEncodeWithNodeZlib(aliasXml), research)
+  assert.equal(imported.ok, true)
+  assert.deepEqual(imported.sandboxRows, [{ group: 'warrior', count: 2, supports: ['Rapid Attacks I'] }])
+  assert.ok(imported.ignored.some(item => item.includes('Rapid Attacks II')))
 })

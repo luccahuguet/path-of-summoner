@@ -140,11 +140,14 @@ test('Modeled supports scale Poison through the hit, and speed stops helping onc
   const capped = (supports, uptime = 1) => { const m = calculateArmyMetrics([warrior({ poison: { chance: 1 }, supports })], NaN, { ...base, warrior_attack_uptime: uptime }, {}); return m.damage.singleTarget - m.poison.direct.singleTarget }
   near(capped([]), 4.2)
   near(capped(['Heavy Swing']), 4.2 * 1.35)
+  // Rapid Attacks I: 15% increased Attack Speed scales Poison under the cap (×1.15), not once the cap binds.
+  near(calculateArmyMetrics([warrior({ poison, supports: ['Rapid Attacks I'] })], NaN, base, {}).poison.singleTarget.damage, 3.36 * 1.15)
+  near(capped(['Rapid Attacks I']), 4.2)
   // Lower firing uptime lowers application rate: it matters below the cap, not above it.
   near(capped([], .5), 4.2)
   near(calculateArmyMetrics([warrior({ poison })], NaN, { ...base, warrior_attack_uptime: .5 }, {}).poison.singleTarget.damage, 1.68)
-  // Feeding Frenzy and Rapid Attacks are not modeled supports, so they are rejected rather than silently scored.
-  for (const name of ['Feeding Frenzy', 'Rapid Attacks I']) assert.throws(() => calculateArmyHits([warrior({ poison, supports: [name] })], NaN, base, {}), /Unsupported gem/)
+  // Feeding Frenzy and Rapid Attacks II are not modeled supports, so they are rejected rather than silently scored.
+  for (const name of ['Feeding Frenzy', 'Rapid Attacks II']) assert.throws(() => calculateArmyHits([warrior({ poison, supports: [name] })], NaN, base, {}), /Unsupported gem/)
   // Invalid Poison inputs are rejected. Zero chance keeps a component free of Poison.
   for (const bad of [{ chance: 1.5 }, { chance: -1 }, { chance: .5, duration: 0 }, { chance: .5, magnitude: -1 }, { chance: .5, extra: 1 }]) assert.throws(() => calculateArmyHits([warrior({ poison: bad })], NaN, base, {}), /Poison/)
   assert.equal(calculateArmyHits([warrior({ poison: { chance: 0 } })], NaN, base, {})[0].poison, undefined)

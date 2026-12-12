@@ -1784,18 +1784,16 @@ test('minions with the most shared supports come first and align common prefixes
     const expected = {
       'Skeletal Frost Mage': ['Muster', 'Controlled Destruction', 'Rapid Casting I', 'Cold Attunement'],
       'Lightning Wraith': ['Muster', 'Controlled Destruction', 'Rapid Casting I', 'Lightning Attunement'],
-      ...(spirit === 500 ? {
-        'Skeletal Arsonist': ['Muster', 'Elemental Armament II', 'Fire Attunement', 'Heft'],
-        'Skeletal Warrior': ['Muster', 'Brutality I', 'Heavy Swing', 'Rage I'],
-      } : { 'Skeletal Warrior': ['Muster', 'Brutality I', 'Heavy Swing', 'Rage I'] }),
+      'Skeletal Arsonist': ['Muster', 'Elemental Armament II', 'Fire Attunement', 'Rapid Attacks I'],
+      'Skeletal Warrior': ['Muster', 'Brutality I', 'Heavy Swing', 'Rage I'],
     }
     assert.deepEqual(displayed, expected)
     assert.deepEqual(Object.keys(displayed), Object.keys(expected), 'Strongest shared pair comes first')
     const heading = html.match(/<h4 class="army-mix">([\s\S]*?)<\/h4>/)[1]
     assert.deepEqual([...heading.matchAll(/data-minion="([^"]+)"/g)].map(([, name]) => name), Object.keys(expected), 'Header follows the expanded lineup order')
     const stats = html.match(/<dl class="generated-stats">([\s\S]*?)<\/dl>/)[1]
-    assert.match(stats, new RegExp(`<dt class="sr-only">Skill gems</dt><dd><strong>${spirit === 500 ? 3 : 2}</strong>`), 'One skill gem per skill, excluding sceptre-granted Warriors')
-    assert.match(stats, new RegExp(`<dt class="sr-only">Support gems</dt><dd><strong>${spirit === 500 ? 16 : 12}</strong>`), 'Repeated supports count once per skill, regardless of summoned copies')
+    assert.match(stats, /<dt class="sr-only">Skill gems<\/dt><dd><strong>3<\/strong>/, 'One skill gem per skill, excluding sceptre-granted Warriors')
+    assert.match(stats, /<dt class="sr-only">Support gems<\/dt><dd><strong>16<\/strong>/, 'Repeated supports count once per skill, regardless of summoned copies')
     assert.ok(html.indexOf('<dl class="generated-stats">') > html.lastIndexOf('</details>'), 'Gem costs remain outside the collapsed details')
     assert.deepEqual(result, before, 'Presentation does not mutate supports, scores or candidate identity')
   }
@@ -3568,12 +3566,12 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
   assert.match(step2(), /· 2 pinned/)
   // Support pool: grouped checkboxes, Exclude utility and Select all.
   const pool = view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))
-  assert.match(text(pool), /All 20 supports/)
+  assert.match(text(pool), /All 21 supports/)
   assert.match(text(pool), /Scored[\s\S]*Utility/)
   assert.equal(view.control('support-elemental-army').props.checked, true)
   view.control('exclude-utility-supports').props.onClick()
   for (const name of ['elemental-army', 'last-gasp', 'maim', 'deep-freeze']) assert.equal(view.control(`support-${name}`).props.checked, false)
-  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /16 of 20 supports · 4 excluded/)
+  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /17 of 21 supports · 4 excluded/)
   assert.match(step2(), /· 4 supports off/)
   view.control('support-pool-select-all').props.onClick()
   assert.equal(view.control('support-maim').props.checked, true)
@@ -3597,7 +3595,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
     assert.equal(row.candidate.scenario.id, 'regular')
   }
   workers.at(-1).onmessage({ data: { ...response, requestId: request.requestId } })
-  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 20): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
+  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 21): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n) === `${constraintLine}.`))
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n).includes('Muster is excluded from the support pool')))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')

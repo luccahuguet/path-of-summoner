@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { armyCode, calculateArmyCapacity, minionFiringUptime, normalizeMinionPresence, calculateArmy, calculateArmyDamage, calculateArmyHits, calculateArmyMetrics, campaignTarget, freezeThresholdSummary, calculateFirstFreeze, calculateFreezeControl, scoreArmyMetrics, spectreSpellMultiplier } from './src/minion-budget.ts'
+import { armyCode, calculateArmyCapacity, minionActionTiming, minionFiringUptime, normalizeMinionPresence, calculateArmy, calculateArmyDamage, calculateArmyHits, calculateArmyMetrics, campaignTarget, freezeThresholdSummary, calculateFirstFreeze, calculateFreezeControl, scoreArmyMetrics, spectreSpellMultiplier } from './src/minion-budget.ts'
 
 // Independent calculator inputs, separate from the character journal.
 const lightning = { name: 'Lightning Wraith', spectre: true, base_spirit: [71, 71], damage_profile: 'lightning_wraith', role: 'Fixture' }
@@ -786,4 +786,68 @@ test('Rage I scores 30-Rage steady state on melee minions, multiplies hit types 
     assert.throws(() => calculateArmyMetrics([unit], 10, assumptions, {}), /Rage I requires a melee attack profile/)
     assert.throws(() => calculateArmyMetrics([{ ...unit, supports: ['Rage'] }], 10, assumptions, {}), /Rage I requires a melee attack profile/)
   }
+})
+
+test('Rapid Attacks I scales attack speed by 1.15, stacks multiplicatively with MORE speed mods, scales Freeze, respects Vaal Guard cooldown and rejects spell profiles', () => {
+  const assumptions = { ...calculatorFixture.damage_assumptions, shock_uptime: 0, warrior_attack_uptime: 1, ranged_firing_uptime: 1, enemy_armour: 0, enemy_cold_resistance: 0 }
+  const scalingProfiles = ['warrior', 'sniper', 'arsonist', 'reaver', 'brute', 'hound', 'wolf_pack', 'rhoa_companion', 'gargantuan_wasp']
+  for (const profile of scalingProfiles) {
+    const unit = supports => ({ name: profile, damage_profile: profile, count: 1, effective_level: 10, quality: 0, supports, base_spirit: [0, 0], role: 'Rapid Attacks fixture', spectre: profile === 'gargantuan_wasp' })
+    const plain = calculateArmyMetrics([unit([])], NaN, assumptions, {})
+    const rapid = calculateArmyMetrics([unit(['Rapid Attacks I'])], NaN, assumptions, {})
+    const aliased = calculateArmyMetrics([unit(['Rapid Attacks'])], NaN, assumptions, {})
+    assert.ok(Math.abs(rapid.damage.singleTarget - plain.damage.singleTarget * 1.15) < 1e-9, `${profile} gets ×1.15 DPS from Rapid Attacks I`)
+    assert.ok(Math.abs(rapid.damage.multipleMobs - plain.damage.multipleMobs * 1.15) < 1e-9, `${profile} gets ×1.15 pack DPS from Rapid Attacks I`)
+    assert.deepEqual(aliased, rapid, `${profile} accepts Rapid Attacks alias identically to Rapid Attacks I`)
+    assert.equal(rapid.durability, plain.durability, 'Rapid Attacks I does not change durability')
+    // Faster Cold-attuned attacks scale Freeze buildup per second by ×1.15.
+    const coldOnly = calculateArmyMetrics([unit(['Cold Attunement'])], NaN, assumptions, {})
+    const coldRapid = calculateArmyMetrics([unit(['Cold Attunement', 'Rapid Attacks I'])], NaN, assumptions, {})
+    assert.ok(Math.abs(coldRapid.freezePressure.singleTarget - coldOnly.freezePressure.singleTarget * 1.15) < 1e-9, `${profile} scales Cold-attuned Freeze pressure by ×1.15`)
+  }
+  // Added Cold attack damage also scales Freeze buildup per second by ×1.15.
+  const addedCold = { ...assumptions, added_attack_cold: [10, 20] }
+  const warriorUnit = supports => ({ name: 'Skeletal Warrior', damage_profile: 'warrior', count: 1, effective_level: 10, quality: 0, supports, base_spirit: [0, 0], role: 'Added Cold check' })
+  const addedColdPlain = calculateArmyMetrics([warriorUnit([])], NaN, addedCold, {})
+  const addedColdRapid = calculateArmyMetrics([warriorUnit(['Rapid Attacks I'])], NaN, addedCold, {})
+  assert.ok(addedColdPlain.freezePressure.singleTarget > 0)
+  assert.ok(Math.abs(addedColdRapid.freezePressure.singleTarget - addedColdPlain.freezePressure.singleTarget * 1.15) < 1e-9, 'Rapid Attacks I scales added-Cold Freeze pressure by ×1.15')
+
+  // Multiplicative stacking with Heavy Swing (×0.9 MORE) and Multishot II (×0.8 MORE).
+  const heavyTiming = minionActionTiming('warrior', ['Heavy Swing', 'Rapid Attacks I'])
+  assert.ok(Math.abs(heavyTiming.rate - (1.15 * 0.9) / 1) < 1e-12, 'Heavy Swing + Rapid Attacks I speed factor is 1.15 × 0.9 = 1.035')
+  const sniperTiming = minionActionTiming('sniper', ['Multishot II', 'Rapid Attacks I'])
+  assert.ok(Math.abs(sniperTiming.rate - (1.15 * 0.8) / 1.5) < 1e-12, 'Multishot II + Rapid Attacks I speed factor is 1.15 × 0.8 = 0.92')
+  const heavyOnly = calculateArmyMetrics([warriorUnit(['Heavy Swing'])], NaN, assumptions, {})
+  const heavyRapid = calculateArmyMetrics([warriorUnit(['Heavy Swing', 'Rapid Attacks I'])], NaN, assumptions, {})
+  assert.ok(Math.abs(heavyRapid.damage.singleTarget - heavyOnly.damage.singleTarget * 1.15) < 1e-9)
+  const sniperUnit = supports => ({ name: 'Skeletal Sniper', damage_profile: 'sniper', count: 1, effective_level: 10, quality: 0, supports, base_spirit: [0, 0], role: 'Multishot check' })
+  const multiOnly = calculateArmyMetrics([sniperUnit(['Multishot II'])], NaN, assumptions, {})
+  const multiRapid = calculateArmyMetrics([sniperUnit(['Multishot II', 'Rapid Attacks I'])], NaN, assumptions, {})
+  assert.ok(Math.abs(multiRapid.damage.singleTarget - multiOnly.damage.singleTarget * 1.15) < 1e-9)
+
+  // Vaal Guard Explosive Grenade has 1.5 s castTime and 2 s cooldown -> 0% speed gain from Rapid Attacks I.
+  const vgTimingPlain = minionActionTiming('vaal_guard', [])
+  const vgTimingRapid = minionActionTiming('vaal_guard', ['Rapid Attacks I'])
+  assert.equal(vgTimingPlain.baseInterval, 2)
+  assert.equal(vgTimingPlain.rate, 0.5)
+  assert.equal(vgTimingRapid.baseInterval, 2)
+  assert.equal(vgTimingRapid.attackTime, 1.5)
+  assert.equal(vgTimingRapid.cooldown, 2)
+  assert.equal(vgTimingRapid.cadence, 2)
+  assert.equal(vgTimingRapid.rate, 0.5, 'Vaal Guard stays cooldown-bound at 2 s with Rapid Attacks I')
+  const vgUnit = supports => ({ name: 'Vaal Guard', damage_profile: 'vaal_guard', count: 1, effective_level: 10, quality: 0, supports, base_spirit: [50, 50], spectre: true, role: 'Vaal Guard cooldown check' })
+  const vgPlain = calculateArmyMetrics([vgUnit([])], NaN, assumptions, {})
+  const vgRapid = calculateArmyMetrics([vgUnit(['Rapid Attacks I'])], NaN, assumptions, {})
+  assert.deepEqual(vgRapid, vgPlain, 'Rapid Attacks I grants 0% Explosive Grenade DPS or Freeze gain on Vaal Guard')
+
+  // Duplicate Rapid Attacks aliases and spell/non-attack profiles are rejected.
+  assert.throws(() => calculateArmyMetrics([warriorUnit(['Rapid Attacks', 'Rapid Attacks I'])], NaN, assumptions, {}), /Duplicate Rapid Attacks/)
+  assert.throws(() => minionActionTiming('warrior', ['Rapid Attacks', 'Rapid Attacks I']), /Duplicate Rapid Attacks/)
+  for (const profile of ['mage_current', 'storm_mage', 'frost_wraith', 'lightning_wraith']) {
+    const unit = { name: profile, damage_profile: profile, count: 1, effective_level: 10, quality: 0, supports: ['Rapid Attacks I'], base_spirit: [0, 0], role: 'Spell profile' }
+    assert.throws(() => calculateArmyMetrics([unit], 10, assumptions, {}), /Attack support on a spell profile/)
+    assert.throws(() => calculateArmyMetrics([{ ...unit, supports: ['Rapid Attacks'] }], 10, assumptions, {}), /Attack support on a spell profile/)
+  }
+  assert.throws(() => calculateArmyMetrics([{ name: 'Skeletal Cleric', damage_profile: 'cleric', count: 1, effective_level: 13, quality: 0, supports: ['Rapid Attacks I'], base_spirit: [21, 21], role: 'No-hit profile' }], 13, assumptions, {}), /Support is not legal/)
 })

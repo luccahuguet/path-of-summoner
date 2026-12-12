@@ -18,7 +18,7 @@ const unit = (level = 14, quality = 0, supports = [], extra = {}) => ({ name: 'R
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, `${a} != ${b}`)
 const subsets = values => values.reduce((rows, value) => [...rows, ...rows.map(row => [...row, value])], [[]])
 const key = allocations => JSON.stringify(allocations.map(a => [a.group, a.count, [...a.supports].sort()]).sort())
-const legal = ['Heavy Swing', 'Heft', 'Brutality I', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Elemental Armament II', 'Meat Shield I', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Loyalty', 'Rage I']
+const legal = ['Heavy Swing', 'Heft', 'Brutality I', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Elemental Armament II', 'Meat Shield I', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Loyalty', 'Rage I', 'Rapid Attacks I']
 const illegal = ['Rapid Casting I', 'Controlled Destruction', 'Multishot II', 'Pierce I', 'Magnified Area I', 'Muster']
 const onlyGroups = ids => Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ids.includes(s.id) }]))
 
@@ -95,7 +95,7 @@ test('Rhoa reserves a flat 100 Spirit with Companion and general minion efficien
   }
 })
 
-test('Rhoa accepts exactly its 14 legal supports and rejects the six incompatible ones across 2 to 5 sockets', () => {
+test('Rhoa accepts exactly its 15 legal supports and rejects the six incompatible ones across 2 to 5 sockets', () => {
   assert.deepEqual(research.planning_catalog.supports.filter(s => s.compatible_groups.includes('rhoa-companion')).map(s => s.name).sort(), [...legal].sort())
   assert.deepEqual(research.planning_catalog.supports.filter(s => !s.compatible_groups.includes('rhoa-companion')).map(s => s.name).sort(), [...illegal].sort())
   for (const require_full_supports of [true, false]) {

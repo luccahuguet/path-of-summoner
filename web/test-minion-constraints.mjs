@@ -183,7 +183,7 @@ test('unknown pins and support names are rejected', () => {
   assert.deepEqual(snapshot.resources.requiredGroups, ['brute', 'frost-mage'])
   assert.deepEqual(snapshot.resources.excludedSupports, ['Heft', 'Maim'])
   assert.equal(snapshot.resources.allowedSupports.length, research.planning_catalog.supports.length - 2)
-  assert.equal(searchConstraintSummary(snapshot), 'Pinned minions: Skeletal Brute, Skeletal Frost Mage · Excluded supports (2 of 20): Heft, Maim')
+  assert.equal(searchConstraintSummary(snapshot), 'Pinned minions: Skeletal Brute, Skeletal Frost Mage · Excluded supports (2 of 21): Heft, Maim')
   const plain = normalize({})
   assert.deepEqual([plain.resources.requiredGroups, plain.resources.excludedSupports], [[], []])
   assert.equal(searchConstraintSummary(plain), null)

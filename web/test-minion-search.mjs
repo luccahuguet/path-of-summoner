@@ -551,3 +551,72 @@ test('Rage I search counts and best lineup, melee compatibility, alias normaliza
   assert.equal(withoutRage.length, 7)
   assert.ok(withoutRage.every(c => !c.allocations[0].supports.includes('Rage I')))
 })
+
+test('Rapid Attacks I compatibility, alias normalization, exclusions, and Lucca stream Str-limited Warrior exact parity', () => {
+  const [b, r] = fresh()
+  const attackGroups = ['warrior', 'sniper', 'arsonist', 'reaver', 'brute', 'hound', 'wolf-pack', 'rhoa-companion', 'vaal-guard', 'gargantuan-wasp']
+  const nonAttackGroups = ['frost-mage', 'storm-mage', 'cleric', 'frost-wraith', 'lightning-wraith']
+  const wide = normalizeMinionPlanning(b, r, {
+    spirit: 400, effective_level: 14, quality: 0, support_sockets: 4,
+    groups: { 'wolf-pack': { summoned: true }, 'rhoa-companion': { summoned: true }, 'vaal-guard': { summoned: true }, 'gargantuan-wasp': { summoned: true }, hound: { summoned: true } },
+  })
+  const assumptions = journalDamageAssumptions(b, r.damage_assumptions)
+  const meta = wide.catalog.supports.find(s => s.name === 'Rapid Attacks I')
+  assert.deepEqual([meta.tier, meta.attribute, meta.attribute_cost, meta.family], [1, 'dexterity', 5, 'Rapid Attacks'])
+  assert.deepEqual(meta.compatible_groups, attackGroups)
+
+  // Every attack group accepts Rapid Attacks I and alias Rapid Attacks; every non-attack group rejects it.
+  for (const id of attackGroups) {
+    const count = Math.max(1, wide.groups.find(g => g.id === id).freeCount)
+    const canon = evaluateMinionCandidate(wide, assumptions, [allocation(id, count, ['Rapid Attacks I'])])
+    const alias = evaluateMinionCandidate(wide, assumptions, [allocation(id, count, ['Rapid Attacks'])])
+    assert.ok(canon.candidate, `${id} accepts Rapid Attacks I: ${canon.reasons}`)
+    assert.deepEqual(alias.candidate.allocations[0].supports, ['Rapid Attacks I'])
+    numeric(alias.candidate.metrics, canon.candidate.metrics)
+  }
+  for (const id of nonAttackGroups) {
+    const rejected = evaluateMinionCandidate(wide, assumptions, [allocation(id, 1, ['Rapid Attacks I'])])
+    assert.equal(rejected.candidate, null, `${id} rejects Rapid Attacks I`)
+    assert.ok(rejected.reasons.some(msg => msg.includes(`Incompatible support: ${id}`)))
+  }
+
+  // Lucca stream case: level-3 Skeletal Warriors with Str limited to 5 (only one Str support fits, so Brutality I + Rage I is illegal).
+  const wSnap = normalizeMinionPlanning(b, r, {
+    spirit: 0, effective_level: 3, quality: 0, support_sockets: 2, free_warriors_from_sceptre: 2,
+    attributes: { strength: 5, dexterity: 5 },
+  })
+  const level3 = { ...assumptions, enemy_armour: 13, enemy_cold_resistance: 30, enemy_fire_resistance: 30, enemy_lightning_resistance: 30 }
+  const pool = ['Brutality I', 'Rage I', 'Rapid Attacks I', 'Cold Attunement']
+
+  // Brute-force every subset of size 0..2 from pool that fits Str <= 5, Dex <= 5.
+  const attrCost = name => {
+    const s = wSnap.catalog.supports.find(x => x.name === name)
+    return [s.attribute === 'strength' ? s.attribute_cost : 0, s.attribute === 'dexterity' ? s.attribute_cost : 0]
+  }
+  const brute = []
+  for (let mask = 0; mask < (1 << pool.length); mask++) {
+    const subset = pool.filter((_, i) => (mask >> i) & 1)
+    if (subset.length > 2) continue
+    const [str, dex] = subset.reduce(([s, d], n) => { const [cs, cd] = attrCost(n); return [s + cs, d + cd] }, [0, 0])
+    if (str > 5 || dex > 5) continue
+    const evaluated = evaluateMinionCandidate(wSnap, level3, [allocation('warrior', 2, subset)])
+    assert.ok(evaluated.candidate)
+    brute.push(evaluated.candidate)
+  }
+  const found = []
+  searchRegularMinions(wSnap, level3, { allowedGroups: ['warrior'], requiredGroups: ['warrior'], allowedSupports: pool }, c => found.push(c))
+  // 1 + 4 + 6 = 11 total subsets minus ['Brutality I', 'Rage I'] (10 Str > 5) = 10 legal subsets.
+  assert.equal(found.length, 10)
+  assert.equal(found.length, brute.length)
+  assert.deepEqual(found.map(c => c.id).sort(), brute.map(c => c.id).sort(), 'Exact search matches brute force under Str 5 / Dex 5 limits')
+
+  // When Brutality I is run and Rage I doesn't fit alongside it under Str 5, Rapid Attacks I is selected with Brutality I and beats Cold Attunement.
+  const withBrutality = []
+  searchRegularMinions(wSnap, level3, { allowedGroups: ['warrior'], requiredGroups: ['warrior'], allowedSupports: pool.filter(s => s !== 'Rage I') }, c => withBrutality.push(c))
+  // 0..2 from 3 distinct-attribute/compatible supports: 1 + 3 + 3 = 7.
+  assert.equal(withBrutality.length, 7)
+  const bestWithBrutality = withBrutality.reduce((top, c) => c.metrics.damage.singleTarget > top.metrics.damage.singleTarget ? c : top)
+  assert.deepEqual([...bestWithBrutality.allocations[0].supports].sort(), ['Brutality I', 'Rapid Attacks I'])
+  const coldPair = withBrutality.find(c => JSON.stringify([...c.allocations[0].supports].sort()) === JSON.stringify(['Brutality I', 'Cold Attunement']))
+  assert.ok(bestWithBrutality.metrics.damage.singleTarget > coldPair.metrics.damage.singleTarget)
+})

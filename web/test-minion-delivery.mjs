@@ -80,7 +80,7 @@ test('delivery validation rejects missing fields, invalid evidence, ambiguous un
 })
 
 test('supported action rates reuse hit timing without summing correlated Ice Shard components', () => {
-  const speedModifiers = { 'Rapid Casting I': 1.15, 'Multishot II': .8, 'Heavy Swing': .9 }
+  const speedModifiers = { 'Rapid Casting I': 1.15, 'Rapid Attacks I': 1.15, 'Multishot II': .8, 'Heavy Swing': .9 }
   for (const s of catalog.skills) {
     if (hasNoModeledHits(s.profiles[0])) {
       // Cleric healing/resurrection are unmodeled: no calculator timing, no hit components.
@@ -92,7 +92,7 @@ test('supported action rates reuse hit timing without summing correlated Ice Sha
     const supports = Object.keys(speedModifiers).filter(name => catalog.supports.find(support => support.name === name).compatible_groups.includes(s.id))
     const timing = minionActionTiming(s.profiles[0], supports)
     const speed = supports.reduce((rate, name) => rate * speedModifiers[name], 1)
-    near(timing.rate, speed / s.delivery.values.base_interval_seconds.value)
+    near(timing.rate, s.id === 'vaal-guard' ? 0.5 : speed / s.delivery.values.base_interval_seconds.value)
     const unit = { name: s.name, count: 2, base_spirit: [0, 0], role: 'fixture', damage_profile: s.profiles[0], effective_level: 7, quality: 20, spectre: s.species !== null, supports }
     const assumptions = { ...research.damage_assumptions, warrior_attack_uptime: .5, ranged_firing_uptime: .75, lightning_firing_uptime: .75, shock_uptime: 0 }
     const hits = calculateArmyHits([unit], 7, assumptions, {})

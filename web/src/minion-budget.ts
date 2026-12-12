@@ -136,7 +136,7 @@ const modeledSupports = new Set([
   'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Rapid Casting I',
   'Controlled Destruction', 'Multishot II', 'Elemental Armament II', 'Meat Shield I',
   'Deep Freeze', 'Pierce', 'Pierce I', 'Elemental Army', 'Last Gasp', 'Maim', 'Magnified Area I', 'Muster', 'Loyalty',
-  'Heavy Swing', 'Heft', 'Brutality I', 'Rage', 'Rage I',
+  'Heavy Swing', 'Heft', 'Brutality I', 'Rage', 'Rage I', 'Rapid Attacks', 'Rapid Attacks I',
 ])
 
 export type HitRange = [number, number]
@@ -174,7 +174,7 @@ export interface HitTrace {
   critChance: number
   critMultiplier: number
   mitigation: { nonCritical: MitigationTrace; critical: MitigationTrace }
-  timing: { baseInterval: number; speedFactors: TraceFactor[]; actionsPerSecond: number; uptime: number; uptimeScope: string | null; actors: number }
+  timing: { baseInterval: number; attackTime?: number; cooldown?: number; cadence?: number; speedFactors: TraceFactor[]; actionsPerSecond: number; uptime: number; uptimeScope: string | null; actors: number }
 }
 export interface PoolTrace {
   unit: string
@@ -194,10 +194,11 @@ export interface PoolTrace {
 export interface ArmyTrace { hits: HitComponent[]; pools: PoolTrace[] }
 
 // Support stat values. The scored hit and the calculation trace read the same constants.
-export const supportValues = Object.freeze({ attunementGain: 0.25, attunementOther: 0.5, brutalityGain: 0.25, brutalityElemental: 0.5, elementalArmament: 1.25, heftMaximum: 1.3, heavySwing: 1.35, rage: 1.3 })
+export const supportValues = Object.freeze({ attunementGain: 0.25, attunementOther: 0.5, brutalityGain: 0.25, brutalityElemental: 0.5, elementalArmament: 1.25, heftMaximum: 1.3, heavySwing: 1.35, rage: 1.3, rapidAttacks: 1.15 })
 // MORE multipliers on the whole supported hit, and on action speed, in calculator order.
 const hitMoreFactors = [['Controlled Destruction', 1.3], ['Multishot II', 0.75], ['Meat Shield I', 0.65], ['Rage I', supportValues.rage]] as const
-const actionSpeedFactors = [['Rapid Casting I', 1.15], ['Multishot II', 0.8], ['Heavy Swing', 0.9]] as const
+const actionSpeedFactors = [['Rapid Casting I', 1.15], ['Rapid Attacks I', supportValues.rapidAttacks], ['Multishot II', 0.8], ['Heavy Swing', 0.9]] as const
+const normalizeSupportName = (name: string) => name === 'Rage' ? 'Rage I' : name === 'Rapid Attacks' ? 'Rapid Attacks I' : name
 const presentFactors = (table: readonly (readonly [string, number])[], supports: string[]): TraceFactor[] => table.filter(([name]) => supports.includes(name)).map(([label, value]) => ({ label, value }))
 const product = (factors: TraceFactor[]) => factors.reduce((total, factor) => total * factor.value, 1)
 export interface SupportStep { label: string; effect: string; hit: TypedHit }
@@ -205,13 +206,14 @@ export interface SupportStep { label: string; effect: string; hit: TypedHit }
 // Applies damage-type supports one at a time. With record, each step keeps a copy of the hit after it.
 function supportedHit(parts: TypedHit, supports: string[], spell: boolean, record = false) {
   if (supports.some(name => !modeledSupports.has(name))) throw new Error('Unsupported gem in campaign damage snapshot')
-  const normalized = supports.map(name => name === 'Rage' ? 'Rage I' : name)
+  const normalized = supports.map(normalizeSupportName)
   if (normalized.filter(name => name === 'Rage I').length > 1) throw new Error('Duplicate Rage support')
+  if (normalized.filter(name => name === 'Rapid Attacks I').length > 1) throw new Error('Duplicate Rapid Attacks support')
   const has = (name: string) => normalized.includes(name)
   const attunements = normalized.filter(name => name.endsWith('Attunement'))
   if (attunements.length > 1) throw new Error('This snapshot supports one Attunement per skill')
   if (!spell && (has('Rapid Casting I') || has('Controlled Destruction'))) throw new Error('Spell support on an attack profile')
-  if (spell && (has('Elemental Armament II') || has('Maim') || has('Rage I'))) throw new Error('Attack support on a spell profile')
+  if (spell && (has('Elemental Armament II') || has('Maim') || has('Rage I') || has('Rapid Attacks I'))) throw new Error('Attack support on a spell profile')
   const hit = structuredClone(parts), v = supportValues
   // Gains use the pre-support total and precede type modifiers. Heft changes only Physical maximum.
   const totals = ([0, 1] as const).map(endpoint => hitEntries(parts).reduce((sum, [, range]) => sum + range[endpoint], 0))
@@ -291,7 +293,7 @@ const nonUndeadProfiles = ['hound', 'wolf_pack', 'rhoa_companion']
 const noHitProfiles: Record<string, Set<string>> = { cleric: new Set(['Meat Shield I', 'Elemental Army', 'Last Gasp', 'Rapid Casting I', 'Magnified Area I', 'Muster']) }
 export function hasNoModeledHits(profile: string) { return Object.hasOwn(noHitProfiles, profile) }
 
-// Vaal Guard: one Explosive Grenade per 2s cooldown (castTime 1.5s). Its basic attacks are unscored.
+// Vaal Guard: one Explosive Grenade per 2s cooldown (actor attackTime 1.5s, skill castTime 1.5s). Its basic attacks are unscored.
 const actionIntervals: Record<string, number> = { mage_current: 1.25, mage_boss: 1.25, mage_clear: 1.25, storm_mage: 1.25, frost_wraith: 1.5, lightning_wraith: 1.5, vaal_guard: 2, arsonist: 1, sniper: 1.5 }
 export const packFormationLabels = { ideal: 'Ideal coverage', compact: 'Compact · 1 m', spread: 'Spread · 3 m' }
 export function minionImpactRadius(profile: string): number | null {
@@ -329,10 +331,19 @@ function areaCoverage(profile: string, unit: MinionUnit, supports: string[], ass
   const primary = Math.min(targets, supports.includes('Multishot II') ? 3 : 1)
   return { radius, targets: radius === undefined ? unknown === 'all' ? targets : primary : packRadius === undefined ? targets : primary + (targets - primary) * Math.min(1, (radius / packRadius) ** 2) }
 }
+// Cooldown-bound skills: attack speed reduces attackTime, never below cooldown (Spectres.lua#L4702-L4745, spectre.lua#L3994-L4042).
+const cooldownProfiles: Record<string, { attackTime: number; cooldown: number }> = { vaal_guard: { attackTime: 1.5, cooldown: actionIntervals.vaal_guard } }
 export function minionActionTiming(profile: string, supports: string[] = []) {
   const baseInterval = meleeProfiles[profile]?.attackTime ?? actionIntervals[profile]
   if (typeof baseInterval !== 'number') throw new Error(`Missing damage profile for ${profile}`)
-  const speedFactors = presentFactors(actionSpeedFactors, supports)
+  const normalized = supports.map(normalizeSupportName)
+  if (normalized.filter(name => name === 'Rapid Attacks I').length > 1) throw new Error('Duplicate Rapid Attacks support')
+  const speedFactors = presentFactors(actionSpeedFactors, normalized)
+  const cd = cooldownProfiles[profile]
+  if (cd) {
+    const cadence = Math.max(cd.cooldown, cd.attackTime / product(speedFactors))
+    return { baseInterval, rate: 1 / cadence, speedFactors, attackTime: cd.attackTime, cooldown: cd.cooldown, cadence }
+  }
   return { baseInterval, rate: product(speedFactors) / baseInterval, speedFactors }
 }
 
@@ -464,7 +475,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
           factors: [...supported.factors, ...(multiplier === 1 ? [] : [{ label: supports.includes('Muster') ? 'Muster' : 'Damage multiplier', value: multiplier }]),
             ...(qualityMultiplier === 1 ? [] : [{ label: 'Gem quality', value: qualityMultiplier }]), ...(delivery.damage === undefined ? [] : [{ label: 'After Pierce', value: delivery.damage }]),
             ...(unit.spectre && quality ? [{ label: 'Bind Spectre quality', value: 1 + quality / 100 }] : [])],
-          timing: { baseInterval: timing.baseInterval, speedFactors: timing.speedFactors, actionsPerSecond: timing.rate, uptime, uptimeScope: firingUptimeScope(profile), actors } } } : {}),
+          timing: { baseInterval: timing.baseInterval, ...(timing.cooldown === undefined ? {} : { attackTime: timing.attackTime, cooldown: timing.cooldown, cadence: timing.cadence }), speedFactors: timing.speedFactors, actionsPerSecond: timing.rate, uptime, uptimeScope: firingUptimeScope(profile), actors } } } : {}),
       })
     }
     const parts = (physical: HitRange = [0, 0], cold: HitRange = [0, 0], fire: HitRange = [0, 0], lightning: HitRange = [0, 0]): TypedHit => ({ physical, cold, fire, lightning })

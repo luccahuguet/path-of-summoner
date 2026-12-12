@@ -49,7 +49,7 @@ test('Sniper reservation, quality and ordinary-hit support coverage follow the p
   const skill = group(normalizeMinionPlanning(journal, research, { effective_level: 7 }), 'sniper').skill
   assert.deepEqual(skill.quality_coverage, { damage: 'scored', freeze: 'scored', durability: 'none' })
   assert.deepEqual(skill.tags, ['minion', 'persistent', 'undead', 'attack', 'projectile', 'physical'])
-  assert.deepEqual(research.planning_catalog.supports.filter(s => s.compatible_groups.includes('sniper')).map(s => s.name).sort(), ['Heft', 'Brutality I', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Multishot II', 'Elemental Armament II', 'Meat Shield I', 'Deep Freeze', 'Pierce I', 'Elemental Army', 'Last Gasp', 'Maim', 'Muster'].sort())
+  assert.deepEqual(research.planning_catalog.supports.filter(s => s.compatible_groups.includes('sniper')).map(s => s.name).sort(), ['Heft', 'Brutality I', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Multishot II', 'Elemental Armament II', 'Meat Shield I', 'Deep Freeze', 'Pierce I', 'Elemental Army', 'Last Gasp', 'Maim', 'Muster', 'Rapid Attacks I'].sort())
   assert.ok(group(normalizeMinionPlanning(journal, research), 'sniper').missing.includes('effective level'), 'Legacy callers need a shared or explicit combat level')
 })
 

@@ -158,6 +158,11 @@
       "page": "https://poe2db.tw/us/Rage_I",
       "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/ragesupport.webp"
     },
+    "Rapid Attacks I": {
+      "file": "rapid-attacks-i.webp",
+      "page": "https://poe2db.tw/us/Rapid_Attacks_I",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/fasterattack.webp"
+    },
     "Skeletal Sniper": {
       "file": "skeletal-sniper.webp",
       "atlas": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/2450f2fc6ff5d35ace9b35bcd9d31e648ae9d7f1/src/Data/Skills/gem-icons_64_64_BC1.dds.zst",

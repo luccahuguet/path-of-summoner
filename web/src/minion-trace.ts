@@ -97,6 +97,10 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
       const rage = scope('rage_support', 'Rage I (30-Rage steady state)')
       return { kind: 'Assumption', title: 'Rage I (30-Rage steady state)', source: rage?.source ?? catalog.source.files.sup_str ?? model.source, patch: rage?.patch ?? patch, confidence: rage?.confidence ?? 'medium', note: rage?.note ?? 'Rage I grants 3 Rage per melee hit. Scored at sustained-combat steady state (30 Rage, ×1.30 more Attack Damage across all damage types of melee attack hits). Reaching 30 Rage takes 10 melee hits and decays after 4 s without gaining Rage or taking damage, so short boss openers earn less. First-Freeze timing also uses the 30-Rage steady state, as if Rage carried over from earlier fights. Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.' }
     }
+    if (name === 'Rapid Attacks I') {
+      const rapid = scope('rapid_attacks_support', 'Rapid Attacks I (15% increased Attack Speed)')
+      return { kind: 'Assumption', title: 'Rapid Attacks I (15% increased Attack Speed)', source: rapid?.source ?? catalog.source.files.sup_dex ?? model.source, patch: rapid?.patch ?? patch, confidence: rapid?.confidence ?? 'high', note: rapid?.note ?? 'Rapid Attacks I grants 15% increased Attack Speed (×1.15 with zero unmodeled minion attack speed, stacking multiplicatively with Heavy Swing and Multishot II). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage by about 13% without changing the 30-Rage steady state.' }
+    }
     const attribute = catalog.supports.find(s => s.name === name)?.attribute ?? ''
     return { kind: 'Imported', title: name, source: catalog.source.files[supportFiles[attribute] ?? 'gems'] ?? model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 support stats from PoB2.' }
   }
@@ -205,8 +209,20 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
     { label: 'Average hit after defenses', value: `${traceNumber(average(hit.nonCritical.mitigated))} · crit ${traceNumber(average(hit.critical.mitigated))}` },
     // Freeze reads only the mitigated Cold part, so mixed hits show it on its own.
     ...(mixedCold ? [{ label: 'Cold hit after defenses', value: `${traceNumber(mean(hit.nonCritical.mitigated.cold))} · crit ${traceNumber(mean(hit.critical.mitigated.cold))}` }] : []),
-    { label: 'Base action time', value: `1 action every ${traceNumber(t.timing.baseInterval)}s`, sources: [src.model] },
-    ...t.timing.speedFactors.map(f => ({ label: `${f.label} action speed`, value: factor(f.value), sources: [src.support(f.label)] })),
+    { label: 'Base action time', value: t.timing.cooldown !== undefined && t.timing.attackTime !== undefined ? `1 action every ${traceNumber(t.timing.baseInterval)}s (${traceNumber(t.timing.attackTime)}s attack time, ${traceNumber(t.timing.cooldown)}s cooldown)` : `1 action every ${traceNumber(t.timing.baseInterval)}s`, sources: [src.model] },
+    ...t.timing.speedFactors.map(f => {
+      let value = factor(f.value)
+      if (f.label === 'Rapid Attacks I') {
+        if (t.timing.cooldown !== undefined && t.timing.attackTime !== undefined && t.timing.cadence === t.timing.cooldown) {
+          value = `${factor(f.value)} (cooldown-bound at ${traceNumber(t.timing.cooldown)}s · 0% Explosive Grenade speed gain, speeds only unscored basic attacks)`
+        } else if (supports.includes('Rage I') || supports.includes('Rage')) {
+          value = `${factor(f.value)} (15% increased Attack Speed · stacks additively with unmodeled minion attack speed · ~13% shorter Rage I ramp-up)`
+        } else {
+          value = `${factor(f.value)} (15% increased Attack Speed · stacks additively with unmodeled minion attack speed)`
+        }
+      }
+      return { label: `${f.label} action speed`, value, sources: [src.support(f.label)] }
+    }),
     { label: 'Actions per second', value: traceNumber(t.timing.actionsPerSecond) },
     { label: 'Firing uptime', value: pct(t.timing.uptime), sources: known([t.timing.uptimeScope ? src.scope(t.timing.uptimeScope, uptimeTitles[t.timing.uptimeScope] ?? 'Firing uptime') : undefined, src.scope('uptime_basis', 'Firing basis')]) },
     ...(t.timing.actors > 1 ? [{ label: 'Actors per summon', value: String(t.timing.actors), sources: [src.actors(t.profile)] }] : []),

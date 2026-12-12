@@ -232,6 +232,7 @@ const icons: Record<string, string> = {
   Heft: 'heft',
   'Brutality I': 'brutality-i',
   'Rage I': 'rage-i',
+  'Rapid Attacks I': 'rapid-attacks-i',
   'Deep Freeze': 'deep-freeze',
   'Pierce I': 'pierce-i',
   'Elemental Army': 'elemental-army',
