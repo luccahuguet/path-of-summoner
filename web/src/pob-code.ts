@@ -44,6 +44,7 @@ export const pobSkillMappings: readonly PobSkillMapping[] = [
   { groupId: 'lightning-wraith', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Lightning Wraith', skillMinion: 'Metadata/Monsters/Wraith/WraithSpookyLightningSpectre' },
   { groupId: 'vaal-guard', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Vaal Guard', skillMinion: 'Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving' },
   { groupId: 'gargantuan-wasp', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Gargantuan Wasp', skillMinion: 'Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer' },
+  { groupId: 'plague-harvester', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Plague Harvester', skillMinion: 'Metadata/Monsters/PlagueBringer/PlagueBringer' },
   { groupId: 'powered-zealot', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Powered Zealot', skillMinion: 'Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning' },
   { groupId: 'arsonist', skillId: 'SummonSkeletalArsonistsPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalArsonist', variantId: 'SkeletalArsonist', nameSpec: 'Skeletal Arsonist' },
   { groupId: 'reaver', skillId: 'SummonSkeletalReaversPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalReaver', variantId: 'SkeletalReaver', nameSpec: 'Skeletal Reaver' },
@@ -448,6 +449,7 @@ function matchActiveMinionGem(attrs: Record<string, string>, research: MinionCom
     if (clean === 'spectre: frost wraith' || clean === 'frost wraith') return { kind: 'modeled', groupId: 'frost-wraith' }
     if (clean === 'spectre: lightning wraith' || clean === 'lightning wraith') return { kind: 'modeled', groupId: 'lightning-wraith' }
     if (clean === 'spectre: gargantuan wasp' || clean === 'gargantuan wasp') return { kind: 'modeled', groupId: 'gargantuan-wasp' }
+    if (clean === 'spectre: plague harvester' || clean === 'plague harvester') return { kind: 'modeled', groupId: 'plague-harvester' }
     return { kind: 'unmodeled-spectre', label: cleanLabel(attrs.nameSpec ?? '') || 'Bind Spectre (no modeled species selected)' }
   }
   if (attrs.skillId && nonSpectreSkillBySkillId.has(attrs.skillId)) return { kind: 'modeled', groupId: nonSpectreSkillBySkillId.get(attrs.skillId)!.groupId }

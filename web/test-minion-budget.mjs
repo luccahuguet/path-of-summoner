@@ -750,9 +750,9 @@ test('attack minions default to zero added Cold damage and validate explicit add
 
 test('Rage I scores 30-Rage steady state on melee minions, multiplies hit types and Freeze, and rejects non-melee profiles', () => {
   const assumptions = { ...calculatorFixture.damage_assumptions, shock_uptime: 0, warrior_attack_uptime: 1, enemy_armour: 0, enemy_cold_resistance: 0 }
-  const melee = ['warrior', 'reaver', 'brute', 'hound', 'wolf_pack', 'rhoa_companion', 'gargantuan_wasp']
+  const melee = ['warrior', 'reaver', 'brute', 'hound', 'wolf_pack', 'rhoa_companion', 'gargantuan_wasp', 'plague_harvester']
   for (const profile of melee) {
-    const unit = (supports, quality = 0) => ({ name: profile, damage_profile: profile, count: 1, effective_level: 10, quality, supports, base_spirit: [0, 0], role: 'Rage fixture', spectre: profile === 'gargantuan_wasp' })
+    const unit = (supports, quality = 0) => ({ name: profile, damage_profile: profile, count: 1, effective_level: 10, quality, supports, base_spirit: [0, 0], role: 'Rage fixture', spectre: ['gargantuan_wasp', 'plague_harvester'].includes(profile) })
     const plain = calculateArmyMetrics([unit([])], NaN, assumptions, {})
     const raged = calculateArmyMetrics([unit(['Rage I'])], NaN, assumptions, {})
     const aliased = calculateArmyMetrics([unit(['Rage'])], NaN, assumptions, {})
@@ -790,9 +790,9 @@ test('Rage I scores 30-Rage steady state on melee minions, multiplies hit types 
 
 test('Rapid Attacks I scales attack speed by 1.15, stacks multiplicatively with MORE speed mods, scales Freeze, respects Vaal Guard cooldown and rejects spell profiles', () => {
   const assumptions = { ...calculatorFixture.damage_assumptions, shock_uptime: 0, warrior_attack_uptime: 1, ranged_firing_uptime: 1, enemy_armour: 0, enemy_cold_resistance: 0 }
-  const scalingProfiles = ['warrior', 'sniper', 'arsonist', 'reaver', 'brute', 'hound', 'wolf_pack', 'rhoa_companion', 'gargantuan_wasp']
+  const scalingProfiles = ['warrior', 'sniper', 'arsonist', 'reaver', 'brute', 'hound', 'wolf_pack', 'rhoa_companion', 'gargantuan_wasp', 'plague_harvester']
   for (const profile of scalingProfiles) {
-    const unit = supports => ({ name: profile, damage_profile: profile, count: 1, effective_level: 10, quality: 0, supports, base_spirit: [0, 0], role: 'Rapid Attacks fixture', spectre: profile === 'gargantuan_wasp' })
+    const unit = supports => ({ name: profile, damage_profile: profile, count: 1, effective_level: 10, quality: 0, supports, base_spirit: [0, 0], role: 'Rapid Attacks fixture', spectre: ['gargantuan_wasp', 'plague_harvester'].includes(profile) })
     const plain = calculateArmyMetrics([unit([])], NaN, assumptions, {})
     const rapid = calculateArmyMetrics([unit(['Rapid Attacks I'])], NaN, assumptions, {})
     const aliased = calculateArmyMetrics([unit(['Rapid Attacks'])], NaN, assumptions, {})

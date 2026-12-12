@@ -260,7 +260,10 @@ export function spectreAttackHit(actor: number, damage: number, spread: number):
   return [Math.floor(base * (1 - spread)) * fixup, Math.floor(base * (1 + spread)) * fixup]
 }
 // Bind Spectre species profiles take the shared Spectre effective level.
-export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard', 'gargantuan_wasp', 'powered_zealot']
+export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard', 'gargantuan_wasp', 'plague_harvester', 'powered_zealot']
+// Gargantuan Wasp and Plague Harvester share identical pinned 1.0.0 Spectres.lua stats (differing only in name, metadata ID and spawns).
+const plagueBringerProfiles = ['gargantuan_wasp', 'plague_harvester']
+const plagueBringerMeleeStats = { damage: 2, attackTime: 1.755, life: 2, spread: .2 }
 
 // PoB2 1.0.0 snapshot dcfa74d1, actors 1–40 checked 2026-12-11 (Misc.lua tables unchanged from 0.5.5).
 // shortcut: effective levels 1–20 only, import higher actor data before extending coverage.
@@ -280,8 +283,9 @@ const meleeProfiles: Record<string, { damage: number; attackTime: number; life: 
   wolf_pack: { damage: .7, attackTime: .8, life: 1.1, spread: .2 },
   // Rhoa Companion (REFERENCES.md, poe2-qdq.9): unmounted MinionMelee beak attacks only. Riding is unmodeled.
   rhoa_companion: { damage: 2, attackTime: 1.23, life: 2, spread: .2 },
-  // Gargantuan Wasp Spectre (REFERENCES.md, pos-t206): the unexported combo attack counts as one full hit per attackTime.
-  gargantuan_wasp: { damage: 2, attackTime: 1.755, life: 2, spread: .2 },
+  // Gargantuan Wasp and Plague Harvester Spectres (REFERENCES.md, pos-t206 & pos-t206.5): the unexported combo attack counts as one full hit per attackTime.
+  gargantuan_wasp: plagueBringerMeleeStats,
+  plague_harvester: plagueBringerMeleeStats,
 }
 // Companion profiles accept Loyalty. Infernal Hound lost Companion status in 1.0.0 (L736).
 const companionProfiles = ['wolf_pack', 'rhoa_companion']
@@ -511,15 +515,16 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       const hit = spellHit(actor, 2.85, .1, .0175, .5, 1.5).map(value => value * spectreSpellMultiplier) as HitRange
       add('Spark (1 hit/cast estimate)', parts(undefined, undefined, undefined, hit), .07, true, 1)
-    } else if (profile === 'vaal_guard' || profile === 'gargantuan_wasp') {
+    } else if (profile === 'vaal_guard' || plagueBringerProfiles.includes(profile)) {
       // Spectre attacks: flat added attack Cold is not applied because 1.0 changed how Spectres scale flat added attack damage.
-      // Model convention (REFERENCES.md, pos-t206 & pos-t206.4): Vaal Guard allows Multishot II using its 2 s cooldown cadence
-      // and distinct pack targets only (single-target grenade overlap is unmodeled). Pierce I stays excluded by model convention
-      // because Explosive Grenade is a bouncing detonated area grenade with no modeled direct-hit projectile. The Wasp has no
-      // projectile or area hit for Multishot II, Pierce I or Magnified Area I.
-      if (supports.some(s => ['Pierce', 'Pierce I'].includes(s)) || profile === 'gargantuan_wasp' && supports.some(s => ['Multishot II', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Spectre attack profile')
+      // Model convention (REFERENCES.md, pos-t206, pos-t206.4 & pos-t206.5): Vaal Guard allows Multishot II using its 2 s cooldown
+      // cadence and distinct pack targets only (single-target grenade overlap is unmodeled). Pierce I stays excluded by model convention
+      // because Explosive Grenade is a bouncing detonated area grenade with no modeled direct-hit projectile. Gargantuan Wasp and
+      // Plague Harvester have no projectile or area hit for Multishot II, Pierce I or Magnified Area I.
+      const isPlagueBringer = plagueBringerProfiles.includes(profile)
+      if (supports.some(s => ['Pierce', 'Pierce I'].includes(s)) || isPlagueBringer && supports.some(s => ['Multishot II', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Spectre attack profile')
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
-      if (profile === 'gargantuan_wasp') {
+      if (isPlagueBringer) {
         add('Combo attack as one hit', parts(spectreAttackHit(actor, 2, .2)), .05, false, 1)
       } else {
         // Explosive Grenade: baseMultiplier 4.4 and 20% Physical converted to Fire (spectre.lua#L3991-L4039).

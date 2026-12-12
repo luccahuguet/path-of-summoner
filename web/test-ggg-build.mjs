@@ -55,7 +55,7 @@ function assertValidGggBuildSchema(exported) {
   }
 }
 
-test('exportGggBuild maps all 14 non-granted minion profiles and all 21 supports to verified BaseItemTypes IDs', () => {
+test('exportGggBuild maps all 15 non-granted minion profiles and all 21 supports to verified BaseItemTypes IDs', () => {
   const snapshot = normalizeMinionPlanning(defaultPublicJournal, research, {
     spirit: 500,
     effective_level: 14,
@@ -64,6 +64,7 @@ test('exportGggBuild maps all 14 non-granted minion profiles and all 21 supports
       'lightning-wraith': { summoned: true },
       'vaal-guard': { summoned: true },
       'gargantuan-wasp': { summoned: true },
+      'plague-harvester': { summoned: true },
       'powered-zealot': { summoned: true },
       'wolf-pack': { summoned: true },
       'rhoa-companion': { summoned: true },
@@ -71,12 +72,12 @@ test('exportGggBuild maps all 14 non-granted minion profiles and all 21 supports
   })
 
   const uncutSkills = research.planning_catalog.skills.filter(skill => skill.grant === null)
-  assert.equal(uncutSkills.length, 14, '9 non-Spectre Uncut Gem skills + 5 Bind Spectre species')
+  assert.equal(uncutSkills.length, 15, '9 non-Spectre Uncut Gem skills + 6 Bind Spectre species')
 
   const allSupportNames = research.planning_catalog.supports.map(s => s.name)
   assert.equal(allSupportNames.length, 21)
 
-  // Distribute all 21 supports across the 14 uncut skills so every skill and every support is exercised.
+  // Distribute all 21 supports across the 15 uncut skills so every skill and every support is exercised.
   const allocations = uncutSkills.map((skill, idx) => ({
     group: skill.id,
     count: idx === 0 ? 3 : 1,

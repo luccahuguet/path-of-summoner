@@ -79,6 +79,7 @@ export const MODELED_ACTORS = [
   { id: 'lightning-wraith', name: 'Lightning Wraith', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/Wraith/WraithSpookyLightningSpectre', pobKey: 'Metadata/Monsters/Wraith/WraithSpookyLightningSpectre', pobFile: 'src/Data/Spectres.lua' },
   { id: 'vaal-guard', name: 'Vaal Guard', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving', pobKey: 'Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving', pobFile: 'src/Data/Spectres.lua' },
   { id: 'gargantuan-wasp', name: 'Gargantuan Wasp', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer', pobKey: 'Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer', pobFile: 'src/Data/Spectres.lua' },
+  { id: 'plague-harvester', name: 'Plague Harvester', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/PlagueBringer/PlagueBringer', pobKey: 'Metadata/Monsters/PlagueBringer/PlagueBringer', pobFile: 'src/Data/Spectres.lua' },
   { id: 'powered-zealot', name: 'Powered Zealot', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning', pobKey: 'Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning', pobFile: 'src/Data/Spectres.lua' },
 ]
 

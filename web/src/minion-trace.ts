@@ -106,6 +106,8 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
   }
   const base = (profile: string): TraceSource => profile === 'powered_zealot'
     ? { kind: 'Assumption', title: '1.0 Spectre single-Spark estimate', source: patchNotes, patch, confidence: 'low', note: 'Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio (L851–L853, act_int.lua). Unsourced modeling assumption: scores Spark only as one hit per 1.2 s cast on the primary target. Spark Nova, Lightning Blast, basic attacks, wandering Spark hit counts and AI skill rotation are unmodeled.' }
+    : profile === 'plague_harvester'
+      ? { kind: 'Assumption', title: '1.0 Spectre combo-attack estimate', source: catalog.source.files.spectres ? `${catalog.source.files.spectres}#L9630-L9668` : patchNotes, patch, confidence: 'low', note: 'Pinned 1.0.0 Spectres.lua stats for Plague Harvester (Metadata/Monsters/PlagueBringer/PlagueBringer, Act 2 spawns) match Gargantuan Wasp identically. Unsourced modeling assumption: scores unexported MeleeAtAnimationSpeedComboTEMP2 as one melee Physical hit per 1.755 s using estimated 1.0 Spectre attack scaling without combo multipliers, melee splash, dash uptime or Life Leech.' }
     : spectreProfiles.includes(profile)
       ? { kind: 'Assumption', title: '1.0 Spectre estimate', source: patchNotes, patch, confidence: 'medium', note: "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio (L851–L853, act_int.lua). Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling." }
       : profile === 'brute' ? { kind: '1.0 note', title: 'Skeletal Brute damage', source: patchNotes, patch, confidence: 'high', note: '1.0.0 L956: Skeletal Brute deals 20% more damage (base 2.0 becomes 2.4).' }
@@ -211,7 +213,7 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
     { label: 'Average hit after defenses', value: `${traceNumber(average(hit.nonCritical.mitigated))} · crit ${traceNumber(average(hit.critical.mitigated))}` },
     // Freeze reads only the mitigated Cold part, so mixed hits show it on its own.
     ...(mixedCold ? [{ label: 'Cold hit after defenses', value: `${traceNumber(mean(hit.nonCritical.mitigated.cold))} · crit ${traceNumber(mean(hit.critical.mitigated.cold))}` }] : []),
-    { label: 'Base action time', value: t.timing.cooldown !== undefined && t.timing.attackTime !== undefined ? `1 action every ${traceNumber(t.timing.baseInterval)}s (${traceNumber(t.timing.attackTime)}s attack time, ${traceNumber(t.timing.cooldown)}s cooldown)` : `1 action every ${traceNumber(t.timing.baseInterval)}s`, sources: t.profile === 'powered_zealot' ? [src.model, src.base(t.profile)] : [src.model] },
+    { label: 'Base action time', value: t.timing.cooldown !== undefined && t.timing.attackTime !== undefined ? `1 action every ${traceNumber(t.timing.baseInterval)}s (${traceNumber(t.timing.attackTime)}s attack time, ${traceNumber(t.timing.cooldown)}s cooldown)` : `1 action every ${traceNumber(t.timing.baseInterval)}s`, sources: ['powered_zealot', 'plague_harvester'].includes(t.profile) ? [src.model, src.base(t.profile)] : [src.model] },
     ...t.timing.speedFactors.map(f => {
       let value = factor(f.value)
       const cooldownBound = t.timing.cooldown !== undefined && t.timing.attackTime !== undefined && t.timing.cadence === t.timing.cooldown
