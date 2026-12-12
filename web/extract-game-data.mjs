@@ -81,6 +81,7 @@ export const MODELED_ACTORS = [
   { id: 'gargantuan-wasp', name: 'Gargantuan Wasp', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer', pobKey: 'Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer', pobFile: 'src/Data/Spectres.lua' },
   { id: 'plague-harvester', name: 'Plague Harvester', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/PlagueBringer/PlagueBringer', pobKey: 'Metadata/Monsters/PlagueBringer/PlagueBringer', pobFile: 'src/Data/Spectres.lua' },
   { id: 'powered-zealot', name: 'Powered Zealot', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning', pobKey: 'Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning', pobFile: 'src/Data/Spectres.lua' },
+  { id: 'unearthed-runecaster', name: 'Unearthed Runecaster', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster', pobKey: 'Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster', pobFile: 'src/Data/Spectres.lua' },
 ]
 
 export const MODELED_MINION_SKILLS = [
@@ -96,6 +97,7 @@ export const MODELED_MINION_SKILLS = [
   { id: 'SpookyGhostLightningBounce', owner: 'lightning-wraith', pobSkillFile: 'src/Data/Skills/spectre.lua' },
   { id: 'MMSVaalGuardGrenade', owner: 'vaal-guard', pobSkillFile: 'src/Data/Skills/spectre.lua' },
   { id: 'VaalZealotLightningSpark', owner: 'powered-zealot', pobSkillFile: 'src/Data/Skills/spectre.lua' },
+  { id: 'MPSMercurialCasterEnrage', owner: 'unearthed-runecaster', pobSkillFile: 'src/Data/Skills/spectre.lua' },
 ]
 
 export const MODELED_SUPPORTS = [

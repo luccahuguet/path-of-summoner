@@ -309,6 +309,7 @@ test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every m
         { group: 'gargantuan-wasp', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Muster'] },
         { group: 'plague-harvester', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Muster'] },
         { group: 'powered-zealot', count: 1, level: 14, quality: 10, supports: ['Lightning Attunement', 'Rapid Casting I', 'Controlled Destruction', 'Muster'] },
+        { group: 'unearthed-runecaster', count: 1, level: 14, quality: 10, supports: ['Cold Attunement', 'Rapid Casting I', 'Multishot II', 'Pierce I'] },
         { group: 'wolf-pack', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Meat Shield I'] },
         { group: 'rhoa-companion', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Meat Shield I'] },
       ],

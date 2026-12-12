@@ -781,7 +781,7 @@ test('Rage I scores 30-Rage steady state on melee minions, multiplies hit types 
   assert.ok(Math.abs(waspRaged.damage.singleTarget - waspPlain.damage.singleTarget * 1.3) < 1e-9, 'Rage I scales both melee hits and Poison from those hits')
   // Duplicate Rage aliases and non-melee profiles are rejected.
   assert.throws(() => calculateArmyMetrics([warrior3(['Rage', 'Rage I'])], NaN, assumptions, {}), /Duplicate Rage/)
-  for (const profile of ['sniper', 'arsonist', 'mage_current', 'storm_mage', 'frost_wraith', 'lightning_wraith', 'vaal_guard', 'cleric']) {
+  for (const profile of ['sniper', 'arsonist', 'mage_current', 'storm_mage', 'frost_wraith', 'lightning_wraith', 'vaal_guard', 'powered_zealot', 'unearthed_runecaster', 'cleric']) {
     const unit = { name: profile, damage_profile: profile, count: 1, effective_level: 10, quality: 0, supports: ['Rage I'], base_spirit: [0, 0], role: 'Non-melee' }
     assert.throws(() => calculateArmyMetrics([unit], 10, assumptions, {}), /Rage I requires a melee attack profile/)
     assert.throws(() => calculateArmyMetrics([{ ...unit, supports: ['Rage'] }], 10, assumptions, {}), /Rage I requires a melee attack profile/)
@@ -844,7 +844,7 @@ test('Rapid Attacks I scales attack speed by 1.15, stacks multiplicatively with 
   // Duplicate Rapid Attacks aliases and spell/non-attack profiles are rejected.
   assert.throws(() => calculateArmyMetrics([warriorUnit(['Rapid Attacks', 'Rapid Attacks I'])], NaN, assumptions, {}), /Duplicate Rapid Attacks/)
   assert.throws(() => minionActionTiming('warrior', ['Rapid Attacks', 'Rapid Attacks I']), /Duplicate Rapid Attacks/)
-  for (const profile of ['mage_current', 'storm_mage', 'frost_wraith', 'lightning_wraith']) {
+  for (const profile of ['mage_current', 'storm_mage', 'frost_wraith', 'lightning_wraith', 'powered_zealot', 'unearthed_runecaster']) {
     const unit = { name: profile, damage_profile: profile, count: 1, effective_level: 10, quality: 0, supports: ['Rapid Attacks I'], base_spirit: [0, 0], role: 'Spell profile' }
     assert.throws(() => calculateArmyMetrics([unit], 10, assumptions, {}), /Attack support on a spell profile/)
     assert.throws(() => calculateArmyMetrics([{ ...unit, supports: ['Rapid Attacks'] }], 10, assumptions, {}), /Attack support on a spell profile/)

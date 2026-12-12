@@ -6577,6 +6577,73 @@
       "pob_file": "src/Data/Minions.lua",
       "pob_key": "RaisedSkeletonStormMage"
     },
+    "unearthed-runecaster": {
+      "attack_range": {
+        "column": "MaximumAttackDistance",
+        "patch": "1.0.0.1",
+        "row": 522,
+        "table": "MonsterVarieties",
+        "value": 14
+      },
+      "attack_time": {
+        "column": "AttackSpeed",
+        "patch": "1.0.0.1",
+        "row": 522,
+        "table": "MonsterVarieties",
+        "value": 1.32
+      },
+      "crit_chance": {
+        "column": "AttackCrit",
+        "patch": "1.0.0.1",
+        "row": 522,
+        "table": "MonsterVarieties",
+        "value": 5
+      },
+      "damage": {
+        "column": "DamageMultiplier",
+        "patch": "1.0.0.1",
+        "row": 522,
+        "table": "MonsterVarieties",
+        "value": 1.3
+      },
+      "damage_spread": {
+        "column": "DamageSpread",
+        "patch": "1.0.0.1",
+        "row": 308,
+        "table": "MonsterTypes",
+        "value": 0.2
+      },
+      "experience_multiplier": {
+        "column": "ExperienceMultiplier",
+        "patch": "1.0.0.1",
+        "row": 522,
+        "table": "MonsterVarieties",
+        "value": 130
+      },
+      "game_name": "Unearthed Runecaster",
+      "kind": "spectre",
+      "life": {
+        "column": "LifeMultiplier",
+        "patch": "1.0.0.1",
+        "row": 522,
+        "table": "MonsterVarieties",
+        "value": 1.3
+      },
+      "monster_type_id": "ExpeditionMercurialArmourCaster",
+      "monster_type_row": 308,
+      "monster_variety_id": "Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster",
+      "monster_variety_row": 522,
+      "name": "Unearthed Runecaster",
+      "pob_file": "src/Data/Spectres.lua",
+      "pob_key": "Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster",
+      "pob_pre10_spectre_reservation": {
+        "column": "ExperienceMultiplier",
+        "patch": "1.0.0.1",
+        "row": 522,
+        "table": "MonsterVarieties",
+        "value": 60
+      }
+    },
     "vaal-guard": {
       "attack_range": {
         "column": "MaximumAttackDistance",
@@ -7875,6 +7942,108 @@
           },
           "stat_set_id": "MMSVaalGuardGrenade",
           "stat_set_row": 3236
+        }
+      ]
+    },
+    "MPSMercurialCasterEnrage": {
+      "active_skill_id": "monster_projectile_spell",
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 8689,
+        "table": "GrantedEffects",
+        "value": 1.33
+      },
+      "granted_effect_id": "MPSMercurialCasterEnrage",
+      "granted_effect_row": 8689,
+      "is_support": false,
+      "levels": {
+        "1": {}
+      },
+      "owner": "unearthed-runecaster",
+      "pob_skill_file": "src/Data/Skills/spectre.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 8531,
+            "table": "GrantedEffectStatSets",
+            "value": 2.5
+          },
+          "constant_stats": {
+            "spell_maximum_action_distance_+%": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 8531,
+              "table": "GrantedEffectStatSets",
+              "value": -30
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 8531,
+            "table": "GrantedEffectStatSets",
+            "value": 0.017500000074505806
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 8531,
+            "table": "GrantedEffectStatSets",
+            "value": 0.10000000149011612
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 48932,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              },
+              "crit_chance": {
+                "column": "SpellCritChance",
+                "patch": "1.0.0.1",
+                "row": 48932,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 5
+              },
+              "float_stats": {
+                "spell_maximum_base_cold_damage": {
+                  "column": "FloatStatsValues[3]",
+                  "patch": "1.0.0.1",
+                  "row": 48932,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 0.6000000238418579
+                },
+                "spell_maximum_base_fire_damage": {
+                  "column": "FloatStatsValues[1]",
+                  "patch": "1.0.0.1",
+                  "row": 48932,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 0.6000000238418579
+                },
+                "spell_minimum_base_cold_damage": {
+                  "column": "FloatStatsValues[2]",
+                  "patch": "1.0.0.1",
+                  "row": 48932,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 0.4000000059604645
+                },
+                "spell_minimum_base_fire_damage": {
+                  "column": "FloatStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 48932,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 0.4000000059604645
+                }
+              }
+            }
+          },
+          "stat_set_id": "MPSMercurialCasterEnrage",
+          "stat_set_row": 8531
         }
       ]
     },

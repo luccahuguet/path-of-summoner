@@ -12,11 +12,13 @@ export const spectreAttackCoverageWarnings: Record<string, string> = {
   'gargantuan-wasp': 'Gargantuan Wasp estimates score its unexported combo attack as one full hit every 1.755 s. Dash and Life Leech are unscored. Muster credit assumes the Bind Spectre Undead skill type covers this non-Undead monster.',
   'plague-harvester': 'Plague Harvester estimates score its unexported combo attack as one melee Physical hit every 1.755 s (pinned 1.0.0 Spectres.lua stats match Gargantuan Wasp identically and differ only in name, metadata ID, and Act 2 spawns). Combo multipliers, melee splash, Dash and Life Leech are unscored. Default Spirit 84 is pre-1.0 and can be overridden under Custom base Spirit. Muster credit assumes the Bind Spectre Undead skill type covers this non-Undead monster.',
 }
-// Opt-in Bind Spectre spell species (REFERENCES.md, pos-t206.1).
+// Opt-in Bind Spectre spell species (REFERENCES.md, pos-t206.1 & pos-t206.6).
 export const poweredZealotCoverageWarning = 'Powered Zealot estimates score Spark only as an unsourced single hit per 1.2 s cast on the primary target using the 1.0 Bind Spectre spell estimate (×1.25). Spark Nova, Lightning Blast, basic attacks, wandering Spark hit counts and AI skill rotation are unmodeled. Default Spirit 55 is pre-1.0 and can be overridden under Custom base Spirit. Muster credit assumes the Bind Spectre Undead skill type covers this non-Undead monster.'
+export const unearthedRunecasterCoverageWarning = 'Unearthed Runecaster estimates score Basic Spell only as a 1.33 s Fire and Cold projectile using the 1.0 Bind Spectre spell estimate (×1.25) with standard 1.0× Cold Freeze buildup. Rune Blast (6 s cooldown Fire AoE with 40% Ignite chance), Ignite damage and AI skill rotation are unsourced and unscored. Default Spirit 60 is pre-1.0 and can be overridden under Custom base Spirit.'
 export const spectreCoverageWarnings: Record<string, string> = {
   ...spectreAttackCoverageWarnings,
   'powered-zealot': poweredZealotCoverageWarning,
+  'unearthed-runecaster': unearthedRunecasterCoverageWarning,
 }
 export const stormCoverageWarning = 'Storm Mage estimates include base Arc and standard quality. Shocked-target pulses, alternate cast-speed quality and Death Storm are unmodeled.'
 

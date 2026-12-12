@@ -41,7 +41,7 @@ assumption_evidence:
     source: https://www.reddit.com/r/pathofexile2builds/comments/1i2uj0z/minion_types_deep_dive_all_minions_compared/
     patch: 'assumed to carry to 1.0.0. January 2025 reports, patch unspecified'
     confidence: low
-    note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound, Wolf Pack, the opt-in unmounted Rhoa Companion, the opt-in Gargantuan Wasp and the opt-in Plague Harvester. No riding fraction is subtracted from it. Ranged uptime by Mages, Frost Wraiths, the opt-in Vaal Guard, the opt-in Powered Zealot, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
+    note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound, Wolf Pack, the opt-in unmounted Rhoa Companion, the opt-in Gargantuan Wasp and the opt-in Plague Harvester. No riding fraction is subtracted from it. Ranged uptime by Mages, Frost Wraiths, the opt-in Vaal Guard, the opt-in Powered Zealot, the opt-in Unearthed Runecaster, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
   ranged_firing_uptime: *uptime_evidence
   lightning_firing_uptime: *uptime_evidence
   shock_uptime:
@@ -63,7 +63,7 @@ assumption_evidence:
     source: data/minions.yml
     patch: '1.0.0 sensitivity assumption'
     confidence: low
-    note: False grants no unverified aligned follow-up. True assumes a distinct second target behind each Mage or Sniper projectile within its unknown travel reach. Pierce I allows one additional direct hit at 20% less damage. No extra explosion or Arsonist direct hit is invented.
+    note: False grants no unverified aligned follow-up. True assumes a distinct second target behind each Mage, Sniper or Unearthed Runecaster projectile within its unknown travel reach. Pierce I allows one additional direct hit at 20% less damage. No extra explosion or Arsonist direct hit is invented.
   freeze_threshold:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/ConfigOptions.lua#L2044-L2054
     patch: '1.0.0'
@@ -712,6 +712,44 @@ planning_catalog:
           chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L7290-L7342", "confidence": "low", "note": "Spark does not chain."}
           detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L7290-L7342", "confidence": "low", "note": "Spark has no modeled detonation."}
       source: spectres
+    - id: unearthed-runecaster
+      name: Unearthed Runecaster
+      gem: Bind Spectre
+      species: Unearthed Runecaster
+      reviving_type: spectre
+      profiles: [ unearthed_runecaster ]
+      tags: [ minion, persistent, undead, spell, projectile, fire, cold ]
+      grant: null
+      default_included: false
+      min_cut_level: 7
+      max_count: 255
+      model_levels: [ 1, 20 ]
+      reservation:
+        scope: undead
+        levels: [ 1, 20 ]
+        costs: null
+        constant: [ 60, 60 ]
+        source: spectres
+      coverage: { damage: scored, freeze: scored, durability: scored }
+      quality_coverage: { damage: scored, freeze: scored, durability: none }
+      delivery:
+        version: 1
+        actor: "Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster"
+        skill: "MPSMercurialCasterEnrage"
+        action: "cast"
+        components: ["Basic Spell (Rune Blast unscored)"]
+        values:
+          base_interval_seconds: {"value": 1.33, "kind": "sourced", "source": "spectre_skills#L5303-L5353", "confidence": "high", "note": "Native MPSMercurialCasterEnrage (Basic Spell) castTime with no cooldown. Scoring Basic Spell continuously without Rune Blast (2.5s cast, 6s cooldown Fire AoE with 40% Ignite chance) or measured AI rotation is an unsourced assumption."}
+          actor_range_units: {"value": 14, "kind": "sourced", "source": "spectres#L7572-L7615", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified spell firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L5303-L5353", "confidence": "low", "note": "Basic Spell is a projectile spell. Melee reach is not applicable."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L5303-L5353", "confidence": "low", "note": "Basic Spell has 30% reduced maximum action distance, but base spell range is not exported. Actor attackRange does not establish spell or projectile reach."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L7572-L7615", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectre_skills#L5303-L5353", "confidence": "low", "note": "Projectile travel speed has not been established from the exported skill or measured in game."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L5303-L5353", "confidence": "low", "note": "No projectile lifetime is established in this exported skill record."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "spectre_skills#L5303-L5353", "confidence": "low", "note": "Basic Spell has no Area tag and no modeled area hit. Rune Blast AoE is unscored."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L5303-L5353", "confidence": "low", "note": "Basic Spell does not chain."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L5303-L5353", "confidence": "low", "note": "Basic Spell has no modeled detonation."}
+      source: spectres
     - id: arsonist
       name: Skeletal Arsonist
       gem: Skeletal Arsonist
@@ -997,7 +1035,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Heft
-      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot ]
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster ]
       requires: [ Hit ]
       excludes: []
       model_exclusion_group: null
@@ -1011,7 +1049,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Brutality
-      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot ]
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster ]
       requires: [ Hit, DamageOverTime ]
       excludes: []
       model_exclusion_group: null
@@ -1036,7 +1074,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
         ]
       requires: [ Hit ]
       excludes: []
@@ -1062,7 +1100,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
         ]
       requires: [ Hit ]
       excludes: []
@@ -1088,7 +1126,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
         ]
       requires: [ Hit ]
       excludes: []
@@ -1103,7 +1141,7 @@ planning_catalog:
       attribute: intelligence
       attribute_cost: 5
       family: Rapid Casting
-      compatible_groups: [ frost-mage, frost-wraith, lightning-wraith, storm-mage, cleric, powered-zealot ]
+      compatible_groups: [ frost-mage, frost-wraith, lightning-wraith, storm-mage, cleric, powered-zealot, unearthed-runecaster ]
       requires: [ Spell ]
       excludes: [ Instant, FixedCastTime, NoAttackOrCastTime ]
       model_exclusion_group: null
@@ -1117,7 +1155,7 @@ planning_catalog:
       attribute: intelligence
       attribute_cost: 5
       family: Controlled Destruction
-      compatible_groups: [ frost-mage, frost-wraith, lightning-wraith, storm-mage, powered-zealot ]
+      compatible_groups: [ frost-mage, frost-wraith, lightning-wraith, storm-mage, powered-zealot, unearthed-runecaster ]
       requires: [ Hit, Spell, AND ]
       excludes: []
       model_exclusion_group: null
@@ -1131,7 +1169,7 @@ planning_catalog:
       attribute: dexterity
       attribute_cost: 5
       family: Additional Projectiles
-      compatible_groups: [ sniper, frost-mage, arsonist, vaal-guard ]
+      compatible_groups: [ sniper, frost-mage, arsonist, vaal-guard, unearthed-runecaster ]
       requires: [ Projectile, ProjectileNumber ]
       excludes: [ ProjectilesNumberModifiersNotApplied ]
       model_exclusion_group: null
@@ -1171,7 +1209,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
         ]
       requires: [ CreatesMinion ]
       excludes: [ MinionsAreUndamagable ]
@@ -1197,7 +1235,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
         ]
       requires: [ Hit ]
       excludes: []
@@ -1212,7 +1250,7 @@ planning_catalog:
       attribute: dexterity
       attribute_cost: 5
       family: Pierce
-      compatible_groups: [ sniper, frost-mage, arsonist ]
+      compatible_groups: [ sniper, frost-mage, arsonist, unearthed-runecaster ]
       requires: [ Projectile ]
       excludes: [ ProjectileNoCollision ]
       model_exclusion_group: null
@@ -1238,7 +1276,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
         ]
       requires: [ CreatesMinion ]
       excludes: [ MinionsAreUndamagable ]
@@ -1265,7 +1303,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
         ]
       requires: [ CreatesMinion, Persistent, AND ]
       excludes: [ MinionsAreUndamagable ]
@@ -1319,7 +1357,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          cleric, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot
+          cleric, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
         ]
       requires: [ CreatesUndeadMinion ]
       excludes: []

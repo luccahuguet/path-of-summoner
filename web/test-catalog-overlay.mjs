@@ -386,8 +386,10 @@ test('committed data/generated/poe2-1.0.0.1.json matches data/upstream.lock.json
   assert.equal(snapshot.sources.extractor_version, lock.extractor.version)
 
   assert.equal(Object.keys(snapshot.active_skills).length, 12)
-  assert.equal(Object.keys(snapshot.actors).length, 17)
+  assert.equal(Object.keys(snapshot.actors).length, 18)
   assert.ok(Object.hasOwn(snapshot.actors, 'plague-harvester'))
-  assert.equal(Object.keys(snapshot.minion_skills).length, 12)
+  assert.ok(Object.hasOwn(snapshot.actors, 'unearthed-runecaster'))
+  assert.equal(Object.keys(snapshot.minion_skills).length, 13)
+  assert.ok(Object.hasOwn(snapshot.minion_skills, 'MPSMercurialCasterEnrage'))
   assert.equal(Object.keys(snapshot.supports).length, 21)
 })

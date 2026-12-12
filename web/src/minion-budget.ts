@@ -260,7 +260,7 @@ export function spectreAttackHit(actor: number, damage: number, spread: number):
   return [Math.floor(base * (1 - spread)) * fixup, Math.floor(base * (1 + spread)) * fixup]
 }
 // Bind Spectre species profiles take the shared Spectre effective level.
-export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard', 'gargantuan_wasp', 'plague_harvester', 'powered_zealot']
+export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard', 'gargantuan_wasp', 'plague_harvester', 'powered_zealot', 'unearthed_runecaster']
 // Gargantuan Wasp and Plague Harvester share identical pinned 1.0.0 Spectres.lua stats (differing only in name, metadata ID and spawns).
 const plagueBringerProfiles = ['gargantuan_wasp', 'plague_harvester']
 const plagueBringerMeleeStats = { damage: 2, attackTime: 1.755, life: 2, spread: .2 }
@@ -298,7 +298,7 @@ const noHitProfiles: Record<string, Set<string>> = { cleric: new Set(['Meat Shie
 export function hasNoModeledHits(profile: string) { return Object.hasOwn(noHitProfiles, profile) }
 
 // Vaal Guard: one Explosive Grenade per 2s cooldown (actor attackTime 1.5s, skill castTime 1.5s). Its basic attacks are unscored.
-const actionIntervals: Record<string, number> = { mage_current: 1.25, mage_boss: 1.25, mage_clear: 1.25, storm_mage: 1.25, frost_wraith: 1.5, lightning_wraith: 1.5, vaal_guard: 2, powered_zealot: 1.2, arsonist: 1, sniper: 1.5 }
+const actionIntervals: Record<string, number> = { mage_current: 1.25, mage_boss: 1.25, mage_clear: 1.25, storm_mage: 1.25, frost_wraith: 1.5, lightning_wraith: 1.5, vaal_guard: 2, powered_zealot: 1.2, unearthed_runecaster: 1.33, arsonist: 1, sniper: 1.5 }
 export const packFormationLabels = { ideal: 'Ideal coverage', compact: 'Compact · 1 m', spread: 'Spread · 3 m' }
 export function minionImpactRadius(profile: string): number | null {
   return ['mage_current', 'mage_boss', 'mage_clear'].includes(profile) ? 8 : profile === 'arsonist' ? 16 : profile === 'vaal_guard' ? 18 : null
@@ -515,6 +515,18 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       const hit = spellHit(actor, 2.85, .1, .0175, .5, 1.5).map(value => value * spectreSpellMultiplier) as HitRange
       add('Spark (1 hit/cast estimate)', parts(undefined, undefined, undefined, hit), .07, true, 1)
+    } else if (profile === 'unearthed_runecaster') {
+      // Basic Spell (MPSMercurialCasterEnrage) is a straight-line Spell Projectile Hit with no Area tag.
+      // Rune Blast (6 s cooldown Fire AoE + Ignite) and AI skill rotation are unsourced and unscored (REFERENCES.md, pos-t206.6).
+      if (supports.includes('Magnified Area I')) throw new Error('Area support is outside the Unearthed Runecaster Basic Spell profile')
+      const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
+      const half = spellHit(actor, 2.5, .1, .0175, .4, .6).map(value => value * spectreSpellMultiplier) as HitRange
+      const spell = parts(undefined, [...half], [...half])
+      const primary = supports.includes('Multishot II') ? Math.min(3, targets) : 1
+      add('Basic Spell (Rune Blast unscored)', spell, .05, true, primary)
+      if (assumptions.pierce_followthrough && (supports.includes('Pierce I') || supports.includes('Pierce')) && targets > primary) {
+        add('Basic Spell after Pierce', spell, .05, true, Math.min(primary, targets - primary), 1, 1, { packOnly: true, damage: .8 })
+      }
     } else if (profile === 'vaal_guard' || plagueBringerProfiles.includes(profile)) {
       // Spectre attacks: flat added attack Cold is not applied because 1.0 changed how Spectres scale flat added attack damage.
       // Model convention (REFERENCES.md, pos-t206, pos-t206.4 & pos-t206.5): Vaal Guard allows Multishot II using its 2 s cooldown
@@ -664,7 +676,7 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   const profile = unit.damage_profile ?? ''
   const mage = ['mage_current', 'mage_boss', 'mage_clear'].includes(profile)
   const nativeEs = profile === 'storm_mage' || profile === 'cleric'
-  const lifeMultiplier = mage || nativeEs ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, vaal_guard: 1, powered_zealot: 1.15, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
+  const lifeMultiplier = mage || nativeEs ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, vaal_guard: 1, powered_zealot: 1.15, unearthed_runecaster: 1.3, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
   if (typeof lifeMultiplier !== 'number') throw new Error(`Missing durability profile for ${unit.name}`)
   const level = unit.effective_level ?? (mage ? mageLevel : profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : spectreProfiles.includes(profile) ? assumptions.spectre_effective_level : NaN)
   // Native ES converts part of this base pool; adding ES again would double-count it.
