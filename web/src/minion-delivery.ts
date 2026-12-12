@@ -11,6 +11,12 @@ export const spectreAttackCoverageWarnings: Record<string, string> = {
   'vaal-guard': 'Vaal Guard estimates cover Explosive Grenade only, one grenade per 2 s cooldown. Basic attacks and Oil Grenade Exposure are unscored. Multishot II uses the 2 s cooldown cadence (0% grenade speed penalty) and counts extra grenades as distinct pack targets only (single-target grenade overlap is unmodeled). Pierce I stays excluded by model convention. Muster credit assumes the Bind Spectre Undead skill type covers this non-Undead monster.',
   'gargantuan-wasp': 'Gargantuan Wasp estimates score its unexported combo attack as one full hit every 1.755 s. Dash and Life Leech are unscored. Muster credit assumes the Bind Spectre Undead skill type covers this non-Undead monster.',
 }
+// Opt-in Bind Spectre spell species (REFERENCES.md, pos-t206.1).
+export const poweredZealotCoverageWarning = 'Powered Zealot estimates score Spark only as an unsourced single hit per 1.2 s cast on the primary target using the 1.0 Bind Spectre spell estimate (×1.25). Spark Nova, Lightning Blast, basic attacks, wandering Spark hit counts and AI skill rotation are unmodeled. Default Spirit 55 is pre-1.0 and can be overridden under Custom base Spirit. Muster credit assumes the Bind Spectre Undead skill type covers this non-Undead monster.'
+export const spectreCoverageWarnings: Record<string, string> = {
+  ...spectreAttackCoverageWarnings,
+  'powered-zealot': poweredZealotCoverageWarning,
+}
 export const stormCoverageWarning = 'Storm Mage estimates include base Arc and standard quality. Shocked-target pulses, alternate cast-speed quality and Death Storm are unmodeled.'
 
 // Units belong to the fields, so unknown values retain their meaning and units.

@@ -75,7 +75,7 @@ Confidence is **high** about the implementation conflict and **unresolved** abou
 
 ### Calculator status and proposed modeling limits
 
-[minion-budget.ts](web/src/minion-budget.ts) currently applies `1 + 0.2 × shock_uptime` when a selected Lightning Wraith or Storm Mage has positive effective firing (updated for Content Update 1.0.0 `L1166` in `poe2-lln.4.3`: Brutality I now deals 50% less Elemental damage instead of zeroing it, so Brutality I no longer blocks native Lightning Shock). Storm Mage eligibility follows the [bounded base Arc gate](#skeletal-storm-mage-base-arc). `shock_uptime` is an explicit whole-encounter assumption. Positive firing or count does not scale that assumption, and presence must not multiply it a second time. With the default 50% assumed uptime, both 1% and 100% native Lightning source firing receive the same 1.10× multiplier. This is a confirmed limitation of the current model, not a confirmed estimate of actual Shock reliability.
+[minion-budget.ts](web/src/minion-budget.ts) currently applies `1 + 0.2 × shock_uptime` when a selected Lightning Wraith, Powered Zealot or Storm Mage has positive effective firing (Powered Zealot added by `pos-t206.1`; updated for Content Update 1.0.0 `L1166` in `poe2-lln.4.3`: Brutality I now deals 50% less Elemental damage instead of zeroing it, so Brutality I no longer blocks native Lightning Shock). Storm Mage eligibility follows the [bounded base Arc gate](#skeletal-storm-mage-base-arc). `shock_uptime` is an explicit whole-encounter assumption. Positive firing or count does not scale that assumption, and presence must not multiply it a second time. With the default 50% assumed uptime, both 1% and 100% native Lightning source firing receive the same 1.10× multiplier. This is a confirmed limitation of the current model, not a confirmed estimate of actual Shock reliability.
 
 The native-profile gate still misses Lightning hits created by Lightning Attunement on other modeled profiles. The existing typed-hit evaluator retains raw and mitigated ranges, separate crit/noncrit rates and support effects (including Brutality I's 1.0.0 50% less Elemental damage multiplier, replacing the pre-1.0 elemental-removal rule). Derived work must audit those hits, rather than assuming that only Lightning Wraiths can Shock. It must include the Wraith's native chance modifier and a separate editable/sourced ailment threshold.
 
@@ -1232,6 +1232,7 @@ All 15 modeled skills and all 19 modeled supports were verified directly against
 | `lightning-wraith` | `SummonSpectrePlayer` | `Metadata/Items/Gems/SkillGemSummonSpectre` | `SummonSpectre` | `Metadata/Monsters/Wraith/WraithSpookyLightningSpectre` |
 | `vaal-guard` | `SummonSpectrePlayer` | `Metadata/Items/Gems/SkillGemSummonSpectre` | `SummonSpectre` | `Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving` |
 | `gargantuan-wasp` | `SummonSpectrePlayer` | `Metadata/Items/Gems/SkillGemSummonSpectre` | `SummonSpectre` | `Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer` |
+| `powered-zealot` | `SummonSpectrePlayer` | `Metadata/Items/Gems/SkillGemSummonSpectre` | `SummonSpectre` | `Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning` |
 | `arsonist` | `SummonSkeletalArsonistsPlayer` | `Metadata/Items/Gems/SkillGemSkeletalArsonist` | `SkeletalArsonist` | — |
 | `reaver` | `SummonSkeletalReaversPlayer` | `Metadata/Items/Gems/SkillGemSkeletalReaver` | `SkeletalReaver` | — |
 | `brute` | `SummonSkeletalBrutesPlayer` | `Metadata/Items/Gems/SkillGemSkeletalBrute` | `SkeletalBrute` | — |
@@ -1561,6 +1562,38 @@ All 36 `gemId` entries in [web/src/pob-code.ts](web/src/pob-code.ts) (`pobSkillM
 ### Gate result for pos-afr2
 
 The mandatory references gate **passes** (**high** confidence on GGG's Build Planner Version 1 Experimental JSON schema and 1.0.0 `BaseItemTypes` gem IDs, **medium / unverified** on live client import edge cases). Authorized scope: implement pure exporter `web/src/ggg-build.ts` reusing `web/src/pob-code.ts` gem IDs, add `Download .build` beside `Copy PoB` on each ranked lineup card with accessible status feedback and blob URL cleanup, update FAQ/README/docs, and add schema + UI download tests.
+
+## Powered Zealot Spectre (pos-t206.1, checked 2026-12-12)
+
+Mandatory references gate for **pos-t206.1**, checked **2026-12-12** against pinned Content Update **1.0.0** PoB2 GGPK export commit **`dcfa74d121b8c4763270b2524bf000428176a774`** (PR #2725 `"1.0 Export"`, 2026-12-11) and official [Content Update 1.0.0 patch notes](https://pathofexile2.com/community/post/683) (posted 2026-12-07, revised 2026-12-08 NZT). Builds on the [Most-used Spectres gate](#content-update-100--most-used-spectres-gate-checked-2026-12-11).
+
+### Official 1.0.0 statements
+
+| Claim | Source | Confidence and limits |
+| --- | --- | --- |
+| Powered Zealot's Spark projectiles can hit flying enemies when summoned as a Spectre. | Official [1.0.0 patch notes](https://pathofexile2.com/community/post/683) (`L1561`) | **High.** Confirms Powered Zealot is an active 1.0.0 Bind Spectre target. |
+| Bind Spectre (`Summon Spectre`) carries the Undead skill type (`L850`/`L1870`), drops the pre-1.0 base Physical Attack scaling from Spectre spells (`L851`–`L853`), and lowers Spectre Spirit by up to 35% for lower life and damage monsters (`L946`). | Official [1.0.0 patch notes](https://pathofexile2.com/community/post/683) (`L850`, `L851`–`L853`, `L946`, `L1870`) | **High** for the stated rules. No per-species 1.0 Spirit table is published. |
+
+### Imported 1.0.0 GGPK data (`dcfa74d1`)
+
+| Claim | Direct source (`dcfa74d1`) | Confidence and limits |
+| --- | --- | --- |
+| **Actor (`Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning`, `name = "Powered Zealot"`):** Humanoid (not an Undead monster), `recommendedSpectre = true`, `life = 1.15`, `energyShield = 0.2`, `damage = 1.15`, `damageSpread = 0.2`, `attackTime = 1.245`, `attackRange = 20`, `critChance = 5`, `spectreReservation = 55` (dagger variant 50), `spawnLocation = ["Found in Maps"]` (Act 6 Etched Ravine removed in 1.0 export). | [Spectres.lua#L12322-L12365](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua#L12322-L12365) | **High** for actor stats. **Pre-1.0 caveat** on `spectreReservation = 55` (PoB2 and poe2db.tw still use the pre-1.0 `ExperienceMultiplier` formula). |
+| **Spark (`VaalZealotLightningSpark`):** `Spell`, `Projectile`, `Hit`, `Duration`, `Lightning`, `castTime = 1.2 s`, `cooldown = 0.2 s`, `critChance = 7%`, `baseEffectiveness = 2.85`, `incrementalEffectiveness = 0.1`, `damageIncrementalEffectiveness = 0.0175`, Lightning `[0.5, 1.5]`, `shock_chance_+% = 150`, `duration = 2 s` (`2000 ms`), projectile speed `-30%`, `projectiles_should_collide_with_flying_monsters` (1.0.0 `L1561`). | [spectre.lua#L7290-L7342](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/spectre.lua#L7290-L7342) | **High** for imported skill numbers. Also owns Spark Nova (`#L7343-L7394`), Lightning Blast (10.5 s cooldown, `baseEffectiveness = 4`), basic attack, and Lightning slam. |
+| **Summon Spectre hidden damage stat:** `SummonSpectrePlayer` exports `active_skill_hidden_minion_damage_+%_final = 25` (`×1.25`). | [act_int.lua#L20974](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/act_int.lua#L20974) | **High** for exported stat. PoB2 `CalcActiveSkill.lua` has not yet updated Spectre spell scaling, so the spell path stays labeled as a 1.0 estimate. |
+
+### Modeling assumptions and limits (explicitly separated from imported data)
+
+- **Unsourced single-Spark-per-cast assumption (low confidence, prominently labeled):** The calculator models Spark only as **one Spark hit per 1.2 s cast on the primary target** (`singleTarget = 1`, `packTargets = 1`, ranged firing uptime). AI skill rotation between Spark, Spark Nova, Lightning Blast, basic attacks, and Lightning slam is unknown, and wandering Spark projectile hits per target are unknown. No rotation or multi-hit multiplier is invented.
+- **1.0 Bind Spectre spell damage estimate (medium confidence):** Uses `spellHit(actor, 2.85, 0.1, 0.0175, 0.5, 1.5) × 1.25` (no pre-1.0 ally/monster attack ratio), identical to Frost Wraith and Lightning Wraith.
+- **Native Life pool:** Uses `floor(allyLife[actor] × 1.15)` without adding `energyShield = 0.2` on top, matching Frost Wraith (`1.25`) and Lightning Wraith (`1.6`) because native ES converts part of the base pool.
+- **Assumed Shock source (lead decision):** Because Powered Zealot casts native Lightning Spark with `+150%` increased Shock chance, `powered_zealot` is included in `hasNativeLightningHit` alongside `lightning_wraith` and `storm_mage`. Whole-encounter Shock uptime remains an unmeasured assumption, and Brutality I in 1.0.0 halves elemental damage without blocking native Lightning Shock.
+- **Support compatibility (model convention on projectile supports):** Accepts the same 12 legal supports as `lightning-wraith` (`Cold Attunement`, `Lightning Attunement`, `Fire Attunement`, `Rapid Casting I`, `Controlled Destruction`, `Brutality I`, `Heft`, `Meat Shield I`, `Deep Freeze`, `Elemental Army`, `Last Gasp`, `Muster`). `Multishot II` and `Pierce I` stay excluded by model convention because wandering Spark hits per target are unmodeled, and `Magnified Area I` stays excluded because Spark has no `Area` tag. Muster credit on this Humanoid monster rests on the Summon Spectre Undead skill type (medium confidence), sharing the single `spectre` reviving type.
+- **Pre-1.0 Spirit:** Default `base_spirit: [55, 55]` is pre-1.0 (dagger variant 50) and editable under Custom base Spirit.
+
+### Calculator behavior and gate result for pos-t206.1
+
+The mandatory references gate **passes** (2026-12-12, Content Update 1.0.0: high confidence on imported `dcfa74d1` GGPK data, explicit low-confidence modeling assumption on single-Spark hit rate and unmodeled AI rotation). [data/minions.yml](data/minions.yml) adds opt-in `powered-zealot` (`profile: powered_zealot`, `default_included: false`, unlock level 7, 55 pre-1.0 Spirit, `scope: undead`, shared `spectre` reviving type). [minion-budget.ts](web/src/minion-budget.ts) scores `'Spark (1 hit/cast estimate)'` (`spellHit(actor, 2.85, 0.1, 0.0175, 0.5, 1.5) × 1.25`, 7% crit, 1.2 s base cast time, `packTargets = 1`, ranged uptime, `lifeMultiplier = 1.15`), includes `powered_zealot` in `hasNativeLightningHit`, and rejects `Multishot II`, `Pierce I`, and `Magnified Area I`. Coverage warnings appear in UI, Copy, CLI, and calculation trace (`1.0 Spectre single-Spark estimate`, confidence `low`). Historical level-20 benchmark domains keep `powered-zealot` off.
 
 ## Maintaining references
 

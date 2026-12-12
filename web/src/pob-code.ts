@@ -44,6 +44,7 @@ export const pobSkillMappings: readonly PobSkillMapping[] = [
   { groupId: 'lightning-wraith', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Lightning Wraith', skillMinion: 'Metadata/Monsters/Wraith/WraithSpookyLightningSpectre' },
   { groupId: 'vaal-guard', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Vaal Guard', skillMinion: 'Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving' },
   { groupId: 'gargantuan-wasp', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Gargantuan Wasp', skillMinion: 'Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer' },
+  { groupId: 'powered-zealot', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Powered Zealot', skillMinion: 'Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning' },
   { groupId: 'arsonist', skillId: 'SummonSkeletalArsonistsPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalArsonist', variantId: 'SkeletalArsonist', nameSpec: 'Skeletal Arsonist' },
   { groupId: 'reaver', skillId: 'SummonSkeletalReaversPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalReaver', variantId: 'SkeletalReaver', nameSpec: 'Skeletal Reaver' },
   { groupId: 'brute', skillId: 'SummonSkeletalBrutesPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalBrute', variantId: 'SkeletalBrute', nameSpec: 'Skeletal Brute' },
@@ -442,7 +443,7 @@ function matchActiveMinionGem(attrs: Record<string, string>, research: MinionCom
       const label = cleanLabel(attrs.nameSpec ?? '') || `Spectre: ${shortMetadataName(minionId)}`
       return { kind: 'unmodeled-spectre', label }
     }
-    // Without skillMinion, only match uniquely named modeled Spectre species (never ambiguous Vaal Guard).
+    // Without skillMinion, only match uniquely named modeled Spectre species (never ambiguous Vaal Guard or Powered Zealot).
     const clean = attrs.nameSpec?.trim().toLowerCase() ?? ''
     if (clean === 'spectre: frost wraith' || clean === 'frost wraith') return { kind: 'modeled', groupId: 'frost-wraith' }
     if (clean === 'spectre: lightning wraith' || clean === 'lightning wraith') return { kind: 'modeled', groupId: 'lightning-wraith' }

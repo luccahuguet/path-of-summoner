@@ -505,11 +505,11 @@ test('Rage I search counts and best lineup, melee compatibility, alias normaliza
   const [b, r] = fresh()
   const snapshot = normalizeMinionPlanning(b, r, {
     spirit: 60, effective_level: 14, quality: 0, support_sockets: 2,
-    groups: { 'wolf-pack': { summoned: true }, 'rhoa-companion': { summoned: true }, 'vaal-guard': { summoned: true }, 'gargantuan-wasp': { summoned: true }, hound: { summoned: true } },
+    groups: { 'wolf-pack': { summoned: true }, 'rhoa-companion': { summoned: true }, 'vaal-guard': { summoned: true }, 'gargantuan-wasp': { summoned: true }, 'powered-zealot': { summoned: true }, hound: { summoned: true } },
   })
   const assumptions = journalDamageAssumptions(b, r.damage_assumptions)
   const meleeGroups = ['warrior', 'reaver', 'brute', 'hound', 'wolf-pack', 'rhoa-companion', 'gargantuan-wasp']
-  const nonMeleeGroups = ['sniper', 'arsonist', 'frost-mage', 'storm-mage', 'cleric', 'frost-wraith', 'lightning-wraith', 'vaal-guard']
+  const nonMeleeGroups = ['sniper', 'arsonist', 'frost-mage', 'storm-mage', 'cleric', 'frost-wraith', 'lightning-wraith', 'vaal-guard', 'powered-zealot']
   const rageMeta = snapshot.catalog.supports.find(s => s.name === 'Rage I')
   assert.equal(rageMeta.tier, 1)
   assert.deepEqual(rageMeta.compatible_groups, meleeGroups)
@@ -517,7 +517,7 @@ test('Rage I search counts and best lineup, melee compatibility, alias normaliza
   // Every melee group accepts Rage I and alias Rage; every non-melee group rejects it.
   const wide = normalizeMinionPlanning(b, r, {
     spirit: 400, effective_level: 14, quality: 0, support_sockets: 4,
-    groups: { 'wolf-pack': { summoned: true }, 'rhoa-companion': { summoned: true }, 'vaal-guard': { summoned: true }, 'gargantuan-wasp': { summoned: true }, hound: { summoned: true } },
+    groups: { 'wolf-pack': { summoned: true }, 'rhoa-companion': { summoned: true }, 'vaal-guard': { summoned: true }, 'gargantuan-wasp': { summoned: true }, 'powered-zealot': { summoned: true }, hound: { summoned: true } },
   })
   for (const id of meleeGroups) {
     const count = Math.max(1, wide.groups.find(g => g.id === id).freeCount)
@@ -555,10 +555,10 @@ test('Rage I search counts and best lineup, melee compatibility, alias normaliza
 test('Rapid Attacks I compatibility, alias normalization, exclusions, and Lucca stream Str-limited Warrior exact parity', () => {
   const [b, r] = fresh()
   const attackGroups = ['warrior', 'sniper', 'arsonist', 'reaver', 'brute', 'hound', 'wolf-pack', 'rhoa-companion', 'vaal-guard', 'gargantuan-wasp']
-  const nonAttackGroups = ['frost-mage', 'storm-mage', 'cleric', 'frost-wraith', 'lightning-wraith']
+  const nonAttackGroups = ['frost-mage', 'storm-mage', 'cleric', 'frost-wraith', 'lightning-wraith', 'powered-zealot']
   const wide = normalizeMinionPlanning(b, r, {
     spirit: 400, effective_level: 14, quality: 0, support_sockets: 4,
-    groups: { 'wolf-pack': { summoned: true }, 'rhoa-companion': { summoned: true }, 'vaal-guard': { summoned: true }, 'gargantuan-wasp': { summoned: true }, hound: { summoned: true } },
+    groups: { 'wolf-pack': { summoned: true }, 'rhoa-companion': { summoned: true }, 'vaal-guard': { summoned: true }, 'gargantuan-wasp': { summoned: true }, 'powered-zealot': { summoned: true }, hound: { summoned: true } },
   })
   const assumptions = journalDamageAssumptions(b, r.damage_assumptions)
   const meta = wide.catalog.supports.find(s => s.name === 'Rapid Attacks I')

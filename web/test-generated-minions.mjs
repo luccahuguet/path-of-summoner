@@ -5667,9 +5667,9 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   const baseSpiritFieldCaption = id => text(view.control(`${id}-base-spirit`).parent.children.find(n => n.type === 'small'))
   const group = id => normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === id)
 
-  // Every modeled skill (all 15 minions, companions, and Spectres) appears in catalog order with level-scaled placeholders.
+  // Every modeled skill (all 16 minions, companions, and Spectres) appears in catalog order with level-scaled placeholders.
   const allSkills = research.planning_catalog.skills
-  assert.equal(allSkills.length, 15)
+  assert.equal(allSkills.length, 16)
   assert.equal(panel().props.open, undefined, 'Custom base Spirit disclosure starts collapsed')
   assert.equal(summary(), 'Custom base Spirit on your gems')
   assert.equal(resetCosts().props.disabled, true)

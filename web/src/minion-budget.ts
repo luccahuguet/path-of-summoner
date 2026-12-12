@@ -260,7 +260,7 @@ export function spectreAttackHit(actor: number, damage: number, spread: number):
   return [Math.floor(base * (1 - spread)) * fixup, Math.floor(base * (1 + spread)) * fixup]
 }
 // Bind Spectre species profiles take the shared Spectre effective level.
-export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard', 'gargantuan_wasp']
+export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard', 'gargantuan_wasp', 'powered_zealot']
 
 // PoB2 1.0.0 snapshot dcfa74d1, actors 1–40 checked 2026-12-11 (Misc.lua tables unchanged from 0.5.5).
 // shortcut: effective levels 1–20 only, import higher actor data before extending coverage.
@@ -294,7 +294,7 @@ const noHitProfiles: Record<string, Set<string>> = { cleric: new Set(['Meat Shie
 export function hasNoModeledHits(profile: string) { return Object.hasOwn(noHitProfiles, profile) }
 
 // Vaal Guard: one Explosive Grenade per 2s cooldown (actor attackTime 1.5s, skill castTime 1.5s). Its basic attacks are unscored.
-const actionIntervals: Record<string, number> = { mage_current: 1.25, mage_boss: 1.25, mage_clear: 1.25, storm_mage: 1.25, frost_wraith: 1.5, lightning_wraith: 1.5, vaal_guard: 2, arsonist: 1, sniper: 1.5 }
+const actionIntervals: Record<string, number> = { mage_current: 1.25, mage_boss: 1.25, mage_clear: 1.25, storm_mage: 1.25, frost_wraith: 1.5, lightning_wraith: 1.5, vaal_guard: 2, powered_zealot: 1.2, arsonist: 1, sniper: 1.5 }
 export const packFormationLabels = { ideal: 'Ideal coverage', compact: 'Compact · 1 m', spread: 'Spread · 3 m' }
 export function minionImpactRadius(profile: string): number | null {
   return ['mage_current', 'mage_boss', 'mage_clear'].includes(profile) ? 8 : profile === 'arsonist' ? 16 : profile === 'vaal_guard' ? 18 : null
@@ -504,6 +504,13 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const hit = spellHit(actor, lightning ? 5 : 2.8, .1, .0175, lightning ? .5 : .8, lightning ? 1.5 : 1.2).map(value => value * spectreSpellMultiplier) as HitRange
       const coverage = areaCoverage(profile, unit, supports, assumptions)
       add(lightning ? 'Lightning spell' : 'Frost explosion', lightning ? parts(undefined, undefined, undefined, hit) : parts(undefined, hit), lightning ? .06 : .07, true, lightning ? Math.min(coverage.targets, 11) : coverage.targets, 1, 1, { radius: lightning ? undefined : coverage.radius })
+    } else if (profile === 'powered_zealot') {
+      // Model convention (REFERENCES.md, pos-t206.1): wandering Spark projectile hits per target and AI rotation are unmodeled,
+      // so Multishot II and Pierce I stay excluded. Spark has no Area tag for Magnified Area I.
+      if (supports.some(s => ['Multishot II', 'Pierce', 'Pierce I', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Powered Zealot single-Spark profile')
+      const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
+      const hit = spellHit(actor, 2.85, .1, .0175, .5, 1.5).map(value => value * spectreSpellMultiplier) as HitRange
+      add('Spark (1 hit/cast estimate)', parts(undefined, undefined, undefined, hit), .07, true, 1)
     } else if (profile === 'vaal_guard' || profile === 'gargantuan_wasp') {
       // Spectre attacks: flat added attack Cold is not applied because 1.0 changed how Spectres scale flat added attack damage.
       // Model convention (REFERENCES.md, pos-t206 & pos-t206.4): Vaal Guard allows Multishot II using its 2 s cooldown cadence
@@ -626,7 +633,7 @@ export function calculateArmyDamage(units: MinionUnit[], mageLevel: number, assu
   return summarizeArmyHits(calculateArmyHits(units, mageLevel, assumptions, supportProfiles))
 }
 
-export function hasNativeLightningHit(profile: string) { return profile === 'lightning_wraith' || profile === 'storm_mage' }
+export function hasNativeLightningHit(profile: string) { return profile === 'lightning_wraith' || profile === 'storm_mage' || profile === 'powered_zealot' }
 
 function firesNativeLightning(unit: MinionUnit, assumptions: DamageAssumptions) {
   const profile = unit.damage_profile ?? ''
@@ -652,7 +659,7 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   const profile = unit.damage_profile ?? ''
   const mage = ['mage_current', 'mage_boss', 'mage_clear'].includes(profile)
   const nativeEs = profile === 'storm_mage' || profile === 'cleric'
-  const lifeMultiplier = mage || nativeEs ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, vaal_guard: 1, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
+  const lifeMultiplier = mage || nativeEs ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, vaal_guard: 1, powered_zealot: 1.15, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
   if (typeof lifeMultiplier !== 'number') throw new Error(`Missing durability profile for ${unit.name}`)
   const level = unit.effective_level ?? (mage ? mageLevel : profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : spectreProfiles.includes(profile) ? assumptions.spectre_effective_level : NaN)
   // Native ES converts part of this base pool; adding ES again would double-count it.

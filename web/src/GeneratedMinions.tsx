@@ -5,7 +5,7 @@ import { attributionLine, attributionSummary, attributionTags, compareCustomArmy
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
 import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSupportInventoryUsage, canonicalAttributeLimits, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, normalizeAttributeLimits, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SupportGemLevel, type SupportGemsByLevel } from './minion-planning'
-import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, spectreAttackCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
+import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
 import { buildWrongNumberIssueUrl, formatBrowserContext, readConfiguredIssuesUrl, resolveIssuesUrl } from './issue-link'
@@ -232,7 +232,7 @@ function NumberInput(props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, 'val
     })
   }} />
 }
-// Artwork provenance: public/icons/sources.json. Lightning Wraith, Vaal Guard and Gargantuan Wasp use the Bind Spectre skill icon.
+// Artwork provenance: public/icons/sources.json. Lightning Wraith, Vaal Guard, Gargantuan Wasp and Powered Zealot use the Bind Spectre skill icon.
 const icons: Record<string, string> = {
   'Skeletal Sniper': 'skeletal-sniper',
   'Skeletal Storm Mage': 'skeletal-storm-mage',
@@ -249,6 +249,7 @@ const icons: Record<string, string> = {
   'Lightning Wraith': 'bind-spectre',
   'Vaal Guard': 'bind-spectre',
   'Gargantuan Wasp': 'bind-spectre',
+  'Powered Zealot': 'bind-spectre',
   'Cold Attunement': 'cold-attunement',
   'Lightning Attunement': 'lightning-attunement',
   'Fire Attunement': 'fire-attunement',
@@ -472,7 +473,7 @@ function MinionPool(props: {
                 <div class="minion-pool-row" classList={{ 'is-pinned': pinned() }}>
                 <label class="minion-pool-option" classList={{ 'is-unavailable': !group().eligible }}>
                   <input name={`${id}-presence`} type="checkbox" form="minion-planning" aria-label={`Allow ${group().skill.name}`} aria-describedby={!group().eligible ? `${id}-requirements` : undefined} checked={included()} disabled={!group().eligible} onChange={event => props.onInclude(id, event.currentTarget.checked)} />
-                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={group().eligible && formatGroupSpiritBadge(snapshot(), group())}>{badge => <span class="minion-cost-badge" title={reservationGroupSummary(snapshot(), group())}>{badge()}</span>}</Show><Show when={poolCommandNotes[id]}>{note => <small>{note()}</small>}</Show><Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · Infernalist · Instability command and Ignite aura not scored</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves per pack`} · Companion · basic attacks only</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled</small></Show><Show when={id === 'vaal-guard'}><small>Opt-in · Explosive Grenade only · 1.0 estimate</small></Show><Show when={id === 'gargantuan-wasp'}><small>Opt-in · combo scored as one hit · 1.0 estimate</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show><Show when={pinned() && !included()}><small class="minion-pin-warning" id={`${id}-pin-warning`}>Pinned but not available. Unpin it or enable it to get lineups.</small></Show></span>
+                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={group().eligible && formatGroupSpiritBadge(snapshot(), group())}>{badge => <span class="minion-cost-badge" title={reservationGroupSummary(snapshot(), group())}>{badge()}</span>}</Show><Show when={poolCommandNotes[id]}>{note => <small>{note()}</small>}</Show><Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · Infernalist · Instability command and Ignite aura not scored</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves per pack`} · Companion · basic attacks only</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled</small></Show><Show when={id === 'vaal-guard'}><small>Opt-in · Explosive Grenade only · 1.0 estimate</small></Show><Show when={id === 'gargantuan-wasp'}><small>Opt-in · combo scored as one hit · 1.0 estimate</small></Show><Show when={id === 'powered-zealot'}><small>Opt-in · 1 Spark hit/cast estimate · rotation unmodeled</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show><Show when={pinned() && !included()}><small class="minion-pin-warning" id={`${id}-pin-warning`}>Pinned but not available. Unpin it or enable it to get lineups.</small></Show></span>
                 </label>
                 <div class="minion-pool-controls">
                   <Show when={showLevel()}>
@@ -807,7 +808,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'brute' && g.inputs.summoned.value !== false)}><p class="generated-limit">{bruteCoverageWarning}</p></Show>
         <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'wolf-pack' && g.inputs.summoned.value === true)}><p class="generated-limit">{wolfCoverageWarning}</p></Show>
         <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'rhoa-companion' && g.inputs.summoned.value === true)}><p class="generated-limit">{rhoaCoverageWarning}</p></Show>
-        <For each={Object.entries(spectreAttackCoverageWarnings).filter(([id]) => result().snapshot.eligibleGroups.some(g => g.id === id && g.inputs.summoned.value === true))}>{([, warning]) => <p class="generated-limit">{warning}</p>}</For>
+        <For each={Object.entries(spectreCoverageWarnings).filter(([id]) => result().snapshot.eligibleGroups.some(g => g.id === id && g.inputs.summoned.value === true))}>{([, warning]) => <p class="generated-limit">{warning}</p>}</For>
         <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'storm-mage' && g.inputs.summoned.value !== false)}><p class="generated-limit">{stormCoverageWarning}</p></Show>
         <Show when={result().snapshot.eligibleGroups.some(g => g.id === 'cleric' && g.inputs.summoned.value !== false)}><p class="generated-limit">{clericCoverageWarning}</p></Show>
         <For each={result().diagnostics.filter(d => d.code === 'assumed-enemy-level' || d.code === 'muster-excluded')}>{d => <p class="generated-limit">{d.message}</p>}</For>
@@ -945,7 +946,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               ...(candidate.allocations.some(a => a.group === 'brute') ? [bruteCoverageWarning] : []),
               ...(candidate.allocations.some(a => a.group === 'wolf-pack') ? [wolfCoverageWarning] : []),
               ...(candidate.allocations.some(a => a.group === 'rhoa-companion') ? [rhoaCoverageWarning] : []),
-              ...Object.entries(spectreAttackCoverageWarnings).filter(([id]) => candidate.allocations.some(a => a.group === id)).map(([, warning]) => warning),
+              ...Object.entries(spectreCoverageWarnings).filter(([id]) => candidate.allocations.some(a => a.group === id)).map(([, warning]) => warning),
               ...(candidate.allocations.some(a => a.group === 'storm-mage') ? [stormCoverageWarning] : []),
               ...(candidate.allocations.some(a => a.group === 'cleric') ? [clericCoverageWarning] : []),
               `Capacity: ${number.format(row.capacity.raw)} full-count raw / ${number.format(row.capacity.available)} available (not current HP)`,
@@ -2480,7 +2481,7 @@ export default function GeneratedMinions(props: {
                   <label>Firing basis<select name="uptime-basis" value={draft().combat?.uptime_basis ?? 'conditional'} onChange={event => setCombat({ uptime_basis: event.currentTarget.value as 'conditional' | 'encounter' })}><option value="conditional">While able to act</option><option value="encounter">Whole encounter</option></select><small>Use whole encounter for aggregate firing measurements. Availability is already included.</small></label>
                   <label>Melee uptime %<NumberInput name="melee-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.warrior_attack_uptime)} fallback={percent(minions.damage_assumptions.warrior_attack_uptime)} onValue={value => setCombat({ warrior_attack_uptime: value === undefined ? undefined : value / 100 })} /><small>Warriors, Reavers, Brutes, Hound, Wolf Pack, Rhoa and Gargantuan Wasp</small></label>
                   <label>Ranged uptime %<NumberInput name="ranged-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.ranged_firing_uptime)} fallback={percent(minions.damage_assumptions.ranged_firing_uptime ?? 1)} onValue={value => setCombat({ ranged_firing_uptime: value === undefined ? undefined : value / 100, lightning_firing_uptime: value === undefined ? undefined : value / 100 })} /><small>Editing sets every ranged minion</small></label>
-                  <label>Shock uptime %<NumberInput name="shock-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.shock_uptime)} fallback={percent(minions.damage_assumptions.shock_uptime)} onValue={value => setCombat({ shock_uptime: value === undefined ? undefined : value / 100 })} /><small>Requires a firing Lightning Wraith or Storm Mage</small></label>
+                  <label>Shock uptime %<NumberInput name="shock-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.shock_uptime)} fallback={percent(minions.damage_assumptions.shock_uptime)} onValue={value => setCombat({ shock_uptime: value === undefined ? undefined : value / 100 })} /><small>Requires a firing Lightning Wraith, Powered Zealot or Storm Mage</small></label>
                   <label>Freeze usefulness window · seconds<NumberInput name="freeze-window" min="0" step="any" placeholder={String(minions.damage_assumptions.freeze_window ?? defaultFreezeWindow)} value={draft().combat?.freeze_window ?? ''} onValue={value => setCombat({ freeze_window: value })} /><small>Full credit in the first half. Zero at the end.</small></label>
                 </div>
                 <div class="planning-fields" style={{ 'margin-top': '0.8rem' }}>

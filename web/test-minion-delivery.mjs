@@ -16,7 +16,7 @@ const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} != ${b}`)
 test('pinned delivery distinguishes actor range, impact radius and unresolved spell reach', () => {
   validatePlanningCatalog(catalog)
   // Native actor fields from Minions.lua / Spectres.lua, not measured firing limits.
-  const expected = { sniper: [1.5, 80], warrior: [1, 12], 'frost-mage': [1.25, 80], 'storm-mage': [1.25, 80], 'frost-wraith': [1.5, 6], 'lightning-wraith': [1.5, 6], 'vaal-guard': [2, 10], 'gargantuan-wasp': [1.755, 12], arsonist: [1, 80], reaver: [.83, 14], brute: [1.75, 16], cleric: [1, 80], hound: [.75, 10], 'wolf-pack': [.8, 12], 'rhoa-companion': [1.23, 16] }
+  const expected = { sniper: [1.5, 80], warrior: [1, 12], 'frost-mage': [1.25, 80], 'storm-mage': [1.25, 80], 'frost-wraith': [1.5, 6], 'lightning-wraith': [1.5, 6], 'vaal-guard': [2, 10], 'gargantuan-wasp': [1.755, 12], 'powered-zealot': [1.2, 20], arsonist: [1, 80], reaver: [.83, 14], brute: [1.75, 16], cleric: [1, 80], hound: [.75, 10], 'wolf-pack': [.8, 12], 'rhoa-companion': [1.23, 16] }
   assert.equal(catalog.skills.length, Object.keys(expected).length)
   assert.equal(catalog.source.game_patch, '1.0.0')
   for (const s of catalog.skills) {
@@ -35,6 +35,7 @@ test('pinned delivery distinguishes actor range, impact radius and unresolved sp
   assert.match(skill('frost-wraith').delivery.values.base_interval_seconds.note, /launch skill is absent/)
   assert.equal(skill('lightning-wraith').delivery.values.base_interval_seconds.kind, 'sourced')
   assert.equal(skill('frost-mage').delivery.values.projectile_lifetime_ms.value, 180)
+  assert.equal(skill('powered-zealot').delivery.values.projectile_lifetime_ms.value, 2000)
   for (const [id, text] of [['frost-mage', '8 game units (0.8 m)'], ['arsonist', '16 game units (1.6 m)']]) assert.equal(minionDeliveryDetails(catalog, skill(id)).find(d => d.label === 'Base impact radius').text, text)
   assert.equal(skill('arsonist').delivery.values.detonation_time_ms.value, 2000)
   assert.match(skill('arsonist').delivery.values.detonation_time_ms.note, /not a guaranteed hit delay/)

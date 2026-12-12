@@ -308,6 +308,7 @@ test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every m
       allocations: [
         { group: 'vaal-guard', count: 1, level: 14, quality: 10, supports: ['Fire Attunement', 'Elemental Armament II', 'Magnified Area I', 'Muster'] },
         { group: 'gargantuan-wasp', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Muster'] },
+        { group: 'powered-zealot', count: 1, level: 14, quality: 10, supports: ['Lightning Attunement', 'Rapid Casting I', 'Controlled Destruction', 'Muster'] },
         { group: 'wolf-pack', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Meat Shield I'] },
         { group: 'rhoa-companion', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Meat Shield I'] },
       ],

@@ -40,14 +40,14 @@ assumption_evidence:
     source: https://www.reddit.com/r/pathofexile2builds/comments/1i2uj0z/minion_types_deep_dive_all_minions_compared/
     patch: 'assumed to carry to 1.0.0. January 2025 reports, patch unspecified'
     confidence: low
-    note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound, Wolf Pack, the opt-in unmounted Rhoa Companion and the opt-in Gargantuan Wasp. No riding fraction is subtracted from it. Ranged uptime by Mages, Frost Wraiths, the opt-in Vaal Guard, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
+    note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound, Wolf Pack, the opt-in unmounted Rhoa Companion and the opt-in Gargantuan Wasp. No riding fraction is subtracted from it. Ranged uptime by Mages, Frost Wraiths, the opt-in Vaal Guard, the opt-in Powered Zealot, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
   ranged_firing_uptime: *uptime_evidence
   lightning_firing_uptime: *uptime_evidence
   shock_uptime:
     source: data/minions.yml
     patch: '1.0.0'
     confidence: low
-    note: Assumed 50% uptime of a 20% Shock when a Lightning Wraith or Storm Mage can fire native Lightning hits. No measured ailment trace supports this uptime. Positive firing downtime does not scale it automatically. No capable firing source grants no Shock. In 1.0.0, Brutality I halves elemental damage rather than preventing Lightning hits or Shock. Storm Mage chance modifiers do not establish reliability. Attunement-created Lightning on other profiles remains outside this source gate.
+    note: Assumed 50% uptime of a 20% Shock when a Lightning Wraith, Powered Zealot or Storm Mage can fire native Lightning hits. No measured ailment trace supports this uptime. Positive firing downtime does not scale it automatically. No capable firing source grants no Shock. In 1.0.0, Brutality I halves elemental damage rather than preventing Lightning hits or Shock. Storm Mage and Powered Zealot chance modifiers do not establish reliability. Attunement-created Lightning on other profiles remains outside this source gate.
   pack_targets:
     source: data/minions.yml
     patch: '1.0.0'
@@ -307,9 +307,10 @@ planning_catalog:
   limits:
     [
       "Minion, companion, Spectre actor, support gem, and shared level tables are pinned to extracted Content Update 1.0.0 GGPK data (unreleased PoB2 dev commit dcfa74d1, which includes PR #2725 1.0 Export), checked against the official Content Update 1.0.0 patch notes (2026-12-07, revised 2026-12-08 NZT) and poe2db.tw. Every 1.0.0 change (Skeletal Brute +20% damage, Infernal Hound non-Companion status and opt-in Loyal Pack, Controlled Destruction 30%, Brutality I rework, Undead-only Muster and 4 s base Poison duration) is confirmed directly in the exported 1.0.0 tables.",
-      "Bind Spectre default Spirit costs (Frost Wraith 59, Lightning Wraith 71, Vaal Guard 50, Gargantuan Wasp 84) still come from PoB2's pre-1.0 export formula because neither PoB2 nor poe2db has applied Content Update 1.0.0's Spirit reduction of up to 35% per species yet. Enter in-game gem costs under Custom base Spirit when known.",
-      "Frost Wraith and Lightning Wraith spell damage uses the 1.0.0 Summon Spectre +25% final damage stat without the pre-1.0 attack-damage ratio (matching GGG's stated reductions of about 25% less at gem level 10 and 55% less at gem level 20). PoB2's calculation engine has not yet updated Spectre scaling, so Spectre damage stays labeled as a 1.0 estimate.",
+      "Bind Spectre default Spirit costs (Frost Wraith 59, Lightning Wraith 71, Vaal Guard 50, Gargantuan Wasp 84, Powered Zealot 55) still come from PoB2's pre-1.0 export formula because neither PoB2 nor poe2db has applied Content Update 1.0.0's Spirit reduction of up to 35% per species yet. Enter in-game gem costs under Custom base Spirit when known.",
+      "Frost Wraith, Lightning Wraith and Powered Zealot spell damage uses the 1.0.0 Summon Spectre +25% final damage stat without the pre-1.0 attack-damage ratio (matching GGG's stated reductions of about 25% less at gem level 10 and 55% less at gem level 20). PoB2's calculation engine has not yet updated Spectre scaling, so Spectre damage stays labeled as a 1.0 estimate.",
       "Vaal Guard and Gargantuan Wasp are opt-in Bind Spectre attack estimates using pinned 1.0.0 actor tables. GGG's 1.0 fix targets Spectre spells and flat added attack damage, so their base attack hits keep the estimated Spectre attack scaling and flat added attack Cold is not applied to them. Vaal Guard scores Explosive Grenade only, one grenade per 2 s cooldown with 20% Physical converted to Fire. Its basic attacks and Oil Grenade Exposure are unscored. Multishot II is scored on Vaal Guard using its 2 s cooldown cadence (1.5 s attack time means the 20% less attack speed penalty does not slow grenade throws) and counts extra grenades strictly as distinct pack targets only (single-target grenade overlap is unmodeled). Pierce I stays excluded by model convention because Explosive Grenade is a bouncing detonated area grenade with no modeled direct-hit projectile and unverified bouncing Pierce behavior. Gargantuan Wasp's combo attack is not exported, so it is scored as one full hit every 1.755 s. Its Dash and Life Leech are unscored. Both are non-Undead monsters. Their Muster eligibility rests on the Summon Spectre Undead skill type (medium confidence), and every Spectre species shares one Undead reviving type.",
+      "Powered Zealot is an opt-in Bind Spectre spell estimate using pinned 1.0.0 actor and Spark tables with pre-1.0 default Spirit 55 (dagger variant 50, editable under Custom base Spirit). Unsourced modeling assumption: scores Spark only as one hit per 1.2 s cast on the primary target (single target 1, pack 1) using ranged firing uptime and the 1.0 Summon Spectre ×1.25 spell estimate. Spark Nova, Lightning Blast, basic attacks, wandering Spark hits per target and AI skill rotation are unmodeled. Multishot II and Pierce I are excluded by model convention because wandering Spark hits per target are unmodeled, and Magnified Area I is excluded because Spark has no Area tag. Because Powered Zealot casts native Lightning Spark (+150% increased Shock chance), it enables assumed Shock uptime when able to fire. It is a non-Undead Humanoid monster, so Muster credit rests on the Summon Spectre Undead skill type (medium confidence), sharing one Undead reviving type with every Spectre species.",
       "Passive reservation presets (Lord of Horrors +12% Minion, Easy Going +25% Companion) and Beidat's Will (+1 maximum Spirit per 25 maximum Life, reserves 33% of Life) are verified in both GGG's 1.0.0 preview passive tree export (commit 73854d1d) and PoB2's 1.0 tree (commit dcfa74d1). In 1.0.0, The Soul Meridian (node 52971) affects non-Minion Skills only and gives modeled minions 0%.",
       "Covenant of Beidat sacrifices all your Undead minions on cast. Covenant of K'Tash minion damage is unmodeled (no number in 1.0.0 notes).",
       "Only automatic attacks/hits and native minion pools from the campaign
@@ -322,7 +323,7 @@ planning_catalog:
         scored. Gear and tree remain fixed for each run.",
       "Reaver Enrage/Rage and its quality bonus, Hound burning/ignite aura and
         Fire-explosion command skill, and player damage redirection are unscored. Warriors, Reavers, Brutes, Hound,
-        Wolf Pack, the unmounted Rhoa Companion and Gargantuan Wasp share the assumed melee attack uptime. Vaal Guard uses the ranged uptime.",
+        Wolf Pack, the unmounted Rhoa Companion and Gargantuan Wasp share the assumed melee attack uptime. Vaal Guard and Powered Zealot use the ranged uptime.",
       "Optional Strength, Dexterity and Intelligence limits constrain supports cumulatively (+5 of the matching attribute per socketed support across the lineup). Blank leaves attributes unconstrained. Active skill gem and equipment attribute requirements, supports on non-minion skills, and special attribute-requirement modifiers remain unmodeled.",
       "255 per species is the declared bounded search ceiling. In 1.0.0, Infernal Hound is no longer a Companion and can coexist with Wolf Pack or Rhoa Companion, while opt-in Loyal Pack summons 3 Infernal Hounds sharing one skill at 0 Spirit. The default limit of one Companion covers Wolf Pack and Rhoa Companion together, so a lineup holds one pack or one Rhoa, never both. Wolf Pack is opt-in, reserves 60 Spirit per pack and counts wolves separately. Its basic attacks are modeled, while Leap Slam and Pounce-generated wolves remain unmodeled. This does not claim coverage of the whole game.",
       "Rhoa Companion is opt-in and reserves 100 Spirit. It scores unmounted automatic beak attacks and its native Life pool with standard quality, Loyalty and Meat Shield. Riding, the Bow or Spear requirement, mounted movement and Heavy Stun buildup are unmodeled, and a mounted Rhoa makes no beak attacks. It is a Beast, so it cannot use Muster or add a Muster reviving type.",
@@ -634,6 +635,44 @@ planning_catalog:
           chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L16187-L16225", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
           detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectres#L16187-L16225", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: spectres
+    - id: powered-zealot
+      name: Powered Zealot
+      gem: Bind Spectre
+      species: Powered Zealot
+      reviving_type: spectre
+      profiles: [ powered_zealot ]
+      tags: [ minion, persistent, undead, spell, projectile, lightning ]
+      grant: null
+      default_included: false
+      min_cut_level: 7
+      max_count: 255
+      model_levels: [ 1, 20 ]
+      reservation:
+        scope: undead
+        levels: [ 1, 20 ]
+        costs: null
+        constant: [ 55, 55 ]
+        source: spectres
+      coverage: { damage: scored, freeze: scored, durability: scored }
+      quality_coverage: { damage: scored, freeze: scored, durability: none }
+      delivery:
+        version: 1
+        actor: "Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning"
+        skill: "VaalZealotLightningSpark"
+        action: "cast"
+        components: ["Spark (1 hit/cast estimate)"]
+        values:
+          base_interval_seconds: {"value": 1.2, "kind": "sourced", "source": "spectre_skills#L7290-L7342", "confidence": "high", "note": "Native VaalZealotLightningSpark castTime (0.2s cooldown). Scoring Spark alone as one hit per 1.2s cast on the primary target is an unsourced assumption. AI rotation between Spark, Spark Nova, Lightning Blast and basic attacks is unmodeled."}
+          actor_range_units: {"value": 20, "kind": "sourced", "source": "spectres#L12322-L12365", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified spell firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L7290-L7342", "confidence": "low", "note": "Spark is a projectile spell. Melee reach is not applicable."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L7290-L7342", "confidence": "low", "note": "No verified maximum firing distance. Actor attackRange is a weapon field and does not establish spell or projectile reach."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L12322-L12365", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectre_skills#L7290-L7342", "confidence": "low", "note": "Spark has 30% reduced projectile speed, but its base travel speed is not exported in this skill record."}
+          projectile_lifetime_ms: {"value": 2000, "kind": "sourced", "source": "spectre_skills#L7290-L7342", "confidence": "high", "note": "Native 2s Spark duration (2000ms). Wandering projectile bounces and hits per target remain unmodeled."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "spectre_skills#L7290-L7342", "confidence": "low", "note": "Spark has no Area tag and no modeled area hit."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L7290-L7342", "confidence": "low", "note": "Spark does not chain."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L7290-L7342", "confidence": "low", "note": "Spark has no modeled detonation."}
+      source: spectres
     - id: arsonist
       name: Skeletal Arsonist
       gem: Skeletal Arsonist
@@ -919,7 +958,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Heft
-      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp ]
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, powered-zealot ]
       requires: [ Hit ]
       excludes: []
       model_exclusion_group: null
@@ -933,7 +972,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Brutality
-      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp ]
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, powered-zealot ]
       requires: [ Hit, DamageOverTime ]
       excludes: []
       model_exclusion_group: null
@@ -958,7 +997,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, powered-zealot
         ]
       requires: [ Hit ]
       excludes: []
@@ -984,7 +1023,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, powered-zealot
         ]
       requires: [ Hit ]
       excludes: []
@@ -1010,7 +1049,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, powered-zealot
         ]
       requires: [ Hit ]
       excludes: []
@@ -1025,7 +1064,7 @@ planning_catalog:
       attribute: intelligence
       attribute_cost: 5
       family: Rapid Casting
-      compatible_groups: [ frost-mage, frost-wraith, lightning-wraith, storm-mage, cleric ]
+      compatible_groups: [ frost-mage, frost-wraith, lightning-wraith, storm-mage, cleric, powered-zealot ]
       requires: [ Spell ]
       excludes: [ Instant, FixedCastTime, NoAttackOrCastTime ]
       model_exclusion_group: null
@@ -1039,7 +1078,7 @@ planning_catalog:
       attribute: intelligence
       attribute_cost: 5
       family: Controlled Destruction
-      compatible_groups: [ frost-mage, frost-wraith, lightning-wraith, storm-mage ]
+      compatible_groups: [ frost-mage, frost-wraith, lightning-wraith, storm-mage, powered-zealot ]
       requires: [ Hit, Spell, AND ]
       excludes: []
       model_exclusion_group: null
@@ -1093,7 +1132,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, powered-zealot
         ]
       requires: [ CreatesMinion ]
       excludes: [ MinionsAreUndamagable ]
@@ -1119,7 +1158,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, powered-zealot
         ]
       requires: [ Hit ]
       excludes: []
@@ -1160,7 +1199,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, powered-zealot
         ]
       requires: [ CreatesMinion ]
       excludes: [ MinionsAreUndamagable ]
@@ -1187,7 +1226,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, powered-zealot
         ]
       requires: [ CreatesMinion, Persistent, AND ]
       excludes: [ MinionsAreUndamagable ]
@@ -1241,7 +1280,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          cleric, vaal-guard, gargantuan-wasp
+          cleric, vaal-guard, gargantuan-wasp, powered-zealot
         ]
       requires: [ CreatesUndeadMinion ]
       excludes: []
