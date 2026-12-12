@@ -47,6 +47,7 @@ export const pobSkillMappings: readonly PobSkillMapping[] = [
   { groupId: 'plague-harvester', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Plague Harvester', skillMinion: 'Metadata/Monsters/PlagueBringer/PlagueBringer' },
   { groupId: 'powered-zealot', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Powered Zealot', skillMinion: 'Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning' },
   { groupId: 'unearthed-runecaster', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Unearthed Runecaster', skillMinion: 'Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster' },
+  { groupId: 'faridun-impaler', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Faridun Impaler', skillMinion: 'Metadata/Monsters/Mutewind/MutewindWomanSpearCorrodedEliteSpectre_' },
   { groupId: 'arsonist', skillId: 'SummonSkeletalArsonistsPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalArsonist', variantId: 'SkeletalArsonist', nameSpec: 'Skeletal Arsonist' },
   { groupId: 'reaver', skillId: 'SummonSkeletalReaversPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalReaver', variantId: 'SkeletalReaver', nameSpec: 'Skeletal Reaver' },
   { groupId: 'brute', skillId: 'SummonSkeletalBrutesPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalBrute', variantId: 'SkeletalBrute', nameSpec: 'Skeletal Brute' },
@@ -452,6 +453,7 @@ function matchActiveMinionGem(attrs: Record<string, string>, research: MinionCom
     if (clean === 'spectre: gargantuan wasp' || clean === 'gargantuan wasp') return { kind: 'modeled', groupId: 'gargantuan-wasp' }
     if (clean === 'spectre: plague harvester' || clean === 'plague harvester') return { kind: 'modeled', groupId: 'plague-harvester' }
     if (clean === 'spectre: unearthed runecaster' || clean === 'unearthed runecaster') return { kind: 'modeled', groupId: 'unearthed-runecaster' }
+    if (clean === 'spectre: faridun impaler' || clean === 'faridun impaler') return { kind: 'modeled', groupId: 'faridun-impaler' }
     return { kind: 'unmodeled-spectre', label: cleanLabel(attrs.nameSpec ?? '') || 'Bind Spectre (no modeled species selected)' }
   }
   if (attrs.skillId && nonSpectreSkillBySkillId.has(attrs.skillId)) return { kind: 'modeled', groupId: nonSpectreSkillBySkillId.get(attrs.skillId)!.groupId }

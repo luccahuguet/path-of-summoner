@@ -41,7 +41,7 @@ assumption_evidence:
     source: https://www.reddit.com/r/pathofexile2builds/comments/1i2uj0z/minion_types_deep_dive_all_minions_compared/
     patch: 'assumed to carry to 1.0.0. January 2025 reports, patch unspecified'
     confidence: low
-    note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound, Wolf Pack, the opt-in unmounted Rhoa Companion, the opt-in Gargantuan Wasp and the opt-in Plague Harvester. No riding fraction is subtracted from it. Ranged uptime by Mages, Frost Wraiths, the opt-in Vaal Guard, the opt-in Powered Zealot, the opt-in Unearthed Runecaster, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
+    note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound, Wolf Pack, the opt-in unmounted Rhoa Companion, the opt-in Gargantuan Wasp, the opt-in Plague Harvester and the opt-in Faridun Impaler. No riding fraction is subtracted from it. Ranged uptime by Mages, Frost Wraiths, the opt-in Vaal Guard, the opt-in Powered Zealot, the opt-in Unearthed Runecaster, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
   ranged_firing_uptime: *uptime_evidence
   lightning_firing_uptime: *uptime_evidence
   shock_uptime:
@@ -150,7 +150,7 @@ model_assumptions:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_dex.lua#L4600-L4630
     patch: '1.0.0'
     confidence: high
-    note: Rapid Attacks I (Tier 1, Dexterity) grants 15% increased Attack Speed with no damage penalty across all 11 modeled Attack minion groups. With zero other modeled increased minion attack speed it multiplies action rate by ×1.15, stacking multiplicatively with Heavy Swing (×0.9) and Multishot II (×0.8). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage by about 13% without changing the 30-Rage steady state.
+    note: Rapid Attacks I (Tier 1, Dexterity) grants 15% increased Attack Speed with no damage penalty across all 12 modeled Attack minion groups. With zero other modeled increased minion attack speed it multiplies action rate by ×1.15, stacking multiplicatively with Heavy Swing (×0.9) and Multishot II (×0.8). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage by about 13% without changing the 30-Rage steady state.
   target_mitigation:
     value: { elemental_resistance_percent: 30, armour_ratio: 10, enemy_physical_reduction_cap_percent: 75, unique_poise_multiplier: 6 }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/ConfigOptions.lua
@@ -750,6 +750,44 @@ planning_catalog:
           chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectre_skills#L5303-L5353", "confidence": "low", "note": "Basic Spell does not chain."}
           detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectre_skills#L5303-L5353", "confidence": "low", "note": "Basic Spell has no modeled detonation."}
       source: spectres
+    - id: faridun-impaler
+      name: Faridun Impaler
+      gem: Bind Spectre
+      species: Faridun Impaler
+      reviving_type: spectre
+      profiles: [ faridun_impaler ]
+      tags: [ minion, persistent, undead, attack, melee, physical ]
+      grant: null
+      default_included: false
+      min_cut_level: { $ref: active_skills.bind-spectre.gem.tier, override: { value: 7, reason: 'Bound Spectre gem record exports crafting level 0 while Bind Spectre engraving level 7 comes from medium-confidence poe2db 0.5.5 data (not exported in 1.0.0.1 tables)', references: 'REFERENCES.md#skill-availability' } }
+      max_count: 255
+      model_levels: [ 1, 20 ]
+      reservation:
+        scope: undead
+        levels: [ 1, 20 ]
+        costs: null
+        constant: [ { $ref: actors.faridun-impaler.pob_pre10_spectre_reservation }, { $ref: actors.faridun-impaler.pob_pre10_spectre_reservation } ]
+        source: spectres
+      coverage: { damage: scored, freeze: scored, durability: scored }
+      quality_coverage: { damage: scored, freeze: scored, durability: none }
+      delivery:
+        version: 1
+        actor: "Metadata/Monsters/Mutewind/MutewindWomanSpearCorrodedEliteSpectre_"
+        skill: "MeleeAtAnimationSpeedComboTEMP"
+        action: "attack"
+        components: ["Basic Attack (10 skills + Bleed unscored)"]
+        values:
+          base_interval_seconds: {"value": {"$ref": "actors.faridun-impaler.attack_time"}, "kind": "sourced", "source": "spectres#L2875-L2930", "confidence": "high", "note": "Actor attackTime 1.5s used by MeleeAtAnimationSpeedComboTEMP (Basic Attack). Scoring Basic Attack continuously without combo-stage multipliers (0.8x to 0.4x), Spear Throw (8s), Cascade (10s), Arena (30s), Stab, 34% Bleed or AI rotation is an unsourced assumption."}
+          actor_range_units: {"value": {"$ref": "actors.faridun-impaler.attack_range"}, "kind": "sourced", "source": "spectres#L2875-L2930", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified firing or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "spectres#L2875-L2930", "confidence": "low", "note": "Effective target-center reach is unmeasured."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L2875-L2930", "confidence": "low", "note": "Basic Attack is melee. A firing distance is not applicable. Spear Throw is unscored."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L2875-L2930", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured. Firing uptime does not establish it."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "spectres#L2875-L2930", "confidence": "low", "note": "Basic Attack has no projectile. Spear Throw is unscored."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "spectres#L2875-L2930", "confidence": "low", "note": "Basic Attack has no projectile."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "spectres#L2875-L2930", "confidence": "low", "note": "Basic Attack has no Area tag or modeled area hit. Arena and Cascade are unscored."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "spectres#L2875-L2930", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "spectres#L2875-L2930", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+      source: spectres
     - id: arsonist
       name: Skeletal Arsonist
       gem: Skeletal Arsonist
@@ -1021,7 +1059,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: HeavySwing
-      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack, rhoa-companion, gargantuan-wasp, plague-harvester ]
+      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack, rhoa-companion, gargantuan-wasp, plague-harvester, faridun-impaler ]
       requires: [ Melee ]
       excludes: []
       model_exclusion_group: null
@@ -1035,7 +1073,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Heft
-      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster ]
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler ]
       requires: [ Hit ]
       excludes: []
       model_exclusion_group: null
@@ -1049,7 +1087,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Brutality
-      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster ]
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler ]
       requires: [ Hit, DamageOverTime ]
       excludes: []
       model_exclusion_group: null
@@ -1074,7 +1112,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ Hit ]
       excludes: []
@@ -1100,7 +1138,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ Hit ]
       excludes: []
@@ -1126,7 +1164,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ Hit ]
       excludes: []
@@ -1183,7 +1221,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Elemental Armament
-      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester ]
+      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, faridun-impaler ]
       requires: [ Attack, Hit, AND ]
       excludes: []
       model_exclusion_group: null
@@ -1209,7 +1247,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ CreatesMinion ]
       excludes: [ MinionsAreUndamagable ]
@@ -1235,7 +1273,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ Hit ]
       excludes: []
@@ -1276,7 +1314,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ CreatesMinion ]
       excludes: [ MinionsAreUndamagable ]
@@ -1303,7 +1341,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
+          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ CreatesMinion, Persistent, AND ]
       excludes: [ MinionsAreUndamagable ]
@@ -1318,7 +1356,7 @@ planning_catalog:
       attribute: dexterity
       attribute_cost: 5
       family: Maim
-      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester ]
+      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, faridun-impaler ]
       requires: [ Attack, Hit, AND ]
       excludes: []
       model_exclusion_group: null
@@ -1357,7 +1395,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          cleric, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster
+          cleric, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ CreatesUndeadMinion ]
       excludes: []
@@ -1386,7 +1424,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Rage
-      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack, rhoa-companion, gargantuan-wasp, plague-harvester ]
+      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack, rhoa-companion, gargantuan-wasp, plague-harvester, faridun-impaler ]
       requires: [ Melee, Hit, AND ]
       excludes: []
       model_exclusion_group: null
@@ -1400,7 +1438,7 @@ planning_catalog:
       attribute: dexterity
       attribute_cost: 5
       family: Rapid Attacks
-      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester ]
+      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, faridun-impaler ]
       requires: [ Attack ]
       excludes: [ Herald, NoAttackOrCastTime ]
       model_exclusion_group: null

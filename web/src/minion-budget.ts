@@ -260,7 +260,7 @@ export function spectreAttackHit(actor: number, damage: number, spread: number):
   return [Math.floor(base * (1 - spread)) * fixup, Math.floor(base * (1 + spread)) * fixup]
 }
 // Bind Spectre species profiles take the shared Spectre effective level.
-export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard', 'gargantuan_wasp', 'plague_harvester', 'powered_zealot', 'unearthed_runecaster']
+export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard', 'gargantuan_wasp', 'plague_harvester', 'powered_zealot', 'unearthed_runecaster', 'faridun_impaler']
 // Gargantuan Wasp and Plague Harvester share identical pinned 1.0.0 Spectres.lua stats (differing only in name, metadata ID and spawns).
 const plagueBringerProfiles = ['gargantuan_wasp', 'plague_harvester']
 const plagueBringerMeleeStats = { damage: 2, attackTime: 1.755, life: 2, spread: .2 }
@@ -286,6 +286,8 @@ const meleeProfiles: Record<string, { damage: number; attackTime: number; life: 
   // Gargantuan Wasp and Plague Harvester Spectres (REFERENCES.md, pos-t206 & pos-t206.5): the unexported combo attack counts as one full hit per attackTime.
   gargantuan_wasp: plagueBringerMeleeStats,
   plague_harvester: plagueBringerMeleeStats,
+  // Faridun Impaler Spectre (REFERENCES.md, pos-t206.2): scores Basic Attack only (1.5 s melee Physical hit), leaving 10 cooldown/triggered skills and 34% Bleed unscored.
+  faridun_impaler: { damage: 1.5, attackTime: 1.5, life: 1.5, spread: .2 },
 }
 // Companion profiles accept Loyalty. Infernal Hound lost Companion status in 1.0.0 (L736).
 const companionProfiles = ['wolf_pack', 'rhoa_companion']
@@ -527,17 +529,19 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       if (assumptions.pierce_followthrough && (supports.includes('Pierce I') || supports.includes('Pierce')) && targets > primary) {
         add('Basic Spell after Pierce', spell, .05, true, Math.min(primary, targets - primary), 1, 1, { packOnly: true, damage: .8 })
       }
-    } else if (profile === 'vaal_guard' || plagueBringerProfiles.includes(profile)) {
+    } else if (profile === 'vaal_guard' || plagueBringerProfiles.includes(profile) || profile === 'faridun_impaler') {
       // Spectre attacks: flat added attack Cold is not applied because 1.0 changed how Spectres scale flat added attack damage.
-      // Model convention (REFERENCES.md, pos-t206, pos-t206.4 & pos-t206.5): Vaal Guard allows Multishot II using its 2 s cooldown
+      // Model convention (REFERENCES.md, pos-t206, pos-t206.2, pos-t206.4 & pos-t206.5): Vaal Guard allows Multishot II using its 2 s cooldown
       // cadence and distinct pack targets only (single-target grenade overlap is unmodeled). Pierce I stays excluded by model convention
-      // because Explosive Grenade is a bouncing detonated area grenade with no modeled direct-hit projectile. Gargantuan Wasp and
-      // Plague Harvester have no projectile or area hit for Multishot II, Pierce I or Magnified Area I.
-      const isPlagueBringer = plagueBringerProfiles.includes(profile)
-      if (supports.some(s => ['Pierce', 'Pierce I'].includes(s)) || isPlagueBringer && supports.some(s => ['Multishot II', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Spectre attack profile')
+      // because Explosive Grenade is a bouncing detonated area grenade with no modeled direct-hit projectile. Gargantuan Wasp,
+      // Plague Harvester and Faridun Impaler Basic Attack have no projectile or area hit for Multishot II, Pierce I or Magnified Area I.
+      const isMeleeSpectre = plagueBringerProfiles.includes(profile) || profile === 'faridun_impaler'
+      if (supports.some(s => ['Pierce', 'Pierce I'].includes(s)) || isMeleeSpectre && supports.some(s => ['Multishot II', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Spectre attack profile')
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
-      if (isPlagueBringer) {
+      if (plagueBringerProfiles.includes(profile)) {
         add('Combo attack as one hit', parts(spectreAttackHit(actor, 2, .2)), .05, false, 1)
+      } else if (profile === 'faridun_impaler') {
+        add('Basic Attack (10 skills + Bleed unscored)', parts(spectreAttackHit(actor, 1.5, .2)), .05, false, 1)
       } else {
         // Explosive Grenade: baseMultiplier 4.4 and 20% Physical converted to Fire (spectre.lua#L3991-L4039).
         const grenade = spectreAttackHit(actor, 1, .2).map(value => value * 4.4) as HitRange

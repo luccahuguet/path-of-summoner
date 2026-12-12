@@ -5889,6 +5889,73 @@
       "pob_file": "src/Data/Minions.lua",
       "pob_key": "RaisedSkeletonCleric"
     },
+    "faridun-impaler": {
+      "attack_range": {
+        "column": "MaximumAttackDistance",
+        "patch": "1.0.0.1",
+        "row": 1957,
+        "table": "MonsterVarieties",
+        "value": 21
+      },
+      "attack_time": {
+        "column": "AttackSpeed",
+        "patch": "1.0.0.1",
+        "row": 1957,
+        "table": "MonsterVarieties",
+        "value": 1.5
+      },
+      "crit_chance": {
+        "column": "AttackCrit",
+        "patch": "1.0.0.1",
+        "row": 1957,
+        "table": "MonsterVarieties",
+        "value": 5
+      },
+      "damage": {
+        "column": "DamageMultiplier",
+        "patch": "1.0.0.1",
+        "row": 1957,
+        "table": "MonsterVarieties",
+        "value": 1.5
+      },
+      "damage_spread": {
+        "column": "DamageSpread",
+        "patch": "1.0.0.1",
+        "row": 1204,
+        "table": "MonsterTypes",
+        "value": 0.2
+      },
+      "experience_multiplier": {
+        "column": "ExperienceMultiplier",
+        "patch": "1.0.0.1",
+        "row": 1957,
+        "table": "MonsterVarieties",
+        "value": 150
+      },
+      "game_name": "Faridun Impaler",
+      "kind": "spectre",
+      "life": {
+        "column": "LifeMultiplier",
+        "patch": "1.0.0.1",
+        "row": 1957,
+        "table": "MonsterVarieties",
+        "value": 1.5
+      },
+      "monster_type_id": "MutewindWomanSpearEliteSpectre",
+      "monster_type_row": 1204,
+      "monster_variety_id": "Metadata/Monsters/Mutewind/MutewindWomanSpearCorrodedEliteSpectre_",
+      "monster_variety_row": 1957,
+      "name": "Faridun Impaler",
+      "pob_file": "src/Data/Spectres.lua",
+      "pob_key": "Metadata/Monsters/Mutewind/MutewindWomanSpearCorrodedEliteSpectre_",
+      "pob_pre10_spectre_reservation": {
+        "column": "ExperienceMultiplier",
+        "patch": "1.0.0.1",
+        "row": 1957,
+        "table": "MonsterVarieties",
+        "value": 67
+      }
+    },
     "frost-mage": {
       "attack_range": {
         "column": "MaximumAttackDistance",
@@ -8044,6 +8111,331 @@
           },
           "stat_set_id": "MPSMercurialCasterEnrage",
           "stat_set_row": 8531
+        }
+      ]
+    },
+    "MeleeAtAnimationSpeedComboTEMP": {
+      "active_skill_id": "melee",
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 1611,
+        "table": "GrantedEffects",
+        "value": 1
+      },
+      "granted_effect_id": "MeleeAtAnimationSpeedComboTEMP",
+      "granted_effect_row": 1611,
+      "is_support": false,
+      "levels": {
+        "1": {}
+      },
+      "owner": "faridun-impaler",
+      "pob_skill_file": "src/Data/Skills/spectre.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "monster_penalty_against_minions_damage_+%_final_vs_player_minions": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1831,
+              "table": "GrantedEffectStatSets",
+              "value": 100
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 42302,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "MeleeAtAnimationSpeedComboTEMP",
+          "stat_set_row": 1831
+        },
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "monster_penalty_against_minions_damage_+%_final_vs_player_minions": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1832,
+              "table": "GrantedEffectStatSets",
+              "value": 100
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1832,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 42303,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              },
+              "base_multiplier": {
+                "column": "BaseMultiplier",
+                "patch": "1.0.0.1",
+                "row": 42303,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 0.8
+              }
+            }
+          },
+          "stat_set_id": "MeleeAtAnimationSpeedComboTEMP80",
+          "stat_set_row": 1832
+        },
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "monster_penalty_against_minions_damage_+%_final_vs_player_minions": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1833,
+              "table": "GrantedEffectStatSets",
+              "value": 100
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1833,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 42304,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              },
+              "base_multiplier": {
+                "column": "BaseMultiplier",
+                "patch": "1.0.0.1",
+                "row": 42304,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 0.7
+              }
+            }
+          },
+          "stat_set_id": "MeleeAtAnimationSpeedComboTEMP70",
+          "stat_set_row": 1833
+        },
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "monster_penalty_against_minions_damage_+%_final_vs_player_minions": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1834,
+              "table": "GrantedEffectStatSets",
+              "value": 100
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1834,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 42305,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              },
+              "base_multiplier": {
+                "column": "BaseMultiplier",
+                "patch": "1.0.0.1",
+                "row": 42305,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 0.6
+              }
+            }
+          },
+          "stat_set_id": "MeleeAtAnimationSpeedComboTEMP60",
+          "stat_set_row": 1834
+        },
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "monster_penalty_against_minions_damage_+%_final_vs_player_minions": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1835,
+              "table": "GrantedEffectStatSets",
+              "value": 100
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1835,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 42306,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              },
+              "base_multiplier": {
+                "column": "BaseMultiplier",
+                "patch": "1.0.0.1",
+                "row": 42306,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 0.5
+              }
+            }
+          },
+          "stat_set_id": "MeleeAtAnimationSpeedComboTEMP50",
+          "stat_set_row": 1835
+        },
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "monster_penalty_against_minions_damage_+%_final_vs_player_minions": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1836,
+              "table": "GrantedEffectStatSets",
+              "value": 100
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1831,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1836,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 42307,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              },
+              "base_multiplier": {
+                "column": "BaseMultiplier",
+                "patch": "1.0.0.1",
+                "row": 42307,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 0.4
+              }
+            }
+          },
+          "stat_set_id": "MeleeAtAnimationSpeedComboTEMP40",
+          "stat_set_row": 1836
         }
       ]
     },

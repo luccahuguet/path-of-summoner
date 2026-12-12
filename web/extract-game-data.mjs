@@ -82,6 +82,7 @@ export const MODELED_ACTORS = [
   { id: 'plague-harvester', name: 'Plague Harvester', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/PlagueBringer/PlagueBringer', pobKey: 'Metadata/Monsters/PlagueBringer/PlagueBringer', pobFile: 'src/Data/Spectres.lua' },
   { id: 'powered-zealot', name: 'Powered Zealot', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning', pobKey: 'Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning', pobFile: 'src/Data/Spectres.lua' },
   { id: 'unearthed-runecaster', name: 'Unearthed Runecaster', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster', pobKey: 'Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster', pobFile: 'src/Data/Spectres.lua' },
+  { id: 'faridun-impaler', name: 'Faridun Impaler', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/Mutewind/MutewindWomanSpearCorrodedEliteSpectre_', pobKey: 'Metadata/Monsters/Mutewind/MutewindWomanSpearCorrodedEliteSpectre_', pobFile: 'src/Data/Spectres.lua' },
 ]
 
 export const MODELED_MINION_SKILLS = [
@@ -98,6 +99,7 @@ export const MODELED_MINION_SKILLS = [
   { id: 'MMSVaalGuardGrenade', owner: 'vaal-guard', pobSkillFile: 'src/Data/Skills/spectre.lua' },
   { id: 'VaalZealotLightningSpark', owner: 'powered-zealot', pobSkillFile: 'src/Data/Skills/spectre.lua' },
   { id: 'MPSMercurialCasterEnrage', owner: 'unearthed-runecaster', pobSkillFile: 'src/Data/Skills/spectre.lua' },
+  { id: 'MeleeAtAnimationSpeedComboTEMP', owner: 'faridun-impaler', pobSkillFile: 'src/Data/Skills/spectre.lua' },
 ]
 
 export const MODELED_SUPPORTS = [
@@ -1085,7 +1087,19 @@ function numbersEqual(actual, expected, isFloat32 = false) {
   return Math.abs(actual - expected) <= 1e-9
 }
 
-export const DOCUMENTED_POB_DELTAS = []
+export const DOCUMENTED_POB_DELTAS = [
+  {
+    id: 'pob2-combo-temp-additional-stat-sets',
+    match: ({ category, entity, field, extractedValue, pobValue }) =>
+      category === 'minion_skills' &&
+      entity === 'MeleeAtAnimationSpeedComboTEMP' &&
+      field === 'stat_sets.length' &&
+      extractedValue === 6 &&
+      pobValue === 1,
+    reason:
+      'Live 1.0.0.1 GrantedEffects[1611] links 5 additional combo-stage stat sets (80/70/60/50/40 = 0.8x to 0.4x) omitted by PoB2 spectre.lua#L3647-L3684, which exports only stat_sets[0] (Basic Attack 1.0x)',
+  },
+]
 
 export function compareWithPob(extracted, pobReference, documentedRules = DOCUMENTED_POB_DELTAS) {
   const results = {

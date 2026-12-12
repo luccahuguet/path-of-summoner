@@ -61,8 +61,8 @@ test('data/upstream.lock.json is valid and aligned with pinned repo versions', (
   assert.ok(budgetTs.includes(lock.pob2.commit), 'upstream.lock.json PoB2 commit must match minion-budget.ts')
 
   assert.equal(MODELED_ACTIVE_SKILLS.length, 12)
-  assert.equal(MODELED_ACTORS.length, 18)
-  assert.equal(MODELED_MINION_SKILLS.length, 13)
+  assert.equal(MODELED_ACTORS.length, 19)
+  assert.equal(MODELED_MINION_SKILLS.length, 14)
   assert.equal(MODELED_SUPPORTS.length, 21)
   assert.ok(REQUIRED_TABLES.includes('GrantedEffects'))
   assert.ok(REQUIRED_TABLES.includes('MonsterVarieties'))
@@ -387,7 +387,28 @@ minions["Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving"] = {
     },
   }
 
-  assert.deepEqual(DOCUMENTED_POB_DELTAS, [])
+  assert.equal(DOCUMENTED_POB_DELTAS.length, 1)
+  assert.equal(DOCUMENTED_POB_DELTAS[0].id, 'pob2-combo-temp-additional-stat-sets')
+  assert.equal(
+    DOCUMENTED_POB_DELTAS[0].match({
+      category: 'minion_skills',
+      entity: 'MeleeAtAnimationSpeedComboTEMP',
+      field: 'stat_sets.length',
+      extractedValue: 6,
+      pobValue: 1,
+    }),
+    true,
+  )
+  assert.equal(
+    DOCUMENTED_POB_DELTAS[0].match({
+      category: 'minion_skills',
+      entity: 'MeleeAtAnimationSpeedComboTEMP',
+      field: 'stat_sets.length',
+      extractedValue: 5,
+      pobValue: 1,
+    }),
+    false,
+  )
   const ok = compareWithPob(extracted, pobRef)
   assert.equal(ok.mismatches.length, 0)
   assert.equal(ok.documentedDeltas.length, 0)
