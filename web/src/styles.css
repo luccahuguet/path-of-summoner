@@ -744,7 +744,7 @@ footer a:hover, footer a:focus-visible { color: #ead099; }
 .faq-permalink:hover, .faq-permalink:focus-visible { color: #ead099; }
 
 @media (min-width: 1280px) {
-  .faq-section { max-width: min(1120px, calc(100% - 264px)); }
+  .faq-section { max-width: min(1120px, calc(100% - 288px)); }
 }
 
 @media (max-width: 720px) {
