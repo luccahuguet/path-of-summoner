@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
 import { defaultFreezeWindow, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
 import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { candidateAttributeUsage, candidateSupportInventoryUsage, createDefaultPlanningJournal, formatAttributeUsage, formatSupportInventoryUsage, reservationGroupSummary, reservationSummary, searchConstraintSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
 const build = createDefaultPlanningJournal()
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const { positionals, values } = parseArgs({ allowPositionals: true, options: { planning: { type: 'string' }, objective: { type: 'string', default: 'balanced' }, 'support-variants': { type: 'boolean', default: false } } })
 assert.ok(positionals.length <= 4, 'Expected at most Spectre level, Shock uptime, metric, and case')
 const overrides = values.planning === undefined ? {} : parse(readFileSync(values.planning, 'utf8'))

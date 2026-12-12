@@ -5,6 +5,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { resolvePublicSiteUrl, rewriteShareMetaHtml, yamlJsonPlugin } from './vite.config.ts'
 
 const webDir = fileURLToPath(new URL('.', import.meta.url))
@@ -207,7 +208,16 @@ test('built web/dist ships og-image.png and contains zero personal journal or pr
     'extract-game-data',
     'diff-game-data',
     '.datc64',
+    'GrantedEffectsPerLevel',
+    'MonsterVarieties',
+    'poe2-1.0.0.1.json',
+    '"table":',
+    '"$ref"',
+    '"$ref_levels"',
     ...extraForbidden,
+  ]
+  const forbiddenExactPatterns = [
+    { label: 'SkillGems', pattern: /\bSkillGems\b/ },
   ]
 
   const allBuiltFiles = walkFiles(distDir)
@@ -231,6 +241,9 @@ test('built web/dist ships og-image.png and contains zero personal journal or pr
     for (const term of forbiddenTerms) {
       assert.ok(!lower.includes(term.toLowerCase()), `${rel} contains forbidden leak "${term}"`)
     }
+    for (const { label, pattern } of forbiddenExactPatterns) {
+      assert.ok(!pattern.test(content), `${rel} contains forbidden leak "${label}"`)
+    }
   }
 })
 
@@ -238,14 +251,15 @@ test('yamlJsonPlugin compiles data/minions.yml to JSON and src/data.ts + Generat
   const plugin = yamlJsonPlugin()
   const minionsPath = join(repoRoot, 'data', 'minions.yml')
   const rawYaml = readFileSync(minionsPath, 'utf8')
-  const expected = parse(rawYaml)
+  const expected = loadResolvedMinionCatalog()
 
   const transformed = plugin.transform(rawYaml, minionsPath)
   assert.ok(transformed && typeof transformed === 'object' && typeof transformed.code === 'string', 'Expected transformed module code for .yml')
   assert.equal(transformed.map, null)
   assert.ok(transformed.code.startsWith('export default '), 'Compiled YAML module must default-export JSON')
   const compiled = JSON.parse(transformed.code.slice('export default '.length))
-  assert.deepEqual(compiled, expected, 'Compiled data/minions.yml must deep-equal yaml.parse output')
+  assert.deepEqual(compiled, expected, 'Compiled data/minions.yml must deep-equal loadResolvedMinionCatalog() output')
+  assert.equal(Object.hasOwn(compiled, 'generated_data'), false, 'Compiled data/minions.yml must strip top-level generated_data metadata')
 
   assert.equal(plugin.transform(rawYaml, `${minionsPath}?raw`), null, '?raw imports must bypass YAML compilation')
   assert.equal(plugin.transform(rawYaml, `${minionsPath}?url`), null, '?url imports must bypass YAML compilation')

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { calculateArmyHits, calculateArmyMetrics, poisonBaseDuration, poisonDamagePerSecond, poisonMaxStacks, summarizeArmyHits, summarizeHitsByUnit, summarizePoison } from './src/minion-budget.ts'
 import { attributionLine, compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, searchMusterMinions } from './src/minion-muster.ts'
@@ -12,7 +11,7 @@ import { defaultPublicJournal, normalizeMinionPlanning } from './src/minion-plan
 // Every expected number is written out by hand from CalcOffence.lua#L5229-L5400 with the 50% roll (stacks <= 1):
 // stacks = applications/s × duration, Poison DPS = min(stacks, 1) × 0.20 × ((1 - crit) × hit + crit × critHit) × (1 - Chaos res) × Shock.
 // No data/build.yml read, so this file runs in the standalone public repository.
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const journal = defaultPublicJournal
 const near = (a, b, label = '') => assert.ok(Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)), `${label} ${a} != ${b}`)
 const base = { ...research.damage_assumptions, shock_uptime: 0, warrior_attack_uptime: 1 }

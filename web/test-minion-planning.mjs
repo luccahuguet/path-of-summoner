@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { createDefaultPlanningJournal, defaultGemQuality, defaultPublicJournal, journalDamageAssumptions, normalizeMinionPlanning, validatePlanningCatalog } from './src/minion-planning.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
-const read = name => parse(readFileSync(new URL(`../data/${name}.yml`, import.meta.url), 'utf8'))
+const read = name => { if (name !== 'minions') throw new Error(`Unexpected catalog ${name}`); return loadResolvedMinionCatalog() }
 const journal = createTestJournal(), research = read('minions')
 const group = (snapshot, id) => snapshot.groups.find(g => g.id === id)
 

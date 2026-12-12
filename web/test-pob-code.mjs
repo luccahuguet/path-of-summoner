@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { deflateSync, gzipSync, inflateSync } from 'node:zlib'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { compareCustomArmy, compareMinionOptions } from './src/minion-comparison.ts'
 import { defaultPublicJournal } from './src/minion-planning.ts'
 import {
@@ -20,7 +19,7 @@ import {
   pobTargetVersion,
 } from './src/pob-code.ts'
 
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 
 function pobEncodeWithNodeZlib(xml, { gzip = false } = {}) {
   const compressed = gzip ? gzipSync(Buffer.from(xml, 'utf8')) : deflateSync(Buffer.from(xml, 'utf8'))

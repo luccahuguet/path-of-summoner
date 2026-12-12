@@ -1,4 +1,5 @@
 checked_on: '2026-12-11'
+generated_data: generated/poe2-1.0.0.1.json
 context: Automatic minion attacks. No player damage skills or minion commands. Incidental equipment Thorns is acceptable and stays outside minion estimates. Common gem level is required in the form and defaults to 7. Planning files can supply per-group exceptions. Reservation efficiency and free Warriors use planning overrides or journal inputs. Common quality is a planning input for every minion, defaulting to 0%. Historical army selections and skill gem inventory do not constrain or score proposals, while optional Support gems by level can constrain support tiers.
 score_note: Score weights follow the selected Priority. Balanced is the default with 60% damage, 20% minion durability and 20% timely Freeze control (equivalent to 40% DPS and 60% composite Safety, where Safety is (Protection / Control + 50% DPS) / 1.5 and rounds only for display). Pure DPS uses 100% damage. DPS + Freeze control uses 75% damage and 25% timely Freeze control. Defensive uses 40% damage, 35% minion durability and 25% timely Freeze control. Damage and durability use feasible-domain maxima. Timely control is absolute against the declared window and target, never normalized against a Freeze maximum. Every Priority is an explicit user preference describing modeled potential, not measured survival probabilities. Scores cannot be compared across different Priorities or encounter cases, and small score differences are weaker evidence than practical minion survival.
 coverage_note: Protection / Control averages army durability potential and timely first-Freeze credit. Durability uses native minion pools and Meat Shield. Freeze uses supported Cold weighted by native buildup bonuses, including Frost Mages' 100% more buildup, with assumed Shock and target Cold resistance. First-Freeze estimates use constant average buildup against Poise thresholds. The boss uses level Poise × 6 (the Unique modifier). Pack targets are modeled as Normal monsters and use base level Poise. Datamined Magic (×1.26) and Rare (×2.25) Poise multipliers are unmodeled. A supplied threshold applies to both. Control saturates in the first half of the useful window and fades to zero at its end. Known target Life shortens that window to modeled kill time. Pack scoring divides combined damage/buildup among homogeneous average targets. Aggro, actual survival, repeated Freeze uptime, buildup decay, Freeze duration and personal defenses remain unscored.
@@ -345,13 +346,13 @@ planning_catalog:
       profiles: [ sniper ]
       tags: [ minion, persistent, undead, attack, projectile, physical ]
       grant: null
-      min_cut_level: 1
+      min_cut_level: { $ref: active_skills.sniper.gem.tier }
       max_count: 255
       model_levels: [ 1, 20 ]
       reservation:
         scope: undead
         levels: [ 1, 20 ]
-        costs: [ 90, 65, 50, 41, 37, 37, 35, 35, 35, 33, 33, 33, 31, 31, 31, 31, 30, 30, 30, 30 ]
+        costs: { $ref_levels: active_skills.sniper.levels.*.spirit_reservation_flat, levels: [ 1, 20 ] }
         constant: null
         source: skills
       coverage: { damage: scored, freeze: scored, durability: scored }
@@ -363,8 +364,8 @@ planning_catalog:
         action: "attack"
         components: ["Automatic attack"]
         values:
-          base_interval_seconds: {"value": 1.5, "kind": "sourced", "source": "minions#L83-L121", "confidence": "high", "note": "Native basic bow attackTime. Gas Arrow command timing is excluded. First-hit windup is unmeasured."}
-          actor_range_units: {"value": 80, "kind": "sourced", "source": "minions#L83-L121", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range. It is not a verified firing or acquisition distance."}
+          base_interval_seconds: {"value": {"$ref": "actors.sniper.attack_time"}, "kind": "sourced", "source": "minions#L83-L121", "confidence": "high", "note": "Native basic bow attackTime. Gas Arrow command timing is excluded. First-hit windup is unmeasured."}
+          actor_range_units: {"value": {"$ref": "actors.sniper.attack_range"}, "kind": "sourced", "source": "minions#L83-L121", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range. It is not a verified firing or acquisition distance."}
           melee_reach_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L151", "confidence": "low", "note": "This basic attack fires a bow projectile, despite generic Melee skill-type tags. Melee reach is not applicable."}
           firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L116-L151", "confidence": "low", "note": "No verified maximum firing distance. Raw actor weapon range does not establish projectile reach."}
           acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L83-L121", "confidence": "low", "note": "AI target acquisition distance has not been sourced or measured."}

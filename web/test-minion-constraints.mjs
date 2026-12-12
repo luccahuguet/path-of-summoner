@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { comparisonCacheKey } from './src/comparison-cache.ts'
 import { compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, prepareMusterScenarios } from './src/minion-muster.ts'
 import { defaultPublicJournal, isUndeadMinion, normalizeMinionPlanning, searchConstraintSummary } from './src/minion-planning.ts'
 import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
 
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const utilityNames = research.planning_catalog.supports.filter(s => !Object.values(s.coverage).includes('scored')).map(s => s.name)
 
 // A small exact domain: chosen groups enabled, every other group off, at most two of each.

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { calculateArmy, calculateArmyCapacity, calculateArmyHits, calculateArmyMetrics, minionActionTiming, minionFiringUptime } from './src/minion-budget.ts'
 import { compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
 import { evaluateMusterCandidate } from './src/minion-muster.ts'
@@ -14,7 +13,7 @@ import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultI
 // They are written out by hand from Misc.lua monsterDamageTable / monsterAllyDamageTable / monsterAllyLifeTable,
 // independently of minion-budget.ts: base = floor(monsterDamage[2L]) x damage, endpoints floored at ±20%,
 // then MORE round(ally / monster x 1.25, 2). Actor 14: 26 and 1.37. Actor 20: 37 and 1.69. Actor 40: 90 and 2.83.
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const journal = defaultPublicJournal
 const assumptions = { ...research.damage_assumptions, shock_uptime: 0, warrior_attack_uptime: 1, ranged_firing_uptime: 1, pack_targets: 1 }
 const unit = (profile, level, quality = 0, supports = [], extra = {}) => ({ name: profile, count: 1, effective_level: level, quality, spectre: true, damage_profile: profile, supports, base_spirit: [1, 1], role: 'test', ...extra })

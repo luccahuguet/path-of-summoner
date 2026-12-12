@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { cpus, release, totalmem } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { compareMinionOptions } from './src/minion-comparison.ts'
 import { createDefaultPlanningJournal } from './src/minion-planning.ts'
 
@@ -94,7 +94,7 @@ Only normally exiting processes flush CPU profiles; timed-out profiles are not p
   if (timeoutMs > 2147483647) throw new Error('--timeout-ms exceeds the Node timer range')
   const journal = createDefaultPlanningJournal(), journalText = JSON.stringify(journal)
   const researchText = readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8')
-  const research = parse(researchText), options = benchmarkOptions(values.case, research)
+  const research = loadResolvedMinionCatalog(), options = benchmarkOptions(values.case, research)
   const processors = cpus()
   const metadata = {
     schemaVersion: 2, benchmarkCase: values.case, warmupRuns, measurement: warmupRuns ? 'warmed-process' : 'cold-process', options,

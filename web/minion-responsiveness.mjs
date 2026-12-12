@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { calculateArmyHits, calculateArmyDamage, minionActionTiming } from './src/minion-budget.ts'
 import { minionDeliveryDetails } from './src/minion-delivery.ts'
 import { projectResponsiveness } from './src/minion-responsiveness.ts'
@@ -40,7 +39,7 @@ const scenarios = samples.map(({ profiles, ...encounter }) => {
   return { ...encounter, profiles, results }
 })
 
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const catalog = research.planning_catalog
 const skill = catalog.skills.find(skill => skill.id === 'frost-mage')
 const unit = { name: skill.name, damage_profile: skill.profiles[0], count: 1, base_spirit: [43, 43], role: 'Diagnostic', effective_level: 10, quality: 0, supports: [] }

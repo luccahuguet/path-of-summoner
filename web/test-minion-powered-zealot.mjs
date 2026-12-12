@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import {
   armyShockMultiplier,
   calculateArmy,
@@ -28,7 +27,7 @@ import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultI
 //   Gem 7 (actor 14): [16, 48] * 1.25 = [20, 60], mean 40, Life floor(565 * 1.15) = 649.
 //   Gem 10 (actor 20): [22, 67] * 1.25 = [27.5, 83.75], mean 55.625, Life floor(886 * 1.15) = 1018.
 //   Gem 20 (actor 40): [53, 160] * 1.25 = [66.25, 200], mean 133.125, Life floor(2490 * 1.15) = 2863.
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const journal = defaultPublicJournal
 const assumptions = { ...research.damage_assumptions, shock_uptime: 0, warrior_attack_uptime: 1, ranged_firing_uptime: 1, lightning_firing_uptime: 1, pack_targets: 1 }
 const unit = (level, quality = 0, supports = [], extra = {}) => ({

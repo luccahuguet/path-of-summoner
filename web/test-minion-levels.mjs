@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { calculateArmy, calculateArmyHits, calculateArmyMetrics } from './src/minion-budget.ts'
 import { prepareMinionComparison } from './src/minion-comparison.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
-const read = name => parse(readFileSync(new URL(`../data/${name}.yml`, import.meta.url), 'utf8'))
+const read = name => { if (name !== 'minions') throw new Error(`Unexpected catalog ${name}`); return loadResolvedMinionCatalog() }
 const journal = createTestJournal(), research = read('minions')
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`)
 

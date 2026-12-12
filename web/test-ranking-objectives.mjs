@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { comparisonCacheKey } from './src/comparison-cache.ts'
 import { defaultFitWeights, defaultRankingObjective, isRankingObjective, rankingObjectives, rankingObjectiveWeights, scoreArmyMetrics } from './src/minion-budget.ts'
 import { compareCustomArmy, compareMinionOptions, fitBreakdownLine, prepareMinionComparison, rankedRowLimit, rankMinionCandidates } from './src/minion-comparison.ts'
@@ -12,7 +11,7 @@ import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share
 import { assumptionPool } from './oracle-pool.mjs'
 
 // Public-journal fixtures only, so this suite runs the same in standalone public checkouts.
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const objectives = Object.keys(rankingObjectives)
 const metrics = ['averageDps', 'singleTarget', 'multipleMobs']
 const subsets = values => values.reduce((rows, value) => [...rows, ...rows.map(row => [...row, value])], [[]])

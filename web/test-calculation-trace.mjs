@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { compareCustomArmy, compareMinionOptions } from './src/minion-comparison.ts'
 import { defaultPublicJournal } from './src/minion-planning.ts'
 import { collectTraceSources, compactTraceLines, traceLineup, traceSections } from './src/minion-trace.ts'
 import { buildWrongNumberIssueUrl, maxIssueUrlLength, traceTrimmedNote } from './src/issue-link.ts'
 
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const journal = defaultPublicJournal
 const onlyGroups = ids => Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ids.includes(s.id) }]))
 const text = sections => JSON.stringify(sections)

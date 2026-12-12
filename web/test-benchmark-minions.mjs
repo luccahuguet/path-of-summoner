@@ -4,13 +4,13 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { benchmarkAnswer, benchmarkCases, benchmarkOptions, benchmarkSample } from './benchmark-minions.mjs'
 import { compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
 import { createDefaultPlanningJournal } from './src/minion-planning.ts'
 
 const source = { minions: readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8') }
-const journal = createDefaultPlanningJournal(), research = parse(source.minions)
+const journal = createDefaultPlanningJournal(), research = loadResolvedMinionCatalog()
 const cli = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./benchmark-minions.mjs', import.meta.url)), ...args], { encoding: 'utf8', timeout: 10000, maxBuffer: 2 ** 20 })
 const records = output => output.trim().split('\n').map(line => JSON.parse(line))
 const digest = value => createHash('sha256').update(value).digest('hex')

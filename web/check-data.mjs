@@ -1,9 +1,8 @@
-import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { defaultPublicJournal, normalizeMinionPlanning } from './src/minion-planning.ts'
 
-const minions = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const minions = loadResolvedMinionCatalog()
 normalizeMinionPlanning(defaultPublicJournal, minions)
 assert.deepEqual(minions.model_assumptions.added_attack_cold?.value, [0, 0], 'Default added_attack_cold must be neutral [0, 0]')
 assert.equal(minions.model_assumptions.added_attack_cold?.source, 'data/minions.yml', 'Default added_attack_cold source must stay in the public catalog')

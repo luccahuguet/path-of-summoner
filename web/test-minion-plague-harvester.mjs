@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import {
   calculateArmy,
   calculateArmyCapacity,
@@ -24,7 +23,7 @@ import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultI
 // Metadata/Monsters/PlagueBringer/PlagueBringer (Spectres.lua#L9630-L9668) is stat-for-stat identical to Gargantuan Wasp
 // (Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer): Beast, life=2, damage=2, damageSpread=0.2, attackTime=1.755,
 // attackRange=12, critChance=5, spectreReservation=84 (pre-1.0), MeleeAtAnimationSpeedComboTEMP2 (unexported).
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const journal = defaultPublicJournal
 const assumptions = {
   ...research.damage_assumptions,

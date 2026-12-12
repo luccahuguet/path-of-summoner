@@ -6,13 +6,12 @@
 // immediately so the diff can be reviewed before updating this baseline.
 
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { compareMinionOptions } from './src/minion-comparison.ts'
 import { createDefaultPlanningJournal } from './src/minion-planning.ts'
 
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 
 function round4(value) {
   return value == null ? null : Math.round(value * 10000) / 10000

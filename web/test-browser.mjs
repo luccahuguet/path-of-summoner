@@ -8,8 +8,9 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const chrome = [process.env.CHROME_BIN, 'google-chrome', 'chromium', 'chromium-browser'].filter(Boolean).find(command => spawnSync(command, ['--version']).status === 0)
 const hasSmokeUrlFlag = process.argv.slice(2).some(arg => arg === '--url' || arg.startsWith('--url='))
 

@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { armyShockMultiplier, calculateArmyCapacity, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesShock } from './src/minion-budget.ts'
 import { attributeMinions, attributionLine, attributionSummary, attributionTags, compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
 import { evaluateMusterCandidate } from './src/minion-muster.ts'
 import { defaultPublicJournal } from './src/minion-planning.ts'
 
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const journal = defaultPublicJournal
 const metrics = ['singleTarget', 'multipleMobs', 'averageDps']
 const near = (a, b, label) => assert.ok(Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)), `${label}: ${a} != ${b}`)

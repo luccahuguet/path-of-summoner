@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { calculateArmyMetrics } from './src/minion-budget.ts'
 import { compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate } from './src/minion-muster.ts'
@@ -9,7 +8,7 @@ import { defaultPublicJournal, defaultSupportSockets, normalizeMinionPlanning, s
 import { createMinionRankingSearch, evaluateMinionCandidate, searchRegularMinions } from './src/minion-search.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
-const read = name => parse(readFileSync(new URL(`../data/${name}.yml`, import.meta.url), 'utf8'))
+const read = name => { if (name !== 'minions') throw new Error(`Unexpected catalog ${name}`); return loadResolvedMinionCatalog() }
 const journal = createTestJournal(), research = read('minions')
 const allocation = (group, count = 1, supports = []) => ({ group, count, supports })
 const cost = candidate => candidate.allocations.reduce((n, a) => n + a.supports.length, 0)

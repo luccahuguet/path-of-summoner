@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { exportGggBuild, gggBuildAllowedRootKeys } from './src/ggg-build.ts'
 import { compareMinionOptions } from './src/minion-comparison.ts'
 import { defaultPublicJournal, normalizeMinionPlanning } from './src/minion-planning.ts'
 import { pobSkillMappings, pobSupportMappings } from './src/pob-code.ts'
 
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const allowedRootKeys = new Set(gggBuildAllowedRootKeys)
 const validGemIdPattern = /^Metadata\/Items\/Gems?\/[A-Za-z0-9_/]+$/
 const validUncutSkillGemIds = new Set(pobSkillMappings.filter(m => !m.grantedBy).map(m => m.gemId))

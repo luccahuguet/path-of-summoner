@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { calculateArmyHits, calculateArmyMetrics } from './src/minion-budget.ts'
 import { compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { evaluateMusterCandidate } from './src/minion-muster.ts'
 import { defaultPublicJournal, isUndeadMinion, reservationEfficiency, reservationPassives } from './src/minion-planning.ts'
 
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const allSkills = research.planning_catalog.skills
 const allSupports = research.planning_catalog.supports
 const passiveIds = reservationPassives.map(p => p.node_id)

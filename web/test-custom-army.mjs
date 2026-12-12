@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { scoreArmyMetrics, summarizeHitsByUnit } from './src/minion-budget.ts'
 import { compareCustomArmy, compareMinionOptions, prepareMinionComparison } from './src/minion-comparison.ts'
 import { evaluateMusterCandidate } from './src/minion-muster.ts'
@@ -9,7 +8,7 @@ import { defaultPublicJournal } from './src/minion-planning.ts'
 import { publicDefaultInputs } from './src/share-url.ts'
 
 // Public defaults only, so the standalone public repository runs this file unchanged.
-const research = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+const research = loadResolvedMinionCatalog()
 const result = compareMinionOptions(defaultPublicJournal, research, { overrides: publicDefaultInputs })
 const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-9, `${message ?? ''} ${actual} != ${expected}`)
 const unranked = prepared => ({ ...prepared, reference: { damage: 0, durability: 0, freezePressure: 0 }, rows: [] })

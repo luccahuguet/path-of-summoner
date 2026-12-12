@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import ts from 'typescript'
 import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 
 test('authored website copy contains no semicolons', () => {
   const directory = new URL('./src/', import.meta.url)
@@ -19,8 +20,10 @@ test('authored website copy contains no semicolons', () => {
   }
   const indexHtml = readFileSync(new URL('./index.html', import.meta.url), 'utf8')
   assert.ok(!indexHtml.includes(';'), 'index.html contains a semicolon in website copy')
-  const minions = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
-  assert.ok(!JSON.stringify(minions).includes(';'), 'minions.yml contains a semicolon in website copy')
+  const minionsRaw = parse(readFileSync(new URL('../data/minions.yml', import.meta.url), 'utf8'))
+  assert.ok(!JSON.stringify(minionsRaw).includes(';'), 'minions.yml contains a semicolon in website copy')
+  const minions = loadResolvedMinionCatalog()
+  assert.ok(!JSON.stringify(minions).includes(';'), 'resolved minions catalog contains a semicolon in website copy')
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
   assert.ok(!readme.includes(';'), 'README.md contains a semicolon in public prose')
 })

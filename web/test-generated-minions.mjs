@@ -12,6 +12,7 @@ import { createServer } from 'vite'
 import solid from 'vite-plugin-solid'
 import ts from 'typescript'
 import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { yamlJsonPlugin } from './vite.config.ts'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, compareMinionOptions, fitBreakdownLine, prepareMinionComparison } from './src/minion-comparison.ts'
 import { rankingObjectives } from './src/minion-budget.ts'
@@ -24,7 +25,7 @@ import { createTestJournal } from './test-fixtures.mjs'
 
 const researchPath = new URL('../data/minions.yml', import.meta.url)
 const source = { research: readFileSync(researchPath, 'utf8') }
-const journal = createTestJournal(), research = parse(source.research)
+const journal = createTestJournal(), research = loadResolvedMinionCatalog()
 // Keep ten distinct compositions affordable; small exhaustive domains are covered by comparison tests.
 const overrides = {
   spirit: 40, effective_level: 10,

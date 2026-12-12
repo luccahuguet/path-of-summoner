@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { calculateArmyMetrics } from './src/minion-budget.ts'
 import { compareMinionOptions, comparisonCaseLabels, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, searchMusterMinions } from './src/minion-muster.ts'
@@ -10,7 +10,7 @@ import { createDefaultPlanningJournal, defaultPublicJournal } from './src/minion
 import { createTestJournal } from './test-fixtures.mjs'
 import { assumptionPool, exhaustiveMuster } from './oracle-pool.mjs'
 
-const read = name => parse(readFileSync(new URL(`../data/${name}.yml`, import.meta.url), 'utf8'))
+const read = name => { if (name !== 'minions') throw new Error(`Unexpected catalog ${name}`); return loadResolvedMinionCatalog() }
 const journal = createTestJournal(), research = read('minions')
 const subsets = values => values.reduce((rows, value) => [...rows, ...rows.map(row => [...row, value])], [[]])
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, `${a} != ${b}`)

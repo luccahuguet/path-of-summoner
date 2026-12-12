@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { armyShockMultiplier, calculateArmy, calculateArmyCapacity, calculateArmyHits, calculateArmyMetrics, minionFiringUptime, summarizeArmyHits } from './src/minion-budget.ts'
 import { compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { evaluateMusterCandidate } from './src/minion-muster.ts'
@@ -9,7 +8,7 @@ import { defaultPublicJournal, reservationEfficiency } from './src/minion-planni
 import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
 
 // Fixtures come from REFERENCES.md#skeletal-cleric-native-capacity-and-muster-type-checked-2026-12-10 (pinned PoB 2450f2fc).
-const read = name => parse(readFileSync(new URL(`../data/${name}.yml`, import.meta.url), 'utf8'))
+const read = name => { if (name !== 'minions') throw new Error(`Unexpected catalog ${name}`); return loadResolvedMinionCatalog() }
 const journal = defaultPublicJournal, research = read('minions')
 const assumptions = { ...research.damage_assumptions, shock_uptime: 1, warrior_attack_uptime: 1, ranged_firing_uptime: 1, lightning_firing_uptime: 1 }
 const unit = (level = 13, quality = 0, supports = [], extra = {}) => ({ name: 'Skeletal Cleric', count: 1, effective_level: level, quality, damage_profile: 'cleric', supports, base_spirit: [21, 21], ...extra })

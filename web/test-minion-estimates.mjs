@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { parse, stringify } from 'yaml'
+import { stringify } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { compareMinionOptions, fitBreakdownLine } from './src/minion-comparison.ts'
 import { rankingObjectives } from './src/minion-budget.ts'
 import { createDefaultPlanningJournal } from './src/minion-planning.ts'
@@ -13,12 +14,14 @@ import { createDefaultPlanningJournal } from './src/minion-planning.ts'
 test('estimate CLI reports an empty generated domain and unknown Spirit leaves the search unavailable', t => {
   const root = mkdtempSync(join(tmpdir(), 'poe2-estimates-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  mkdirSync(join(root, 'data'))
+  mkdirSync(join(root, 'data', 'generated'), { recursive: true })
   mkdirSync(join(root, 'web', 'src'), { recursive: true })
-  for (const name of ['minion-estimates.mjs', 'src/minion-budget.ts', 'src/minion-delivery.ts', 'src/minion-planning.ts', 'src/minion-search.ts', 'src/minion-muster.ts', 'src/minion-comparison.ts']) copyFileSync(new URL(name, import.meta.url), join(root, 'web', name))
+  for (const name of ['minion-estimates.mjs', 'load-catalog.mjs', 'src/catalog-overlay.ts', 'src/minion-budget.ts', 'src/minion-delivery.ts', 'src/minion-planning.ts', 'src/minion-search.ts', 'src/minion-muster.ts', 'src/minion-comparison.ts']) copyFileSync(new URL(name, import.meta.url), join(root, 'web', name))
   copyFileSync(new URL('../data/minions.yml', import.meta.url), join(root, 'data', 'minions.yml'))
+  copyFileSync(new URL('../data/generated/poe2-1.0.0.1.json', import.meta.url), join(root, 'data', 'generated', 'poe2-1.0.0.1.json'))
+  copyFileSync(new URL('../REFERENCES.md', import.meta.url), join(root, 'REFERENCES.md'))
   symlinkSync(fileURLToPath(new URL('node_modules', import.meta.url)), join(root, 'web', 'node_modules'), 'dir')
-  const research = parse(readFileSync(join(root, 'data', 'minions.yml'), 'utf8'))
+  const research = loadResolvedMinionCatalog({ minionsPath: join(root, 'data', 'minions.yml'), referencesPath: join(root, 'REFERENCES.md') })
   const planningPath = join(root, 'planning.yml')
   // Disable all groups to keep this CLI boundary check small.
   const groups = Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: false }]))
@@ -46,7 +49,7 @@ test('planning files reproduce the shared comparison, validate configurable supp
   const path = join(root, 'planning.yml')
   const researchPath = new URL('../data/minions.yml', import.meta.url)
   const researchBefore = readFileSync(researchPath, 'utf8')
-  const b = createDefaultPlanningJournal(), r = parse(researchBefore)
+  const b = createDefaultPlanningJournal(), r = loadResolvedMinionCatalog()
   const overrides = { spirit: 4, effective_level: 10, quality: 0, combat: { pack_formation: 'spread', pack_radius_metres: 3.25, pack_targets: 5, pierce_followthrough: true, unknown_pack_coverage: 'all' }, target: { level: 24, armour: 200, cold_resistance: -25, fire_resistance: 0, lightning_resistance: 50 }, groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, s.id === 'frost-mage' ? { base_spirit: [2, 2] } : { summoned: false }])) }
   const cli = fileURLToPath(new URL('minion-estimates.mjs', import.meta.url))
   for (const includeSupportVariants of [false, true]) for (const contents of [stringify(overrides), JSON.stringify(overrides)]) {

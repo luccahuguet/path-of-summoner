@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { calculateArmy, calculateArmyCapacity, calculateArmyHits, calculateArmyMetrics, minionFiringUptime } from './src/minion-budget.ts'
 import { compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, searchMusterMinions } from './src/minion-muster.ts'
@@ -11,7 +10,7 @@ import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultI
 
 // Fixtures come from REFERENCES.md "Rhoa Companion (unmounted automatic attacks; checked 2026-12-10)", pinned PoB 2450f2fc.
 // They are written out by hand from the pinned ally tables, independently of minion-budget.ts.
-const read = name => parse(readFileSync(new URL(`../data/${name}.yml`, import.meta.url), 'utf8'))
+const read = name => { if (name !== 'minions') throw new Error(`Unexpected catalog ${name}`); return loadResolvedMinionCatalog() }
 const journal = defaultPublicJournal, research = read('minions')
 const assumptions = { ...research.damage_assumptions, shock_uptime: 0, warrior_attack_uptime: 1 }
 const unit = (level = 14, quality = 0, supports = [], extra = {}) => ({ name: 'Rhoa Companion', count: 1, effective_level: level, quality, damage_profile: 'rhoa_companion', supports, base_spirit: [100, 100], ...extra })

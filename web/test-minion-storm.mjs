@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { armyShockMultiplier, calculateArmy, calculateArmyCapacity, calculateArmyHits, calculateArmyMetrics, minionFiringUptime } from './src/minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison } from './src/minion-comparison.ts'
 import { evaluateMusterCandidate } from './src/minion-muster.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
-const read = name => parse(readFileSync(new URL(`../data/${name}.yml`, import.meta.url), 'utf8'))
+const read = name => { if (name !== 'minions') throw new Error(`Unexpected catalog ${name}`); return loadResolvedMinionCatalog() }
 const journal = createTestJournal(), research = read('minions')
 const assumptions = { ...research.damage_assumptions, shock_uptime: 0, ranged_firing_uptime: 1 }
 const unit = (level = 11, quality = 0, supports = []) => ({ name: 'Skeletal Storm Mage', count: 1, effective_level: level, quality, damage_profile: 'storm_mage', supports, base_spirit: [42, 42] })

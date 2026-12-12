@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import solid from 'vite-plugin-solid'
 import { parse as parseYaml } from 'yaml'
+import { hasCatalogOverlayDirectives, resolveMinionCatalogWithMetadata } from './load-catalog.mjs'
 
 export function yamlJsonPlugin(): Plugin {
   return {
@@ -10,8 +11,23 @@ export function yamlJsonPlugin(): Plugin {
       const [filePath, query = ''] = id.split('?', 2)
       if (!/\.ya?ml$/i.test(filePath)) return null
       if (query && !/^(?:v|t)=[^&]+$/.test(query)) return null
+      const parsed = parseYaml(code)
+      const isCatalogOverlay = /(?:^|[\\/])data[\\/]minions\.ya?ml$/i.test(filePath) || hasCatalogOverlayDirectives(parsed)
+      if (isCatalogOverlay) {
+        const { resolved, generatedDataPath, referencesPath } = resolveMinionCatalogWithMetadata(parsed, {
+          minionsPath: filePath,
+        })
+        if (typeof this?.addWatchFile === 'function') {
+          if (generatedDataPath) this.addWatchFile(generatedDataPath)
+          if (referencesPath) this.addWatchFile(referencesPath)
+        }
+        return {
+          code: `export default ${JSON.stringify(resolved)}\n`,
+          map: null,
+        }
+      }
       return {
-        code: `export default ${JSON.stringify(parseYaml(code))}\n`,
+        code: `export default ${JSON.stringify(parsed)}\n`,
         map: null,
       }
     },

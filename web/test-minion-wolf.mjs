@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { parse } from 'yaml'
+import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { calculateArmy, calculateArmyCapacity, calculateArmyHits, calculateArmyMetrics, minionActorCount } from './src/minion-budget.ts'
 import { compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, searchMusterMinions } from './src/minion-muster.ts'
@@ -9,7 +9,7 @@ import { createMinionRankingSearch, evaluateMinionCandidate, searchRegularMinion
 import { validatePlanningCatalog } from './src/minion-planning.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
-const read = name => parse(readFileSync(new URL(`../data/${name}.yml`, import.meta.url), 'utf8'))
+const read = name => { if (name !== 'minions') throw new Error(`Unexpected catalog ${name}`); return loadResolvedMinionCatalog() }
 const journal = createTestJournal(), research = read('minions')
 const assumptions = { ...research.damage_assumptions, shock_uptime: 0, warrior_attack_uptime: 1 }
 const unit = (level, actors, supports = []) => ({ name: 'Wolf Pack', count: 1, actors_per_count: actors, effective_level: level, quality: 20, damage_profile: 'wolf_pack', supports, base_spirit: [60, 60] })
