@@ -147,6 +147,7 @@ test('public web source files do not import personal journal YAML or reference /
     assert.ok(!content.includes('data/progression.yml'), `${rel} must not reference data/progression.yml`)
     assert.ok(!content.includes('pathofexile-dat'), `${rel} must not reference pathofexile-dat`)
     assert.ok(!content.includes('extract-game-data'), `${rel} must not reference extract-game-data`)
+    assert.ok(!content.includes('diff-game-data'), `${rel} must not reference diff-game-data`)
 
     if (/\.[cm]?[jt]sx?$/.test(filePath)) {
       const source = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true)
@@ -156,7 +157,7 @@ test('public web source files do not import personal journal YAML or reference /
           `${rel} must not import ${specifier}`,
         )
         assert.ok(
-          !/(?:^|\/)pathofexile-dat(?:\/|$)|extract-game-data\.mjs/.test(specifier),
+          !/(?:^|\/)pathofexile-dat(?:\/|$)|(?:extract|diff)-game-data\.mjs/.test(specifier),
           `${rel} must not import extractor dependency ${specifier}`,
         )
       }
@@ -204,6 +205,7 @@ test('built web/dist ships og-image.png and contains zero personal journal or pr
     'ooz-wasm',
     'patch-poe2.poecdn.com',
     'extract-game-data',
+    'diff-game-data',
     '.datc64',
     ...extraForbidden,
   ]

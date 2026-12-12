@@ -67,6 +67,7 @@ Run all commands from `web/`:
 | `npm run preview` | Preview the built static site from `web/dist` |
 | `npm run estimate` | Run the exact-search CLI estimator |
 | `npm run extract-data` | On-demand local PoE2 `.datc64` extractor and `--verify-pob` parity check (caches bundles in OS temp dir only) |
+| `npm run data:diff -- --from <A> --to <B>` | Offline diff and range-sanity validator for derived game-data JSON snapshots (supports `--markdown`, `--json`, and `--no-range-check`) |
 
 For the native browser test inside `npm test`, set `CHROME_BIN` to a Chrome or Chromium executable path if needed. When no supported browser is installed, the browser check skips explicitly.
 
