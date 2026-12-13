@@ -408,12 +408,26 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
     const manualUptime = assumptions.armour_break_uptime
     const derivedMode = manualUptime === undefined
     const groupHasNativeBreak = g.skill.profiles.includes('ravenous_swarm')
-    const groupHasPoison = Boolean(g.skill.poison)
+    const groupHasPoison = Boolean(g.skill.poison?.chance)
     const canPotentiallyBreak = !fullSupportSets && (groupHasNativeBreak || groupHasPoison) && enemyArmour > 0 && minionFiringUptime(g.skill.profiles[0], assumptions, g.inputs.presence.value!) > 0
     const chaosNotImmune = canPotentiallyBreak && (assumptions.enemy_chaos_resistance ?? 0) < 100
-    const groupCanUseCorrosion = canPotentiallyBreak && groupHasPoison && chaosNotImmune
-      && (derivedMode || manualUptime > 0 && !groupHasNativeBreak)
-    const groupCanUseDemolisher = canPotentiallyBreak && derivedMode && (groupHasNativeBreak || groupHasPoison && chaosNotImmune)
+    const groupCanUseCorrosion = fullSupportSets
+      ? groupHasPoison
+      : canPotentiallyBreak && groupHasPoison && chaosNotImmune
+        && (derivedMode || manualUptime > 0 && !groupHasNativeBreak)
+    const corrosionSupport = context.supports.get('Corrosion')
+    const corrosionAvailable = required.includes('Corrosion') || (
+      corrosionSupport !== undefined
+      && groupCanUseCorrosion
+      && context.supportAllowed(corrosionSupport)
+      && context.supportFitsAttribute(corrosionSupport)
+      && corrosionSupport.compatible_groups.includes(g.id)
+      && context.contextual(g, corrosionSupport)
+      && (context.inventorySuffixes === null || context.inventorySuffixes[corrosionSupport.tier - 1] > 0)
+    )
+    const groupCanUseDemolisher = fullSupportSets
+      ? groupHasNativeBreak || (groupHasPoison && corrosionAvailable)
+      : canPotentiallyBreak && derivedMode && (groupHasNativeBreak || (groupHasPoison && chaosNotImmune && corrosionAvailable))
     const rawOptional = snapshot.catalog.supports.filter(s =>
       context.supportAllowed(s)
       && context.supportFitsAttribute(s)
@@ -421,7 +435,8 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
       && context.contextual(g, s)
       && !required.includes(s.name)
       && (context.inventorySuffixes === null || context.inventorySuffixes[s.tier - 1] > 0)
-      && (fullSupportSets || (s.name !== 'Corrosion' || groupCanUseCorrosion) && (!isArmourDemolisherSupport(s.name) || groupCanUseDemolisher)),
+      && (s.name !== 'Corrosion' || groupCanUseCorrosion)
+      && (!isArmourDemolisherSupport(s.name) || groupCanUseDemolisher),
     ).sort((a, b) => a.name.localeCompare(b.name))
     let optional = rawOptional
     if (skipDominatedLowerTiers.size > 0) {
@@ -453,8 +468,8 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
       if (hasSupportResourceLimit && chosen.length > required.length && resourcesFor(snapshot, [a], policy, context, true).reasons.length) return
       if (!fullSupportSets || chosen.length === sockets) {
         const chosenDemolisher = chosen.find(isArmourDemolisherSupport)
-        const legalPartialDemolisher = fullSupportSets || !chosenDemolisher || required.includes(chosenDemolisher) || groupHasNativeBreak || chosen.includes('Corrosion')
-        if (legalPartialDemolisher) {
+        const legalDemolisher = !chosenDemolisher || required.includes(chosenDemolisher) || groupHasNativeBreak || (groupHasPoison && chosen.includes('Corrosion'))
+        if (legalDemolisher) {
           const unit = unitFor(g, a, policy, context.gemLevelBonus)
           const contribution = contributionFor(unit, assumptions, cache, context.extraShield, 0, aKey0)
           const legalDeepFreeze = !chosen.includes('Deep Freeze') || contribution.freezePressure.singleTarget > 0

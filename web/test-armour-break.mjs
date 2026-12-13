@@ -477,7 +477,7 @@ test('100% Exact search matches independent brute-force oracle in derived mode (
             .filter(s =>
               s.compatible_groups.includes(id)
               && (fullSupports || Object.values(s.coverage).includes('scored'))
-              && (fullSupports || (s.name !== 'Corrosion' && s.name !== 'Armour Demolisher I') || (isDerived && id === 'ravenous-swarm')),
+              && ((s.name !== 'Corrosion' && s.name !== 'Armour Demolisher I') || (id === 'ravenous-swarm' && (fullSupports || isDerived))),
             )
             .map(s => s.name)
             .sort()

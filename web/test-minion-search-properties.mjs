@@ -132,6 +132,14 @@ function assertRowInvariants(row, context, label) {
       if (supportName === 'Muster') {
         assert.equal(isUndeadMinion(group.skill), true, `${label}: non-Undead group ${alloc.group} socketed Muster`)
       }
+      // 3b. Corrosion and Armour Demolisher I/II legality guards in both partial and full modes.
+      if (supportName === 'Corrosion') {
+        assert.equal(Boolean(group.skill.poison?.chance), true, `${label}: non-Poison group ${alloc.group} socketed Corrosion`)
+      }
+      if (supportName === 'Armour Demolisher I' || supportName === 'Armour Demolisher II') {
+        const canBreak = group.skill.profiles.includes('ravenous_swarm') || (Boolean(group.skill.poison?.chance) && alloc.supports.includes('Corrosion'))
+        assert.equal(canBreak, true, `${label}: non-breaking group ${alloc.group} socketed ${supportName}`)
+      }
     }
     assert.ok(attunements <= 1, `${label}: multiple Attunements on ${alloc.group}`)
     totalSupports += alloc.supports.length
@@ -194,18 +202,23 @@ function buildGroupSupportSubsets(group, catalogSupports, requireFull, maxSuppor
   const manualUptime = assumptions.armour_break_uptime
   const derivedMode = manualUptime === undefined
   const groupHasNativeBreak = group.skill.profiles.includes('ravenous_swarm')
-  const groupHasPoison = Boolean(group.skill.poison)
+  const groupHasPoison = Boolean(group.skill.poison?.chance)
   const firingUptime = minionFiringUptime(group.skill.profiles[0], assumptions, group.inputs.presence.value)
   const chaosNotImmune = (assumptions.enemy_chaos_resistance ?? 0) < 100
-  const groupCanUseCorrosion = enemyArmour > 0 && firingUptime > 0 && groupHasPoison && chaosNotImmune
-    && (derivedMode || manualUptime > 0 && !groupHasNativeBreak)
-  const groupCanUseDemolisher = enemyArmour > 0 && firingUptime > 0 && derivedMode && (groupHasNativeBreak || groupHasPoison && chaosNotImmune)
+  const groupCanUseCorrosion = requireFull
+    ? groupHasPoison
+    : enemyArmour > 0 && firingUptime > 0 && groupHasPoison && chaosNotImmune
+      && (derivedMode || manualUptime > 0 && !groupHasNativeBreak)
+  const groupCanUseDemolisher = requireFull
+    ? groupHasNativeBreak || groupHasPoison
+    : enemyArmour > 0 && firingUptime > 0 && derivedMode && (groupHasNativeBreak || groupHasPoison && chaosNotImmune)
   const pool = catalogSupports
     .filter(s =>
       (requireFull || numericNames.has(s.name))
       && s.compatible_groups.includes(group.id)
       && (s.name !== 'Muster' || isUndeadMinion(group.skill))
-      && (requireFull || (s.name !== 'Corrosion' || groupCanUseCorrosion) && (s.name !== 'Armour Demolisher I' && s.name !== 'Armour Demolisher II' || groupCanUseDemolisher)),
+      && (s.name !== 'Corrosion' || groupCanUseCorrosion)
+      && (s.name !== 'Armour Demolisher I' && s.name !== 'Armour Demolisher II' || groupCanUseDemolisher),
     )
     .sort((a, b) => a.name.localeCompare(b.name))
   const valid = []
@@ -214,7 +227,7 @@ function buildGroupSupportSubsets(group, catalogSupports, requireFull, maxSuppor
   const visit = (index, chosen, families, exclusions) => {
     if (requireFull && chosen.length + (pool.length - index) < sockets) return
     if (!requireFull || chosen.length === sockets) {
-      let ok = requireFull || (!chosen.includes('Armour Demolisher I') && !chosen.includes('Armour Demolisher II')) || groupHasNativeBreak || chosen.includes('Corrosion')
+      let ok = (!chosen.includes('Armour Demolisher I') && !chosen.includes('Armour Demolisher II')) || groupHasNativeBreak || (groupHasPoison && chosen.includes('Corrosion'))
       if (ok && requireFull && chosen.includes('Deep Freeze')) {
         const probeUnit = {
           name: group.skill.name,
