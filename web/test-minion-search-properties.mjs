@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
-import { calculateArmyHits, calculateArmyMetrics } from './src/minion-budget.ts'
+import { calculateArmyHits, calculateArmyMetrics, minionFiringUptime } from './src/minion-budget.ts'
 import { compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { evaluateMusterCandidate } from './src/minion-muster.ts'
 import { defaultPublicJournal, isUndeadMinion, reservationEfficiency, reservationPassives } from './src/minion-planning.ts'
@@ -190,8 +190,23 @@ function assertRowInvariants(row, context, label) {
 function buildGroupSupportSubsets(group, catalogSupports, requireFull, maxSupportGems, assumptions) {
   const sockets = group.inputs.supportSockets.value
   const numericNames = new Set(catalogSupports.filter(s => Object.values(s.coverage).includes('scored')).map(s => s.name))
+  const enemyArmour = assumptions.enemy_armour ?? 0
+  const manualUptime = assumptions.armour_break_uptime
+  const derivedMode = manualUptime === undefined
+  const groupHasNativeBreak = group.skill.profiles.includes('ravenous_swarm')
+  const groupHasPoison = Boolean(group.skill.poison)
+  const firingUptime = minionFiringUptime(group.skill.profiles[0], assumptions, group.inputs.presence.value)
+  const chaosNotImmune = (assumptions.enemy_chaos_resistance ?? 0) < 100
+  const groupCanUseCorrosion = enemyArmour > 0 && firingUptime > 0 && groupHasPoison && chaosNotImmune
+    && (derivedMode || manualUptime > 0 && !groupHasNativeBreak)
+  const groupCanUseDemolisher = enemyArmour > 0 && firingUptime > 0 && derivedMode && (groupHasNativeBreak || groupHasPoison && chaosNotImmune)
   const pool = catalogSupports
-    .filter(s => (requireFull || numericNames.has(s.name)) && s.compatible_groups.includes(group.id) && (s.name !== 'Muster' || isUndeadMinion(group.skill)))
+    .filter(s =>
+      (requireFull || numericNames.has(s.name))
+      && s.compatible_groups.includes(group.id)
+      && (s.name !== 'Muster' || isUndeadMinion(group.skill))
+      && (requireFull || (s.name !== 'Corrosion' || groupCanUseCorrosion) && (s.name !== 'Armour Demolisher I' || groupCanUseDemolisher)),
+    )
     .sort((a, b) => a.name.localeCompare(b.name))
   const valid = []
   const maxLen = maxSupportGems === null ? sockets : Math.min(sockets, maxSupportGems)
@@ -199,8 +214,8 @@ function buildGroupSupportSubsets(group, catalogSupports, requireFull, maxSuppor
   const visit = (index, chosen, families, exclusions) => {
     if (requireFull && chosen.length + (pool.length - index) < sockets) return
     if (!requireFull || chosen.length === sockets) {
-      let ok = true
-      if (requireFull && chosen.includes('Deep Freeze')) {
+      let ok = requireFull || !chosen.includes('Armour Demolisher I') || groupHasNativeBreak || chosen.includes('Corrosion')
+      if (ok && requireFull && chosen.includes('Deep Freeze')) {
         const probeUnit = {
           name: group.skill.name,
           count: 1,

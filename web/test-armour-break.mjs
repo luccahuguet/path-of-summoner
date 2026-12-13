@@ -6,19 +6,25 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
+import { evaluateAreaLevel, summarizeRareKillHorizon } from './src/area-power.ts'
+import { estimateAreaCadence } from './src/cadence-kill-time.ts'
 import { exportGggBuild } from './src/ggg-build.ts'
 import {
   armyBreaksArmour,
+  armourBreakHorizonRange,
   armourDemolisherIMore,
   calculateArmyArmourBreak,
   calculateArmyHits,
   calculateArmyMetrics,
   corrosionArmourBreakPercent,
-  defaultArmourBreakUptime,
+  defaultArmourBreakHorizonSeconds,
+  derivedArmourBreakUptime,
   fullyBrokenArmourDurationSeconds,
   fullyBrokenArmourPhysicalDamageTakenIncrease,
   ravenousSwarmArmourBreakOnHit,
+  resolveArmourBreakUptime,
   unitEnablesArmourBreak,
+  validateArmourBreakHorizon,
   validateArmourBreakUptime,
 } from './src/minion-budget.ts'
 import {
@@ -97,7 +103,10 @@ test('Verified 1.0.0 data for Corrosion, Armour Demolisher I, and Ravenous Swarm
   assert.equal(fullyBrokenArmourPhysicalDamageTakenIncrease, 0.25)
   assert.equal(corrosionArmourBreakPercent, 0.3)
   assert.equal(armourDemolisherIMore, 1.5)
-  assert.equal(defaultArmourBreakUptime, 1)
+  assert.equal(defaultArmourBreakHorizonSeconds, 15)
+  assert.deepEqual([...armourBreakHorizonRange], [1, 300])
+  assert.equal(research.damage_assumptions.armour_break_uptime, undefined, 'Default mode omits manual armour_break_uptime so derived mode is active')
+  assert.equal(research.damage_assumptions.armour_break_horizon_seconds, 15, 'Default fight horizon is 15 s')
   assert.deepEqual(
     [...ravenousSwarmArmourBreakOnHit],
     [1, 2, 2, 3, 4, 5, 8, 11, 16, 23, 33, 45, 54, 65, 82, 98, 105, 112, 119, 127],
@@ -120,12 +129,12 @@ test('Verified 1.0.0 data for Corrosion, Armour Demolisher I, and Ravenous Swarm
   assert.equal(corrosion.attribute, 'dexterity')
   assert.equal(corrosion.attribute_cost, 5)
   assert.equal(corrosion.family, 'Corrosion')
-  assert.deepEqual(corrosion.coverage, { damage: 'unscored', freeze: 'none', durability: 'none' })
+  assert.deepEqual(corrosion.coverage, { damage: 'scored', freeze: 'none', durability: 'none' })
   assert.equal(demolisher.tier, 1)
   assert.equal(demolisher.attribute, 'strength')
   assert.equal(demolisher.attribute_cost, 5)
   assert.equal(demolisher.family, 'Armour Demolisher')
-  assert.deepEqual(demolisher.coverage, { damage: 'unscored', freeze: 'none', durability: 'none' })
+  assert.deepEqual(demolisher.coverage, { damage: 'scored', freeze: 'none', durability: 'none' })
 
   // Compatible with all 19 Hit-dealing modeled minions (every modeled minion except cleric).
   const expectedHitGroups = catalog.skills.filter(s => s.id !== 'cleric').map(s => s.id).sort()
@@ -188,6 +197,11 @@ test('Exact Physical hit mitigation formula (0 Armour + 25% Phys hit damage take
     assert.throws(() => validateArmourBreakUptime(invalid), /Armour Break uptime must be between 0 and 1/)
     assert.throws(() => calculateArmyHits([], 1, { ...research.damage_assumptions, armour_break_uptime: invalid }, {}), /Armour Break uptime must be between 0 and 1/)
     assert.throws(() => normalizeMinionPlanning(journal, research, { combat: { armour_break_uptime: invalid } }), /Invalid combat override: armour_break_uptime/)
+  }
+  for (const invalidHorizon of [0, -5, 0.5, 300.1, NaN, Infinity]) {
+    assert.throws(() => validateArmourBreakHorizon(invalidHorizon), /Armour Break fight horizon must be a finite number from 1 to 300 seconds/)
+    assert.throws(() => calculateArmyHits([], 1, { ...research.damage_assumptions, armour_break_horizon_seconds: invalidHorizon }, {}), /Armour Break fight horizon must be a finite number from 1 to 300 seconds/)
+    assert.throws(() => normalizeMinionPlanning(journal, research, { combat: { armour_break_horizon_seconds: invalidHorizon } }), /Invalid combat override: armour_break_horizon_seconds/)
   }
 
   const base = {
@@ -327,11 +341,69 @@ test('Exact armourBreakPerSecond and timeToFullBreakSeconds: Ravenous Swarm alon
   assert.ok(withDemolisher.timeToFullBreakSeconds < withCorrosion.timeToFullBreakSeconds)
   assert.ok(withCorrosion.timeToFullBreakSeconds < alone.timeToFullBreakSeconds)
 
-  // Corrosion and Armour Demolisher I add ZERO invented flat DPS multiplier!
+  // Derived mode (default when armour_break_uptime is undefined): u = max(0, 1 - T_break / horizon).
+  const derivedBase = {
+    ...research.damage_assumptions,
+    shock_uptime: 0,
+    warrior_attack_uptime: 0.5,
+    enemy_armour: 364,
+    enemy_chaos_resistance: 0,
+  }
+  assert.equal(derivedBase.armour_break_uptime, undefined)
+  const aloneDerived = calculateArmyArmourBreak([swarmUnit(9, [])], 9, derivedBase, {})
+  const corrDerived = calculateArmyArmourBreak([swarmUnit(9, ['Corrosion'])], 9, derivedBase, {})
+  const demoDerived = calculateArmyArmourBreak([swarmUnit(9, ['Armour Demolisher I'])], 9, derivedBase, {})
+  const bothDerived = calculateArmyArmourBreak([swarmUnit(9, ['Corrosion', 'Armour Demolisher I'])], 9, derivedBase, {})
+  assert.equal(aloneDerived.source, 'derived')
+  assert.equal(aloneDerived.horizonSeconds, 15)
+  assert.equal(aloneDerived.manualUptime, null)
+  near(aloneDerived.uptime, Math.max(0, 1 - (364 / expectedNative) / 15), 'Derived uptime = max(0, 1 - T_break / 15)')
+  near(corrDerived.uptime, Math.max(0, 1 - (364 / (expectedNative + expectedCorrosion)) / 15), 'Corrosion raises derived uptime')
+  near(demoDerived.uptime, Math.max(0, 1 - (364 / (expectedNative * 1.5)) / 15), 'Armour Demolisher I raises derived uptime')
+  near(bothDerived.uptime, Math.max(0, 1 - (364 / ((expectedNative + expectedCorrosion) * 1.5)) / 15), 'Corrosion + Armour Demolisher I raises derived uptime further')
+  assert.ok(bothDerived.uptime > demoDerived.uptime && demoDerived.uptime > corrDerived.uptime && corrDerived.uptime > aloneDerived.uptime)
+
+  // When T_break >= horizon, derived uptime clamps cleanly to 0 and active = false.
+  const shortHorizon = calculateArmyArmourBreak([swarmUnit(9, [])], 9, { ...derivedBase, armour_break_horizon_seconds: 5 }, {})
+  assert.equal(shortHorizon.source, 'derived')
+  assert.equal(shortHorizon.horizonSeconds, 5)
+  assert.ok(shortHorizon.timeToFullBreakSeconds > 5)
+  assert.equal(shortHorizon.uptime, 0)
+  assert.equal(shortHorizon.active, false)
+  // Adding Armour Demolisher I brings break time under 5.4 s (and under 6 s horizon activates Fully Broken Armour!).
+  const horizon6Bare = calculateArmyArmourBreak([swarmUnit(9, [])], 9, { ...derivedBase, armour_break_horizon_seconds: 6 }, {})
+  const horizon6Demo = calculateArmyArmourBreak([swarmUnit(9, ['Armour Demolisher I'])], 9, { ...derivedBase, armour_break_horizon_seconds: 6 }, {})
+  assert.equal(horizon6Bare.active, false, 'Bare Swarm takes 7.96 s > 6 s horizon -> inactive')
+  assert.equal(horizon6Demo.active, true, 'Demolisher Swarm takes 5.31 s < 6 s horizon -> active')
+  assert.ok(horizon6Demo.uptime > 0.11)
+
+  // enemy_armour = 0 gives derived uptime 0 and active = false.
+  const zeroArmourDerived = calculateArmyArmourBreak([swarmUnit(9, ['Armour Demolisher I'])], 9, { ...derivedBase, enemy_armour: 0 }, {})
+  assert.equal(zeroArmourDerived.uptime, 0)
+  assert.equal(zeroArmourDerived.active, false)
+  assert.equal(zeroArmourDerived.timeToFullBreakSeconds, null)
+  assert.equal(derivedArmourBreakUptime(50, 0, 15), 0)
+  assert.equal(derivedArmourBreakUptime(0, 500, 15), 0)
+  assert.deepEqual(resolveArmourBreakUptime(50, { enemy_armour: 500, armour_break_uptime: 0.4 }), { uptime: 0.4, source: 'manual', horizonSeconds: 15, manualUptime: 0.4 })
+
+  // Sceptre ally_attack_speed_percent speeds up Swarm native break rate and raises derived uptime.
+  const sceptreFast = calculateArmyArmourBreak([swarmUnit(9, [])], 9, { ...derivedBase, sceptre_mods: { ally_attack_speed_percent: 20 } }, {})
+  near(sceptreFast.armourBreakPerSecond, expectedNative * 1.2, 'Sceptre +20% ally Attack Speed raises native break/s by ×1.20')
+  assert.ok(sceptreFast.uptime > aloneDerived.uptime)
+
+  // Corrosion and Armour Demolisher I add ZERO invented flat DPS multiplier (verified in manual mode where uptime is fixed).
   const metricsAlone = calculateArmyMetrics([swarmUnit(9, [])], 9, assumptions, {})
   const metricsLucca = calculateArmyMetrics([swarmUnit(9, ['Corrosion', 'Armour Demolisher I'])], 9, assumptions, {})
-  near(metricsLucca.damage.singleTarget, metricsAlone.damage.singleTarget, 'Corrosion + Armour Demolisher I add no invented flat Boss DPS')
-  near(metricsLucca.damage.multipleMobs, metricsAlone.damage.multipleMobs, 'Corrosion + Armour Demolisher I add no invented flat Pack DPS')
+  near(metricsLucca.damage.singleTarget, metricsAlone.damage.singleTarget, 'Corrosion + Armour Demolisher I add no invented flat Boss DPS when uptime is fixed')
+  near(metricsLucca.damage.multipleMobs, metricsAlone.damage.multipleMobs, 'Corrosion + Armour Demolisher I add no invented flat Pack DPS when uptime is fixed')
+  // In derived mode, they strictly raise army Physical DPS ONLY via higher derived Fully Broken Armour uptime!
+  const metricsAloneDerived = calculateArmyMetrics([swarmUnit(9, []), sniperUnit(9, [], 3)], 9, derivedBase, {})
+  const metricsCorrDerived = calculateArmyMetrics([swarmUnit(9, ['Corrosion']), sniperUnit(9, [], 3)], 9, derivedBase, {})
+  const metricsDemoDerived = calculateArmyMetrics([swarmUnit(9, ['Armour Demolisher I']), sniperUnit(9, [], 3)], 9, derivedBase, {})
+  const metricsBothDerived = calculateArmyMetrics([swarmUnit(9, ['Corrosion', 'Armour Demolisher I']), sniperUnit(9, [], 3)], 9, derivedBase, {})
+  assert.ok(metricsCorrDerived.damage.singleTarget > metricsAloneDerived.damage.singleTarget, 'Corrosion strictly raises army Boss DPS in derived mode')
+  assert.ok(metricsDemoDerived.damage.singleTarget > metricsCorrDerived.damage.singleTarget, 'Armour Demolisher I beats Corrosion alone in derived mode')
+  assert.ok(metricsBothDerived.damage.singleTarget > metricsDemoDerived.damage.singleTarget, 'Corrosion + Armour Demolisher I strictly beats Armour Demolisher I alone')
 
   // Corrosion enables Armour Break on a hypothetical Poisoning skill that lacks native Armour Break.
   const poisonSniper = { ...sniperUnit(9, ['Corrosion']), poison: { chance: 1 } }
@@ -345,17 +417,18 @@ test('Exact armourBreakPerSecond and timeToFullBreakSeconds: Ravenous Swarm alon
   // At 100% enemy Chaos resistance, Poison deals 0 damage so Corrosion breaks 0 Armour.
   assert.equal(armyBreaksArmour([poisonSniper], { ...assumptions, enemy_chaos_resistance: 100 }), false)
 
-  // contributionInputs suppresses armour_break_uptime by default, and preserves it when armourBroken = true.
+  // contributionInputs suppresses armour_break_uptime by default, and sets explicit 1 / fraction when passed.
   assert.equal(contributionInputs(sniperUnit(9), assumptions)[2].armour_break_uptime, 0)
   assert.equal(contributionInputs(sniperUnit(9), assumptions, 0, true)[2].armour_break_uptime, 1)
+  assert.equal(contributionInputs(sniperUnit(9), derivedBase, 0, 0.65)[2].armour_break_uptime, 0.65)
 })
 
-test('100% Exact search matches independent brute-force oracle across Ravenous Swarm + Physical (Sniper/Warrior/Reaver) + Spell (Frost Mage), objectives, support modes, and uptimes', () => {
+test('100% Exact search matches independent brute-force oracle in derived mode (10s/15s/30s + Shock) and manual mode (0/0.5/1) across full and partial supports', () => {
   const r = structuredClone(research)
-  const testSupports = ['Brutality I', 'Cold Attunement', 'Heavy Swing', 'Rage I', 'Corrosion', 'Armour Demolisher I', 'Muster']
+  const testSupports = ['Brutality I', 'Cold Attunement', 'Rapid Attacks I', 'Corrosion', 'Armour Demolisher I', 'Muster']
   r.planning_catalog.supports = r.planning_catalog.supports.filter(s => testSupports.includes(s.name))
-  const activeIds = ['ravenous-swarm', 'sniper', 'warrior', 'reaver', 'frost-mage']
-  for (const s of r.planning_catalog.skills) s.max_count = s.id === 'ravenous-swarm' ? 1 : 2
+  const activeIds = ['ravenous-swarm', 'sniper', 'warrior', 'frost-mage']
+  for (const s of r.planning_catalog.skills) s.max_count = s.id === 'ravenous-swarm' || s.id === 'frost-mage' ? 1 : 2
 
   const subsets = (list, maxLen, exactLen = false) => {
     const out = []
@@ -368,7 +441,17 @@ test('100% Exact search matches independent brute-force oracle across Ravenous S
     return out
   }
 
-  for (const armourBreakUptime of [0, 0.5, 1]) {
+  const configs = [
+    { label: 'derived 15s (default)', combat: { shock_uptime: 0 }, armour: 600 },
+    { label: 'derived 10s', combat: { shock_uptime: 0, armour_break_horizon_seconds: 10 }, armour: 600 },
+    { label: 'derived 30s', combat: { shock_uptime: 0, armour_break_horizon_seconds: 30 }, armour: 600 },
+    { label: 'manual 0%', combat: { shock_uptime: 0, armour_break_uptime: 0 }, armour: 600 },
+    { label: 'manual 50%', combat: { shock_uptime: 0, armour_break_uptime: 0.5 }, armour: 600 },
+    { label: 'manual 100%', combat: { shock_uptime: 0, armour_break_uptime: 1 }, armour: 600 },
+  ]
+
+  for (const cfg of configs) {
+    const isDerived = cfg.combat.armour_break_uptime === undefined
     for (const fullSupports of [false, true]) {
       const overrides = {
         spirit: 80,
@@ -377,21 +460,25 @@ test('100% Exact search matches independent brute-force oracle across Ravenous S
         free_warriors_from_sceptre: 0,
         support_sockets: 2,
         require_full_supports: fullSupports,
-        target: { armour: 600, cold_resistance: 30, fire_resistance: 30, lightning_resistance: 30 },
-        combat: { shock_uptime: 0, armour_break_uptime: armourBreakUptime },
+        target: { armour: cfg.armour, cold_resistance: 30, fire_resistance: 30, lightning_resistance: 30 },
+        combat: cfg.combat,
         groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { summoned: activeIds.includes(s.id) }])),
       }
       const { snapshot, assumptions } = prepareMinionComparison(journal, r, { overrides })
 
       // Independent exhaustive oracle over every feasible count/support combination.
       const expected = []
-      for (let rs = 0; rs <= 1; rs++) for (let sn = 0; sn <= 2; sn++) for (let w = 0; w <= 2; w++) for (let rv = 0; rv <= 2; rv++) for (let fm = 0; fm <= 2; fm++) {
-        if (rs * 30 + sn * 33 + w * 22 + rv * 33 + fm * 43 > 80) continue
-        const picked = [['frost-mage', fm], ['ravenous-swarm', rs], ['reaver', rv], ['sniper', sn], ['warrior', w]].filter(([, c]) => c > 0)
+      for (let rs = 0; rs <= 1; rs++) for (let sn = 0; sn <= 2; sn++) for (let w = 0; w <= 2; w++) for (let fm = 0; fm <= 1; fm++) {
+        if (rs * 30 + sn * 33 + w * 22 + fm * 43 > 80) continue
+        const picked = [['frost-mage', fm], ['ravenous-swarm', rs], ['sniper', sn], ['warrior', w]].filter(([, c]) => c > 0)
         if (!picked.length) continue
         const loadoutsFor = id => {
           const legal = r.planning_catalog.supports
-            .filter(s => s.compatible_groups.includes(id) && (fullSupports || Object.values(s.coverage).includes('scored')))
+            .filter(s =>
+              s.compatible_groups.includes(id)
+              && (fullSupports || Object.values(s.coverage).includes('scored'))
+              && (fullSupports || (s.name !== 'Corrosion' && s.name !== 'Armour Demolisher I') || (isDerived && id === 'ravenous-swarm')),
+            )
             .map(s => s.name)
             .sort()
           return subsets(legal, 2, fullSupports)
@@ -401,9 +488,9 @@ test('100% Exact search matches independent brute-force oracle across Ravenous S
             const ev = evaluateMusterCandidate(snapshot, assumptions, allocations)
             if (!ev.candidate) return
             const direct = calculateArmyMetrics(ev.candidate.units, 1, assumptions, {})
-            near(ev.candidate.metrics.damage.singleTarget, direct.damage.singleTarget, 'oracle matches direct boss DPS')
-            near(ev.candidate.metrics.damage.multipleMobs, direct.damage.multipleMobs, 'oracle matches direct pack DPS')
-            near(ev.candidate.metrics.durability, direct.durability, 'oracle matches direct durability')
+            near(ev.candidate.metrics.damage.singleTarget, direct.damage.singleTarget, `${cfg.label} oracle matches direct boss DPS`)
+            near(ev.candidate.metrics.damage.multipleMobs, direct.damage.multipleMobs, `${cfg.label} oracle matches direct pack DPS`)
+            near(ev.candidate.metrics.durability, direct.durability, `${cfg.label} oracle matches direct durability`)
             expected.push(ev.candidate)
             return
           }
@@ -412,7 +499,7 @@ test('100% Exact search matches independent brute-force oracle across Ravenous S
         }
         visit(0, [])
       }
-      assert.ok(expected.length > 0, `Oracle non-empty for uptime=${armourBreakUptime} full=${fullSupports}`)
+      assert.ok(expected.length > 0, `Oracle non-empty for ${cfg.label} full=${fullSupports}`)
 
       const allowedSupports = fullSupports
         ? undefined
@@ -428,16 +515,74 @@ test('100% Exact search matches independent brute-force oracle across Ravenous S
           assumptions,
           objective,
         )
-        near(ranked.reference.damage, oracle.reference.damage, `ref.damage u=${armourBreakUptime} full=${fullSupports} obj=${objective}`)
-        near(ranked.reference.durability, oracle.reference.durability, `ref.durability u=${armourBreakUptime} full=${fullSupports} obj=${objective}`)
-        near(ranked.reference.freezePressure, oracle.reference.freezePressure, `ref.freeze u=${armourBreakUptime} full=${fullSupports} obj=${objective}`)
+        near(ranked.reference.damage, oracle.reference.damage, `ref.damage ${cfg.label} full=${fullSupports} obj=${objective}`)
+        near(ranked.reference.durability, oracle.reference.durability, `ref.durability ${cfg.label} full=${fullSupports} obj=${objective}`)
+        near(ranked.reference.freezePressure, oracle.reference.freezePressure, `ref.freeze ${cfg.label} full=${fullSupports} obj=${objective}`)
         assert.deepEqual(
           ranked.rows.map(row => row.candidate.id),
           oracle.rows.map(row => row.candidate.id),
-          `Exact top-10 ID parity u=${armourBreakUptime} full=${fullSupports} obj=${objective}`,
+          `Exact top-10 ID parity ${cfg.label} full=${fullSupports} obj=${objective}`,
         )
         ranked.rows.forEach((row, idx) => near(row.fitScore, oracle.rows[idx].fitScore, `row[${idx}] fitScore`))
       }
+    }
+  }
+
+  // Dedicated Shock + Ravenous Swarm + Corrosion oracle: verifies Shock scaling Corrosion's Poison-based break rate matches exact search to 1e-9.
+  {
+    const shockIds = ['ravenous-swarm', 'lightning-wraith', 'sniper']
+    const overrides = {
+      spirit: 135,
+      effective_level: 10,
+      bones_of_ullr_efficiency_percent: 0,
+      free_warriors_from_sceptre: 0,
+      support_sockets: 2,
+      require_full_supports: false,
+      target: { armour: 600, cold_resistance: 30, fire_resistance: 30, lightning_resistance: 30 },
+      combat: { shock_uptime: 0.5 },
+      groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { summoned: shockIds.includes(s.id) }])),
+    }
+    const { snapshot, assumptions } = prepareMinionComparison(journal, r, { overrides })
+    const expected = []
+    for (let rs = 0; rs <= 1; rs++) for (let lw = 0; lw <= 1; lw++) for (let sn = 0; sn <= 2; sn++) {
+      if (rs * 30 + lw * 71 + sn * 33 > 135) continue
+      const picked = [['lightning-wraith', lw], ['ravenous-swarm', rs], ['sniper', sn]].filter(([, c]) => c > 0)
+      if (!picked.length) continue
+      const loadoutsFor = id => {
+        const legal = r.planning_catalog.supports
+          .filter(s => s.compatible_groups.includes(id) && ((s.name !== 'Corrosion' && s.name !== 'Armour Demolisher I') || id === 'ravenous-swarm'))
+          .map(s => s.name)
+          .sort()
+        return subsets(legal, 2, false)
+      }
+      const visit = (i, allocations) => {
+        if (i === picked.length) {
+          const ev = evaluateMusterCandidate(snapshot, assumptions, allocations)
+          if (!ev.candidate) return
+          const direct = calculateArmyMetrics(ev.candidate.units, 1, assumptions, {})
+          near(ev.candidate.metrics.damage.singleTarget, direct.damage.singleTarget, 'Shock+Corrosion oracle matches direct boss DPS')
+          near(ev.candidate.metrics.damage.multipleMobs, direct.damage.multipleMobs, 'Shock+Corrosion oracle matches direct pack DPS')
+          expected.push(ev.candidate)
+          return
+        }
+        const [group, count] = picked[i]
+        for (const supports of loadoutsFor(group)) visit(i + 1, [...allocations, { group, count, supports }])
+      }
+      visit(0, [])
+    }
+    const allowedSupports = r.planning_catalog.supports.map(s => s.name)
+    for (const objective of ['balanced', 'dps']) {
+      const oracle = rankMinionCandidates(consume => expected.forEach(consume), 'averageDps', false, assumptions, objective)
+      const factory = createMusterRankingSearch(snapshot, assumptions, allowedSupports, 'averageDps', true, false, undefined, objective).batch
+      const ranked = rankMinionCandidates(
+        (consume, canImprove, reference) => factory(consume, undefined, canImprove, reference ? undefined : 'averageDps', reference),
+        'averageDps',
+        false,
+        assumptions,
+        objective,
+      )
+      near(ranked.reference.damage, oracle.reference.damage, `Shock+Corrosion ref.damage (${objective})`)
+      assert.deepEqual(ranked.rows.map(row => row.candidate.id), oracle.rows.map(row => row.candidate.id), `Shock+Corrosion exact top-10 ID parity (${objective})`)
     }
   }
 
@@ -480,27 +625,31 @@ test('100% Exact search matches independent brute-force oracle across Ravenous S
   )
 })
 
-test('compareCustomArmy, attributeMinions, calculation trace, CLI, and share URL round-trip for Armour Break', () => {
-  const overrides = {
+test('compareCustomArmy, attributeMinions, calculation trace, CLI, and share URL round-trip for derived and manual Armour Break', () => {
+  // Default derived mode (15 s horizon): no manual armour_break_uptime set.
+  const derivedOverrides = {
     spirit: 120,
     effective_level: 9,
     free_warriors_from_sceptre: 0,
     target: { armour: 364 },
-    combat: { shock_uptime: 0, armour_break_uptime: 1 },
+    combat: { shock_uptime: 0 },
     groups: Object.fromEntries(catalog.skills.map(s => [s.id, { summoned: ['ravenous-swarm', 'sniper'].includes(s.id) }])),
   }
-  const comparison = compareMinionOptions(journal, research, { objective: 'dps', overrides })
-  const custom = compareCustomArmy(comparison, [
+  const derivedComparison = compareMinionOptions(journal, research, { objective: 'dps', overrides: derivedOverrides })
+  const custom = compareCustomArmy(derivedComparison, [
     { group: 'sniper', count: 2, supports: ['Brutality I', 'Rapid Attacks I'] },
     { group: 'ravenous-swarm', count: 1, supports: ['Corrosion', 'Armour Demolisher I'] },
   ])
   assert.equal(custom.status, 'feasible')
   assert.equal(custom.armourBreak.active, true)
+  assert.equal(custom.armourBreak.source, 'derived')
+  assert.equal(custom.armourBreak.horizonSeconds, 15)
   assert.ok(custom.armourBreak.armourBreakPerSecond > 70)
   assert.ok(custom.armourBreak.timeToFullBreakSeconds > 4 && custom.armourBreak.timeToFullBreakSeconds < 6)
+  near(custom.armourBreak.uptime, 1 - custom.armourBreak.timeToFullBreakSeconds / 15, 'derived custom uptime matches 1 - T_break / 15')
 
   // Attribution tags Ravenous Swarm with 'Enables Armour Break' and Sniper without it.
-  const breakdowns = attributeMinions(comparison.snapshot, custom.candidate, comparison.assumptions, custom.hitComponents)
+  const breakdowns = attributeMinions(derivedComparison.snapshot, custom.candidate, derivedComparison.assumptions, custom.hitComponents)
   const swarmIndex = custom.candidate.allocations.findIndex(a => a.group === 'ravenous-swarm')
   const sniperIndex = custom.candidate.allocations.findIndex(a => a.group === 'sniper')
   assert.equal(breakdowns[swarmIndex].enablesArmourBreak, true)
@@ -508,11 +657,11 @@ test('compareCustomArmy, attributeMinions, calculation trace, CLI, and share URL
   assert.match(attributionLine(custom, swarmIndex, 'averageDps'), /Enables Armour Break/)
   assert.doesNotMatch(attributionLine(custom, sniperIndex, 'averageDps'), /Enables Armour Break/)
 
-  // Calculation trace matches candidate metrics identically and documents Armour Break + Corrosion + Armour Demolisher I with dcfa74d1 provenance and zero semicolons.
-  const trace = traceLineup(comparison, custom.candidate)
-  near(trace.metrics.damage.singleTarget, custom.candidate.metrics.damage.singleTarget, 'trace Boss DPS matches candidate')
-  near(trace.metrics.damage.multipleMobs, custom.candidate.metrics.damage.multipleMobs, 'trace Pack DPS matches candidate')
-  const sections = traceSections(comparison, custom.candidate, trace)
+  // Calculation trace matches candidate metrics identically and documents derived Armour Break + Corrosion + Armour Demolisher I with dcfa74d1 provenance and zero semicolons.
+  const trace = traceLineup(derivedComparison, custom.candidate)
+  near(trace.metrics.damage.singleTarget, custom.candidate.metrics.damage.singleTarget, 'trace Boss DPS matches candidate in derived mode')
+  near(trace.metrics.damage.multipleMobs, custom.candidate.metrics.damage.multipleMobs, 'trace Pack DPS matches candidate in derived mode')
+  const sections = traceSections(derivedComparison, custom.candidate, trace)
   const serializedTrace = JSON.stringify(sections)
   assert.equal(serializedTrace.includes(';'), false, 'Armour Break calculation trace contains zero semicolons')
   const armySection = sections.find(s => s.title === 'Army damage')
@@ -522,63 +671,183 @@ test('compareCustomArmy, attributeMinions, calculation trace, CLI, and share URL
   assert.match(rateLine.value, /Corrosion/)
   assert.match(rateLine.value, /Armour Demolisher I/)
   assert.match(rateLine.value, /breaks 364 Armour in/)
-  assert.match(effectLine.value, /0 Armour \+ 25% Physical hit damage taken/)
+  assert.match(effectLine.value, /0 Armour \+ 25% Physical hit damage taken · derived: [\d.]+% over 15 s horizon/)
   assert.ok(effectLine.sources.some(s => s.source.includes('dcfa74d1') && s.source.includes('CalcPerform.lua#L799-L804')))
-  assert.ok(compactTraceLines(comparison, custom.candidate, 1, 'ABK', trace).some(l => l.includes('Armour Break')))
+  assert.ok(compactTraceLines(derivedComparison, custom.candidate, 1, 'ABK', trace).some(l => l.includes('derived:') && l.includes('15 s horizon')))
 
-  // Share URL round-trips combat.armour_break_uptime cleanly and omits default 1 cleanly.
+  // Share URL omits default horizon (15) and omitted uptime, encodes non-default horizon and all manual uptimes (0, 0.5, 1).
   const defaultEncoded = encodeShareUrl({
-    overrides: { ...publicDefaultInputs, combat: { armour_break_uptime: 1 } },
+    overrides: { ...publicDefaultInputs, combat: { armour_break_horizon_seconds: 15 } },
     metric: 'averageDps',
     objective: 'balanced',
     case: 'default',
     includeSupportVariants: false,
   })
-  assert.equal(defaultEncoded, '', 'Default armour_break_uptime = 1 is omitted cleanly from share URL')
+  assert.equal(defaultEncoded, '', 'Default horizon = 15 with derived mode produces empty share URL')
 
-  const halfEncoded = encodeShareUrl({
-    overrides: { ...publicDefaultInputs, combat: { armour_break_uptime: 0.5 } },
+  const horizonEncoded = encodeShareUrl({
+    overrides: { ...publicDefaultInputs, combat: { armour_break_horizon_seconds: 10 } },
     metric: 'averageDps',
     objective: 'balanced',
     case: 'default',
     includeSupportVariants: false,
   })
-  assert.match(halfEncoded, /combat=armour_break_uptime:0\.5/)
-  const halfDecoded = decodeShareUrl(halfEncoded, research)
-  assert.equal(halfDecoded.error, undefined)
-  assert.equal(halfDecoded.state.overrides.combat.armour_break_uptime, 0.5)
+  assert.match(horizonEncoded, /combat=armour_break_horizon_seconds:10/)
+  const horizonDecoded = decodeShareUrl(horizonEncoded, research)
+  assert.equal(horizonDecoded.error, undefined)
+  assert.equal(horizonDecoded.state.overrides.combat.armour_break_horizon_seconds, 10)
+  assert.equal(horizonDecoded.state.overrides.combat.armour_break_uptime, undefined)
 
-  const zeroEncoded = encodeShareUrl({
-    overrides: { ...publicDefaultInputs, combat: { armour_break_uptime: 0 } },
-    metric: 'averageDps',
-    objective: 'balanced',
-    case: 'default',
-    includeSupportVariants: false,
-  })
-  assert.match(zeroEncoded, /combat=armour_break_uptime:0/)
-  const zeroDecoded = decodeShareUrl(zeroEncoded, research)
-  assert.equal(zeroDecoded.error, undefined)
-  assert.equal(zeroDecoded.state.overrides.combat.armour_break_uptime, 0)
+  for (const manualUptime of [0, 0.5, 1]) {
+    const encoded = encodeShareUrl({
+      overrides: { ...publicDefaultInputs, combat: { armour_break_uptime: manualUptime } },
+      metric: 'averageDps',
+      objective: 'balanced',
+      case: 'default',
+      includeSupportVariants: false,
+    })
+    assert.match(encoded, new RegExp(`combat=armour_break_uptime:${String(manualUptime).replace('.', '\\.')}`))
+    const decoded = decodeShareUrl(encoded, research)
+    assert.equal(decoded.error, undefined)
+    assert.equal(decoded.state.overrides.combat.armour_break_uptime, manualUptime)
+  }
 
-  // CLI reports Armour Break rate and time-to-break when Ravenous Swarm is enabled.
+  // CLI reports both derived mode and manual override clearly when Ravenous Swarm is enabled.
   const dir = mkdtempSync(join(tmpdir(), 'pos-armour-break-cli-'))
   try {
     const script = fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url))
-    const file = join(dir, 'plan.json')
-    writeFileSync(file, JSON.stringify({ ...overrides, combat: { shock_uptime: 0, armour_break_uptime: 0.5 } }))
-    const out = execFileSync(process.execPath, [script, '--planning', file], { encoding: 'utf8' })
-    assert.match(out, /50% Armour Break uptime/)
-    assert.match(out, /#1 Armour Break: [\d.]+\/s \(breaks 364 Armour in [\d.]+ s, Rare\/Unique 1x rate, 0 Armour \+ 25% Physical hit damage taken at 50% uptime\)/)
+    const derivedFile = join(dir, 'derived.json')
+    writeFileSync(derivedFile, JSON.stringify({ ...derivedOverrides, combat: { shock_uptime: 0, armour_break_horizon_seconds: 10 } }))
+    const derivedOut = execFileSync(process.execPath, [script, '--planning', derivedFile], { encoding: 'utf8' })
+    assert.match(derivedOut, /Armour Break 10 s horizon \(derived\)/)
+    assert.match(derivedOut, /#1 Armour Break: [\d.]+\/s \(breaks 364 Armour in [\d.]+ s, Rare\/Unique 1x rate, 0 Armour \+ 25% Physical hit damage taken \(derived: [\d.]+% over 10 s horizon\)\)/)
+
+    const manualFile = join(dir, 'manual.json')
+    writeFileSync(manualFile, JSON.stringify({ ...derivedOverrides, combat: { shock_uptime: 0, armour_break_uptime: 0.5 } }))
+    const manualOut = execFileSync(process.execPath, [script, '--planning', manualFile], { encoding: 'utf8' })
+    assert.match(manualOut, /manual 50% Armour Break uptime/)
+    assert.match(manualOut, /#1 Armour Break: [\d.]+\/s \(breaks 364 Armour in [\d.]+ s, Rare\/Unique 1x rate, 0 Armour \+ 25% Physical hit damage taken \(manual: 50% uptime\)\)/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('exact search matches independent brute-force oracle under Target Life, support gem/attribute caps, and pack formations with Armour Break', () => {
+test('Concrete ranking shift proof: Armour Demolisher I genuinely wins on Ravenous Swarm in default derived mode when breaking is the bottleneck, while Corrosion raises break speed and Brutality + Rage stays strong on long fights', () => {
+  // Lucca-style Physical army: Snipers + free sceptre Warriors + Ravenous Swarm at Lv 15 (A65, 2023 Armour) and Lv 7 (A24, 126 Armour).
+  const lv15Overrides = {
+    spirit: 180,
+    effective_level: 15,
+    free_warriors_from_sceptre: 2,
+    support_sockets: 2,
+    required_groups: ['ravenous-swarm'],
+    combat: { shock_uptime: 0 },
+    groups: Object.fromEntries(catalog.skills.map(s => [s.id, { summoned: ['ravenous-swarm', 'sniper', 'warrior'].includes(s.id) }])),
+  }
+  const lv15Derived = compareMinionOptions(journal, research, { objective: 'dps', metric: 'singleTarget', overrides: lv15Overrides })
+  const lv15TopSwarm = lv15Derived.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm')
+  assert.ok(lv15TopSwarm, 'Top lineup includes Ravenous Swarm')
+  assert.ok(
+    lv15TopSwarm.supports.includes('Armour Demolisher I'),
+    `Default 15 s derived mode selects Armour Demolisher I on Ravenous Swarm (got [${lv15TopSwarm.supports.join(', ')}])`,
+  )
+
+  // Default 4-socket Lv 15 / A65 (2023 Armour) at default 15 s horizon also puts Armour Demolisher I into #1 Ravenous Swarm.
+  const lv15FourSock = compareMinionOptions(journal, research, {
+    objective: 'dps',
+    metric: 'singleTarget',
+    overrides: { ...lv15Overrides, support_sockets: 4 },
+  })
+  const lv15FourSockSwarm = lv15FourSock.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm')
+  assert.ok(
+    lv15FourSockSwarm.supports.includes('Armour Demolisher I'),
+    `Lv 15 / A65 default 4-socket 15 s derived mode selects Armour Demolisher I on Ravenous Swarm (got [${lv15FourSockSwarm.supports.join(', ')}])`,
+  )
+
+  // Verify the same Physical army with Lv 7 / A24 (126 Armour) at 10 s horizon selects Armour Demolisher I!
+  const lv7Overrides = {
+    spirit: 160,
+    effective_level: 7,
+    free_warriors_from_sceptre: 2,
+    support_sockets: 2,
+    required_groups: ['ravenous-swarm'],
+    combat: { shock_uptime: 0, armour_break_horizon_seconds: 10 },
+    groups: Object.fromEntries(catalog.skills.map(s => [s.id, { summoned: ['ravenous-swarm', 'sniper', 'warrior'].includes(s.id) }])),
+  }
+  const lv7Derived = compareMinionOptions(journal, research, { objective: 'dps', metric: 'singleTarget', overrides: lv7Overrides })
+  const lv7TopSwarm = lv7Derived.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm')
+  assert.ok(
+    lv7TopSwarm.supports.includes('Armour Demolisher I'),
+    `Lv 7 / A24 10 s derived mode selects Armour Demolisher I on Ravenous Swarm (got [${lv7TopSwarm.supports.join(', ')}])`,
+  )
+
+  // Compare Brutality I + Rage I vs Armour Demolisher I + Rapid Attacks I on that exact Lv 15 composition.
+  const topAllocs = lv15Derived.rows[0].candidate.allocations
+  const withBruRage = compareCustomArmy(lv15Derived, topAllocs.map(a => a.group === 'ravenous-swarm' ? { ...a, supports: ['Brutality I', 'Rage I'] } : a))
+  const withDemoRapid = compareCustomArmy(lv15Derived, topAllocs.map(a => a.group === 'ravenous-swarm' ? { ...a, supports: ['Armour Demolisher I', 'Rapid Attacks I'] } : a))
+  const withBare = compareCustomArmy(lv15Derived, topAllocs.map(a => a.group === 'ravenous-swarm' ? { ...a, supports: [] } : a))
+  const withCorr = compareCustomArmy(lv15Derived, topAllocs.map(a => a.group === 'ravenous-swarm' ? { ...a, supports: ['Corrosion'] } : a))
+  assert.ok(withDemoRapid.candidate.metrics.damage.singleTarget > withBruRage.candidate.metrics.damage.singleTarget, 'Armour Demolisher I + Rapid Attacks I strictly beats Brutality I + Rage I on Lv 15 default 15 s horizon')
+  assert.ok(withCorr.armourBreak.armourBreakPerSecond > withBare.armourBreak.armourBreakPerSecond, 'Corrosion strictly raises armourBreakPerSecond')
+  assert.ok(withCorr.armourBreak.uptime > withBare.armourBreak.uptime, 'Corrosion strictly raises derived uptime')
+  assert.ok(withCorr.candidate.metrics.damage.singleTarget > withBare.candidate.metrics.damage.singleTarget, 'Corrosion strictly raises army Boss DPS over bare Swarm')
+
+  // On a long boss fight (manual 100% steady-state or 300 s horizon), Brutality I + Rage I beat Armour Demolisher I + Rapid Attacks I.
+  const lv15Manual = compareMinionOptions(journal, research, {
+    objective: 'dps',
+    metric: 'singleTarget',
+    overrides: { ...lv15Overrides, combat: { shock_uptime: 0, armour_break_uptime: 1 } },
+  })
+  const manualTopSwarm = lv15Manual.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm')
+  assert.deepEqual(manualTopSwarm.supports, ['Brutality I', 'Rage I'], 'Manual 100% steady-state keeps Brutality I + Rage I on top')
+})
+
+test('area-power.ts binary search and cadence-kill-time.ts stay monotonic and 100% consistent in derived Armour Break mode', () => {
+  const units = [
+    sniperUnit(10, ['Brutality I', 'Rapid Attacks I'], 3),
+    swarmUnit(10, ['Armour Demolisher I']),
+  ]
+  const unitsBare = [
+    sniperUnit(10, ['Brutality I', 'Rapid Attacks I'], 3),
+    swarmUnit(10, []),
+  ]
+  for (const horizon of [10, 15]) {
+    const assumptions = {
+      ...research.damage_assumptions,
+      shock_uptime: 0,
+      enemy_cold_resistance: 30,
+      enemy_fire_resistance: 30,
+      enemy_lightning_resistance: 30,
+      enemy_chaos_resistance: 0,
+      armour_break_horizon_seconds: horizon,
+    }
+    assert.equal(assumptions.armour_break_uptime, undefined)
+    let prevDps = Infinity
+    let prevRareKill = 0
+    let expectedMaxLevel = null
+    const threshold = 5
+    for (let lv = 1; lv <= 85; lv++) {
+      const row = evaluateAreaLevel({ units, assumptions }, lv)
+      assert.ok(row.singleTargetDps <= prevDps + 1e-12, `L${lv} singleTargetDps is non-increasing in derived mode (horizon=${horizon})`)
+      assert.ok(row.killSeconds.rare > prevRareKill, `L${lv} Rare kill time is strictly increasing in derived mode (horizon=${horizon})`)
+      prevDps = row.singleTargetDps
+      prevRareKill = row.killSeconds.rare
+      if (row.killSeconds.rare <= threshold) expectedMaxLevel = lv
+    }
+    const summary = summarizeRareKillHorizon({ units, assumptions }, threshold)
+    assert.equal(summary.maxAreaLevel, expectedMaxLevel, `summarizeRareKillHorizon binary search matches L1-85 linear scan in derived mode (horizon=${horizon})`)
+
+    // Discrete cadence in derived mode reflects faster Armour Break (Armour Demolisher I beats bare Swarm).
+    const cadDemo = estimateAreaCadence({ units, assumptions }, 45)
+    const cadBare = estimateAreaCadence({ units: unitsBare, assumptions }, 45)
+    assert.ok(cadDemo.byRarity.rare.discreteSeconds < cadBare.byRarity.rare.discreteSeconds, `Armour Demolisher I shortens discrete Rare kill time at L45 (horizon=${horizon})`)
+  }
+})
+
+test('exact search matches independent brute-force oracle in derived mode under Target Life, support gem/attribute caps, and pack formations with Armour Break', () => {
   const r = structuredClone(research)
   const activeIds = ['ravenous-swarm', 'sniper', 'warrior', 'frost-mage']
   for (const s of r.planning_catalog.skills) s.max_count = s.id === 'ravenous-swarm' || s.id === 'frost-mage' ? 1 : 2
-  const allowedSub = ['Brutality I', 'Rapid Attacks I', 'Multishot I', 'Multishot II', 'Cold Attunement', 'Meat Shield I', 'Rapid Casting I', 'Muster']
+  const allowedSub = ['Brutality I', 'Rapid Attacks I', 'Armour Demolisher I', 'Corrosion', 'Multishot I', 'Multishot II', 'Cold Attunement', 'Meat Shield I', 'Rapid Casting I', 'Muster']
   const subsets = (list, limit) => {
     const out = []
     const walk = (i, cur) => {
@@ -592,7 +861,7 @@ test('exact search matches independent brute-force oracle under Target Life, sup
 
   const scenarios = [
     {
-      name: 'Target Life + free sceptre Warrior (non-monotonic Freeze window)',
+      name: 'Derived 15s + Target Life + free sceptre Warrior (non-monotonic Freeze window)',
       overrides: {
         spirit: 75,
         effective_level: 10,
@@ -601,12 +870,12 @@ test('exact search matches independent brute-force oracle under Target Life, sup
         support_sockets: 2,
         require_full_supports: false,
         target: { armour: 600, life: 500, cold_resistance: 30, fire_resistance: 30, lightning_resistance: 30 },
-        combat: { shock_uptime: 0, armour_break_uptime: 1 },
+        combat: { shock_uptime: 0 },
       },
       maxCounts: { rs: 1, sn: 2, w: 2, fm: 1 },
     },
     {
-      name: 'Support gems by level + Support attribute limits (Pareto frontier)',
+      name: 'Derived 10s + Support gems by level + Support attribute limits (Pareto frontier)',
       overrides: {
         spirit: 75,
         effective_level: 10,
@@ -617,12 +886,12 @@ test('exact search matches independent brute-force oracle under Target Life, sup
         attributes: { strength: 5, dexterity: 10, intelligence: 5 },
         require_full_supports: false,
         target: { armour: 600, cold_resistance: 30, fire_resistance: 30, lightning_resistance: 30 },
-        combat: { shock_uptime: 0, armour_break_uptime: 1 },
+        combat: { shock_uptime: 0, armour_break_horizon_seconds: 10 },
       },
       maxCounts: { rs: 1, sn: 2, w: 2, fm: 1 },
     },
     {
-      name: 'max_support_gems cap (tightenRemaining)',
+      name: 'Derived 15s + max_support_gems cap (tightenRemaining)',
       overrides: {
         spirit: 75,
         effective_level: 10,
@@ -632,12 +901,12 @@ test('exact search matches independent brute-force oracle under Target Life, sup
         max_support_gems: 3,
         require_full_supports: false,
         target: { armour: 600, cold_resistance: 30, fire_resistance: 30, lightning_resistance: 30 },
-        combat: { shock_uptime: 0, armour_break_uptime: 1 },
+        combat: { shock_uptime: 0 },
       },
       maxCounts: { rs: 1, sn: 2, w: 2, fm: 1 },
     },
     {
-      name: 'Compact pack formation',
+      name: 'Derived 15s + Compact pack formation',
       overrides: {
         spirit: 75,
         effective_level: 10,
@@ -646,12 +915,12 @@ test('exact search matches independent brute-force oracle under Target Life, sup
         support_sockets: 2,
         require_full_supports: false,
         target: { armour: 600, cold_resistance: 30, fire_resistance: 30, lightning_resistance: 30 },
-        combat: { shock_uptime: 0, armour_break_uptime: 1, pack_formation: 'compact' },
+        combat: { shock_uptime: 0, pack_formation: 'compact' },
       },
       maxCounts: { rs: 1, sn: 2, w: 2, fm: 1 },
     },
     {
-      name: 'Spread pack formation',
+      name: 'Derived 15s + Spread pack formation',
       overrides: {
         spirit: 75,
         effective_level: 10,
@@ -660,7 +929,7 @@ test('exact search matches independent brute-force oracle under Target Life, sup
         support_sockets: 2,
         require_full_supports: false,
         target: { armour: 600, cold_resistance: 30, fire_resistance: 30, lightning_resistance: 30 },
-        combat: { shock_uptime: 0, armour_break_uptime: 1, pack_formation: 'spread' },
+        combat: { shock_uptime: 0, pack_formation: 'spread' },
       },
       maxCounts: { rs: 1, sn: 2, w: 2, fm: 1 },
     },
@@ -681,7 +950,11 @@ test('exact search matches independent brute-force oracle under Target Life, sup
       if (!picked.length) continue
       const loadoutsFor = id => {
         const legal = r.planning_catalog.supports
-          .filter(s => allowedSub.includes(s.name) && s.compatible_groups.includes(id))
+          .filter(s =>
+            allowedSub.includes(s.name)
+            && s.compatible_groups.includes(id)
+            && ((s.name !== 'Corrosion' && s.name !== 'Armour Demolisher I') || id === 'ravenous-swarm'),
+          )
           .map(s => s.name)
           .sort()
         return subsets(legal, 2)

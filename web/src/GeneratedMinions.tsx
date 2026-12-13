@@ -1,6 +1,6 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
-import { armyIceArmourMultiplier, calculateArmyArmourBreak, defaultArmourBreakUptime, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, type DamageMetric, type HitRange, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
+import { armourBreakHorizonRange, armyIceArmourMultiplier, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, type DamageMetric, type HitRange, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
@@ -152,7 +152,7 @@ const planningLabels: Record<string, string> = {
   bones_of_ullr_efficiency_percent: 'Bones of Ullr efficiency',
   'target.level': 'Enemy level', 'target.armour': 'Enemy armour', 'target.life': 'Target Life',
   cold_resistance: 'Effective Cold resistance', fire_resistance: 'Effective Fire resistance', lightning_resistance: 'Effective Lightning resistance',
-  warrior_attack_uptime: 'Melee uptime', ranged_firing_uptime: 'Ranged uptime', lightning_firing_uptime: 'Lightning Wraith firing uptime', shock_uptime: 'Assumed Shock uptime', ice_armour_uptime: 'Ice Armour uptime (opt-in)', armour_break_uptime: 'Armour Break uptime',
+  warrior_attack_uptime: 'Melee uptime', ranged_firing_uptime: 'Ranged uptime', lightning_firing_uptime: 'Lightning Wraith firing uptime', shock_uptime: 'Assumed Shock uptime', ice_armour_uptime: 'Ice Armour uptime (opt-in)', armour_break_horizon_seconds: 'Armour Break fight horizon', armour_break_uptime: 'Armour Break uptime override',
   uptime_basis: 'Firing basis', pack_targets: 'Pack targets', freeze_threshold: 'Target Freeze threshold', pack_freeze_threshold: 'Pack Freeze threshold', freeze_window: 'Freeze usefulness window',
   pack_formation: 'Pack formation', pack_radius_metres: 'Pack radius (m)', unknown_pack_coverage: 'Unknown Wraith coverage', pierce_followthrough: 'Aligned Pierce follow-up',
   enemy_cold_resistance: 'Effective Cold resistance', base_spirit: 'Base Spirit reservation', summoned: 'Available', present: 'Present', acting: 'Able to act',
@@ -238,7 +238,7 @@ function planningValues(inputs: object, path: string[] = []): { label: string; v
       : typeof value === 'number' ? !Number.isFinite(value) ? 'Invalid value'
         : key.endsWith('_uptime') || ['present', 'acting'].includes(key) ? `${percent(value)}%`
         : key === 'quality' || key.endsWith('_resistance') || key.endsWith('_percent') ? `${value}%`
-        : key === 'freeze_window' ? `${value} seconds`
+        : key === 'freeze_window' || key === 'armour_break_horizon_seconds' ? `${value} seconds`
         : Number.isInteger(value) ? number.format(value) : String(value)
       : String(value)
     return [{ label, value: formatted }]
@@ -866,7 +866,16 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
   const supportAttribute = (name: string | undefined) => result().snapshot.catalog.supports.find(s => s.name === name)?.attribute
   const damageExplanation = () => `${encounterLabels[result().metric]}: Estimated damage per second ${result().metric === 'averageDps' ? `averaged between one boss and a pack of ${result().assumptions.pack_targets} enemies` : result().metric === 'singleTarget' ? 'against one boss' : `combined across ${result().assumptions.pack_targets} pack enemies`}. Includes target defenses, assumed Shock and declared minion activity.`
   const targetSummary = () => `${result().target.name} · enemy level ${result().target.level ?? 'unknown'} (${result().target.levelSource}) · armour ${result().assumptions.enemy_armour ?? 'unknown'} · Cold / Fire / Lightning ${result().assumptions.enemy_cold_resistance}% / ${result().assumptions.enemy_fire_resistance}% / ${result().assumptions.enemy_lightning_resistance}% · Life ${result().assumptions.enemy_life ?? 'unknown'}`
-  const combatSummary = () => `${percent(result().assumptions.warrior_attack_uptime)}% melee · ${percent(result().assumptions.ranged_firing_uptime ?? 1)}% ranged · ${percent(result().assumptions.lightning_firing_uptime ?? 1)}% Lightning Wraith firing · ${percent(result().assumptions.shock_uptime)}% assumed Shock${(result().assumptions.ice_armour_uptime ?? 0) > 0 ? ` · ${percent(result().assumptions.ice_armour_uptime!)}% opt-in Ice Armour (Durability only)` : ''}${(result().assumptions.armour_break_uptime ?? defaultArmourBreakUptime) !== defaultArmourBreakUptime ? ` · ${percent(result().assumptions.armour_break_uptime!)}% Armour Break uptime` : ''} · ${result().assumptions.pack_targets} pack targets · firing basis: ${result().assumptions.uptime_basis === 'encounter' ? 'whole encounter' : 'conditional on ability to act'}`
+  const combatSummary = () => {
+    const abUptime = result().assumptions.armour_break_uptime
+    const abHorizon = result().assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds
+    const abPart = abUptime !== undefined
+      ? ` · manual ${percent(abUptime)}% Armour Break uptime`
+      : abHorizon !== defaultArmourBreakHorizonSeconds
+        ? ` · Armour Break ${abHorizon} s horizon (derived)`
+        : ''
+    return `${percent(result().assumptions.warrior_attack_uptime)}% melee · ${percent(result().assumptions.ranged_firing_uptime ?? 1)}% ranged · ${percent(result().assumptions.lightning_firing_uptime ?? 1)}% Lightning Wraith firing · ${percent(result().assumptions.shock_uptime)}% assumed Shock${(result().assumptions.ice_armour_uptime ?? 0) > 0 ? ` · ${percent(result().assumptions.ice_armour_uptime!)}% opt-in Ice Armour (Durability only)` : ''}${abPart} · ${result().assumptions.pack_targets} pack targets · firing basis: ${result().assumptions.uptime_basis === 'encounter' ? 'whole encounter' : 'conditional on ability to act'}`
+  }
   const controlSummary = () => `${result().assumptions.freeze_window ?? defaultFreezeWindow}s declared window · ${freezeThresholdSummary(result().assumptions)} · ${result().assumptions.enemy_life === undefined ? 'Life unknown. Kill-before-Freeze unmodeled' : 'Life limits the window to estimated kill time'} · full credit in the first half, zero at the end`
   const sockets = () => supportSocketSummary(result().snapshot)
   const socketRulesNote = () => {
@@ -1068,8 +1077,14 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         const spectreIncluded = hasBindSpectre(candidate, result().snapshot)
         const iceArmourMultiplier = armyIceArmourMultiplier(candidate.units, result().assumptions)
         const armourBreak = calculateArmyArmourBreak(candidate.units, 1, result().assumptions)
+        const armourBreakModeText = armourBreak.source === 'derived'
+          ? `derived: ${percent(armourBreak.uptime)}% over ${armourBreak.horizonSeconds} s horizon`
+          : `manual: ${percent(armourBreak.uptime)}% uptime`
+        const armourBreakStatusText = armourBreak.active
+          ? `0 Armour + 25% Physical hit damage taken (${armourBreakModeText})`
+          : `inactive (${armourBreak.enemyArmour <= 0 ? 'target Armour is 0' : armourBreakModeText})`
         const armourBreakCopyLine = armourBreak.armourBreakPerSecond > 0
-          ? `Armour Break: ${decimal.format(armourBreak.armourBreakPerSecond)}/s (${armourBreak.timeToFullBreakSeconds === null ? '0 target Armour' : `breaks ${number.format(armourBreak.enemyArmour)} Armour in ${decimal.format(armourBreak.timeToFullBreakSeconds)} s`} · Rare/Unique 1x rate · ${armourBreak.active ? `0 Armour + 25% Physical hit damage taken at ${percent(armourBreak.uptime)}% uptime` : 'inactive'})`
+          ? `Armour Break: ${decimal.format(armourBreak.armourBreakPerSecond)}/s (${armourBreak.timeToFullBreakSeconds === null ? '0 target Armour' : `breaks ${number.format(armourBreak.enemyArmour)} Armour in ${decimal.format(armourBreak.timeToFullBreakSeconds)} s`} · Rare/Unique 1x rate · ${armourBreakStatusText})`
           : null
         const breakpoints = formatSpiritBreakpoints(nextSpiritBreakpoints(result().snapshot, candidate.allocations, spiritRemaining))
         const [copyStatus, setCopyStatus] = createSignal('')
@@ -1209,7 +1224,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               <Show when={result().snapshot.resources.disciplineLevel !== null}><p class="discipline-detail"><strong>Sceptre aura:</strong> Discipline Lv {result().snapshot.resources.disciplineLevel} (+{number.format(result().snapshot.resources.extraShield)} ES) · Total ES to minions in Presence · 0 Spirit natively</p></Show>
               <Show when={iceArmourMultiplier > 1}><p class="ice-armour-detail"><strong>Ice Armour (opt-in command):</strong> ×{decimal.format(iceArmourMultiplier)} Durability ({percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime · 40% less Hit damage taken) · 4 m area assumed · DPS, Freeze, retaliation and DoT unscored</p></Show>
               <Show when={result().snapshot.resources.sceptreMods}>{mods => <p class="sceptre-mods-detail"><strong>Sceptre ally mods:</strong> {formatSceptreMods(mods())} · Presence mods assume minions stay in your Presence</p>}</Show>
-              <Show when={armourBreak.armourBreakPerSecond > 0}><p class="armour-break-detail"><strong>Armour Break:</strong> {decimal.format(armourBreak.armourBreakPerSecond)}/s ({armourBreak.timeToFullBreakSeconds === null ? '0 target Armour' : `breaks ${number.format(armourBreak.enemyArmour)} Armour in ${decimal.format(armourBreak.timeToFullBreakSeconds)} s`}) · Rare/Unique 1x rate · {armourBreak.active ? `0 Armour + 25% Physical hit damage taken (${percent(armourBreak.uptime)}% uptime)` : 'inactive'}</p></Show>
+              <Show when={armourBreak.armourBreakPerSecond > 0}><p class="armour-break-detail"><strong>Armour Break:</strong> {decimal.format(armourBreak.armourBreakPerSecond)}/s ({armourBreak.timeToFullBreakSeconds === null ? '0 target Armour' : `breaks ${number.format(armourBreak.enemyArmour)} Armour in ${decimal.format(armourBreak.timeToFullBreakSeconds)} s`}) · Rare/Unique 1x rate · {armourBreakStatusText}</p></Show>
               <Show when={skillInventoryUsage}>{usage => <p class="skill-inventory-detail"><strong>Skill gems used:</strong> {formatSkillInventoryUsage(usage())} ({usage().totalUsed} of {usage().totalOwned} owned){usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</p>}</Show>
               <Show when={inventoryUsage}>{usage => <p class="support-inventory-detail"><strong>Support gems used:</strong> {formatSupportInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`})</p>}</Show>
               <Show when={attributeUsage}>{usage => <p class="support-attribute-detail"><strong>Support attributes used:</strong> {formatAttributeUsageDetail(usage())}</p>}</Show>
@@ -3202,7 +3217,8 @@ export default function GeneratedMinions(props: {
                     </div>
                     <small>Requires an active Skeletal Frost Mage. 40% less Hit damage taken (4 s / 6 s = 66.7% max base recast). Durability only, 4 m area assumed, retaliation and cast time unscored.</small>
                   </div>
-                  <label>Armour Break uptime %<NumberInput name="armour-break-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.armour_break_uptime)} fallback={percent(minions.damage_assumptions.armour_break_uptime ?? defaultArmourBreakUptime)} onValue={value => setCombat({ armour_break_uptime: value === undefined || value === 100 ? undefined : value / 100 })} /><small>Requires positive target Armour and an active Armour Breaker (such as Ravenous Swarm). Fully Broken Armour sets Armour to 0 and adds 25% Physical hit damage taken. Steady-state assumption applied to Boss and Pack Physical hits without modeling ramp-up or per-target pack reach.</small></label>
+                  <label>Armour Break fight horizon · seconds<NumberInput name="armour-break-horizon" min={armourBreakHorizonRange[0]} max={armourBreakHorizonRange[1]} step="any" placeholder={String(minions.damage_assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds)} value={draft().combat?.armour_break_horizon_seconds ?? ''} onValue={value => setCombat({ armour_break_horizon_seconds: value })} /><small>Derives Fully Broken Armour uptime as max(0, 1 − break time / horizon) at Rare/Unique 1x rate so faster breaking (Armour Demolisher I, Rapid Attacks I, Corrosion) earns score when breaking is the bottleneck. Default 15 s (matching monster duration). Under the 1-stack Poison cap, Corrosion adds a smaller boost than Armour Demolisher I, and Brutality I + Rage I stay strong on long fights.</small></label>
+                  <label>Armour Break uptime % (override)<NumberInput name="armour-break-uptime" min="0" max="100" step="any" placeholder="Auto (derived)" value={optionalPercent(draft().combat?.armour_break_uptime)} onValue={value => setCombat({ armour_break_uptime: value === undefined ? undefined : value / 100 })} /><small>Optional. Leave blank for derived mode, or enter 0–100% to fix manual steady-state uptime. Requires positive target Armour and an active Armour Breaker (such as Ravenous Swarm). Applies 0 Armour and 25% Physical hit damage taken uniformly across Boss and Pack Physical hits.</small></label>
                   <label>Freeze usefulness window · seconds<NumberInput name="freeze-window" min="0" step="any" placeholder={String(minions.damage_assumptions.freeze_window ?? defaultFreezeWindow)} value={draft().combat?.freeze_window ?? ''} onValue={value => setCombat({ freeze_window: value })} /><small>Full credit in the first half. Zero at the end.</small></label>
                 </div>
                 <div class="planning-fields" style={{ 'margin-top': '0.8rem' }}>

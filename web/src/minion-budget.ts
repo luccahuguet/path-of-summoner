@@ -203,6 +203,7 @@ export interface DamageAssumptions {
   shock_uptime: number
   ice_armour_uptime?: number
   armour_break_uptime?: number
+  armour_break_horizon_seconds?: number
   pack_targets: number
   pack_formation?: 'ideal' | 'compact' | 'spread'
   pack_radius_metres?: number
@@ -261,7 +262,23 @@ export type HitRange = [number, number]
 export type TypedHit = Record<'physical' | 'cold' | 'fire' | 'lightning', HitRange> & { chaos?: HitRange }
 // Skips an explicit chaos: undefined, so iteration never reads an absent range.
 const hitEntries = (hit: TypedHit) => Object.entries(hit).filter((entry): entry is [string, HitRange] => entry[1] !== undefined)
-const mapHit = (hit: TypedHit, f: (type: keyof TypedHit, value: number) => number) => Object.fromEntries(hitEntries(hit).map(([type, range]) => [type, range.map(value => f(type as keyof TypedHit, value))])) as TypedHit
+const cloneHit = (hit: TypedHit): TypedHit => hit.chaos !== undefined
+  ? { physical: [hit.physical[0], hit.physical[1]], cold: [hit.cold[0], hit.cold[1]], fire: [hit.fire[0], hit.fire[1]], lightning: [hit.lightning[0], hit.lightning[1]], chaos: [hit.chaos[0], hit.chaos[1]] }
+  : { physical: [hit.physical[0], hit.physical[1]], cold: [hit.cold[0], hit.cold[1]], fire: [hit.fire[0], hit.fire[1]], lightning: [hit.lightning[0], hit.lightning[1]] }
+const mapHit = (hit: TypedHit, f: (type: keyof TypedHit, value: number) => number): TypedHit => hit.chaos !== undefined
+  ? {
+    physical: [f('physical', hit.physical[0]), f('physical', hit.physical[1])],
+    cold: [f('cold', hit.cold[0]), f('cold', hit.cold[1])],
+    fire: [f('fire', hit.fire[0]), f('fire', hit.fire[1])],
+    lightning: [f('lightning', hit.lightning[0]), f('lightning', hit.lightning[1])],
+    chaos: [f('chaos', hit.chaos[0]), f('chaos', hit.chaos[1])],
+  }
+  : {
+    physical: [f('physical', hit.physical[0]), f('physical', hit.physical[1])],
+    cold: [f('cold', hit.cold[0]), f('cold', hit.cold[1])],
+    fire: [f('fire', hit.fire[0]), f('fire', hit.fire[1])],
+    lightning: [f('lightning', hit.lightning[0]), f('lightning', hit.lightning[1])],
+  }
 // Per application: perSecond × pre-mitigation Physical + Chaos hit for duration seconds.
 // mitigation is (1 - enemy Chaos resistance) × assumed Shock, since Poison deals Chaos damage over time.
 // targets caps simultaneous Poisons across the pack: pack targets × stacks per target.
@@ -346,14 +363,17 @@ function supportedHit(parts: TypedHit, supports: string[], spell: boolean, recor
   if (attunements.length > 1) throw new Error('This snapshot supports one Attunement per skill')
   if (!spell && (has('Rapid Casting I') || has('Controlled Destruction'))) throw new Error('Spell support on an attack profile')
   if (spell && (has('Elemental Armament II') || has('Maim') || has('Rage I') || has('Rapid Attacks I'))) throw new Error('Attack support on a spell profile')
-  const hit = structuredClone(parts), v = supportValues
+  const hit = cloneHit(parts), v = supportValues
   // Gains use the pre-support total and precede type modifiers. Heft changes only Physical maximum.
-  const totals = ([0, 1] as const).map(endpoint => hitEntries(parts).reduce((sum, [, range]) => sum + range[endpoint], 0))
+  const totals: [number, number] = [
+    parts.physical[0] + parts.cold[0] + parts.fire[0] + parts.lightning[0] + (parts.chaos ? parts.chaos[0] : 0),
+    parts.physical[1] + parts.cold[1] + parts.fire[1] + parts.lightning[1] + (parts.chaos ? parts.chaos[1] : 0),
+  ]
   const elements = ['cold', 'fire', 'lightning'] as const
   const steps: SupportStep[] = []
   const step = (label: string, effect: string, apply: (endpoint: 0 | 1) => void) => {
     apply(0); apply(1)
-    if (record) steps.push({ label, effect, hit: structuredClone(hit) })
+    if (record) steps.push({ label, effect, hit: cloneHit(hit) })
   }
   if (attunements.length) {
     const attuned = attunements[0].split(' ')[0]
@@ -537,14 +557,13 @@ export function campaignTarget(level: number) {
   return { enemy_level: level, enemy_armour: monsterArmourTable[level], freeze_threshold: enemyPoise[level] * uniquePoiseMultiplier, pack_freeze_threshold: enemyPoise[level] }
 }
 
-function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: number, record?: (trace: MitigationTrace) => void, armourBroken = false): TypedHit {
+function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: number, record?: (trace: MitigationTrace) => void, armourBreakUptime = 0): TypedHit {
   const physicalMean = (hit.physical[0] + hit.physical[1]) / 2
   const armour = assumptions.enemy_armour ?? 0
   // Pinned CalcDefence/CalcOffence: A / (A + 10 × hit), capped at 75% for enemies.
   // Each crit/noncrit pass uses its own Physical mean, never total army DPS.
   const physicalReduction = physicalMean > 0 ? Math.min(0.75, armour / (armour + 10 * physicalMean)) : 0
-  const armourBreakUptime = validateArmourBreakUptime(assumptions.armour_break_uptime ?? defaultArmourBreakUptime)
-  const armourBreakApplied = armourBroken && physicalMean > 0 && armour > 0 && armourBreakUptime > 0
+  const armourBreakApplied = physicalMean > 0 && armour > 0 && armourBreakUptime > 0
   const unbrokenPhysicalFactor = 1 - physicalReduction
   const physicalFactor = armourBreakApplied
     ? (1 - armourBreakUptime) * unbrokenPhysicalFactor + armourBreakUptime * (1 + fullyBrokenArmourPhysicalDamageTakenIncrease)
@@ -575,7 +594,7 @@ export function minionFiringUptime(profile: string, assumptions: DamageAssumptio
 
 // Retain per-hit endpoints before/after defenses, with separate crit/noncrit rates.
 // With trace, each component also carries the intermediate values used to compute it.
-export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, trace = false, forceArmourBroken = false): HitComponent[] {
+export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, trace = false, armourBreakUptimeOverride?: number): HitComponent[] {
   const mageQuality = assumptions.frost_mage_quality ?? 0
   if (!Number.isFinite(mageQuality) || mageQuality < 0) throw new Error('Frost Mage quality must be a nonnegative percentage')
   const spectreQuality = assumptions.bind_spectre_quality ?? 0
@@ -585,7 +604,9 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     if (!Number.isFinite(uptime) || uptime < 0 || uptime > 1) throw new Error('Uptime must be between 0 and 1')
   }
   validateIceArmourUptime(assumptions.ice_armour_uptime ?? 0)
-  validateArmourBreakUptime(assumptions.armour_break_uptime ?? defaultArmourBreakUptime)
+  if (assumptions.armour_break_uptime !== undefined) validateArmourBreakUptime(assumptions.armour_break_uptime)
+  if (assumptions.armour_break_horizon_seconds !== undefined) validateArmourBreakHorizon(assumptions.armour_break_horizon_seconds)
+  if (armourBreakUptimeOverride !== undefined) validateArmourBreakUptime(armourBreakUptimeOverride)
   if (assumptions.uptime_basis !== undefined && !['conditional', 'encounter'].includes(assumptions.uptime_basis)) throw new Error('Firing uptime basis must be conditional or encounter')
   validateFreezeCalibration(assumptions)
   if (assumptions.pack_formation !== undefined && (typeof assumptions.pack_formation !== 'string' || !Object.hasOwn(packFormationLabels, assumptions.pack_formation))) throw new Error('Invalid pack formation')
@@ -621,7 +642,14 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
   const targets = assumptions.pack_targets
   if (targets === undefined) throw new Error('Pack targets must be a positive integer')
   const shock = armyShockMultiplier(units, assumptions, supportProfiles)
-  const armourBroken = forceArmourBroken || armyBreaksArmour(units, assumptions, supportProfiles, mageLevel)
+  const appliedArmourBreakUptime = armourBreakUptimeOverride !== undefined
+    ? ((assumptions.enemy_armour ?? 0) > 0 ? armourBreakUptimeOverride : 0)
+    : ((assumptions.enemy_armour ?? 0) > 0 && assumptions.armour_break_uptime !== 0 && unitsMayBreakArmour(units, supportProfiles)
+        ? (() => {
+            const ab = calculateArmyArmourBreak(units, mageLevel, assumptions, supportProfiles)
+            return ab.active ? ab.uptime : 0
+          })()
+        : 0)
   const hits: HitComponent[] = []
   for (const unit of units) {
     normalizeMinionPresence(unit.presence)
@@ -666,8 +694,8 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const chance = supports.includes('Controlled Destruction') ? 0 : critChance
       const mitigation = {} as HitTrace['mitigation']
       hits.push({ unit: unit.name, component, packTargets, freezeMultiplier, ...(delivery.packOnly ? { packOnly: true } : {}), ...(delivery.radius === undefined ? {} : { impactRadiusMetres: delivery.radius }), ...(poison ? { poison } : {}),
-        nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock, trace ? record => { mitigation.nonCritical = record } : undefined, armourBroken), rate: rate * (1 - chance) },
-        critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock, trace ? record => { mitigation.critical = record } : undefined, armourBroken), rate: rate * chance },
+        nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock, trace ? record => { mitigation.nonCritical = record } : undefined, appliedArmourBreakUptime), rate: rate * (1 - chance) },
+        critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock, trace ? record => { mitigation.critical = record } : undefined, appliedArmourBreakUptime), rate: rate * chance },
         ...(trace ? { trace: { profile, gemLevel, base: structuredClone(parts), ...(!spell && smAddedMap ? { sceptreAddedAttack: structuredClone(smAddedMap), ...(delivery.addedAttackScale !== undefined && delivery.addedAttackScale !== 1 ? { sceptreAddedAttackScale: delivery.addedAttackScale } : {}) } : {}), supportSteps: supported.steps, baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
           factors: [...supported.factors, ...(allyDamageFactor === 1 ? [] : [{ label: 'Sceptre increased Damage', value: allyDamageFactor }]), ...(multiplier === 1 ? [] : [{ label: supports.includes('Muster') ? 'Muster' : 'Damage multiplier', value: multiplier }]),
             ...(qualityMultiplier === 1 ? [] : [{ label: 'Gem quality', value: qualityMultiplier }]), ...(delivery.damage === undefined ? [] : [{ label: 'After Pierce', value: delivery.damage }]),
@@ -878,7 +906,8 @@ export function unitEnablesShock(unit: MinionUnit, assumptions: DamageAssumption
   return assumptions.shock_uptime > 0 && firesNativeLightning(unit, assumptions)
 }
 
-// Armour Break and Fully Broken Armour (REFERENCES.md#armour-break-corrosion-and-armour-demolisher-i-pos-hfgg-checked-2026-12-12).
+// Armour Break and Fully Broken Armour (REFERENCES.md#armour-break-corrosion-and-armour-demolisher-i-pos-hfgg-checked-2026-12-12
+// and REFERENCES.md#derived-armour-break-uptime-from-break-time-pos-vclh-checked-2026-12-13).
 // Pinned 1.0.0 dcfa74d1: Misc.lua#L199 BaseBrokenArmourDurationMs = 15000 (15 s on monsters),
 // Misc.lua#L170 / CalcPerform.lua#L799-L804 SunderedArmourIncreasedPhysicalDamageTaken = 25 (PhysicalDamageTaken INC 25 on ModFlag.Hit),
 // ConfigOptions.lua#L1722 Armour OVERRIDE 0, sup_dex.lua#L1591 Corrosion 30% of Poison damage as Armour Break,
@@ -887,13 +916,50 @@ export const fullyBrokenArmourDurationSeconds = 15
 export const fullyBrokenArmourPhysicalDamageTakenIncrease = 0.25
 export const corrosionArmourBreakPercent = 0.3
 export const armourDemolisherIMore = 1.5
-export const defaultArmourBreakUptime = 1
+export const defaultArmourBreakHorizonSeconds = 15
+export const armourBreakHorizonRange = [1, 300] as const
 export const ravenousSwarmArmourBreakOnHit = [1, 2, 2, 3, 4, 5, 8, 11, 16, 23, 33, 45, 54, 65, 82, 98, 105, 112, 119, 127] as const
+export type ArmourBreakUptimeSource = 'derived' | 'manual'
 export function validateArmourBreakUptime(uptime: number) {
   if (typeof uptime !== 'number' || !Number.isFinite(uptime) || uptime < 0 || uptime > 1) {
     throw new Error('Armour Break uptime must be between 0 and 1')
   }
   return uptime
+}
+export function validateArmourBreakHorizon(seconds: number) {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < armourBreakHorizonRange[0] || seconds > armourBreakHorizonRange[1]) {
+    throw new Error(`Armour Break fight horizon must be a finite number from ${armourBreakHorizonRange[0]} to ${armourBreakHorizonRange[1]} seconds`)
+  }
+  return seconds
+}
+export function derivedArmourBreakUptime(armourBreakPerSecond: number, enemyArmour: number, horizonSeconds = defaultArmourBreakHorizonSeconds): number {
+  const horizon = validateArmourBreakHorizon(horizonSeconds)
+  if (!Number.isFinite(enemyArmour) || enemyArmour <= 0 || !Number.isFinite(armourBreakPerSecond) || armourBreakPerSecond <= 0) return 0
+  const timeToFullBreakSeconds = enemyArmour / armourBreakPerSecond
+  return Math.max(0, 1 - timeToFullBreakSeconds / horizon)
+}
+export function resolveArmourBreakUptime(
+  armourBreakPerSecond: number,
+  assumptions: Pick<DamageAssumptions, 'enemy_armour' | 'armour_break_uptime' | 'armour_break_horizon_seconds'>,
+): { uptime: number; source: ArmourBreakUptimeSource; horizonSeconds: number; manualUptime: number | null } {
+  const horizonSeconds = validateArmourBreakHorizon(assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds)
+  const enemyArmour = assumptions.enemy_armour ?? 0
+  if (!Number.isFinite(enemyArmour) || enemyArmour < 0) throw new Error('Enemy armour must be nonnegative')
+  if (assumptions.armour_break_uptime !== undefined) {
+    const manual = validateArmourBreakUptime(assumptions.armour_break_uptime)
+    return {
+      uptime: enemyArmour > 0 && armourBreakPerSecond > 0 ? manual : 0,
+      source: 'manual',
+      horizonSeconds,
+      manualUptime: manual,
+    }
+  }
+  return {
+    uptime: derivedArmourBreakUptime(armourBreakPerSecond, enemyArmour, horizonSeconds),
+    source: 'derived',
+    horizonSeconds,
+    manualUptime: null,
+  }
 }
 
 export interface UnitArmourBreak {
@@ -910,14 +976,30 @@ export interface ArmyArmourBreak {
   enemyArmour: number
   timeToFullBreakSeconds: number | null
   uptime: number
+  source: ArmourBreakUptimeSource
+  horizonSeconds: number
+  manualUptime: number | null
   active: boolean
   byUnit: UnitArmourBreak[]
 }
 
+function unitsMayBreakArmour(units: readonly MinionUnit[], supportProfiles: SupportProfiles = {}) {
+  return units.some(unit => {
+    if (unit.count === 0) return false
+    const profile = unit.damage_profile ?? ''
+    if (profile === 'ravenous_swarm') return true
+    if (!unit.poison?.chance) return false
+    const supports = unit.supports ?? supportProfiles[profile] ?? []
+    return Array.isArray(supports) && supports.includes('Corrosion')
+  })
+}
+
 export function calculateArmyArmourBreak(units: readonly MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles = {}): ArmyArmourBreak {
-  const uptime = validateArmourBreakUptime(assumptions.armour_break_uptime ?? defaultArmourBreakUptime)
+  const horizonSeconds = validateArmourBreakHorizon(assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds)
+  if (assumptions.armour_break_uptime !== undefined) validateArmourBreakUptime(assumptions.armour_break_uptime)
   const enemyArmour = assumptions.enemy_armour ?? 0
   if (!Number.isFinite(enemyArmour) || enemyArmour < 0) throw new Error('Enemy armour must be nonnegative')
+  const sceptreMods = validateSceptreMods(assumptions.sceptre_mods)
   const unitSupports = units.map(unit => {
     const profile = unit.damage_profile ?? ''
     const supports = unit.supports ?? supportProfiles[profile] ?? []
@@ -930,7 +1012,7 @@ export function calculateArmyArmourBreak(units: readonly MinionUnit[], mageLevel
     const unshockedAssumptions: DamageAssumptions = { ...assumptions, shock_uptime: 0, armour_break_uptime: 0 }
     const loads = units.map(unit => {
       if (unit.count === 0 || !unit.poison?.chance) return { stacks: 0, damage: 0 }
-      const ownHits = calculateArmyHits([unit], mageLevel, unshockedAssumptions, supportProfiles, false, false)
+      const ownHits = calculateArmyHits([unit], mageLevel, unshockedAssumptions, supportProfiles, false, 0)
       const poison = summarizePoison(ownHits, 'mitigated')
       if (!poison) return { stacks: 0, damage: 0 }
       return { stacks: poison.singleTarget.stacks, damage: poison.singleTarget.damage * shock }
@@ -953,7 +1035,7 @@ export function calculateArmyArmourBreak(units: readonly MinionUnit[], mageLevel
     if (profile === 'ravenous_swarm' && firingUptime > 0) {
       const level = unit.effective_level ?? NaN
       actorLevel(level)
-      const timing = minionActionTiming(profile, supports)
+      const timing = minionActionTiming(profile, supports, sceptreMods)
       const actors = minionActorCount(unit)
       nativeBreakPerSecond = actors * timing.rate * firingUptime * ravenousSwarmArmourBreakOnHit[level - 1]
     }
@@ -965,22 +1047,26 @@ export function calculateArmyArmourBreak(units: readonly MinionUnit[], mageLevel
   })
   const armourBreakPerSecond = byUnit.reduce((sum, entry) => sum + entry.armourBreakPerSecond, 0)
   const timeToFullBreakSeconds = enemyArmour > 0 && armourBreakPerSecond > 0 ? enemyArmour / armourBreakPerSecond : null
-  const active = uptime > 0 && enemyArmour > 0 && armourBreakPerSecond > 0
-  return { armourBreakPerSecond, enemyArmour, timeToFullBreakSeconds, uptime, active, byUnit }
+  const resolved = resolveArmourBreakUptime(armourBreakPerSecond, { ...assumptions, enemy_armour: enemyArmour, armour_break_horizon_seconds: horizonSeconds })
+  const active = resolved.uptime > 0 && enemyArmour > 0 && armourBreakPerSecond > 0
+  return {
+    armourBreakPerSecond,
+    enemyArmour,
+    timeToFullBreakSeconds,
+    uptime: resolved.uptime,
+    source: resolved.source,
+    horizonSeconds: resolved.horizonSeconds,
+    manualUptime: resolved.manualUptime,
+    active,
+    byUnit,
+  }
 }
 
 export function armyBreaksArmour(units: readonly MinionUnit[], assumptions: DamageAssumptions, supportProfiles: SupportProfiles = {}, mageLevel = 1) {
-  const uptime = validateArmourBreakUptime(assumptions.armour_break_uptime ?? defaultArmourBreakUptime)
-  if (uptime === 0 || (assumptions.enemy_armour ?? 0) <= 0) return false
-  const hasCandidate = units.some(unit => {
-    if (unit.count === 0) return false
-    const profile = unit.damage_profile ?? ''
-    if (profile === 'ravenous_swarm') return true
-    if (!unit.poison?.chance) return false
-    const supports = unit.supports ?? supportProfiles[profile] ?? []
-    return Array.isArray(supports) && supports.includes('Corrosion')
-  })
-  if (!hasCandidate) return false
+  if (assumptions.armour_break_horizon_seconds !== undefined) validateArmourBreakHorizon(assumptions.armour_break_horizon_seconds)
+  if (assumptions.armour_break_uptime !== undefined && validateArmourBreakUptime(assumptions.armour_break_uptime) === 0) return false
+  if ((assumptions.enemy_armour ?? 0) <= 0) return false
+  if (!unitsMayBreakArmour(units, supportProfiles)) return false
   return calculateArmyArmourBreak(units, mageLevel, assumptions, supportProfiles).active
 }
 
@@ -1137,8 +1223,8 @@ export type DamageMetric = 'averageDps' | 'singleTarget' | 'multipleMobs'
 // poison appears only when a selected source can Poison. It keeps the uncapped loads and the direct-hit part,
 // so exact search can combine several sources under the shared cap (REFERENCES.md#poison).
 export interface ArmyPoison extends PoisonTotals { direct: { singleTarget: number; multipleMobs: number } }
-export function calculateArmyMetrics(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0, trace?: ArmyTrace, forceArmourBroken = false): { damage: { singleTarget: number; multipleMobs: number; averageDps: number }; freezePressure: { singleTarget: number; multipleMobs: number; averageDps: number }; durability: number; poison?: ArmyPoison } {
-  const hits = calculateArmyHits(units, mageLevel, assumptions, supportProfiles, trace !== undefined, forceArmourBroken)
+export function calculateArmyMetrics(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0, trace?: ArmyTrace, armourBreakUptimeOverride?: number): { damage: { singleTarget: number; multipleMobs: number; averageDps: number }; freezePressure: { singleTarget: number; multipleMobs: number; averageDps: number }; durability: number; poison?: ArmyPoison } {
+  const hits = calculateArmyHits(units, mageLevel, assumptions, supportProfiles, trace !== undefined, armourBreakUptimeOverride)
   if (trace) trace.hits = hits
   const poison = summarizePoison(hits)
   return {

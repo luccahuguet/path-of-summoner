@@ -4,7 +4,7 @@ import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
-import { armyIceArmourMultiplier, calculateArmyArmourBreak, defaultArmourBreakUptime, defaultFreezeWindow, formatSceptreMods, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
+import { armyIceArmourMultiplier, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, formatSceptreMods, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
 import { defaultRareKillThresholdSeconds, estimateAreaPower, formatAreaSeconds, formatRareKillSummaryLine, selectCompactAreaLevels, validateRareKillThreshold } from './src/area-power.ts'
 import { estimateAreaCadence, formatOverkillPercent } from './src/cadence-kill-time.ts'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
@@ -53,8 +53,14 @@ console.log(`Search ${generated.completion} within the support domain: ${generat
 console.log(generated.snapshot.resources.requireFullSupports ? `Every selected skill has ${sockets.mixed ? 'its configured' : sockets.max} supports. Utility effects remain unscored.` : 'Numeric supports determine ranking. Utility fills spare slots within the remaining support budget; its benefits are unscored.')
 console.log(`Shared feasible-candidate maxima: DPS ${generated.reference.damage}, durability ${generated.reference.durability}, Freeze ${generated.reference.freezePressure}.`)
 const iceArmourUptime = generated.assumptions.ice_armour_uptime ?? 0
-const armourBreakUptime = generated.assumptions.armour_break_uptime ?? defaultArmourBreakUptime
-console.log(`Generated combat inputs: ${generated.assumptions.warrior_attack_uptime * 100}% melee, ${(generated.assumptions.ranged_firing_uptime ?? 1) * 100}% ranged, ${(generated.assumptions.lightning_firing_uptime ?? 1) * 100}% Lightning Wraith firing, ${generated.assumptions.shock_uptime * 100}% assumed Shock${iceArmourUptime > 0 ? `, ${Number((iceArmourUptime * 100).toPrecision(15))}% opt-in Ice Armour (Durability only, active Frost Mage required, 4 m area assumed, retaliation and cast time unscored)` : ''}${armourBreakUptime !== defaultArmourBreakUptime ? `, ${Number((armourBreakUptime * 100).toPrecision(15))}% Armour Break uptime` : ''}; ${generated.assumptions.pack_targets} pack targets. Firing basis: ${generated.assumptions.uptime_basis}. Levels/quality come from the normalized per-group inputs.`)
+const armourBreakUptime = generated.assumptions.armour_break_uptime
+const armourBreakHorizon = generated.assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds
+const armourBreakCombatPart = armourBreakUptime !== undefined
+  ? `, manual ${Number((armourBreakUptime * 100).toPrecision(15))}% Armour Break uptime`
+  : armourBreakHorizon !== defaultArmourBreakHorizonSeconds
+    ? `, Armour Break ${armourBreakHorizon} s horizon (derived)`
+    : ''
+console.log(`Generated combat inputs: ${generated.assumptions.warrior_attack_uptime * 100}% melee, ${(generated.assumptions.ranged_firing_uptime ?? 1) * 100}% ranged, ${(generated.assumptions.lightning_firing_uptime ?? 1) * 100}% Lightning Wraith firing, ${generated.assumptions.shock_uptime * 100}% assumed Shock${iceArmourUptime > 0 ? `, ${Number((iceArmourUptime * 100).toPrecision(15))}% opt-in Ice Armour (Durability only, active Frost Mage required, 4 m area assumed, retaliation and cast time unscored)` : ''}${armourBreakCombatPart}; ${generated.assumptions.pack_targets} pack targets. Firing basis: ${generated.assumptions.uptime_basis}. Levels/quality come from the normalized per-group inputs.`)
 console.log(`Pack coverage: ${packCoverageSummary(generated.assumptions)}. Boss/pack average mixes one-target DPS and combined pack DPS equally.`)
 console.log(`Target: ${generated.target.name}; enemy level ${generated.target.level ?? 'unknown'} (${generated.target.levelSource}); armour ${generated.assumptions.enemy_armour}; Cold / Fire / Lightning ${generated.assumptions.enemy_cold_resistance}% / ${generated.assumptions.enemy_fire_resistance}% / ${generated.assumptions.enemy_lightning_resistance}%; Life ${generated.assumptions.enemy_life ?? 'unknown (kill-before-Freeze unmodeled)'}. Pack targets share these assumed defenses. DPS includes resistance, hit-size armour and assumed Shock.`)
 console.log(`Freeze calibration: ${freezeThresholdSummary(generated.assumptions)}, ${generated.assumptions.enemy_cold_resistance ?? 0}% Cold resistance; ${generated.assumptions.freeze_window ?? defaultFreezeWindow}s declared window. Full control credit in the first half, linearly fading to zero at the end; known Life shortens the window to per-target kill time. Pack uses combined DPS/buildup divided by targets; Average mixes boss/pack control equally. Constant average buildup, first Freeze only; excludes hit timing, decay, immunity and repeat-Freeze resistance. Raw Freeze maximum is diagnostic, not a control denominator. Case scores are not directly comparable.`)
@@ -103,9 +109,13 @@ for (const [index, row] of generated.rows.entries()) {
     const timeText = armourBreak.timeToFullBreakSeconds === null
       ? 'target Armour is 0'
       : `breaks ${Math.round(armourBreak.enemyArmour)} Armour in ${Math.round(armourBreak.timeToFullBreakSeconds * 100) / 100} s`
+    const uptimePct = Math.round(armourBreak.uptime * 1000) / 10
+    const modeText = armourBreak.source === 'derived'
+      ? `derived: ${uptimePct}% over ${armourBreak.horizonSeconds} s horizon`
+      : `manual: ${uptimePct}% uptime`
     const effectText = armourBreak.active
-      ? `0 Armour + 25% Physical hit damage taken at ${Number((armourBreak.uptime * 100).toPrecision(15))}% uptime`
-      : 'inactive'
+      ? `0 Armour + 25% Physical hit damage taken (${modeText})`
+      : `inactive (${armourBreak.enemyArmour <= 0 ? 'target Armour is 0' : modeText})`
     console.log(`#${index + 1} Armour Break: ${rate}/s (${timeText}, Rare/Unique 1x rate, ${effectText}).`)
   }
   if (candidate.scenario.supportedGroups.length) console.log(`Muster: ${candidate.scenario.revivingTypes.join(', ')}; ×${candidate.scenario.multiplier} on ${candidate.scenario.supportedGroups.join(', ')}.`)

@@ -165,14 +165,21 @@ test('Hand-computed L4/L9/L17/L20 direct melee Physical hits, 100% Poison Chaos 
     assert.equal(minionActorCount(unit), swarms)
   }
 
-  // Armour mitigates Physical hits when Armour Break uptime is 0; at default 100% Armour Break uptime, Fully Broken Armour sets Armour to 0 and adds +25% Physical hit damage taken while Poison stays strictly unchanged.
+  // Armour mitigates Physical hits when Armour Break uptime is 0; manual 100% Armour Break sets Armour to 0 and adds +25% Physical hit damage taken;
+  // default derived mode blends unbroken and broken Physical hits by max(0, 1 - breakTime / 15), while Poison stays strictly unchanged.
   const lv20 = swarmUnit(20)
   const armouredNoBreak = calculateArmyMetrics([lv20], NaN, { ...unmitigated, enemy_armour: 1000, armour_break_uptime: 0 }, {})
   assert.ok(armouredNoBreak.poison.direct.singleTarget < 639.375)
   near(armouredNoBreak.damage.singleTarget - armouredNoBreak.poison.direct.singleTarget, 35.805, 'Poison ignores Armour')
-  const armouredBroken = calculateArmyMetrics([lv20], NaN, { ...unmitigated, enemy_armour: 1000 }, {})
-  near(armouredBroken.poison.direct.singleTarget, 639.375 * 1.25, 'Fully Broken Armour gives 0 Armour + 25% Physical hit damage taken')
-  near(armouredBroken.damage.singleTarget - armouredBroken.poison.direct.singleTarget, 35.805, 'Poison is strictly unchanged by Fully Broken Armour')
+  const armouredManualFull = calculateArmyMetrics([lv20], NaN, { ...unmitigated, enemy_armour: 1000, armour_break_uptime: 1 }, {})
+  near(armouredManualFull.poison.direct.singleTarget, 639.375 * 1.25, 'Manual 100% Fully Broken Armour gives 0 Armour + 25% Physical hit damage taken')
+  near(armouredManualFull.damage.singleTarget - armouredManualFull.poison.direct.singleTarget, 35.805, 'Poison is strictly unchanged by Fully Broken Armour')
+  const armouredDerived = calculateArmyMetrics([lv20], NaN, { ...unmitigated, enemy_armour: 1000 }, {})
+  const expectedBreakRate = (5 * 0.5 / 0.7) * 127
+  const expectedDerivedUptime = Math.max(0, 1 - (1000 / expectedBreakRate) / 15)
+  const expectedDerivedDirect = (1 - expectedDerivedUptime) * armouredNoBreak.poison.direct.singleTarget + expectedDerivedUptime * (639.375 * 1.25)
+  near(armouredDerived.poison.direct.singleTarget, expectedDerivedDirect, 'Default derived Armour Break blends unbroken and broken hits by max(0, 1 - breakTime / 15)')
+  near(armouredDerived.damage.singleTarget - armouredDerived.poison.direct.singleTarget, 35.805, 'Poison is strictly unchanged in derived Armour Break mode')
   const chaosRes = calculateArmyMetrics([lv20], NaN, { ...unmitigated, enemy_chaos_resistance: 25 }, {})
   near(chaosRes.poison.direct.singleTarget, 639.375)
   near(chaosRes.damage.singleTarget - chaosRes.poison.direct.singleTarget, 35.805 * 0.75, 'Chaos res mitigates Poison')

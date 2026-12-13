@@ -1,4 +1,4 @@
-import { calculateArmy, calculateArmyArmourBreak, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesArmourBreak, unitEnablesIceArmour, unitEnablesShock, validateFreezeCalibration, validateSceptreMods } from './minion-budget.ts'
+import { calculateArmy, calculateArmyArmourBreak, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesIceArmour, unitEnablesShock, validateFreezeCalibration, validateSceptreMods } from './minion-budget.ts'
 import type { ArmyArmourBreak, ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
@@ -134,6 +134,7 @@ export function attributeMinions(snapshot: Pick<PlanningSnapshot, 'groups'> & { 
   // Dead-only armies fall back to full-count raw capacity so shares stay honest.
   const available = capacity.reduce((sum, c) => sum + c.available, 0), raw = capacity.reduce((sum, c) => sum + c.raw, 0)
   const muster = candidate.scenario.supportedGroups.length > 0
+  const armourBreak = calculateArmyArmourBreak(candidate.units, 1, effectiveAssumptions, {})
   return candidate.allocations.map((a, i) => {
     const group = snapshot.groups.find(g => g.id === a.group)
     if (!group) throw new Error(`Unknown minion group: ${a.group}`)
@@ -142,7 +143,7 @@ export function attributeMinions(snapshot: Pick<PlanningSnapshot, 'groups'> & { 
       capacityShare: available > 0 ? capacity[i].available / available : raw > 0 ? capacity[i].raw / raw : 0,
       enablesShock: unitEnablesShock(candidate.units[i], assumptions),
       enablesIceArmour: unitEnablesIceArmour(candidate.units[i], assumptions),
-      enablesArmourBreak: unitEnablesArmourBreak(candidate.units[i], assumptions),
+      enablesArmourBreak: armourBreak.active && armourBreak.byUnit[i].armourBreakPerSecond > 0,
       suppliesMusterType: muster && isUndeadMinion(group.skill) && candidate.scenario.revivingTypes.includes(group.revivingType),
       ...(poison && (poison.singleTarget > 0 || poison.multipleMobs > 0) ? { poison } : {}),
     }
@@ -192,7 +193,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   if (typeof selectedCase !== 'string' || !Object.hasOwn(comparisonCaseLabels, selectedCase)) throw new Error(`Case must be ${Object.keys(comparisonCaseLabels).join(', ')}`)
   const suppliedDamage = options.damageOverrides === undefined ? {} : options.damageOverrides
   if (!suppliedDamage || typeof suppliedDamage !== 'object' || Array.isArray(suppliedDamage)) throw new Error('Damage overrides must be an object')
-  const fields = ['uptime_basis', 'added_attack_cold', 'sceptre_mods', 'spectre_effective_level', 'warrior_effective_level', 'arsonist_effective_level', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'armour_break_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'freeze_window', 'enemy_cold_resistance', 'enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_chaos_resistance', 'enemy_armour', 'enemy_level', 'enemy_life']
+  const fields = ['uptime_basis', 'added_attack_cold', 'sceptre_mods', 'spectre_effective_level', 'warrior_effective_level', 'arsonist_effective_level', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'armour_break_uptime', 'armour_break_horizon_seconds', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'freeze_window', 'enemy_cold_resistance', 'enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_chaos_resistance', 'enemy_armour', 'enemy_level', 'enemy_life']
   for (const [key, value] of Object.entries(suppliedDamage)) {
     if (!fields.includes(key)) throw new Error(`Unsupported damage override: ${key}`)
     if (value !== undefined && key.endsWith('_effective_level') && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)) throw new Error(`Damage override ${key} must be a positive integer`)
@@ -391,13 +392,9 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
       if (a.supports.length >= slots) return []
       const unit = candidate.units[index]
       const freezePressure = calculateArmyMetrics([unit], 1, assumptions, {}, snapshot.resources.extraShield).freezePressure.singleTarget
-      const hasPoison = Boolean(unit.poison?.chance)
-      const canBreakArmour = unit.damage_profile === 'ravenous_swarm' || hasPoison
       return utility.filter(s =>
         s.compatible_groups.includes(a.group)
-        && (s.name !== 'Deep Freeze' || freezePressure > 0)
-        && (s.name !== 'Corrosion' || hasPoison)
-        && (s.name !== 'Armour Demolisher I' || canBreakArmour),
+        && (s.name !== 'Deep Freeze' || freezePressure > 0),
       ).map(support => ({ group: a.group, support }))
     }).sort((a, b) => a.group.localeCompare(b.group) || a.support.name.localeCompare(b.support.name))
     // ponytail: deterministic utility fill; model utility benefits before optimizing their allocation.
@@ -405,10 +402,6 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
       const currentAlloc = candidate.allocations.find(a => a.group === group)!
       const slots = snapshot.groups.find(g => g.id === group)!.inputs.supportSockets.value!
       if (currentAlloc.supports.length >= slots) continue
-      if (support.name === 'Armour Demolisher I') {
-        const currentUnit = candidate.units[candidate.allocations.findIndex(a => a.group === group)]
-        if (currentUnit.damage_profile !== 'ravenous_swarm' && !currentAlloc.supports.includes('Corrosion')) continue
-      }
       const proposal = evaluateMusterCandidate(snapshot, assumptions, candidate.allocations.map(a => a.group === group ? { ...a, supports: [...a.supports, support.name] } : a), objective)
       if (proposal.candidate && JSON.stringify(proposal.candidate.metrics) === numericMetrics) {
         candidate = proposal.candidate

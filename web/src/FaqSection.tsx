@@ -58,6 +58,15 @@ const faqItems: readonly FaqItem[] = [
     ),
   },
   {
+    id: 'faq-armour-break',
+    question: 'How does Armour Break uptime work for Ravenous Swarm, Armour Demolisher I and Corrosion?',
+    answer: () => (
+      <p>
+        By default, Fully Broken Armour uptime is derived from modeled break time over an editable fight horizon (default 15 s, matching the 15 s monster duration) as max(0, 1 − break time / horizon) at the Rare/Unique 1x break rate. Neither Armour Demolisher I nor Corrosion gets invented flat DPS. Instead, faster breaking lowers break time and raises derived uptime across all Physical minion hits when target Armour is positive. That lets Armour Demolisher I (and Rapid Attacks I) win on Ravenous Swarm when Armour Break is the bottleneck, while Corrosion adds a smaller marginal boost under the 1-stack Poison cap and Brutality I + Rage I stay strong on longer fights. You can change the fight horizon (1–300 s) or set a fixed manual uptime % override under Advanced assumptions.
+      </p>
+    ),
+  },
+  {
     id: 'faq-area-power',
     question: 'What does the Area-level kill and hold estimate show?',
     answer: () => (

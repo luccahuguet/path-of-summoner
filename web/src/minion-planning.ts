@@ -1,4 +1,4 @@
-import { calculateArmy, disciplineExtraShield, disciplineLevelRange, hasNoModeledHits, minionActionTiming, minionImpactRadius, minionSnapshotCommit, normalizeMinionPresence, validateSceptreMods } from './minion-budget.ts'
+import { armourBreakHorizonRange, calculateArmy, disciplineExtraShield, disciplineLevelRange, hasNoModeledHits, minionActionTiming, minionImpactRadius, minionSnapshotCommit, normalizeMinionPresence, validateSceptreMods } from './minion-budget.ts'
 import type { AssumptionEvidence, DamageAssumptions, MinionPresence, SceptreMods } from './minion-budget.ts'
 import { deliveryFields, type MinionDelivery } from './minion-delivery.ts'
 
@@ -107,7 +107,7 @@ export interface PlanningOverrides {
   quality?: number
   bones_of_ullr_efficiency_percent?: number
   reservation_efficiency?: { passives?: number[]; custom?: CustomReservationModifier[] }
-  combat?: Partial<Pick<DamageAssumptions, 'uptime_basis' | 'warrior_attack_uptime' | 'ranged_firing_uptime' | 'lightning_firing_uptime' | 'shock_uptime' | 'ice_armour_uptime' | 'armour_break_uptime' | 'pack_targets' | 'pack_formation' | 'pack_radius_metres' | 'unknown_pack_coverage' | 'pierce_followthrough' | 'freeze_threshold' | 'enemy_cold_resistance' | 'freeze_window'>>
+  combat?: Partial<Pick<DamageAssumptions, 'uptime_basis' | 'warrior_attack_uptime' | 'ranged_firing_uptime' | 'lightning_firing_uptime' | 'shock_uptime' | 'ice_armour_uptime' | 'armour_break_uptime' | 'armour_break_horizon_seconds' | 'pack_targets' | 'pack_formation' | 'pack_radius_metres' | 'unknown_pack_coverage' | 'pierce_followthrough' | 'freeze_threshold' | 'enemy_cold_resistance' | 'freeze_window'>>
   target?: { level?: number; armour?: number; cold_resistance?: number; fire_resistance?: number; lightning_resistance?: number; freeze_threshold?: number; life?: number }
   attributes?: AttributeLimits // Optional cumulative support attribute limits (Str/Dex/Int), blank by default.
   groups?: Record<string, {
@@ -740,10 +740,10 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     if (value === undefined) continue
     ensure(typeof value === 'number' && Number.isFinite(value) && (key === 'level' ? integer(value, 1) && value <= 85 : key === 'armour' ? value >= 0 : ['freeze_threshold', 'life'].includes(key) ? value > 0 : value >= -100 && value <= 100), `Invalid target override: ${key}`)
   }
-  keys(overrides.combat, ['uptime_basis', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'armour_break_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'enemy_cold_resistance', 'freeze_window'], 'combat override')
+  keys(overrides.combat, ['uptime_basis', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'armour_break_uptime', 'armour_break_horizon_seconds', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'enemy_cold_resistance', 'freeze_window'], 'combat override')
   for (const [key, value] of Object.entries(overrides.combat ?? {})) {
     if (value === undefined) continue
-    ensure(key === 'pack_formation' ? typeof value === 'string' && ['ideal', 'compact', 'spread'].includes(value) : key === 'unknown_pack_coverage' ? typeof value === 'string' && ['primary', 'all'].includes(value) : key === 'pierce_followthrough' ? typeof value === 'boolean' : key === 'uptime_basis' ? ['conditional', 'encounter'].includes(value as string) : typeof value === 'number' && Number.isFinite(value) && (key.endsWith('_uptime') ? value >= 0 && value <= 1 : key === 'pack_targets' ? integer(value, 1) : ['freeze_threshold', 'freeze_window', 'pack_radius_metres'].includes(key) ? value > 0 : value >= -100 && value <= 100), `Invalid combat override: ${key}`)
+    ensure(key === 'pack_formation' ? typeof value === 'string' && ['ideal', 'compact', 'spread'].includes(value) : key === 'unknown_pack_coverage' ? typeof value === 'string' && ['primary', 'all'].includes(value) : key === 'pierce_followthrough' ? typeof value === 'boolean' : key === 'uptime_basis' ? ['conditional', 'encounter'].includes(value as string) : typeof value === 'number' && Number.isFinite(value) && (key.endsWith('_uptime') ? value >= 0 && value <= 1 : key === 'armour_break_horizon_seconds' ? value >= armourBreakHorizonRange[0] && value <= armourBreakHorizonRange[1] : key === 'pack_targets' ? integer(value, 1) : ['freeze_threshold', 'freeze_window', 'pack_radius_metres'].includes(key) ? value > 0 : value >= -100 && value <= 100), `Invalid combat override: ${key}`)
   }
   ensure(overrides.effective_level === undefined || integer(overrides.effective_level, 1), 'Invalid assumed shared effective level')
   const commonGemLevel = overrides.effective_level ?? defaultGemLevel
@@ -954,7 +954,10 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   }
   diagnostic('presence', 'buff-correlation-unmodeled', 'Configured reviving types retain Muster credit at zero living presence. Zero-present groups provide no automatic Shock. Shock reliability and correlation are unmodeled. Spirit uses selected integer counts throughout.')
   return {
-    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => [key, { ...evidence, value: research.damage_assumptions[key as keyof DamageAssumptions] }])), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, disciplineLevel, extraShield, sceptreMods, supportSockets, maxSupportGems, supportGemsByLevel, skillGemsByLevel, gemLevelBonus, attributeLimits, requireFullSupports, loyalPack, reservationModifiers, requiredGroups, excludedSupports, allowedSupports }, groups,
+    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => {
+      const value = research.damage_assumptions[key as keyof DamageAssumptions]
+      return [key, value === undefined ? { ...evidence } : { ...evidence, value }] as [string, AssumptionEvidence & { value?: DamageAssumptions[keyof DamageAssumptions] }]
+    })), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, disciplineLevel, extraShield, sceptreMods, supportSockets, maxSupportGems, supportGemsByLevel, skillGemsByLevel, gemLevelBonus, attributeLimits, requireFullSupports, loyalPack, reservationModifiers, requiredGroups, excludedSupports, allowedSupports }, groups,
     eligibleGroups: groups.filter(g => g.eligible),
     diagnostics,
   }
