@@ -1,7 +1,7 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
 import { defaultRankingObjective, isRankingObjective, type DamageMetric, type RankingObjective } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
-import { attributeLabels, canonicalAttributeLimits, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SupportGemLevel } from './minion-planning.ts'
+import { attributeLabels, canonicalAttributeLimits, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
 
 export interface ShareState {
   overrides: PlanningOverrides
@@ -128,7 +128,10 @@ export function encodeShareUrl(state: ShareState) {
   if (o.skill_gems_by_level) values.skinv = skillGemLevels.filter(level => o.skill_gems_by_level![level] !== undefined).map(level => `${level}x${formatNumber(o.skill_gems_by_level![level]!)}`).join(',')
   number('sock', o.support_sockets)
   number('maxsup', o.max_support_gems)
-  if (o.support_gems_by_level) values.supinv = pairs(supportGemLevels.filter(level => o.support_gems_by_level![level] !== undefined).map(level => [String(level), formatNumber(o.support_gems_by_level![level]!)]))
+  if (o.support_gems_by_level) values.supinv = pairs(supportGemLevels.filter(level => o.support_gems_by_level![level] !== undefined).map(level => {
+    const count = o.support_gems_by_level![level]!
+    return [String(level), count === 'unlimited' ? 'inf' : formatNumber(count)]
+  }))
   if (o.attributes) values.attr = pairs(supportAttributes.filter(attr => o.attributes![attr] !== undefined).map(attr => [attributeParamByName[attr], formatNumber(o.attributes![attr]!)]))
   if (o.require_full_supports === true) values.full = '1'
   if (o.loyal_pack) values.loyal = '1'
@@ -176,6 +179,12 @@ const parseNumber = (raw: string, label: string) => {
 const parseInteger = (raw: string, label: string, min = 0, max = Number.MAX_SAFE_INTEGER) => {
   const value = Number(raw)
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < min || value > max) fail(`${label} must be a whole number${max !== Number.MAX_SAFE_INTEGER ? ` from ${min} to ${max}` : min ? ` of at least ${min}` : ''}.`)
+  return value
+}
+const parseSupportInventoryCount = (raw: string, label: string): SupportGemLevelCount => {
+  if (raw === 'inf') return 'unlimited'
+  const value = Number(raw)
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < 0) fail(`${label} must be a whole number or inf.`)
   return value
 }
 const parseFlag = (raw: string, label: string) => raw === '1' ? true : raw === '0' ? false : fail(`${label} must be 0 or 1.`)
@@ -236,7 +245,7 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     overrides.max_support_gems = integerParam('maxsup', 'Support gem limit')
     if (raw('supinv') !== undefined) {
       if (overrides.max_support_gems !== undefined) fail('Use either maxsup or supinv, not both.')
-      overrides.support_gems_by_level = Object.fromEntries(parsePairs(raw('supinv')!, supportLevelKeys, 'Support gems by level').map(([key, value]) => [Number(key) as SupportGemLevel, parseInteger(value, `Level ${key} support gems`)]))
+      overrides.support_gems_by_level = Object.fromEntries(parsePairs(raw('supinv')!, supportLevelKeys, 'Support gems by level').map(([key, value]) => [Number(key) as SupportGemLevel, parseSupportInventoryCount(value, `Level ${key} support gems`)]))
     }
     if (raw('attr') !== undefined) {
       overrides.attributes = Object.fromEntries(parsePairs(raw('attr')!, attributeParamKeys, 'Support attribute limits').map(([key, value]) => {

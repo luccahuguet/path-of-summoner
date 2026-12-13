@@ -6571,6 +6571,116 @@ test('Support gems by level UI, lineup usage display, sidebar jump, Clear button
   view.dispose()
 })
 
+test('Support gems by level Unlimited toggle, finite typing, usage copy, Clear, localStorage and JSON/YAML round-trip', async t => {
+  const { items } = browserStorage(t)
+  const workers = []
+  const requests = []
+  const WorkerClass = class {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request; requests.push(request) }
+    terminate() {}
+  }
+  const view = await clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 0 })
+  const respond = () => {
+    const worker = workers.at(-1)
+    const result = compareMinionOptions(worker.request.journal, worker.request.research, worker.request.options)
+    worker.onmessage({ data: { result, requestId: worker.request.requestId } })
+    return result
+  }
+  const submit = (save = false) => view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+
+  // All 5 levels start with Unlimited off.
+  for (const level of [1, 2, 3, 4, 5]) {
+    assert.equal(view.control(`support-level-${level}-unlimited`).props['aria-pressed'], false)
+  }
+
+  // Toggle Lv1 Unlimited and Lv2 x1 (Lucca's HC case).
+  view.control('support-level-1-unlimited').props.onClick()
+  view.control('support-level-2-increase').props.onClick()
+  assert.equal(view.control('support-level-1-unlimited').props['aria-pressed'], true)
+  assert.equal(view.control('support-level-1-decrease').props.disabled, true)
+  assert.equal(view.control('support-level-1-increase').props.disabled, true)
+  assert.equal(valueOf(view.control('support-level-1')), '')
+  assert.equal(view.control('support-level-1').props.placeholder, '∞')
+  assert.equal(valueOf(view.control('support-level-2')), 1)
+  assert.equal(view.control('max-support-gems').props.disabled, true)
+  assert.equal(valueOf(view.control('max-support-gems')), '', 'Disabled Support gem limit stays empty (placeholder Unlimited) rather than Infinity')
+  assert.match(text(view.control('sidebar-open-support-inventory')), /Lv1 unlimited · Lv2 ×1/)
+
+  submit(true)
+  assert.deepEqual(requests.at(-1).options.overrides.support_gems_by_level, { 1: 'unlimited', 2: 1 })
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).support_gems_by_level, { 1: 'unlimited', 2: 1 })
+  const result = respond()
+  assert.ok(result.rows.length > 0)
+
+  // Every lineup card renders "Lv1 unlimited (N used) · Lv2 M/1" without "Infinity" or "of N".
+  const usageNodes = view.nodes().filter(n => n.props?.['data-support-inventory'])
+  assert.equal(usageNodes.length, result.rows.length)
+  for (const node of usageNodes) {
+    assert.match(node.props['data-support-inventory'], /^Lv1 unlimited \(\d+ used\) · Lv2 [01]\/1$/)
+    assert.match(text(node), /Lv1 unlimited \(\d+ used\) · Lv2 [01]\/1/)
+    assert.doesNotMatch(text(node), /Infinity|\/Infinity/)
+  }
+  const detailNodes = view.nodes().filter(n => n.props?.class === 'support-inventory-detail')
+  assert.equal(detailNodes.length, result.rows.length)
+  for (const detail of detailNodes) {
+    assert.match(text(detail), /Lv1 unlimited \(\d+ used\) · Lv2 [01]\/1 \(\d+ total\)/)
+    assert.doesNotMatch(text(detail), /Infinity|of \d+ owned/)
+  }
+
+  // Copy text shows Lv1 unlimited and zero Infinity.
+  let copied = ''
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async value => { copied = value } } } })
+  t.after(() => { if (clipboardDescriptor) Object.defineProperty(globalThis, 'navigator', clipboardDescriptor); else delete globalThis.navigator })
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied, /Support gems owned: Lv1 unlimited · Lv2 ×1/)
+  assert.match(copied, /support gems \(Lv1 unlimited \(\d+ used\) · Lv2 [01]\/1\)/)
+  assert.doesNotMatch(copied, /Infinity|\/Infinity/)
+
+  // Planning JSON and YAML export/re-parse preserve { 1: 'unlimited', 2: 1 }.
+  const blobs = []
+  t.mock.method(URL, 'createObjectURL', blob => { blobs.push(blob); return 'blob:planning' })
+  t.mock.method(URL, 'revokeObjectURL', () => {})
+  const previousDocument = globalThis.document
+  globalThis.document = { createElement: () => ({ click() {} }) }
+  t.after(() => { if (previousDocument === undefined) delete globalThis.document; else globalThis.document = previousDocument })
+  for (const format of ['json', 'yaml']) {
+    await view.control(`export-planning-${format}`).props.onClick()
+    const parsed = parse(await blobs.at(-1).text())
+    assert.deepEqual(parsed.support_gems_by_level, { 1: 'unlimited', 2: 1 })
+    assert.deepEqual(normalizeMinionPlanning(journal, research, parsed).resources.supportGemsByLevel, [Infinity, 1, 0, 0, 0])
+  }
+
+  // Fresh clientView restores { 1: 'unlimited', 2: 1 } from localStorage cleanly.
+  const restored = await clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 0 })
+  assert.equal(restored.control('support-level-1-unlimited').props['aria-pressed'], true)
+  assert.equal(valueOf(restored.control('support-level-2')), 1)
+  assert.match(text(restored.control('sidebar-open-support-inventory')), /Lv1 unlimited · Lv2 ×1/)
+  restored.dispose()
+
+  // Typing a finite number clears Unlimited cleanly.
+  view.control('support-level-1').props.onInput({ currentTarget: { value: '3', valueAsNumber: 3, validity: { badInput: false } } })
+  assert.equal(view.control('support-level-1-unlimited').props['aria-pressed'], false)
+  assert.equal(valueOf(view.control('support-level-1')), 3)
+  assert.equal(view.control('support-level-1-decrease').props.disabled, false)
+  assert.equal(view.control('support-level-1-increase').props.disabled, false)
+
+  // Toggling Unlimited on then off clears Lv1, and Clear clears all levels including Unlimited.
+  view.control('support-level-1-unlimited').props.onClick()
+  assert.equal(view.control('support-level-1-unlimited').props['aria-pressed'], true)
+  view.control('support-level-1-unlimited').props.onClick()
+  assert.equal(view.control('support-level-1-unlimited').props['aria-pressed'], false)
+  assert.equal(valueOf(view.control('support-level-1')), '')
+  view.control('support-level-1-unlimited').props.onClick()
+  view.control('clear-support-inventory').props.onClick()
+  assert.equal(view.control('support-level-1-unlimited').props['aria-pressed'], false)
+  assert.equal(valueOf(view.control('support-level-2')), '')
+  assert.equal(view.control('max-support-gems').props.disabled, false)
+
+  view.dispose()
+})
+
 test('Support attribute limits UI pairs with Support gems by level, shows unmet warnings, sidebar jump, cards, Copy and Save/Reset', async t => {
   const { items } = browserStorage(t)
   const workers = []

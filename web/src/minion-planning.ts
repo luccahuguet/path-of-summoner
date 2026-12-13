@@ -80,8 +80,10 @@ export interface PlanningResearch {
 }
 export type SupportGemLevel = 1 | 2 | 3 | 4 | 5
 export const supportGemLevels = [1, 2, 3, 4, 5] as const
-export type SupportGemsByLevel = Partial<Record<SupportGemLevel, number>>
+export type SupportGemLevelCount = number | 'unlimited'
+export type SupportGemsByLevel = Partial<Record<SupportGemLevel, SupportGemLevelCount>>
 export type SupportGemInventory = readonly [number, number, number, number, number]
+export const isUnlimitedSupportCount = (value: unknown): value is 'unlimited' => value === 'unlimited'
 export type SkillGemLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20
 export const skillGemLevels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] as const
 export type SkillGemsByLevel = Partial<Record<SkillGemLevel, number>>
@@ -236,6 +238,7 @@ export function supportInventorySuffixes(inventory: SupportGemInventory): [numbe
   const s1 = inventory[0] + s2
   return [s1, s2, s3, s4, s5]
 }
+export const isSupportInventoryAllUnlimited = (inventory: SupportGemInventory) => supportInventorySuffixes(inventory).every(v => v === Infinity)
 // Exact greedy match from highest tier down: each tier-k support uses the lowest available gem of level >= k.
 // Matches iff count(tier >= k) <= owned(level >= k) for every k in 1..5, and saves higher-level gems whenever lower ones suffice.
 export function matchSupportInventory(tiers: Iterable<number>, inventory: SupportGemInventory): [number, number, number, number, number] | null {
@@ -263,30 +266,39 @@ export function normalizeSupportGemsByLevel(value: unknown): SupportGemInventory
   ensure(object(value), 'Support gems by level must be an object')
   for (const key of Object.keys(value)) ensure(supportLevelKeys.includes(key), `Unsupported support gems by level field: ${key}`)
   let hasDefined = false
+  let finiteSum = 0
   const counts: [number, number, number, number, number] = [0, 0, 0, 0, 0]
   for (const level of supportGemLevels) {
     const raw = value[String(level)]
     if (raw === undefined) continue
     hasDefined = true
-    ensure(integer(raw), 'Support gems by level counts must be nonnegative whole numbers')
-    counts[level - 1] = raw
+    if (isUnlimitedSupportCount(raw)) {
+      counts[level - 1] = Infinity
+    } else {
+      ensure(integer(raw), 'Support gems by level counts must be nonnegative whole numbers or "unlimited"')
+      counts[level - 1] = raw
+      finiteSum += raw
+    }
   }
   if (!hasDefined) return null
-  ensure(Number.isSafeInteger(supportInventoryTotal(counts)), 'Support gems by level total must be a safe whole number')
+  ensure(Number.isSafeInteger(finiteSum), 'Support gems by level total must be a safe whole number')
   return counts
 }
 export function canonicalSupportGemsByLevel(value: SupportGemsByLevel | undefined): SupportGemsByLevel | undefined {
   if (value === undefined) return undefined
   const entries = supportGemLevels.filter(level => value[level] !== undefined)
   if (!entries.length) return undefined
-  const positive = entries.filter(level => (value[level] as number) > 0)
+  const positive = entries.filter(level => value[level] === 'unlimited' || (value[level] as number) > 0)
   if (!positive.length) return { 1: 0 }
   return Object.fromEntries(positive.map(level => [level, value[level]!])) as SupportGemsByLevel
 }
 export function formatSupportInventory(inventory: SupportGemInventory) {
-  const parts = supportGemLevels.flatMap((level, i) => inventory[i] > 0 ? [`Lv${level} ×${inventory[i]}`] : [])
+  const parts = supportGemLevels.flatMap((level, i) =>
+    inventory[i] === Infinity ? [`Lv${level} unlimited`] : inventory[i] > 0 ? [`Lv${level} ×${inventory[i]}`] : [],
+  )
   if (!parts.length) return '0 gems'
-  return `${parts.join(' · ')} (${supportInventoryTotal(inventory)} total)`
+  const total = supportInventoryTotal(inventory)
+  return Number.isFinite(total) ? `${parts.join(' · ')} (${total} total)` : parts.join(' · ')
 }
 export function candidateSupportInventoryUsage(snapshot: Pick<PlanningSnapshot, 'catalog' | 'resources'>, allocations: readonly { supports: readonly string[] }[]) {
   const owned = snapshot.resources.supportGemsByLevel
@@ -307,7 +319,9 @@ export function candidateSupportInventoryUsage(snapshot: Pick<PlanningSnapshot, 
 }
 export function formatSupportInventoryUsage(usage: NonNullable<ReturnType<typeof candidateSupportInventoryUsage>>) {
   if (!usage.levels.length) return '0/0'
-  return usage.levels.map(({ level, used, owned }) => `Lv${level} ${used}/${owned}`).join(' · ')
+  return usage.levels.map(({ level, used, owned }) =>
+    owned === Infinity ? `Lv${level} unlimited (${used} used)` : `Lv${level} ${used}/${owned}`,
+  ).join(' · ')
 }
 const skillLevelKeys = skillGemLevels.map(String)
 export const skillInventoryTotal = (inventory: SkillGemInventory) => inventory.reduce((sum, count) => sum + count, 0)
@@ -551,7 +565,8 @@ export function fullSupportsLimitIssue(snapshot: PlanningSnapshot) {
   const maxSockets = Math.max(...counts)
   const pinned = requiredGroups.map(id => active.find(g => g.id === id)).filter((g): g is NonNullable<typeof g> => g !== undefined)
   const pinnedSockets = pinned.reduce((sum, g) => sum + (g.inputs.supportSockets.value ?? snapshot.resources.supportSockets), 0)
-  const effectiveCap = supportGemsByLevel !== null ? supportInventoryTotal(supportGemsByLevel) : maxSupportGems
+  const rawCap = supportGemsByLevel !== null ? supportInventoryTotal(supportGemsByLevel) : maxSupportGems
+  const effectiveCap = rawCap !== null && Number.isFinite(rawCap) ? rawCap : null
   const capPhrase = supportGemsByLevel !== null ? `your support gem inventory has ${effectiveCap}` : `your support gem limit is ${effectiveCap}`
   if (effectiveCap !== null) {
     if (effectiveCap < minSockets) {
@@ -761,7 +776,8 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   const supportGemsByLevel = normalizeSupportGemsByLevel(overrides.support_gems_by_level)
   const skillGemsByLevel = normalizeSkillGemsByLevel(overrides.skill_gems_by_level)
   const maxOwnedSkillGem = skillGemsByLevel !== null ? skillInventoryMaxLevel(skillGemsByLevel) : 0
-  const maxSupportGems = supportGemsByLevel !== null ? supportInventoryTotal(supportGemsByLevel) : (overrides.max_support_gems ?? null)
+  const supportTotal = supportGemsByLevel !== null ? supportInventoryTotal(supportGemsByLevel) : null
+  const maxSupportGems = supportTotal !== null ? (Number.isFinite(supportTotal) ? supportTotal : null) : (overrides.max_support_gems ?? null)
   ensure(overrides.require_full_supports === undefined || typeof overrides.require_full_supports === 'boolean', 'Require full supports must be a boolean')
   const requireFullSupports = overrides.require_full_supports ?? defaultRequireFullSupports
   ensure(overrides.loyal_pack === undefined || typeof overrides.loyal_pack === 'boolean', 'Loyal Pack must be a boolean')

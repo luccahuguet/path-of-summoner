@@ -1,7 +1,7 @@
 import { armyShockMultiplier, cappedPoison, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, scoreArmyMetrics } from './minion-budget.ts'
 import type { ArmyMetricBound, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SupportProfiles } from './minion-budget.ts'
-import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory } from './minion-planning.ts'
-import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportInventoryTotal, supportSocketRange } from './minion-planning.ts'
+import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory, SupportGemInventory } from './minion-planning.ts'
+import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
 
 type Group = PlanningSnapshot['groups'][number]
 type Support = PlanningSnapshot['catalog']['supports'][number]
@@ -65,9 +65,20 @@ function loadoutTierCounts(supports: readonly string[], supportMap: Map<string, 
 // Packs five counts (each 0..5 for a single skill group) into one 15-bit integer key.
 const packTierCounts = (counts: TierTuple) => counts[0] | (counts[1] << 3) | (counts[2] << 6) | (counts[3] << 9) | (counts[4] << 12)
 
+function validSupportInventory(value: unknown): value is SupportGemInventory {
+  if (!Array.isArray(value) || value.length !== 5) return false
+  let finiteSum = 0
+  for (const v of value) {
+    if (v === Infinity) continue
+    if (!integer(v)) return false
+    finiteSum += v
+  }
+  return Number.isSafeInteger(finiteSum)
+}
+
 function prepare(snapshot: PlanningSnapshot, policy: MinionSearchPolicy) {
   const inventory = snapshot.resources.supportGemsByLevel ?? null
-  ensure(inventory === null || Array.isArray(inventory) && inventory.length === 5 && inventory.every(v => integer(v)) && Number.isSafeInteger(supportInventoryTotal(inventory)), 'Support gems by level must be five nonnegative whole numbers')
+  ensure(inventory === null || validSupportInventory(inventory), 'Support gems by level must be five nonnegative whole numbers or Infinity')
   const skillInventory = snapshot.resources.skillGemsByLevel ?? null
   ensure(skillInventory === null || Array.isArray(skillInventory) && skillInventory.length === 20 && skillInventory.every(v => integer(v)) && Number.isSafeInteger(skillInventoryTotal(skillInventory)), 'Skill gems by level must be twenty nonnegative whole numbers')
   const gemLevelBonus = snapshot.resources.gemLevelBonus ?? 0
@@ -78,8 +89,11 @@ function prepare(snapshot: PlanningSnapshot, policy: MinionSearchPolicy) {
   ensure(attributeLimits === null || Array.isArray(attributeLimits) && attributeLimits.length === 3 && attributeLimits.every(v => v === null || integer(v)), 'Support attribute limits must be three optional nonnegative whole numbers')
   const cap = snapshot.resources.maxSupportGems
   ensure(cap === null || integer(cap), 'Support gem limit must be a nonnegative whole number')
-  const inventorySuffixes = inventory === null ? null : supportInventorySuffixes(inventory)
-  const effectiveCap = inventorySuffixes !== null ? inventorySuffixes[0] : cap
+  const inventorySuffixes = inventory === null || isSupportInventoryAllUnlimited(inventory) ? null : supportInventorySuffixes(inventory)
+  const finiteSuffixStart = inventorySuffixes === null ? 5 : inventorySuffixes.findIndex(Number.isFinite)
+  const effectiveCap = inventory !== null
+    ? (inventorySuffixes !== null && Number.isFinite(inventorySuffixes[0]) ? inventorySuffixes[0] : null)
+    : cap
   const supportFitsAttribute = (s: Support) => {
     if (attributeLimits === null) return true
     const limit = attributeLimits[attributeIndex(s.attribute)]
@@ -114,7 +128,7 @@ function prepare(snapshot: PlanningSnapshot, policy: MinionSearchPolicy) {
   const eligible = (g: Group) => g.eligible
   const contextual = (g: Group, s: Support) => s.context === null || fixed.get(g.id)?.includes(s.name) === true && policy.damageMultipliers?.[g.id] !== undefined
   const required = new Set([...(policy.requiredGroups ?? []), ...fixed.keys(), ...Object.keys(policy.damageMultipliers ?? {})])
-  return { groups, supports, canonical, fixed, allowed, eligible, contextual, required, supportAllowed, inventory, inventorySuffixes, effectiveCap, skillInventory, gemLevelBonus, extraShield, attributeLimits, supportFitsAttribute }
+  return { groups, supports, canonical, fixed, allowed, eligible, contextual, required, supportAllowed, inventory, inventorySuffixes, finiteSuffixStart, effectiveCap, skillInventory, gemLevelBonus, extraShield, attributeLimits, supportFitsAttribute }
 }
 
 export function unitFor(g: Group, allocation: MinionAllocation, policy: MinionSearchPolicy = {}, gemLevelBonus = 0): MinionUnit {
@@ -519,7 +533,10 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
       },
     }] : []),
     ...(snapshot.resources.skillGemsByLevel ? [{ scope: 'Skill gems by level', value: Object.fromEntries(skillGemLevels.map((level, i) => [level, snapshot.resources.skillGemsByLevel![i]]).filter(([, count]) => count > 0)), kind: 'assumed', source: 'planning override: owned uncut skill gems by level', evidence: undefined }] : []),
-    ...(snapshot.resources.supportGemsByLevel ? [{ scope: 'Support gems by level', value: Object.fromEntries(supportGemLevels.map((level, i) => [level, snapshot.resources.supportGemsByLevel![i]]).filter(([, count]) => count > 0)), kind: 'assumed', source: 'planning override: owned uncut support gems by level', evidence: undefined }] : snapshot.resources.maxSupportGems === null ? [] : [{ scope: 'Support gem limit', value: snapshot.resources.maxSupportGems, kind: 'assumed', source: 'planning override: total filled support slots', evidence: undefined }]),
+    ...(snapshot.resources.supportGemsByLevel ? [{ scope: 'Support gems by level', value: Object.fromEntries(supportGemLevels.flatMap((level, i): [number, number | 'unlimited'][] => {
+      const count = snapshot.resources.supportGemsByLevel![i]
+      return count === Infinity ? [[level, 'unlimited']] : count > 0 ? [[level, count]] : []
+    })), kind: 'assumed', source: 'planning override: owned uncut support gems by level', evidence: undefined }] : snapshot.resources.maxSupportGems === null ? [] : [{ scope: 'Support gem limit', value: snapshot.resources.maxSupportGems, kind: 'assumed', source: 'planning override: total filled support slots', evidence: undefined }]),
     ...(snapshot.resources.attributeLimits ? [{ scope: 'Support attribute limits', value: Object.fromEntries(supportAttributes.flatMap((attr, i) => snapshot.resources.attributeLimits![i] !== null ? [[attr, snapshot.resources.attributeLimits![i]!]] : [])), kind: 'assumed', source: 'planning override: support attribute limits', evidence: undefined }] : []),
     ...(snapshot.resources.loyalPack && groups.some(g => g.id === 'hound') ? [{ scope: 'Loyal Pack', value: true, kind: 'assumed', source: 'planning override: Loyal Pack (+2 Infernal Hounds)', evidence: { source: 'https://pathofexile2.com/community/post/683', patch: snapshot.catalog.source.game_patch, confidence: 'low' as const, note: 'Official 1.0.0 L737 grants 2 additional Infernal Hounds (3 total). Allocation is a planning override. Shared support setup and 0 Spirit cost are unverified modeling assumptions.' } }] : []),
     ...snapshot.resources.reservationModifiers.filter(m => m.source.startsWith('planning override:')).map(m => ({ scope: `${m.name} · ${reservationScopeLabel(m)} reservation efficiency`, value: m.percent, kind: 'assumed', source: m.source, evidence: m.evidence })),
@@ -831,7 +848,10 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
   let previousContext: string
   const refreshContext = () => {
     // Caller-owned inputs can change between replays; identity alone is insufficient.
-    const currentContext = cacheKey([assumptions, snapshot.resources, snapshot.catalog.supports])
+    const resourcesForCache = snapshot.resources.supportGemsByLevel
+      ? { ...snapshot.resources, supportGemsByLevel: snapshot.resources.supportGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) }
+      : snapshot.resources
+    const currentContext = cacheKey([assumptions, resourcesForCache, snapshot.catalog.supports])
     if (currentContext !== previousContext) { prepared.clear(); previousContext = currentContext }
   }
   const replay = (batchCache?: BatchCache, musterContext = false) => (policy: MinionSearchPolicy, onCandidate: (candidate: MinionCandidate) => void, onProgress?: (fraction: number) => void, canImprove?: (upper: Metrics) => boolean, referenceMetric?: DamageMetric, scoreReference?: ArmyScoreReference) =>
@@ -885,7 +905,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   const alternatives = scoreReference && (shareEquivalentLoadouts || variantLimit !== undefined) ? new Map<string[], string[][]>() : null
   const orderKey = JSON.stringify([scoreReference, boundMetric, potentialShock, Boolean(canImprove && loadoutFit), Boolean(alternatives), shareEquivalentLoadouts, objective])
   const attrLimits = context.attributeLimits
-  const hasInv = context.inventory !== null
+  const hasInv = context.inventorySuffixes !== null
   const hasCap = !hasInv && context.effectiveCap !== null
   const attrStateKey = (costs: AttributeCostTuple) => attrLimits === null
     ? null
@@ -895,7 +915,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   // and add across groups, so replacing b with a preserves every legal completion.
   const costNoWorse = (a: PreparedLoadout, aLen: number, b: PreparedLoadout, bLen: number) => {
     if (hasInv) {
-      for (let k = 0; k < 5; k++) if (a.suffixes[k] > b.suffixes[k]) return false
+      for (let k = context.finiteSuffixStart; k < 5; k++) if (a.suffixes[k] > b.suffixes[k]) return false
     } else if (hasCap && aLen > bLen) {
       return false
     }
@@ -907,7 +927,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   const costWeight = (loadout: PreparedLoadout, len: number) => {
     let total = 0
     if (hasInv) {
-      for (let k = 0; k < 5; k++) total += loadout.suffixes[k]
+      for (let k = context.finiteSuffixStart; k < 5; k++) total += loadout.suffixes[k]
     } else if (hasCap) {
       total += len
     }
@@ -1006,7 +1026,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           const states = new Map<string, string[][]>()
           for (const supports of sets) {
             const loadout = loadouts.get(supports)!
-            const costKey = hasInv ? loadout.tierKey : hasCap ? supports.length : null
+            const costKey = hasInv ? loadout.tierKey >> (3 * context.finiteSuffixStart) : hasCap ? supports.length : null
             const state = JSON.stringify([contribution(supports), loadout.shock, musterMultiplier !== undefined && supports.includes('Muster'), costKey, attrStateKey(loadout.attrCosts)])
             const members = states.get(state)
             if (members) members.push(supports)
@@ -1432,7 +1452,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   }
   const suffixesExceed = (used: TierTuple, extra: (k: number) => number) => {
     const cap = context.inventorySuffixes!
-    for (let k = 0; k < 5; k++) if (used[k] + extra(k) > cap[k]) return true
+    for (let k = context.finiteSuffixStart; k < 5; k++) if (used[k] + extra(k) > cap[k]) return true
     return false
   }
   const fewestAttrCostsMap = new WeakMap<string[][], AttributeCostTuple>()

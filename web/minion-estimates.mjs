@@ -81,7 +81,7 @@ for (const [index, row] of generated.rows.entries()) {
   const skillUsage = candidateSkillInventoryUsage(generated.snapshot, candidate.allocations)
   if (skillUsage) console.log(`#${index + 1} skill gems used: ${formatSkillInventoryUsage(skillUsage)} (${skillUsage.totalUsed}/${skillUsage.totalOwned})${skillUsage.assignments.length ? ` · ${formatSkillGemAssignments(skillUsage)}` : ''}`)
   const inventoryUsage = candidateSupportInventoryUsage(generated.snapshot, candidate.allocations)
-  if (inventoryUsage) console.log(`#${index + 1} support gems used: ${formatSupportInventoryUsage(inventoryUsage)} (${inventoryUsage.totalUsed}/${inventoryUsage.totalOwned})`)
+  if (inventoryUsage) console.log(`#${index + 1} support gems used: ${formatSupportInventoryUsage(inventoryUsage)} (${Number.isFinite(inventoryUsage.totalOwned) ? `${inventoryUsage.totalUsed}/${inventoryUsage.totalOwned}` : `${inventoryUsage.totalUsed} total`})`)
   const attributeUsage = candidateAttributeUsage(generated.snapshot, candidate.allocations)
   if (attributeUsage) console.log(`#${index + 1} support attributes used: ${formatAttributeUsage(attributeUsage)}`)
   console.log(`#${index + 1} ${fitBreakdownLine(row, generated.objective)}`)

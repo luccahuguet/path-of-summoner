@@ -4,7 +4,7 @@ import { minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjectiv
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
-import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAttributeLimits, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, normalizeAttributeLimits, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemsByLevel, type SupportGemLevel, type SupportGemsByLevel } from './minion-planning'
+import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAttributeLimits, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAttributeLimits, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
@@ -1055,7 +1055,9 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               ? `${skillInventoryUsage.totalUsed}/${skillInventoryUsage.totalOwned} skill gems (${formatSkillInventoryUsage(skillInventoryUsage)}${skillInventoryUsage.assignments.length ? ` · ${formatSkillGemAssignments(skillInventoryUsage)}` : ''})`
               : `${skillGems} skill gems`
             const supportPart = inventoryUsage
-              ? `${supportGems}/${inventoryUsage.totalOwned} support gems (${formatSupportInventoryUsage(inventoryUsage)})`
+              ? Number.isFinite(inventoryUsage.totalOwned)
+                ? `${supportGems}/${inventoryUsage.totalOwned} support gems (${formatSupportInventoryUsage(inventoryUsage)})`
+                : `${supportGems} support gems (${formatSupportInventoryUsage(inventoryUsage)})`
               : `${supportGems} support gems`
             const disciplineLevel = result().snapshot.resources.disciplineLevel
             const contents = [
@@ -1115,7 +1117,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               <p class="fit-breakdown" title={`Priority: ${rankingObjectiveLabel(result().objective)}. Weights are your ranking preference, not measured survival.`}>{fitBreakdownLine(row, result().objective)}</p>
               <Show when={result().snapshot.resources.disciplineLevel !== null}><p class="discipline-detail"><strong>Sceptre aura:</strong> Discipline Lv {result().snapshot.resources.disciplineLevel} (+{number.format(result().snapshot.resources.extraShield)} ES) · Total ES to minions in Presence · 0 Spirit natively</p></Show>
               <Show when={skillInventoryUsage}>{usage => <p class="skill-inventory-detail"><strong>Skill gems used:</strong> {formatSkillInventoryUsage(usage())} ({usage().totalUsed} of {usage().totalOwned} owned){usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</p>}</Show>
-              <Show when={inventoryUsage}>{usage => <p class="support-inventory-detail"><strong>Support gems used:</strong> {formatSupportInventoryUsage(usage())} ({usage().totalUsed} of {usage().totalOwned} owned)</p>}</Show>
+              <Show when={inventoryUsage}>{usage => <p class="support-inventory-detail"><strong>Support gems used:</strong> {formatSupportInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`})</p>}</Show>
               <Show when={attributeUsage}>{usage => <p class="support-attribute-detail"><strong>Support attributes used:</strong> {formatAttributeUsageDetail(usage())}</p>}</Show>
               <Show when={candidate.scenario.supportedGroups.length} fallback={<p>Regular supports. No Muster bonus.</p>}><p><strong>Muster:</strong> {candidate.scenario.revivingTypes.length} distinct Undead reviving types → {Math.round((candidate.scenario.multiplier - 1) * 100)}% more damage on {candidate.scenario.supportedGroups.map(groupName).join(', ')}. Spectre species share one type. Extra copies add no type bonus.</p></Show>
               <ul class="generated-lineup"><For each={lineup}>{entry => {
@@ -1196,7 +1198,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               }>{usage =>
                 <div class="support-inventory-stat" data-support-inventory={formatSupportInventoryUsage(usage())} title={`Support gems used versus owned by level (${formatSupportInventoryUsage(usage())}). Higher-level uncut gems can cut lower-tier supports.`}>
                   <dt class="sr-only">Support gems</dt>
-                  <dd><strong>{supportGems}/{usage().totalOwned}</strong><span class="army-stat-unit">support gems</span><span class="support-inventory-levels">{formatSupportInventoryUsage(usage())}</span></dd>
+                  <dd><strong>{Number.isFinite(usage().totalOwned) ? `${supportGems}/${usage().totalOwned}` : supportGems}</strong><span class="army-stat-unit">support gems</span><span class="support-inventory-levels">{formatSupportInventoryUsage(usage())}</span></dd>
                 </div>
               }</Show>
             </dl>
@@ -1595,10 +1597,18 @@ export default function GeneratedMinions(props: {
   const draftSupportInventory = createMemo(() => {
     try { return normalizeSupportGemsByLevel(draft().support_gems_by_level) } catch { return null }
   })
+  const draftSupportTotal = createMemo(() => {
+    const inv = draftSupportInventory()
+    if (!inv) return null
+    const total = supportInventoryTotal(inv)
+    return Number.isFinite(total) ? total : null
+  })
   const sidebarSupportInventory = createMemo(() => {
     const inv = draftSupportInventory()
     if (!inv) return 'Invalid inventory'
-    const parts = supportGemLevels.flatMap((level, i) => inv[i] > 0 ? [`Lv${level} ×${inv[i]}`] : [])
+    const parts = supportGemLevels.flatMap((level, i) =>
+      inv[i] === Infinity ? [`Lv${level} unlimited`] : inv[i] > 0 ? [`Lv${level} ×${inv[i]}`] : [],
+    )
     return parts.length ? parts.join(' · ') : '0 gems'
   })
   const hasAttributeLimits = createMemo(() => {
@@ -1885,7 +1895,7 @@ export default function GeneratedMinions(props: {
     target.scrollIntoView?.({ behavior, block: 'start' })
     target.querySelector<HTMLElement>('input, select, button')?.focus?.({ preventScroll: true })
   }
-  const setSupportLevel = (level: SupportGemLevel, value: number | undefined) => setDraft(previous => {
+  const setSupportLevel = (level: SupportGemLevel, value: SupportGemLevelCount | undefined) => setDraft(previous => {
     const nextMap: SupportGemsByLevel = { ...previous.support_gems_by_level }
     if (value === undefined) delete nextMap[level]
     else nextMap[level] = value
@@ -1895,10 +1905,14 @@ export default function GeneratedMinions(props: {
     else delete next.support_gems_by_level
     return next
   })
+  const toggleSupportLevelUnlimited = (level: SupportGemLevel) => {
+    const current = draft().support_gems_by_level?.[level]
+    setSupportLevel(level, isUnlimitedSupportCount(current) ? undefined : 'unlimited')
+  }
   const stepSupportLevel = (level: SupportGemLevel, delta: -1 | 1) => {
     const current = draft().support_gems_by_level?.[level]
-    if (current === undefined || !Number.isFinite(current)) {
-      if (delta > 0) setSupportLevel(level, 1)
+    if (typeof current !== 'number' || !Number.isFinite(current)) {
+      if (delta > 0 && !isUnlimitedSupportCount(current)) setSupportLevel(level, 1)
       return
     }
     const next = delta < 0
@@ -2669,8 +2683,8 @@ export default function GeneratedMinions(props: {
               <small>Uncut gems start at 2. Jeweller's Orbs upgrade to 3, 4 or 5.</small>
             </label>
             <label><span class="field-label"><InputIcon path={inputIconPaths.supportLimit} />Support gem limit</span>
-              <NumberInput name="max-support-gems" min="0" step="1" placeholder="Unlimited" disabled={hasSupportInventory()} value={hasSupportInventory() ? (draftSupportInventory() ? supportInventoryTotal(draftSupportInventory()!) : '') : (draft().max_support_gems ?? '')} onValue={value => setDraft(previous => ({ ...previous, max_support_gems: value }))} />
-              <small>{hasSupportInventory() ? 'Replaced by Support gems by level below (total = sum). Clear those counts to use a flat total.' : 'Optional cap on total filled support slots across all skills.'}</small>
+              <NumberInput name="max-support-gems" min="0" step="1" placeholder="Unlimited" disabled={hasSupportInventory()} value={hasSupportInventory() ? (draftSupportTotal() ?? '') : (draft().max_support_gems ?? '')} onValue={value => setDraft(previous => ({ ...previous, max_support_gems: value }))} />
+              <small>{hasSupportInventory() ? (draftSupportInventory() && draftSupportTotal() === null ? 'Replaced by Support gems by level below (includes unlimited levels). Clear those levels to use a flat total.' : 'Replaced by Support gems by level below (total = sum). Clear those counts to use a flat total.') : 'Optional cap on total filled support slots across all skills.'}</small>
               <Show when={fullSupportsLimitWarning()}>{warning => <small class="support-limit-warning" role="status">{warning()}</small>}</Show>
             </label>
           </div>
@@ -2751,18 +2765,22 @@ export default function GeneratedMinions(props: {
               <div class="support-inventory-grid">
                 <For each={supportGemLevels}>{level => {
                   const count = () => draft().support_gems_by_level?.[level]
+                  const unlimited = () => isUnlimitedSupportCount(count())
                   const decreaseDisabled = () => {
                     const current = count()
-                    return current === undefined || (typeof current === 'number' && Number.isFinite(current) && current <= 0)
+                    return current === undefined || isUnlimitedSupportCount(current) || (typeof current === 'number' && Number.isFinite(current) && current <= 0)
                   }
-                  return <div class="support-inventory-row" classList={{ 'is-set': count() !== undefined }}>
-                    <span class="support-inventory-label">Level {level}</span>
+                  return <div class="support-inventory-row" data-support-level={level} classList={{ 'is-set': count() !== undefined, 'is-unlimited': unlimited() }}>
+                    <div class="support-inventory-row-head">
+                      <span class="support-inventory-label">Level {level}</span>
+                      <button type="button" name={`support-level-${level}-unlimited`} class="support-inventory-unlimited" classList={{ 'is-active': unlimited() }} aria-pressed={unlimited()} aria-label={`Unlimited Level ${level} support gems`} title={unlimited() ? `Turn off unlimited for Level ${level} support gems` : `Mark Level ${level} support gems as unlimited`} onClick={() => toggleSupportLevelUnlimited(level)}><span aria-hidden="true">∞</span> Unlimited</button>
+                    </div>
                     <div class="sidebar-stepper support-inventory-stepper" role="group" aria-label={`Level ${level} support gems`}>
                       <button type="button" name={`support-level-${level}-decrease`} class="sidebar-step" aria-label={`Decrease Level ${level} support gems`} disabled={decreaseDisabled()} onClick={() => stepSupportLevel(level, -1)}>−</button>
                       <div class="sidebar-stepper-value">
-                        <NumberInput name={`support-level-${level}`} class="sidebar-stepper-input" min="0" step="1" inputmode="numeric" aria-label={`Level ${level} support gems`} placeholder="—" value={count() ?? ''} onValue={value => setSupportLevel(level, value)} />
+                        <NumberInput name={`support-level-${level}`} class="sidebar-stepper-input" min="0" step="1" inputmode="numeric" aria-label={`Level ${level} support gems`} placeholder={unlimited() ? '∞' : '—'} value={typeof count() === 'number' ? count() as number : ''} onValue={value => setSupportLevel(level, value)} />
                       </div>
-                      <button type="button" name={`support-level-${level}-increase`} class="sidebar-step" aria-label={`Increase Level ${level} support gems`} onClick={() => stepSupportLevel(level, 1)}>+</button>
+                      <button type="button" name={`support-level-${level}-increase`} class="sidebar-step" aria-label={`Increase Level ${level} support gems`} disabled={unlimited()} onClick={() => stepSupportLevel(level, 1)}>+</button>
                     </div>
                   </div>
                 }}</For>
@@ -2770,7 +2788,9 @@ export default function GeneratedMinions(props: {
               <small class="support-inventory-hint">
                 {draftSupportInventory()
                   ? `Using owned gems: ${formatSupportInventory(draftSupportInventory()!)}. Each support of Tier k uses a gem of Level k or higher.`
-                  : 'Optional uncut support gems you own (Lv1–Lv5). Blank keeps Support gem limit above. A Level N gem cuts any support of Tier N or lower.'}
+                  : hasSupportInventory()
+                    ? 'Enter whole numbers of 0 or more or mark a level Unlimited.'
+                    : 'Optional uncut support gems you own (Lv1–Lv5). Blank keeps Support gem limit above. Mark any level Unlimited if you have plenty of it. A Level N gem cuts any support of Tier N or lower.'}
               </small>
             </fieldset>
             <fieldset id="support-attribute-limits" class="support-inventory support-attributes">

@@ -3943,6 +3943,112 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Support gems by level Unlimited toggle, usage copy, Clear, and zero overflow across desktop and mobile viewports', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-support-gem-unlim-'))
+    let server, cdp
+    t.after(async () => { await cdp?.close(); await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+    server = await serveDist()
+    cdp = await openCdpChrome(join(directory, 'chrome'))
+
+    for (const viewport of [
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+      { width: 390, height: 844, mobile: true },
+    ]) {
+      const page = await cdp.openPage(`${server.origin}/?v=1&spirit=120&supinv=1:inf,2:1`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `support gem unlimited share page settled at ${viewport.width}px`)
+        const state = await cdp.evaluate(page.sessionId, `(async () => {
+          const step2 = document.querySelector('details[data-step="step2"]')
+          if (step2) step2.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const fieldset = document.querySelector('#support-gems-by-level')
+          const rows = [...document.querySelectorAll('#support-gems-by-level [data-support-level]')].map(el => {
+            const btn = el.querySelector('button.support-inventory-unlimited')
+            const input = el.querySelector('input')
+            return {
+              level: Number(el.dataset.supportLevel),
+              pressed: btn?.getAttribute('aria-pressed') ?? '',
+              value: input?.value ?? '',
+              placeholder: input?.placeholder ?? '',
+              overflow: el.scrollWidth - el.clientWidth,
+            }
+          })
+          const firstCard = document.querySelector('.generated-card')
+          const details = firstCard?.querySelector(':scope > details')
+          if (details) details.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const stat = firstCard?.querySelector('.support-inventory-stat')
+          const detail = firstCard?.querySelector('.support-inventory-detail')
+          const sidebarLink = document.querySelector('button[name="sidebar-open-support-inventory"]')
+          const maxSup = document.querySelector('input[name="max-support-gems"]')
+          return {
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            fieldsetOverflow: fieldset ? fieldset.scrollWidth - fieldset.clientWidth : -1,
+            fieldsetText: fieldset?.innerText ?? '',
+            rows,
+            cardCount: document.querySelectorAll('.generated-card').length,
+            statAttr: stat?.dataset?.supportInventory ?? '',
+            statText: stat?.innerText ?? '',
+            detailText: detail?.innerText ?? '',
+            sidebarText: sidebarLink?.innerText ?? '',
+            maxSupDisabled: Boolean(maxSup?.disabled),
+            maxSupValue: maxSup?.value ?? '',
+            urlSearch: location.search,
+          }
+        })()`)
+
+        assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow with Support gems by level Unlimited`)
+        assert.equal(state.fieldsetOverflow, 0, `${viewport.width}px: Support gems by level fieldset has zero internal overflow`)
+        assert.ok(state.rows.every(r => r.overflow === 0), `${viewport.width}px: every support level row has zero horizontal overflow`)
+        assert.equal(state.rows[0].pressed, 'true', `${viewport.width}px: Lv1 Unlimited button is pressed`)
+        assert.equal(state.rows[0].value, '', `${viewport.width}px: Lv1 numeric input stays empty`)
+        assert.equal(state.rows[0].placeholder, '∞', `${viewport.width}px: Lv1 numeric input shows ∞ placeholder`)
+        assert.equal(state.rows[1].pressed, 'false')
+        assert.equal(state.rows[1].value, '1')
+        assert.equal(state.maxSupDisabled, true)
+        assert.equal(state.maxSupValue, '', `${viewport.width}px: disabled Support gem limit does not show Infinity`)
+        assert.ok(state.cardCount > 0, `${viewport.width}px: ranked lineup cards render`)
+        assert.match(state.statAttr, /^Lv1 unlimited \(\d+ used\) · Lv2 [01]\/1$/)
+        assert.doesNotMatch(state.statText, /Infinity|\/Infinity/)
+        assert.match(state.detailText, /Lv1 unlimited \(\d+ used\) · Lv2 [01]\/1 \(\d+ total\)/)
+        assert.doesNotMatch(state.detailText, /Infinity|of \d+ owned/)
+        assert.match(state.sidebarText, /Lv1 unlimited · Lv2 ×1/)
+        assert.doesNotMatch(state.fieldsetText, /;/)
+        assert.match(state.urlSearch, /supinv=1:inf,2:1/)
+
+        // Toggle Lv1 off and Clear all levels with zero overflow.
+        const afterClear = await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="support-level-1-unlimited"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const pressedAfterToggle = document.querySelector('button[name="support-level-1-unlimited"]')?.getAttribute('aria-pressed')
+          document.querySelector('button[name="support-level-1-unlimited"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          document.querySelector('button[name="clear-support-inventory"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const pressedAfterClear = document.querySelector('button[name="support-level-1-unlimited"]')?.getAttribute('aria-pressed')
+          const lv2AfterClear = document.querySelector('input[name="support-level-2"]')?.value ?? ''
+          const maxSupDisabledAfterClear = Boolean(document.querySelector('input[name="max-support-gems"]')?.disabled)
+          return {
+            pressedAfterToggle,
+            pressedAfterClear,
+            lv2AfterClear,
+            maxSupDisabledAfterClear,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(afterClear.pressedAfterToggle, 'false', `${viewport.width}px: clicking Unlimited again clears it`)
+        assert.equal(afterClear.pressedAfterClear, 'false', `${viewport.width}px: Clear turns off Unlimited`)
+        assert.equal(afterClear.lv2AfterClear, '', `${viewport.width}px: Clear clears finite counts`)
+        assert.equal(afterClear.maxSupDisabledAfterClear, false, `${viewport.width}px: Clear re-enables Support gem limit`)
+        assert.equal(afterClear.pageOverflow, 0, `${viewport.width}px: zero overflow after Clear`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

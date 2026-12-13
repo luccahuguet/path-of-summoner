@@ -461,6 +461,7 @@ spirit: 342
 free_warriors_from_sceptre: 2 # Optional; 0 in defaultPublicJournal. CLI omission uses the journal value.
 support_sockets: 4 # Optional: 2 to 5 sockets per active skill (default 4). Per-group groups.<id>.support_sockets also accepted.
 max_support_gems: 5 # Optional: total filled supports. Any nonnegative integer. Omit for unlimited.
+# support_gems_by_level: { 1: unlimited, 2: 1 } # Optional: owned uncut support gems by level (1-5). Each value is a nonnegative integer or "unlimited" (replaces max_support_gems).
 require_full_supports: false # Default: false (0 up to configured sockets per skill). True requires every socket filled.
 effective_level: 10
 gem_level_bonus: 0 # Added for combat only, without unlocking skills.

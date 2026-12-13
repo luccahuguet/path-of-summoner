@@ -124,10 +124,12 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
   const inventory = snapshot.resources.supportGemsByLevel ?? null
   const skillInventory = snapshot.resources.skillGemsByLevel ?? null
   const attributeLimits = snapshot.resources.attributeLimits ?? null
-  const maxSupportGems = inventory !== null ? supportInventoryTotal(inventory) : snapshot.resources.maxSupportGems
+  const rawMaxSupportGems = inventory !== null ? supportInventoryTotal(inventory) : snapshot.resources.maxSupportGems
+  const maxSupportGems = rawMaxSupportGems !== null && Number.isFinite(rawMaxSupportGems) ? rawMaxSupportGems : null
   const musterSupport = snapshot.catalog.supports.find(s => s.name === 'Muster')
   const musterTier = musterSupport?.tier ?? 3
-  const musterCap = inventory !== null ? supportInventorySuffixes(inventory)[musterTier - 1] : null
+  const rawMusterCap = inventory !== null ? supportInventorySuffixes(inventory)[musterTier - 1] : null
+  const musterCap = rawMusterCap !== null && Number.isFinite(rawMusterCap) ? rawMusterCap : null
   const musterAttrLimit = musterSupport && attributeLimits !== null ? attributeLimits[attributeIndex(musterSupport.attribute)] : null
   const musterAttrCap = musterSupport && musterAttrLimit !== null ? Math.floor(musterAttrLimit / musterSupport.attribute_cost) : null
   const skillGemsFit = (req: Group[], revivingTypes: string[]) => {

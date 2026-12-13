@@ -52,6 +52,10 @@ test('common inputs round-trip through short readable parameters', () => {
   assert.equal(legacyWlvlEdge.error, undefined)
   assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, legacyWlvlEdge.state.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 1, 'Legacy wfollow=0&wlvl=1&bonus=2 still scores Warriors at Lv 1')
   assert.equal(roundTrip(state({ ...publicDefaultInputs, support_gems_by_level: { 1: 1, 2: 1 } })), '?v=1&supinv=1:1,2:1', 'Support gems by level encodes as supinv and round-trips')
+  assert.equal(roundTrip(state({ ...publicDefaultInputs, support_gems_by_level: { 1: 'unlimited', 2: 1 } })), '?v=1&supinv=1:inf,2:1', 'Unlimited support gems by level encodes as inf and round-trips')
+  assert.equal(roundTrip(state({ ...publicDefaultInputs, support_gems_by_level: { 2: 'unlimited' } })), '?v=1&supinv=2:inf', 'Single unlimited level round-trips')
+  assert.equal(roundTrip(state({ ...publicDefaultInputs, support_gems_by_level: { 1: 'unlimited', 2: 'unlimited', 3: 'unlimited', 4: 'unlimited', 5: 'unlimited' } })), '?v=1&supinv=1:inf,2:inf,3:inf,4:inf,5:inf', 'All-unlimited support gems by level round-trips')
+  assert.equal(encodeShareUrl(state({ ...publicDefaultInputs, max_support_gems: 5, support_gems_by_level: { 1: 'unlimited', 2: 0 } })), '?v=1&supinv=1:inf', 'Unlimited inventory replaces max_support_gems and drops zero tiers')
   assert.equal(roundTrip(state({ ...publicDefaultInputs, support_gems_by_level: { 1: 0 } })), '?v=1&supinv=1:0', 'Explicit zero inventory round-trips')
   assert.equal(encodeShareUrl(state({ ...publicDefaultInputs, max_support_gems: 5, support_gems_by_level: { 1: 1, 2: 1, 3: 0 } })), '?v=1&supinv=1:1,2:1', 'Inventory replaces max_support_gems and drops zero tiers when positive tiers exist')
   assert.equal(encodeShareUrl(state({ ...publicDefaultInputs, support_gems_by_level: {} })), '', 'Empty inventory stays out of the URL')
@@ -114,7 +118,7 @@ test('malformed, truncated, out-of-range and unknown-version links fail with a p
     '?spirit=150', '?v=2&spirit=150', '?v=abc', '?v=1&v=1',
     '?v=1&spirit=', '?v=1&spirit=abc', '?v=1&spirit=-5', '?v=1&spirit=1.5', '?v=1&spirit=Infinity', '?v=1&spirit=1e400', '?v=1&spirit=99999999999999999999', '?v=1&spirit=0x10', '?v=1&spirit=150&spirit=200',
     '?v=1&lvl=0', '?v=1&sock=1', '?v=1&sock=6', '?v=1&fw=999', '?v=1&ullr=-1', '?v=1&ullr=-0', '?v=1&ullr=25.5', '?v=1&ullr=NaN', '?v=1&full=2', '?v=1&loyal=yes', '?v=1&variants=true',
-    '?v=1&supinv=', '?v=1&supinv=0:1', '?v=1&supinv=6:1', '?v=1&supinv=1:-1', '?v=1&supinv=1:1.5', '?v=1&supinv=1:1,1:2', '?v=1&maxsup=2&supinv=1:1',
+    '?v=1&supinv=', '?v=1&supinv=0:1', '?v=1&supinv=6:1', '?v=1&supinv=1:-1', '?v=1&supinv=1:1.5', '?v=1&supinv=1:bad', '?v=1&supinv=1:Infinity', '?v=1&supinv=1:unlimited', '?v=1&supinv=1:INF', '?v=1&supinv=1:1,1:2', '?v=1&supinv=1:inf,1:2', '?v=1&maxsup=2&supinv=1:1', '?v=1&maxsup=2&supinv=1:inf',
     '?v=1&skinv=', '?v=1&skinv=0x1', '?v=1&skinv=21x1', '?v=1&skinv=1x-1', '?v=1&skinv=1x1.5', '?v=1&skinv=1x1,1x2', '?v=1&skinv=1:1', '?v=1&skinv=x3', '?v=1&skinv=1x',
     '?v=1&attr=', '?v=1&attr=foo:5', '?v=1&attr=str:-1', '?v=1&attr=str:1.5', '?v=1&attr=str:5,str:10', '?v=1&attr=str:',
     '?v=1&wlvl=9', '?v=1&wfollow=0&wlvl=0',
