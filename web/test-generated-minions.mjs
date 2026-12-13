@@ -140,6 +140,8 @@ async function clientView(t, WorkerClass = class { postMessage() {} terminate() 
   return { data, dispose, nodes, savedInputsKey: view.savedInputsKey, stepsOpenKey: view.stepsOpenKey, autoCompareDelayMs: view.autoCompareDelayMs, downloadRevokeDelayMs: view.downloadRevokeDelayMs, control: name => nodes().find(node => node.props?.name === name) }
 }
 const text = node => node.text ?? (node.children ?? []).map(text).join('')
+const sceptreRadio = (view, value) => view.nodes().find(node => node.props?.name === 'sceptre-type' && node.props?.value === value)
+const selectSceptreOption = (view, value) => sceptreRadio(view, value).props.onChange({ currentTarget: { checked: true, value } })
 const valueOf = node => node.props.type === 'number' ? node.value === '' ? '' : Number(node.value) : node.props.value
 // Node 22.12+/24.x strict assert Myers diff allocates off-heap Int32Array copies and hard-codes customInspect: false,
 // so DOM-node comparisons assert on booleans instead of passing mock renderer nodes to assert.equal/deepEqual.
@@ -1103,13 +1105,15 @@ test('collapsible minion pool filters eligibility and preserves inclusion choice
 
 test('planning controls preserve identities and neutral defaults without per-skill gem or attribute controls', async t => {
   const view = await clientView(t)
-  const names = ['spirit', 'free-warriors-from-sceptre', 'effective-level', 'quality', 'hound-presence', 'uptime-basis', ...research.planning_catalog.skills.filter(s => s.model_levels !== null).flatMap(s => [`${s.id}-present`, `${s.id}-acting`])]
+  const names = ['spirit', 'sceptre-type', 'effective-level', 'quality', 'hound-presence', 'uptime-basis', ...research.planning_catalog.skills.filter(s => s.model_levels !== null).flatMap(s => [`${s.id}-present`, `${s.id}-acting`])]
   const before = names.map(view.control)
   assert.ok(before.every(Boolean))
   assert.equal(view.control('hound-presence').props.checked, false, 'Hound defaults to opt-in false')
   assert.equal(view.control('spirit').props.placeholder, '100')
-  assert.equal(view.control('free-warriors-from-sceptre').props.type, 'checkbox')
-  assert.equal(view.control('free-warriors-from-sceptre').props.checked, true)
+  assert.equal(sceptreRadio(view, 'rattling').props.type, 'radio')
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
+  assert.equal(sceptreRadio(view, 'stoic').props.checked, false)
+  assert.equal(sceptreRadio(view, 'other').props.checked, false)
   assert.equal(valueOf(view.control('quality')), 0)
   assertAbsent(view.control('strength'))
   assertAbsent(view.control('frost-mage-quality'))
@@ -1117,8 +1121,8 @@ test('planning controls preserve identities and neutral defaults without per-ski
   assertAbsent(view.control('hound-quality'), 'Hound uses common quality')
   assertAbsent(view.control('frost-wraith-quality'))
   view.control('spirit').props.onInput(inputEvent('150'))
-  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
-  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: true } })
+  selectSceptreOption(view, 'other')
+  selectSceptreOption(view, 'rattling')
   view.control('hound-presence').props.onChange({ currentTarget: { checked: true } })
   assert.ok(before.every((node, i) => node === view.control(names[i])))
   assert.equal(view.control('hound-presence').props.checked, true)
@@ -2495,7 +2499,10 @@ test('planning controls, public shell copy, patch badge, assumptions panel, and 
   assert.match(defaultResultsHtml, /Optional Strength, Dexterity and Intelligence limits enforce the cumulative \+5 per socketed support rule/)
   assert.doesNotMatch(controls, /name="[^"]*-utility"|Keep utility|Allow replacements|Drop utility/)
   assert.match(controls, /name="hound-presence"/)
-  assert.match(controls, /name="free-warriors-from-sceptre"/)
+  assert.match(controls, /name="sceptre-type"/)
+  assert.match(controls, /Rattling Sceptre/)
+  assert.match(controls, /Stoic Sceptre/)
+  assert.match(controls, /Other \/ no sceptre/)
   assert.match(controls, /name="quality"[^>]*value="0"/)
   assert.doesNotMatch(controls, /Per-skill settings|name="[^"]+-quality"/)
   assert.match(controls, /type="checkbox"[^>]*role="switch"/)
@@ -2728,15 +2735,17 @@ test('pack controls save, restore and validate the same coverage assumptions use
   assert.equal(readFileSync(researchPath, 'utf8'), source.research)
 })
 
-test('Rattling Sceptre free-Warrior checkbox defaults on (2), toggles to 0, preserves legacy custom counts & share links with reset, and updates sidebar Spirit note', async t => {
+test('Your sceptre 3-way selector supports Rattling, Stoic (optional Discipline ES at 0 Spirit), Other / no sceptre, legacy custom counts, share links, Copy, and Trace', async t => {
   const { items } = browserStorage(t)
-  const requests = []
-  const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
+  const requests = [], workers = []
+  const WorkerClass = class {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request; requests.push(request) }
+    terminate() {}
+  }
   let view = await clientView(t, WorkerClass)
   const descendants = node => (node?.children ?? []).flatMap(child => [child, ...descendants(child)])
   const sceptreGroup = () => view.nodes().find(n => n.type === 'fieldset' && n.props?.class === 'sceptre-group')
-  const field = () => view.control('free-warriors-from-sceptre')
-  const toggle = checked => field().props.onChange({ currentTarget: { checked } })
   const customBanner = () => view.nodes().find(n => n.props?.class === 'sceptre-custom-count')
   const resetFreeBtn = () => view.control('reset-free-warriors')
   const sidebarSpiritRow = () => {
@@ -2751,93 +2760,185 @@ test('Rattling Sceptre free-Warrior checkbox defaults on (2), toggles to 0, pres
 
   assert.ok(sceptreGroup(), 'Your sceptre group renders in Step 1')
   assert.match(text(sceptreGroup().children[0]), /Your sceptre/)
-  assert.ok(descendants(sceptreGroup()).includes(field()), 'Rattling Sceptre checkbox lives inside Your sceptre')
-  assert.equal(field().props.type, 'checkbox')
-  assert.equal(field().props.checked, true)
-  assert.equal(field().indeterminate, false)
-  assert.match(text(field().parent), /Rattling Sceptre equipped \(2 free Warriors\)/)
-  assert.match(text(field().parent), /Applies while Skeletal Warrior is enabled in Step 2\./)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
+  assert.equal(sceptreRadio(view, 'stoic').props.checked, false)
+  assert.equal(sceptreRadio(view, 'other').props.checked, false)
+  assertAbsent(view.control('discipline-aura'), 'Discipline checkbox stays hidden while Rattling Sceptre is selected')
+  assert.match(text(sceptreGroup()), /Any sceptre that grants Skeletal Warrior counts\. Applies while Skeletal Warrior is enabled in Step 2\./)
   assertAbsent(customBanner(), 'Default 2 free Warriors shows no custom count banner')
   assert.equal(sidebarSpiritNote(), 'Rattling Sceptre (2 free Warriors)')
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
+  assert.equal(requests.at(-1).options.overrides.discipline_level, undefined)
   assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Free Warriors from sceptre2/)
   const withDefault = await runWorker(requests.at(-1))
   assert.ok(withDefault.result, withDefault.error)
   assert.equal(withDefault.result.snapshot.resources.freeWarriorsFromSceptre.value, 2)
+  assert.equal(withDefault.result.snapshot.resources.disciplineLevel, null)
+  assert.equal(withDefault.result.snapshot.resources.extraShield, 0)
 
-  // Unchecking switches to 0 free Warriors, updates sidebar note, and encodes fw=0 in share links.
-  toggle(false)
-  assert.equal(field().props.checked, false)
-  assert.equal(field().indeterminate, false)
-  assertAbsent(customBanner())
-  assert.equal(sidebarSpiritNote(), 'No Warrior sceptre')
+  // Switching Rattling -> Stoic clears free Warriors (2 -> 0) and reveals optional Discipline toggle (default OFF).
+  selectSceptreOption(view, 'stoic')
+  assert.equal(sceptreRadio(view, 'stoic').props.checked, true)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, false)
+  assert.ok(view.control('discipline-aura'), 'Stoic Sceptre reveals Discipline aura checkbox')
+  assert.equal(view.control('discipline-aura').props.checked, false, 'Discipline defaults OFF when switching to Stoic')
+  assertAbsent(view.control('discipline-level'), 'Discipline level input stays hidden while Discipline is unchecked')
+  assert.match(text(sceptreGroup()), /Discipline reserves 0 Spirit natively/)
+  assert.equal(sidebarSpiritNote(), 'Stoic Sceptre (Discipline off)')
   submit(false)
-  assert.equal(items.has(savedInputsKey), false, 'Compare does not save')
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
-  assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Free Warriors from sceptre0/)
+  assert.equal(requests.at(-1).options.overrides.discipline_level, undefined)
   assert.equal(encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }), '?v=1&fw=0')
 
-  // Saving unchecked (0) persists and restores across reload.
+  // Toggling Discipline ON reveals Discipline level input; setting Level 5 adds +41 ES, updates sidebar, share URL, Copy, card details, and Trace.
+  view.control('discipline-aura').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(view.control('discipline-aura').props.checked, true)
+  assert.ok(view.control('discipline-level'), 'Discipline level input appears when checked')
+  assert.equal(valueOf(view.control('discipline-level')), 7, 'Defaults to current Gem level clamped 1-20')
+  assert.match(text(sceptreGroup()), /\+62 Total ES to minions in Presence · 0 Spirit natively/)
+  view.control('discipline-level').props.onInput(inputEvent('5'))
+  assert.equal(valueOf(view.control('discipline-level')), 5)
+  assert.match(text(sceptreGroup()), /\+41 Total ES to minions in Presence · 0 Spirit natively/)
+  assert.equal(sidebarSpiritNote(), 'Stoic Sceptre · Discipline Lv 5 (+41 ES)')
+  submit(false)
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
+  assert.equal(requests.at(-1).options.overrides.discipline_level, 5)
+  assert.equal(encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }), '?v=1&fw=0&disc=5')
+  assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Discipline Lv 5 \(\+41 ES, 0 Spirit\)/)
+  const withDisc5 = await runWorker(requests.at(-1))
+  assert.ok(withDisc5.result, withDisc5.error)
+  assert.equal(withDisc5.result.snapshot.resources.disciplineLevel, 5)
+  assert.equal(withDisc5.result.snapshot.resources.extraShield, 41)
+  workers.at(-1).onmessage({ data: withDisc5 })
+  const discDetails = view.nodes().filter(n => n.props?.class === 'discipline-detail')
+  assert.ok(discDetails.length > 0, 'Ranked cards display Discipline aura detail')
+  assert.match(text(discDetails[0]), /Discipline Lv 5 \(\+41 ES\)/)
+  const writes = [], previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
+  t.after(() => { if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator); else delete globalThis.navigator })
+  await view.control('copy-combination').props.onClick()
+  assert.match(writes[0], /Sceptre aura: Discipline Lv 5 \(\+41 ES, 0 Spirit\)/)
+  const ssrViews = await views(t)
+  const discHtml = render(() => ssrViews.GeneratedResults({ result: withDisc5.result }))
+  assert.match(discHtml, /Discipline Lv 5 \(\+41 ES\)/)
+  const firstTrace = view.nodes().find(n => n.type === 'details' && n.props?.class === 'calculation-trace')
+  assert.ok(firstTrace, 'Calculation trace renders on ranked card')
+  firstTrace.props.onToggle({ currentTarget: { open: true } })
+  assert.match(text(firstTrace), /\+ 41 ES \(Discipline Lv 5\)/)
+
+  // Clearing Discipline level and blurring keeps the input mounted, does NOT silently run without Discipline, and rejects Compare/Save until a level is entered.
+  const requestsBeforeClear = requests.length
+  view.control('discipline-level').props.onInput(inputEvent(''))
+  assert.ok(view.control('discipline-level'), 'Discipline level input remains mounted while temporarily cleared')
+  view.control('discipline-level').props.onBlur?.({ currentTarget: { value: '' } })
+  assert.equal(view.control('discipline-aura').props.checked, true, 'Discipline checkbox stays checked when level is blank')
+  assert.equal(sidebarSpiritNote(), 'Stoic Sceptre · Discipline level unset')
+  assert.equal(requests.length, requestsBeforeClear, 'Blurring blank Discipline level must not silently dispatch Discipline-off results')
+  submit(false)
+  assert.equal(requests.length, requestsBeforeClear, 'Compare rejects blank Discipline level instead of running without Discipline')
+  assert.match(text(view.nodes().find(n => n.props?.role === 'alert')), /Discipline level is required\./)
+  submit(true)
+  assert.equal(requests.length, requestsBeforeClear, 'Save rejects blank Discipline level instead of saving Discipline-off inputs')
+  assert.equal(items.get(savedInputsKey), undefined, 'Rejected blank Discipline save must not write to localStorage')
+  view.control('discipline-level').props.onInput(inputEvent('20'))
+  assert.match(text(sceptreGroup()), /\+328 Total ES to minions in Presence · 0 Spirit natively/)
+  assert.equal(sidebarSpiritNote(), 'Stoic Sceptre · Discipline Lv 20 (+328 ES)')
+
+  // Saving Stoic + Discipline Lv 20 persists and restores across reload.
   submit(true)
   assert.equal(JSON.parse(items.get(savedInputsKey)).free_warriors_from_sceptre, 0)
+  assert.equal(JSON.parse(items.get(savedInputsKey)).discipline_level, 20)
   view.dispose()
   view = await clientView(t, WorkerClass)
-  assert.equal(field().props.checked, false)
+  assert.equal(sceptreRadio(view, 'stoic').props.checked, true)
+  assert.equal(view.control('discipline-aura').props.checked, true)
+  assert.equal(valueOf(view.control('discipline-level')), 20)
+  assert.equal(sidebarSpiritNote(), 'Stoic Sceptre · Discipline Lv 20 (+328 ES)')
+
+  // Switching back to Rattling restores 2 free Warriors and clears Discipline.
+  selectSceptreOption(view, 'rattling')
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
+  assertAbsent(view.control('discipline-aura'))
+  assert.equal(sidebarSpiritNote(), 'Rattling Sceptre (2 free Warriors)')
+  submit(false)
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
+  assert.equal(requests.at(-1).options.overrides.discipline_level, undefined)
+
+  // Selecting Other / no sceptre sets 0 free Warriors with no Discipline and updates sidebar note.
+  selectSceptreOption(view, 'other')
+  assert.equal(sceptreRadio(view, 'other').props.checked, true)
+  assertAbsent(view.control('discipline-aura'))
+  assertAbsent(customBanner())
+  assert.equal(sidebarSpiritNote(), 'No Warrior sceptre')
+  submit(true)
+  assert.equal(JSON.parse(items.get(savedInputsKey)).free_warriors_from_sceptre, 0)
+  assert.equal(JSON.parse(items.get(savedInputsKey)).discipline_level, undefined)
+  view.dispose()
+  view = await clientView(t, WorkerClass)
+  assert.equal(sceptreRadio(view, 'other').props.checked, true)
   assert.equal(sidebarSpiritNote(), 'No Warrior sceptre')
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
+  assert.equal(requests.at(-1).options.overrides.discipline_level, undefined)
 
   // Legacy saved input with custom count (3) loads cleanly, shows custom banner + sidebar note, and supports Reset to 2.
   view.dispose()
   items.set(savedInputsKey, JSON.stringify({ spirit: 100, effective_level: 7, free_warriors_from_sceptre: 3 }))
   view = await clientView(t, WorkerClass)
-  assert.equal(field().props.checked, true)
-  assert.equal(field().indeterminate, true)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
   assert.ok(customBanner(), 'Legacy custom count 3 shows custom count banner')
   assert.match(text(customBanner()), /Custom count: 3 free Warriors/)
   assert.equal(sidebarSpiritNote(), 'Custom: 3 free Warriors')
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 3)
   assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Free Warriors from sceptre3/)
   resetFreeBtn().props.onClick()
-  assert.equal(field().props.checked, true)
-  assert.equal(field().indeterminate, false)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
   assertAbsent(customBanner(), 'Reset to 2 clears custom count banner')
   assert.equal(sidebarSpiritNote(), 'Rattling Sceptre (2 free Warriors)')
   submit(false)
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
 
-  // Share link with custom count (?v=1&fw=1) loads cleanly, shows singular custom text, and unchecking switches to 0.
+  // Share link with custom count (?v=1&fw=1) loads cleanly, shows singular custom text, and selecting Other switches to 0.
   view.dispose()
   const decodedCustom = decodeShareUrl('?v=1&fw=1', research, defaultPublicJournal)
   assert.equal(decodedCustom.error, undefined)
   assert.equal(decodedCustom.state.overrides.free_warriors_from_sceptre, 1)
   view = await clientView(t, WorkerClass, 'default', { share: decodedCustom })
-  assert.equal(field().props.checked, true)
-  assert.equal(field().indeterminate, true)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
   assert.match(text(customBanner()), /Custom count: 1 free Warrior/)
   assert.equal(sidebarSpiritNote(), 'Custom: 1 free Warrior')
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 1)
-  toggle(false)
-  assert.equal(field().props.checked, false)
-  assert.equal(field().indeterminate, false)
-  assertAbsent(customBanner(), 'Unchecking from custom count switches cleanly to 0')
+  selectSceptreOption(view, 'other')
+  assert.equal(sceptreRadio(view, 'other').props.checked, true)
+  assertAbsent(customBanner(), 'Selecting Other from custom count switches cleanly to 0')
   assert.equal(sidebarSpiritNote(), 'No Warrior sceptre')
   submit(false)
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
 
-  // Share link with ?v=1&fw=0 loads unchecked without custom banner.
+  // Share link with ?v=1&fw=0 loads Other / no sceptre cleanly without turning on Discipline.
   view.dispose()
   const decodedZero = decodeShareUrl('?v=1&fw=0', research, defaultPublicJournal)
   assert.equal(decodedZero.error, undefined)
   view = await clientView(t, WorkerClass, 'default', { share: decodedZero })
-  assert.equal(field().props.checked, false)
+  assert.equal(sceptreRadio(view, 'other').props.checked, true)
+  assertAbsent(view.control('discipline-aura'))
   assertAbsent(customBanner())
   assert.equal(sidebarSpiritNote(), 'No Warrior sceptre')
+
+  // Share link with ?v=1&fw=0&disc=5 loads Stoic Sceptre with Discipline Lv 5 active.
+  view.dispose()
+  const decodedStoic = decodeShareUrl('?v=1&fw=0&disc=5', research, defaultPublicJournal)
+  assert.equal(decodedStoic.error, undefined)
+  view = await clientView(t, WorkerClass, 'default', { share: decodedStoic })
+  assert.equal(sceptreRadio(view, 'stoic').props.checked, true)
+  assert.equal(view.control('discipline-aura').props.checked, true)
+  assert.equal(valueOf(view.control('discipline-level')), 5)
+  assert.equal(sidebarSpiritNote(), 'Stoic Sceptre · Discipline Lv 5 (+41 ES)')
 
   // Legacy saved inputs without free_warriors_from_sceptre restore default 2.
   view.dispose()
   items.set(savedInputsKey, JSON.stringify({ spirit: 150, effective_level: 7 }))
   view = await clientView(t, WorkerClass)
-  assert.equal(field().props.checked, true)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
   assertAbsent(customBanner())
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2, 'Legacy saved inputs without free_warriors_from_sceptre restore default 2')
   view.control('warrior-presence').props.onChange({ currentTarget: { checked: false } })
@@ -2848,17 +2949,17 @@ test('Rattling Sceptre free-Warrior checkbox defaults on (2), toggles to 0, pres
   assert.ok(withoutWarrior.result.rows.every(row => row.candidate.allocations.every(a => a.group !== 'warrior')), 'Unchecking Skeletal Warrior excludes free Warriors from every candidate')
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(items.has(savedInputsKey), false)
-  assert.equal(field().props.checked, true)
-  assert.equal(field().indeterminate, false)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
   assertAbsent(customBanner())
   assert.equal(sidebarSpiritNote(), 'Rattling Sceptre (2 free Warriors)')
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
+  assert.equal(requests.at(-1).options.overrides.discipline_level, undefined)
   const resetResult = await runWorker(requests.at(-1))
   assert.ok(resetResult.result, resetResult.error)
   assert.equal(resetResult.result.snapshot.resources.freeWarriorsFromSceptre.value, 2)
 })
 
-test("Your sceptre keeps only the Rattling Sceptre checkbox while the Spirit helper sums flat Sceptre Spirit, gear, campaign and Beidat's Will", async t => {
+test("Your sceptre renders the 3-way sceptre selector with zero Spirit inputs while the Spirit helper sums flat Sceptre Spirit, gear, campaign and Beidat's Will", async t => {
   const { items } = browserStorage(t)
   const requests = []
   const view = await clientView(t, class { postMessage(request) { requests.push(request) } terminate() {} })
@@ -2869,9 +2970,11 @@ test("Your sceptre keeps only the Rattling Sceptre checkbox while the Spirit hel
   assertAbsent(view.control('spirit-helper-sceptre-base'), 'Sceptre base Spirit input is removed')
   assertAbsent(view.control('spirit-helper-sceptre-increased'), 'Sceptre increased Spirit % input is removed')
   const sceptreInputs = descendants(sceptreGroup()).filter(node => node.type === 'input')
-  assert.deepEqual(sceptreInputs.map(node => ({ name: node.props?.name, type: node.props?.type })), [
-    { name: 'free-warriors-from-sceptre', type: 'checkbox' },
-  ], 'Your sceptre group renders only the Rattling Sceptre checkbox')
+  assert.deepEqual(sceptreInputs.map(node => ({ name: node.props?.name, type: node.props?.type, value: node.props?.value })), [
+    { name: 'sceptre-type', type: 'radio', value: 'rattling' },
+    { name: 'sceptre-type', type: 'radio', value: 'stoic' },
+    { name: 'sceptre-type', type: 'radio', value: 'other' },
+  ], 'Your sceptre group renders the 3-way sceptre radio selector with zero Spirit inputs by default')
   const drawerNames = [
     'spirit-helper-campaign',
     'spirit-helper-sceptre',
@@ -2949,7 +3052,7 @@ test('Support sockets control (2–5) updates labels, worker/CLI results, render
   socketSelect().props.onChange({ currentTarget: { value: '2' } })
   view.control('require-full-supports').props.onChange({ currentTarget: { checked: true } })
   view.control('spirit').props.onInput(inputEvent('60'))
-  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
+  selectSceptreOption(view, 'other')
   submit(true)
   assert.equal(JSON.parse(items.get(savedInputsKey)).support_sockets, 2)
   assert.equal(JSON.parse(items.get(savedInputsKey)).require_full_supports, true)
@@ -3063,9 +3166,14 @@ test('collapsible Step 1/2 cards, one-line summaries, path-of-summoner localStor
   assert.equal(summaryText('step1'), '258 Spirit · 22% Ullr', 'Disabled Warriors omits free Warriors from Step 1 summary')
   assert.equal(summaryText('step2'), 'Gem level 7 · 4 sockets · 5 minions enabled')
   view.control('warrior-presence').props.onChange({ currentTarget: { checked: true } })
-  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
+  selectSceptreOption(view, 'other')
   view.control('bones-of-ullr-efficiency').props.onInput(inputEvent('0'))
   assert.equal(summaryText('step1'), '258 Spirit', 'Zero free Warriors and zero Ullr render concise Step 1 summary')
+  selectSceptreOption(view, 'stoic')
+  view.control('discipline-aura').props.onChange({ currentTarget: { checked: true } })
+  view.control('discipline-level').props.onInput(inputEvent('5'))
+  assert.equal(summaryText('step1'), '258 Spirit · Discipline Lv 5 (+41 ES)', 'Active Discipline renders in Step 1 summary')
+  selectSceptreOption(view, 'other')
   view.control('effective-level').props.onInput(inputEvent('10'))
   view.control('gem-level-bonus').props.onInput(inputEvent('2'))
   view.control('support-sockets').props.onChange({ currentTarget: { value: '5' } })
@@ -4857,10 +4965,15 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   assert.equal(text(statusNode()), 'Inputs changed')
   assert.equal(text(badgeNode()), 'Pending changes')
 
-  // Unchecking Rattling Sceptre updates the sidebar Spirit note.
-  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
+  // Switching sceptre type updates the sidebar Spirit note.
+  selectSceptreOption(view, 'other')
   assert.equal(sidebarPairs().Spirit, '150 SpiritNo Warrior sceptre')
-  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: true } })
+  selectSceptreOption(view, 'stoic')
+  assert.equal(sidebarPairs().Spirit, '150 SpiritStoic Sceptre (Discipline off)')
+  view.control('discipline-aura').props.onChange({ currentTarget: { checked: true } })
+  view.control('discipline-level').props.onInput(inputEvent('5'))
+  assert.equal(sidebarPairs().Spirit, '150 SpiritStoic Sceptre · Discipline Lv 5 (+41 ES)')
+  selectSceptreOption(view, 'rattling')
   assert.equal(sidebarPairs().Spirit, '150 SpiritRattling Sceptre (2 free Warriors)')
 
   // Disabling Warriors drops free Warriors from the Spirit summary.
@@ -5604,7 +5717,7 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   respond(view)
 
   // 1. Enable all at level 7: enables all 7 eligible minions, never enables locked skills, preserves free_warriors_from_sceptre = 0 and loyal_pack.
-  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
+  selectSceptreOption(view, 'other')
   view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
   enableBtn().props.onClick()
   for (const id of level7Eligible) {
@@ -5614,7 +5727,7 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
     assert.equal(view.control(`${id}-presence`).props.checked, false, `Enable all never enables locked ${id}`)
     assert.equal(view.control(`${id}-presence`).props.disabled, true, `Locked ${id} stays disabled`)
   }
-  assert.equal(view.control('free-warriors-from-sceptre').props.checked, false, 'Enable all preserves free_warriors_from_sceptre = 0')
+  assert.equal(sceptreRadio(view, 'other').props.checked, true, 'Enable all preserves free_warriors_from_sceptre = 0')
   assert.equal(view.control('loyal-pack').props.checked, false, 'Enable all leaves loyal_pack unchanged (false)')
   assert.equal(enableBtn().props.disabled, true, 'Enable all disables itself once every eligible minion is enabled')
   assert.equal(disableBtn().props.disabled, false)
@@ -5643,13 +5756,13 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   // search stays legal, returns 10 ranked rows, and enforces <= 1 Companion per lineup.
   view.control('effective-level').props.onInput(inputEvent('14'))
   view.control('spirit').props.onInput(inputEvent('200'))
-  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: true } })
+  selectSceptreOption(view, 'rattling')
   assert.equal(enableBtn().props.disabled, false, 'Raising level unlocks opt-in Companions so Enable all re-enables')
   enableBtn().props.onClick()
   for (const skill of allSkills) {
     assert.equal(view.control(`${skill.id}-presence`).props.checked, true, `Level 14 Enable all checks ${skill.id}`)
   }
-  assert.equal(view.control('free-warriors-from-sceptre').props.checked, true, 'Enable all preserves free_warriors_from_sceptre = 2')
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true, 'Enable all preserves free_warriors_from_sceptre = 2')
   assert.equal(enableBtn().props.disabled, true)
   for (const [level, spirit] of [[14, 200], [14, 300], [20, 350]]) {
     view.control('effective-level').props.onInput(inputEvent(String(level)))
@@ -6199,7 +6312,7 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
 
   // Set non-PoB inputs before importing to verify PoB import merges instead of silently resetting them.
   view.control('bones-of-ullr-efficiency').props.onInput(inputEvent('25'))
-  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
+  selectSceptreOption(view, 'other')
   view.control('gem-level-bonus').props.onInput(inputEvent('2'))
 
   pobInput().props.onInput({ currentTarget: { value: fixtureCode } })
@@ -6213,7 +6326,7 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
   assert.equal(valueOf(view.control('support-sockets')), '3')
   assert.equal(view.control('reservation-passive-33240').props.checked, true)
   assert.equal(valueOf(view.control('bones-of-ullr-efficiency')), 25)
-  assert.equal(view.control('free-warriors-from-sceptre').props.checked, false)
+  assert.equal(sceptreRadio(view, 'other').props.checked, true)
   assert.equal(workers.at(-1).request.options.overrides.free_warriors_from_sceptre, 0)
   assert.equal(valueOf(view.control('gem-level-bonus')), 2)
 
@@ -6287,7 +6400,7 @@ test('pos-r5um: require_full_supports defaults OFF, warns when limit < sockets, 
 
   // Repro setup: Spirit 100, 0 free Warriors, gem level 1 + bonus 1, 2 sockets, support limit 1, Require full support sets ON.
   view.control('spirit').props.onInput(inputEvent('100'))
-  view.control('free-warriors-from-sceptre').props.onChange({ currentTarget: { checked: false } })
+  selectSceptreOption(view, 'other')
   view.control('effective-level').props.onInput(inputEvent('1'))
   view.control('gem-level-bonus').props.onInput(inputEvent('1'))
   view.control('support-sockets').props.onChange({ currentTarget: { value: '2' } })

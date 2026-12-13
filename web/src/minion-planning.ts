@@ -1,4 +1,4 @@
-import { calculateArmy, hasNoModeledHits, minionActionTiming, minionImpactRadius, minionSnapshotCommit, normalizeMinionPresence } from './minion-budget.ts'
+import { calculateArmy, disciplineExtraShield, disciplineLevelRange, hasNoModeledHits, minionActionTiming, minionImpactRadius, minionSnapshotCommit, normalizeMinionPresence } from './minion-budget.ts'
 import type { AssumptionEvidence, DamageAssumptions, MinionPresence } from './minion-budget.ts'
 import { deliveryFields, type MinionDelivery } from './minion-delivery.ts'
 
@@ -90,6 +90,7 @@ export type SkillGemInventory = readonly number[]
 export interface PlanningOverrides {
   spirit?: number
   free_warriors_from_sceptre?: number
+  discipline_level?: number
   support_sockets?: number
   max_support_gems?: number
   support_gems_by_level?: SupportGemsByLevel
@@ -711,7 +712,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   }
   for (const key of Object.keys(research.damage_assumptions)) ensure(Object.hasOwn(research.assumption_evidence, key), `Missing assumption evidence: ${key}`)
   for (const entry of Object.values(research.model_assumptions)) ensure(Object.hasOwn(entry, 'value') && entry.value !== undefined, 'Missing model assumption value')
-  keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'support_sockets', 'max_support_gems', 'support_gems_by_level', 'skill_gems_by_level', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'warrior_sceptre_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases', 'required_groups', 'excluded_supports'], 'planning override')
+  keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'discipline_level', 'support_sockets', 'max_support_gems', 'support_gems_by_level', 'skill_gems_by_level', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'warrior_sceptre_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases', 'required_groups', 'excluded_supports'], 'planning override')
   keys(overrides.target, ['level', 'armour', 'cold_resistance', 'fire_resistance', 'lightning_resistance', 'freeze_threshold', 'life'], 'target override')
   for (const [key, value] of Object.entries(overrides.target ?? {})) {
     if (value === undefined) continue
@@ -805,6 +806,12 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   const freeWarriorsFromSceptre = overrides.free_warriors_from_sceptre === undefined
     ? input(journal.current_minions.free_warriors_from_sceptre, 'journal.current_minions.free_warriors_from_sceptre')
     : input(overrides.free_warriors_from_sceptre, 'planning override: free Warriors from sceptre', true)
+  ensure(overrides.discipline_level === undefined || integer(overrides.discipline_level, disciplineLevelRange[0]) && overrides.discipline_level <= disciplineLevelRange[1], `Discipline level must be a whole number from ${disciplineLevelRange[0]} to ${disciplineLevelRange[1]}`)
+  const disciplineLevel = overrides.discipline_level ?? null
+  const extraShield = disciplineLevel === null ? 0 : disciplineExtraShield(disciplineLevel)
+  if (disciplineLevel !== null && freeWarriorsFromSceptre.value !== null && freeWarriorsFromSceptre.value > 0) {
+    diagnostic('sceptre', 'sceptre-overlap', 'Discipline aura (Stoic Sceptre) and free sceptre Warriors (Rattling Sceptre) are both active. In one weapon set, a single sceptre grants only one of them.')
+  }
   const groups = catalog.skills.map(skill => {
     keys(overrides.groups?.[skill.id], ['base_level', 'effective_level', 'quality', 'summoned', 'support_sockets', 'base_spirit', 'presence'], `group ${skill.id}`)
     const change = overrides.groups?.[skill.id] ?? {}
@@ -923,7 +930,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   }
   diagnostic('presence', 'buff-correlation-unmodeled', 'Configured reviving types retain Muster credit at zero living presence. Zero-present groups provide no automatic Shock. Shock reliability and correlation are unmodeled. Spirit uses selected integer counts throughout.')
   return {
-    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => [key, { ...evidence, value: research.damage_assumptions[key as keyof DamageAssumptions] }])), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, supportSockets, maxSupportGems, supportGemsByLevel, skillGemsByLevel, gemLevelBonus, attributeLimits, requireFullSupports, loyalPack, reservationModifiers, requiredGroups, excludedSupports, allowedSupports }, groups,
+    catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => [key, { ...evidence, value: research.damage_assumptions[key as keyof DamageAssumptions] }])), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, disciplineLevel, extraShield, supportSockets, maxSupportGems, supportGemsByLevel, skillGemsByLevel, gemLevelBonus, attributeLimits, requireFullSupports, loyalPack, reservationModifiers, requiredGroups, excludedSupports, allowedSupports }, groups,
     eligibleGroups: groups.filter(g => g.eligible),
     diagnostics,
   }

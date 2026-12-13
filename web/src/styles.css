@@ -798,11 +798,28 @@ footer a:hover, footer a:focus-visible { color: #ead099; }
   .masthead-source-link { padding: 0.3rem 0.55rem; font-size: 0.74rem; }
 }
 
-/* Step 1 Your sceptre group and custom free-Warrior state (pos-xsd6). */
+/* Step 1 Your sceptre group, Stoic Discipline aura, and custom free-Warrior state (pos-xsd6, pos-913a). */
 .sceptre-group { min-width: 0; margin: 1.15rem 0 0; padding: 0.95rem 1.1rem 1.05rem; border: 1px solid #49402f; border-radius: var(--radius-lg); background: #0e1012; }
 .sceptre-group > legend { padding: 0 0.4rem; color: #e2d5b7; font-size: 0.82rem; font-weight: 600; }
-.sceptre-group > .planning-toggle { margin-top: 0; }
-.sceptre-group > .planning-toggle input:indeterminate { background: #5a4b32; border-color: #cba76d; }
-.sceptre-group > .planning-toggle input:indeterminate::before { left: 0.75rem; background: #f3e6c8; }
+.sceptre-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.55rem; }
+.sceptre-choice { display: flex; align-items: flex-start; gap: 0.5rem; min-width: 0; padding: 0.55rem 0.7rem; border: 1px solid #35302a; border-radius: var(--radius-sm); background: #13161a; color: #d8d1c2; cursor: pointer; transition: border-color 0.14s ease, background-color 0.14s ease; }
+.sceptre-choice:hover { border-color: #6b5a3f; background: #181a1e; }
+.sceptre-choice.active { border-color: #c8a263; background: #1c1912; color: #f4ead2; }
+.sceptre-choice input[type="radio"] { flex: 0 0 auto; margin: 0.16rem 0 0; accent-color: #d4ad6a; }
+.sceptre-choice > span { display: flex; flex-direction: column; gap: 0.12rem; min-width: 0; line-height: 1.25; }
+.sceptre-choice > span strong { font-size: 0.82rem; font-weight: 600; color: inherit; }
+.sceptre-choice > span small { font-size: 0.73rem; color: #a7a093; }
+.sceptre-choice.active > span small { color: #d9c497; }
+.sceptre-note { margin: 0.65rem 0 0; color: #a7a093; font-size: 0.76rem; line-height: 1.45; }
+.sceptre-discipline { margin-top: 0.75rem; padding-top: 0.7rem; border-top: 1px solid #2b2720; }
+.sceptre-discipline > .planning-toggle { margin-top: 0; }
+.sceptre-discipline-level { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem 0.85rem; margin-top: 0.65rem; }
+.sceptre-discipline-level > label { display: inline-flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.8rem; font-weight: 600; color: #e2d5b7; }
+.sceptre-discipline-level input[type="number"] { width: 4.5rem; }
+.sceptre-discipline-readout { font-size: 0.78rem; color: #d8c295; }
+.discipline-detail { margin: 0.35rem 0 0; font-size: 0.8rem; color: #d9c497; }
 .sceptre-custom-count { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; margin-top: 0.7rem; padding: 0.5rem 0.7rem; border: 1px solid #65553c; border-radius: var(--radius-sm); background: #181611; color: #e1c894; font-size: 0.78rem; }
 .sceptre-custom-count .journal-button { padding: 0.25rem 0.65rem; font-size: 0.74rem; }
+@media (max-width: 640px) {
+  .sceptre-choices { grid-template-columns: 1fr; }
+}

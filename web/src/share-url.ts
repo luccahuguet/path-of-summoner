@@ -22,7 +22,7 @@ const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
+const params = ['v', 'spirit', 'fw', 'disc', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
 type Param = typeof params[number]
 const supportLevelKeys = ['1', '2', '3', '4', '5'] as const
 const skillLevelKeys = skillGemLevels.map(String)
@@ -62,6 +62,7 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
     bones_of_ullr_efficiency_percent: overrides.bones_of_ullr_efficiency_percent ?? publicDefaultBudget.bones_of_ullr_efficiency_percent,
     gem_level_bonus: bonus,
   }
+  if (overrides.discipline_level !== undefined) result.discipline_level = overrides.discipline_level
   if (overrides.quality !== undefined && overrides.quality !== defaultGemQuality) result.quality = overrides.quality
   const skillByLevel = canonicalSkillGemsByLevel(overrides.skill_gems_by_level)
   if (skillByLevel) result.skill_gems_by_level = skillByLevel
@@ -120,6 +121,7 @@ export function encodeShareUrl(state: ShareState) {
   const number = (param: Param, value: number | undefined, neutral?: number) => { if (value !== undefined && value !== neutral) values[param] = formatNumber(value) }
   number('spirit', o.spirit, publicDefaultBudget.spirit)
   number('fw', o.free_warriors_from_sceptre, publicDefaultBudget.free_warriors_from_sceptre)
+  number('disc', o.discipline_level)
   number('lvl', o.effective_level, defaultGemLevel)
   number('bonus', o.gem_level_bonus, publicDefaultBudget.gem_level_bonus)
   number('qual', o.quality)
@@ -216,6 +218,7 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     const integerParam = (param: Param, label: string, min = 0, max?: number) => { const value = raw(param); return value === undefined ? undefined : parseInteger(value, label, min, max) }
     overrides.spirit = integerParam('spirit', 'Spirit')
     overrides.free_warriors_from_sceptre = integerParam('fw', 'Free Warriors')
+    overrides.discipline_level = integerParam('disc', 'Discipline level', 1, 20)
     overrides.effective_level = integerParam('lvl', 'Common gem level', 1)
     overrides.gem_level_bonus = integerParam('bonus', 'Gem level bonus')
     overrides.quality = integerParam('qual', 'Gem quality')

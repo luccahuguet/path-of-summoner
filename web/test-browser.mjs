@@ -188,9 +188,12 @@ async function checkPage() {
     }))
     report.inputSections = {
       stepHeadings: [...form.querySelectorAll('.planner-step > .step-heading h2')].map(h2 => h2.textContent),
-      coreVisible: ['spirit', 'free-warriors-from-sceptre', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'max-support-gems', 'require-full-supports'].every(name => {
+      coreVisible: ['spirit', 'effective-level', 'gem-level-bonus', 'quality', 'support-sockets', 'max-support-gems', 'require-full-supports'].every(name => {
         const el = form.elements.namedItem(name)
         return Boolean(el?.checkVisibility()) && !el.closest('.generated-advanced')
+      }) && ['rattling', 'stoic', 'other'].every(value => {
+        const radio = form.querySelector(`input[name="sceptre-type"][value="${value}"]`)
+        return Boolean(radio?.checkVisibility()) && !radio.closest('.generated-advanced')
       }) && ['spirit-helper-sceptre-base', 'spirit-helper-sceptre-increased'].every(name => !document.querySelector(`[name="${name}"]`)),
       ullrCollapsedInStep1: (() => {
         const el = form.elements.namedItem('bones-of-ullr-efficiency')
@@ -303,27 +306,50 @@ async function checkPage() {
     setHelper('spirit-helper-other', '10')
     const helperSummaryText = spiritHelper.querySelector('.spirit-helper-summary')?.innerText ?? ''
     spiritHelper.querySelector('[name="use-spirit-total"]').click()
-    const sceptreCheckbox = form.elements.namedItem('free-warriors-from-sceptre')
+    const sceptreRadio = value => form.querySelector(`input[name="sceptre-type"][value="${value}"]`)
     const sidebarSpiritSmall = () => document.querySelector('.setup-sidebar-summary > div small')?.innerText ?? ''
-    const sceptreInitialChecked = sceptreCheckbox.checked
+    const sceptreInitialChecked = sceptreRadio('rattling').checked
     const sceptreNoteBefore = sidebarSpiritSmall()
-    sceptreCheckbox.click()
+    sceptreRadio('other').click()
     await new Promise(resolve => setTimeout(resolve, 0))
-    const sceptreNoteUnchecked = sidebarSpiritSmall()
-    const sceptreUncheckedState = sceptreCheckbox.checked
-    sceptreCheckbox.click()
+    const sceptreNoteOther = sidebarSpiritSmall()
+    const sceptreOtherChecked = sceptreRadio('other').checked
+    sceptreRadio('stoic').click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const stoicDisciplineInitial = Boolean(form.elements.namedItem('discipline-aura')?.checked)
+    const sceptreNoteStoicOff = sidebarSpiritSmall()
+    form.elements.namedItem('discipline-aura').click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const discLevelInput = form.elements.namedItem('discipline-level')
+    discLevelInput.value = '5'
+    discLevelInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const sceptreNoteStoicLv5 = sidebarSpiritSmall()
+    const sceptreGroupOverflowStoic = sceptreGroup.scrollWidth - sceptreGroup.clientWidth
+    sceptreRadio('rattling').click()
     await new Promise(resolve => setTimeout(resolve, 0))
     const sceptreNoteRechecked = sidebarSpiritSmall()
     report.spiritHelper = {
       inputCount: helperInputs.length,
       inputNames: helperInputs.map(input => input.getAttribute('name')),
-      sceptreGroupInputs: sceptreGroupInputs.map(input => ({ name: input.getAttribute('name'), type: input.type })),
+      sceptreGroupInputs: sceptreGroupInputs.map(input => ({ name: input.getAttribute('name'), type: input.type, value: input.value })),
       sceptreInputCount: sceptreSpiritInputs.length,
       hasLegacySceptreInputs: Boolean(document.querySelector('[name="spirit-helper-sceptre-base"], [name="spirit-helper-sceptre-increased"]')),
       hasUnsourcedMax: helperInputs.some(input => input.hasAttribute('max')),
       sceptreGroupOverflow: sceptreGroup.scrollWidth - sceptreGroup.clientWidth,
+      sceptreGroupOverflowStoic,
       sceptreHelperSummary,
-      sceptreToggle: { initialChecked: sceptreInitialChecked, before: sceptreNoteBefore, unchecked: sceptreNoteUnchecked, uncheckedState: sceptreUncheckedState, rechecked: sceptreNoteRechecked, recheckedState: sceptreCheckbox.checked },
+      sceptreToggle: {
+        initialChecked: sceptreInitialChecked,
+        before: sceptreNoteBefore,
+        other: sceptreNoteOther,
+        otherChecked: sceptreOtherChecked,
+        stoicDisciplineInitial,
+        stoicOff: sceptreNoteStoicOff,
+        stoicLv5: sceptreNoteStoicLv5,
+        rechecked: sceptreNoteRechecked,
+        recheckedState: sceptreRadio('rattling').checked,
+      },
       text: spiritHelper.innerText,
       summaryText: helperSummaryText,
       appliedSpirit: form.elements.namedItem('spirit').value,
@@ -1135,8 +1161,8 @@ async function checkPage() {
         input.dispatchEvent(new Event('input', { bubbles: true }))
       }
       setNumeric('spirit', '100')
-      const freeCheckbox = form.elements.namedItem('free-warriors-from-sceptre')
-      if (freeCheckbox.checked) freeCheckbox.click()
+      const otherSceptre = form.querySelector('input[name="sceptre-type"][value="other"]')
+      if (otherSceptre && !otherSceptre.checked) otherSceptre.click()
       setNumeric('effective-level', '1')
       setNumeric('gem-level-bonus', '1')
       const socketsSelect = form.elements.namedItem('support-sockets')
@@ -1478,6 +1504,69 @@ async function checkPage() {
         spiritInputValue: sidebar?.querySelector('input[name="sidebar-spirit"]')?.value ?? '',
       },
     }
+    // End-to-end Stoic Sceptre + Discipline Lv 5 browser flow: compare, share URL, card detail, Copy, Trace, then switch back to Rattling.
+    for (let attempt = 0; attempt < 200 && (document.querySelector('.search-progress-heading strong')?.textContent !== 'Search complete' || !document.querySelector('#generated-minion-options .army-card')); attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    step1.open = true
+    sceptreRadio('stoic').click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const discCheckboxFlow = form.elements.namedItem('discipline-aura')
+    const discDefaultOff = Boolean(discCheckboxFlow && !discCheckboxFlow.checked)
+    discCheckboxFlow.click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const discLevelFlow = form.elements.namedItem('discipline-level')
+    discLevelFlow.value = '5'
+    discLevelFlow.dispatchEvent(new Event('input', { bubbles: true }))
+    const stoicCompareBtn = document.querySelector('.setup-sidebar-buttons button[type="submit"]:not([name])')
+    stoicCompareBtn.click()
+    for (let attempt = 0; attempt < 200 && stoicCompareBtn.disabled; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    for (let attempt = 0; attempt < 200 && !location.search.includes('disc=5'); attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    const stoicSearch = location.search
+    const stoicFirstCard = document.querySelector('#generated-minion-options .army-card')
+    stoicFirstCard.querySelector(':scope > details > summary').click()
+    stoicFirstCard.querySelector('.theorycrafter-details > summary').click()
+    const stoicTraceDetails = stoicFirstCard.querySelector('.calculation-trace')
+    stoicTraceDetails.querySelector(':scope > summary').click()
+    for (let attempt = 0; attempt < 100 && !stoicTraceDetails.querySelector('.trace-body'); attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    const stoicDurabilityDetails = [...stoicTraceDetails.querySelectorAll('details')].find(d => d.querySelector('summary')?.innerText.includes('Durability'))
+    if (stoicDurabilityDetails) stoicDurabilityDetails.querySelector(':scope > summary').click()
+    await new Promise(resolve => setTimeout(resolve, 25))
+    const stoicCardDetailText = stoicFirstCard.querySelector('.discipline-detail')?.innerText ?? ''
+    const stoicTraceText = stoicDurabilityDetails?.innerText ?? stoicTraceDetails?.innerText ?? ''
+    let stoicCopiedText = ''
+    const prevStoicClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { stoicCopiedText = value } } })
+    try {
+      stoicFirstCard.querySelector('button[name="copy-combination"]').click()
+      await new Promise(resolve => setTimeout(resolve, 25))
+    } finally {
+      if (prevStoicClipboard) Object.defineProperty(navigator, 'clipboard', prevStoicClipboard)
+      else delete navigator.clipboard
+    }
+    const stoicPageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+    sceptreRadio('rattling').click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const rattlingRestored = Boolean(sceptreRadio('rattling').checked && !form.elements.namedItem('discipline-aura'))
+    const rattlingSidebarNote = sidebarSpiritSmall()
+    reset.click()
+    await new Promise(resolve => setTimeout(resolve, 25))
+    report.stoicDisciplineFlow = {
+      discDefaultOff,
+      stoicSearch,
+      stoicCardDetailText,
+      stoicTraceText,
+      stoicCopiedText,
+      stoicPageOverflow,
+      rattlingRestored,
+      rattlingSidebarNote,
+    }
   } catch (error) { report.error = String(error) }
   fetch('/__browser-check', { method: 'POST', body: JSON.stringify(report) })
 }
@@ -1510,7 +1599,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting its rendered page (${code})`)))
-  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, calculationTrace, priority, sandbox, duplicateSummary, validation, level20, spectreBaseSpirit, poolLevels, constraints, minionPoolBulk, impossibleFullSupports, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, error } = await rendered.promise
+  const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, calculationTrace, priority, sandbox, duplicateSummary, validation, level20, spectreBaseSpirit, poolLevels, constraints, minionPoolBulk, impossibleFullSupports, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, stoicDisciplineFlow, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
   assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
@@ -1604,20 +1693,26 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     'spirit-helper-other',
   ], 'Spirit helper includes flat Sceptre Spirit beside Amulet, Body Armour and Helmet')
   assert.deepEqual(spiritHelper.sceptreGroupInputs, [
-    { name: 'free-warriors-from-sceptre', type: 'checkbox' },
-  ], 'Your sceptre group renders only the Rattling Sceptre checkbox')
+    { name: 'sceptre-type', type: 'radio', value: 'rattling' },
+    { name: 'sceptre-type', type: 'radio', value: 'stoic' },
+    { name: 'sceptre-type', type: 'radio', value: 'other' },
+  ], 'Your sceptre group renders the 3-way sceptre selector by default')
   assert.equal(spiritHelper.sceptreInputCount, 0, 'Your sceptre group renders zero numeric Spirit inputs')
   assert.equal(spiritHelper.hasLegacySceptreInputs, false, 'Removed sceptre base and % inputs are absent')
   assert.equal(spiritHelper.sceptreGroupOverflow, 0, 'Your sceptre group fits the viewport with zero horizontal overflow')
+  assert.equal(spiritHelper.sceptreGroupOverflowStoic, 0, 'Your sceptre group with Stoic + Discipline fits the viewport with zero horizontal overflow')
   assert.match(spiritHelper.sceptreHelperSummary, /Calculate Spirit from gear and campaign · 115 Spirit/)
   assert.deepEqual(spiritHelper.sceptreToggle, {
     initialChecked: true,
     before: 'Rattling Sceptre (2 free Warriors)',
-    unchecked: 'No Warrior sceptre',
-    uncheckedState: false,
+    other: 'No Warrior sceptre',
+    otherChecked: true,
+    stoicDisciplineInitial: false,
+    stoicOff: 'Stoic Sceptre (Discipline off)',
+    stoicLv5: 'Stoic Sceptre · Discipline Lv 5 (+41 ES)',
     rechecked: 'Rattling Sceptre (2 free Warriors)',
     recheckedState: true,
-  }, 'Rattling Sceptre checkbox toggles between 2 and 0 and updates sidebar Spirit note live')
+  }, '3-way sceptre selector switches cleanly across Rattling, Other, and Stoic (+ Discipline Lv 5) and updates sidebar Spirit note live')
   assert.equal(spiritHelper.hasUnsourcedMax, false, 'Spirit helper omits unsourced slot maxima')
   assert.match(spiritHelper.text, /1\.0\.0 preview rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
   assert.match(spiritHelper.summaryText, /297 Spirit/)
@@ -2105,6 +2200,14 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(floatingBarFlow.afterSave.saved.spirit, 150, 'Save persists the edited Spirit value')
   assert.equal(floatingBarFlow.afterSave.hidden, true, 'Floating action bar hides once applied and saved')
   assert.equal(floatingBarFlow.hiddenAfterFinalReset, true, 'Floating action bar stays hidden after final reset')
+  assert.equal(stoicDisciplineFlow.discDefaultOff, true, 'Switching Rattling -> Stoic leaves Discipline checkbox OFF by default')
+  assert.match(stoicDisciplineFlow.stoicSearch, /fw=0&disc=5/, 'Applying Stoic + Discipline Lv 5 updates the URL to fw=0&disc=5')
+  assert.match(stoicDisciplineFlow.stoicCardDetailText, /Discipline Lv 5 \(\+41 ES\)/, 'Ranked card shows Discipline Lv 5 (+41 ES)')
+  assert.match(stoicDisciplineFlow.stoicTraceText, /\+ 41 ES \(Discipline Lv 5\)/, 'Calculation trace displays + 41 ES (Discipline Lv 5)')
+  assert.match(stoicDisciplineFlow.stoicCopiedText, /Discipline Lv 5 \(\+41 ES, 0 Spirit\)/, 'Copied summary includes Discipline Lv 5 (+41 ES, 0 Spirit)')
+  assert.equal(stoicDisciplineFlow.stoicPageOverflow, 0, 'Page has zero horizontal overflow with Stoic + Discipline Lv 5 active')
+  assert.equal(stoicDisciplineFlow.rattlingRestored, true, 'Switching back to Rattling restores Rattling and clears Discipline')
+  assert.equal(stoicDisciplineFlow.rattlingSidebarNote, 'Rattling Sceptre (2 free Warriors)')
   assert.equal(stickyHeaders.midStep2.step2Position, 'sticky', 'Step 2 heading uses CSS sticky positioning')
   assert.ok(stickyHeaders.midStep2.step2ZIndex < stickyHeaders.midStep2.floatingBarZIndex, 'Sticky step heading z-index stays strictly below active overlay')
   assert.ok(stickyHeaders.midStep2.step2CardTop < -50, 'Scrolled meaningfully into Step 2 card')
@@ -2184,10 +2287,12 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   const ullrSlider = html.match(/<input\b[^>]*name="bones-of-ullr-slider"[^>]*>/)?.[0] ?? ''
   for (const attribute of ['type="range"', 'min="0"', 'max="30"', 'step="1"', 'aria-label="Bones of Ullr efficiency slider"']) assert.ok(ullrSlider.includes(attribute), `Native Ullr slider includes ${attribute}`)
   assert.doesNotMatch(html, /Hardcore \/ Campaign|Character observations|data\/build\.yml|data\/progression\.yml/)
-  const freeWarriors = html.match(/<input\b[^>]*name="free-warriors-from-sceptre"[^>]*>/)?.[0] ?? ''
-  assert.ok(freeWarriors.includes('type="checkbox"'), 'Free Warriors control renders as a checkbox')
+  const sceptreRadioHtml = html.match(/<input\b[^>]*name="sceptre-type"[^>]*>/)?.[0] ?? ''
+  assert.ok(sceptreRadioHtml.includes('type="radio"'), 'Sceptre selector renders radio inputs')
   assert.match(html, /Your sceptre/)
-  assert.match(html, /Rattling Sceptre equipped \(2 free Warriors\)/)
+  assert.match(html, /Rattling Sceptre/)
+  assert.match(html, /Stoic Sceptre/)
+  assert.match(html, /Other \/ no sceptre/)
   assert.match(html.match(/<select\b[^>]*name="uptime-basis"[^>]*>/)?.[0] ?? '', /name="uptime-basis"/)
   for (const name of ['frost-mage-present', 'frost-mage-acting', 'warrior-present', 'hound-acting', 'enemy-level', 'enemy-armour', 'enemy-cold-resistance', 'enemy-fire-resistance', 'enemy-lightning-resistance', 'freeze-window', 'enemy-life']) assert.ok(html.includes(`name="${name}"`), `Native rendering includes ${name}`)
 })

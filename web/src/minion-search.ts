@@ -72,6 +72,8 @@ function prepare(snapshot: PlanningSnapshot, policy: MinionSearchPolicy) {
   ensure(skillInventory === null || Array.isArray(skillInventory) && skillInventory.length === 20 && skillInventory.every(v => integer(v)) && Number.isSafeInteger(skillInventoryTotal(skillInventory)), 'Skill gems by level must be twenty nonnegative whole numbers')
   const gemLevelBonus = snapshot.resources.gemLevelBonus ?? 0
   ensure(integer(gemLevelBonus), 'Gem level bonus must be a nonnegative whole number')
+  const extraShield = snapshot.resources.extraShield ?? 0
+  ensure(typeof extraShield === 'number' && Number.isFinite(extraShield) && extraShield >= 0, 'Extra shield must be a nonnegative finite number')
   const attributeLimits = snapshot.resources.attributeLimits ?? null
   ensure(attributeLimits === null || Array.isArray(attributeLimits) && attributeLimits.length === 3 && attributeLimits.every(v => v === null || integer(v)), 'Support attribute limits must be three optional nonnegative whole numbers')
   const cap = snapshot.resources.maxSupportGems
@@ -112,7 +114,7 @@ function prepare(snapshot: PlanningSnapshot, policy: MinionSearchPolicy) {
   const eligible = (g: Group) => g.eligible
   const contextual = (g: Group, s: Support) => s.context === null || fixed.get(g.id)?.includes(s.name) === true && policy.damageMultipliers?.[g.id] !== undefined
   const required = new Set([...(policy.requiredGroups ?? []), ...fixed.keys(), ...Object.keys(policy.damageMultipliers ?? {})])
-  return { groups, supports, canonical, fixed, allowed, eligible, contextual, required, supportAllowed, inventory, inventorySuffixes, effectiveCap, skillInventory, gemLevelBonus, attributeLimits, supportFitsAttribute }
+  return { groups, supports, canonical, fixed, allowed, eligible, contextual, required, supportAllowed, inventory, inventorySuffixes, effectiveCap, skillInventory, gemLevelBonus, extraShield, attributeLimits, supportFitsAttribute }
 }
 
 export function unitFor(g: Group, allocation: MinionAllocation, policy: MinionSearchPolicy = {}, gemLevelBonus = 0): MinionUnit {
@@ -228,13 +230,13 @@ function resourcesFor(snapshot: PlanningSnapshot, allocations: MinionAllocation[
 const suppliesType = (g: Group | undefined, type: string, undeadOnly = false) => g !== undefined && g.revivingType === type && (!undeadOnly || isUndeadMinion(g.skill))
 
 // One summon without Shock. Army metrics scale these by count, then apply the army's Shock (metricsFor).
-export function contributionInputs(unit: MinionUnit, assumptions: DamageAssumptions): [MinionUnit[], number, DamageAssumptions, SupportProfiles, number] {
-  return [[{ ...unit, count: 1 }], 1, { ...assumptions, shock_uptime: 0 }, {}, 0]
+export function contributionInputs(unit: MinionUnit, assumptions: DamageAssumptions, extraShield = 0): [MinionUnit[], number, DamageAssumptions, SupportProfiles, number] {
+  return [[{ ...unit, count: 1 }], 1, { ...assumptions, shock_uptime: 0 }, {}, extraShield]
 }
 
-function contributionFor(unit: MinionUnit, assumptions: DamageAssumptions, cache: Map<string, Metrics>) {
+function contributionFor(unit: MinionUnit, assumptions: DamageAssumptions, cache: Map<string, Metrics>, extraShield = 0) {
   // Key the exact calculator arguments so changing an input cannot reuse stale metrics.
-  const inputs = contributionInputs(unit, assumptions)
+  const inputs = contributionInputs(unit, assumptions, extraShield)
   const key = JSON.stringify(inputs)
   let contribution = cache.get(key)
   if (!contribution) {
@@ -265,7 +267,7 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
     if (resourcesFor(snapshot, [a], policy, context, true).reasons.length) return
     if (!fullSupportSets || chosen.length === sockets) {
       const unit = unitFor(g, a, policy, context.gemLevelBonus)
-      const contribution = contributionFor(unit, assumptions, cache)
+      const contribution = contributionFor(unit, assumptions, cache, context.extraShield)
       if (!fullSupportSets || !chosen.includes('Deep Freeze') || contribution.freezePressure.singleTarget > 0) {
         const counts = loadoutTierCounts(a.supports, context.supports)
         const attrCosts = attributeCostsForSupports(a.supports.map(name => context.supports.get(name)!))
@@ -491,13 +493,28 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
   const revivingTypes = [...new Set(groups.map(g => g.revivingType))].sort()
   const undeadRevivingTypes = [...new Set(groups.filter(g => isUndeadMinion(g.skill)).map(g => g.revivingType))].sort()
   const gemLevelBonus = snapshot.resources.gemLevelBonus ?? 0
+  const extraShield = snapshot.resources.extraShield ?? 0
+  const disciplineLevel = snapshot.resources.disciplineLevel ?? null
   const units = allocations.map((a, i) => unitFor(groups[i], a, policy, gemLevelBonus))
-  const metrics = measured ?? metricsFor(units.map(unit => contributionFor(unit, assumptions, cache)), units.map(unit => unit.count), armyShockMultiplier(units, assumptions))
+  const metrics = measured ?? metricsFor(units.map(unit => contributionFor(unit, assumptions, cache, extraShield)), units.map(unit => unit.count), armyShockMultiplier(units, assumptions))
   const warrior = snapshot.groups.find(g => g.id === 'warrior')
   const freeWarriorsActive = warrior !== undefined && warrior.grantAvailable && warrior.freeCount === snapshot.resources.freeWarriorsFromSceptre.value
+  const disciplineSource = `${snapshot.catalog.source.files.skills}#L5695-L5814`
   const provenance = [
     { scope: 'Spirit', ...snapshot.resources.spirit },
     ...(freeWarriorsActive ? [{ scope: 'Free Warriors from sceptre', ...snapshot.resources.freeWarriorsFromSceptre }] : []),
+    ...(disciplineLevel !== null ? [{
+      scope: 'Discipline',
+      value: { level: disciplineLevel, extra_shield: extraShield },
+      kind: 'assumed' as const,
+      source: disciplineSource,
+      evidence: {
+        source: disciplineSource,
+        patch: snapshot.catalog.source.game_patch,
+        confidence: 'high' as const,
+        note: 'Stoic Sceptre Discipline reserves 0 Spirit natively and grants flat Total Energy Shield to minions assumed in your Presence. + Minion skill levels does not raise Discipline because it has no Minion skill tag. Persistent support gems socketed into Discipline (such as Clarity or Vitality) remain unmodeled.',
+      },
+    }] : []),
     ...(snapshot.resources.skillGemsByLevel ? [{ scope: 'Skill gems by level', value: Object.fromEntries(skillGemLevels.map((level, i) => [level, snapshot.resources.skillGemsByLevel![i]]).filter(([, count]) => count > 0)), kind: 'assumed', source: 'planning override: owned uncut skill gems by level', evidence: undefined }] : []),
     ...(snapshot.resources.supportGemsByLevel ? [{ scope: 'Support gems by level', value: Object.fromEntries(supportGemLevels.map((level, i) => [level, snapshot.resources.supportGemsByLevel![i]]).filter(([, count]) => count > 0)), kind: 'assumed', source: 'planning override: owned uncut support gems by level', evidence: undefined }] : snapshot.resources.maxSupportGems === null ? [] : [{ scope: 'Support gem limit', value: snapshot.resources.maxSupportGems, kind: 'assumed', source: 'planning override: total filled support slots', evidence: undefined }]),
     ...(snapshot.resources.attributeLimits ? [{ scope: 'Support attribute limits', value: Object.fromEntries(supportAttributes.flatMap((attr, i) => snapshot.resources.attributeLimits![i] !== null ? [[attr, snapshot.resources.attributeLimits![i]!]] : [])), kind: 'assumed', source: 'planning override: support attribute limits', evidence: undefined }] : []),
@@ -542,7 +559,7 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
     assumptionsUsed.push({ scope: `${id}.damageMultiplier`, value: multiplier, source: muster ? snapshot.catalog.source.files.sup_int : 'Caller-supplied search policy', patch, confidence: muster ? 'medium' : 'low', note: muster ? 'Muster: 7% more damage for Undead minions per distinct configured Undead reviving type, including selected Undead types with zero living presence. Non-Undead minions do not supply credit. Spectre species share one Undead type. The 1.0.0 rule is high confidence. Death persistence has medium-confidence historical evidence, without a controlled 0.5.5 or 1.0.0 trace. See REFERENCES.md#muster.' : 'Fixed policy multiplier. Not an independently verified mechanic.' })
   }
   return {
-    id: JSON.stringify([snapshot.catalog.source.commit, units.map(({ count, supports, ...unit }, i) => [allocations[i].group, count, supports, unit]), Object.entries(assumptions).sort(([a], [b]) => a.localeCompare(b)), orderReservationModifiers(snapshot.resources.reservationModifiers)]),
+    id: JSON.stringify([snapshot.catalog.source.commit, units.map(({ count, supports, ...unit }, i) => [allocations[i].group, count, supports, unit]), Object.entries(assumptions).sort(([a], [b]) => a.localeCompare(b)), orderReservationModifiers(snapshot.resources.reservationModifiers), ...(disciplineLevel !== null || extraShield > 0 ? [{ disciplineLevel, extraShield }] : [])]),
     allocations, units, revivingTypes, metrics, resources: { spirit: { ...use.spirit } }, assumptions: assumptionsUsed,
   }
 }
@@ -678,7 +695,7 @@ export function evaluateMinionCandidate(
   scoring?: { metric: DamageMetric; reference: ArmyScoreReference },
 ) {
   rankingObjectiveWeights(objective)
-  calculateArmyMetrics([], 1, assumptions, {}) // Validate shared combat inputs without requiring absent skill levels.
+  calculateArmyMetrics([], 1, assumptions, {}, snapshot.resources.extraShield ?? 0) // Validate shared combat inputs without requiring absent skill levels.
   const context = prepare(snapshot, policy)
   ensure(Array.isArray(allocations), 'Candidate allocations must be an array')
   const normalized = [...allocations].map(a => {
@@ -729,7 +746,7 @@ export function evaluateMinionCandidate(
         if (remaining[lv - 1] <= 0) continue
         const unit = unitFor(g, { ...a, skillGemLevel: lv }, policy, context.gemLevelBonus)
         const cost = calculateArmy([unit], eff).max
-        const metrics = contributionFor(unit, assumptions, cache)
+        const metrics = contributionFor(unit, assumptions, cache, context.extraShield)
         const shock = armyShockMultiplier([unit], { ...assumptions, shock_uptime: 1 })
         if (prevMetrics !== null) {
           if (cost < prevCost || shock > prevShock || metrics.durability > prevMetrics.durability) return false
@@ -834,7 +851,7 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
 }
 
 function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, onCandidate: ((candidate: MinionCandidate) => void) | undefined, onProgress: ((fraction: number) => void) | undefined, cache: Map<string, Metrics>, canImprove?: (upper: Metrics) => boolean, referenceMetric?: DamageMetric, boundMetric?: DamageMetric, scoreReference?: ArmyScoreReference, shareEquivalentLoadouts = false, prepared = new Map<string, PreparedVariants>(), batchCache?: BatchCache, musterContext = false, fullSupportSets = false, variantLimit?: number, objective: RankingObjective = defaultRankingObjective) {
-  calculateArmyMetrics([], 1, assumptions, {})
+  calculateArmyMetrics([], 1, assumptions, {}, snapshot.resources.extraShield ?? 0)
   const weights = rankingObjectiveWeights(objective)
   ensure(onCandidate === undefined || typeof onCandidate === 'function', 'Candidate consumer must be a function')
   ensure(onProgress === undefined || typeof onProgress === 'function', 'Progress consumer must be a function')
@@ -906,7 +923,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const base = cacheKey([
         g.id, unitFor(g, { group: g.id, count: 1, supports: [], ...gemField }, {}, context.gemLevelBonus),
         g.skill.max_count, g.skill.tags.includes('companion'), g.skill.tags.includes('minion'), isUndeadMinion(g.skill), g.skill.reservation.scope,
-        groupSockets(g),
+        groupSockets(g), context.extraShield,
       ])
       variants = prepared.get(base)
       if (!variants) { variants = new Map(); prepared.set(base, variants) }
@@ -1016,7 +1033,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         const unit = unitFor(g, { group: g.id, count: 1, supports: [], skillGemLevel: lv }, {}, context.gemLevelBonus)
         const cost = calculateArmy([{ ...unit, free_count: 0 }], eff).max
         if (cost < bestCost) bestCost = cost
-        const metrics = contributionFor(unit, assumptions, cache)
+        const metrics = contributionFor(unit, assumptions, cache, context.extraShield)
         if (prevMetrics !== null) {
           if (cost < prevCost || metrics.durability > prevMetrics.durability) { ok = false; break }
           for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {

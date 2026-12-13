@@ -12,7 +12,7 @@ export interface TraceSource { kind: TraceSourceKind; title: string; source: str
 export interface TraceLine { label: string; value: string; sources?: TraceSource[] }
 export interface TraceSection { title: string; summary?: string; lines: TraceLine[]; sections?: TraceSection[] }
 export interface TraceContext {
-  snapshot: Pick<PlanningSnapshot, 'catalog' | 'groups'>
+  snapshot: Pick<PlanningSnapshot, 'catalog' | 'groups'> & { resources?: Pick<PlanningSnapshot['resources'], 'disciplineLevel' | 'extraShield'> }
   assumptions: DamageAssumptions
   reference: ArmyScoreReference
   metric: DamageMetric
@@ -23,10 +23,11 @@ type Metrics = ReturnType<typeof calculateArmyMetrics>
 
 export function traceLineup(context: TraceContext, candidate: TraceCandidate) {
   const { assumptions } = context
+  const extraShield = context.snapshot.resources?.extraShield ?? 0
   const units = candidate.units.map((unit, index) => {
     const sink: ArmyTrace = { hits: [], pools: [] }
     // Same arguments the search caches per summon (count 1, Shock applied later at army level).
-    const contribution: Metrics = calculateArmyMetrics(...contributionInputs(unit, assumptions), sink)
+    const contribution: Metrics = calculateArmyMetrics(...contributionInputs(unit, assumptions, extraShield), sink)
     return {
       unit, group: candidate.allocations[index]?.group ?? '', contribution,
       scaled: metricsFor([contribution], [unit.count], 1),
@@ -183,10 +184,12 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     ...freezeLines('singleTarget'), ...freezeLines('multipleMobs'),
     { label: 'Control used for ranking', value: metric === 'averageDps' ? `(${traceNumber(freeze.singleTarget.score)} + ${traceNumber(freeze.multipleMobs.score)}) / 2 = ${traceNumber(scores.controlScore)}` : `${metricLabels[metric]} control = ${traceNumber(scores.controlScore)}` },
   ] }
+  const disciplineLevel = context.snapshot.resources?.disciplineLevel ?? null
+  const disciplineSource = src.scope('Discipline', disciplineLevel !== null ? `Discipline Lv ${disciplineLevel}` : 'Discipline')
   const poolLines: TraceLine[] = trace.units.flatMap(({ unit, group, pool, scaled }) => pool ? [{
     label: unit.name,
-    value: `Ally Life ${traceNumber(pool.allyLife)} at gem level ${pool.gemLevel} × ${tiny.format(pool.lifeMultiplier)} = ${traceNumber(pool.basePool)}${pool.poolRule ? ` → ${traceNumber(pool.pool)} (${pool.poolRule})` : ''}${pool.extraShield ? ` + ${traceNumber(pool.extraShield)} shield` : ''}${pool.damageTaken !== 1 ? ` ÷ ${tiny.format(pool.damageTaken)} damage taken (Meat Shield I)` : ''}${pool.actors > 1 ? ` × ${pool.actors} actors` : ''} × ${pct(pool.present)} present = ${traceNumber(pool.available)} per summon × ${unit.count} = ${traceNumber(scaled.durability)}`,
-    sources: [src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.damageTaken !== 1 ? [src.support('Meat Shield I')] : [])],
+    value: `Ally Life ${traceNumber(pool.allyLife)} at gem level ${pool.gemLevel} × ${tiny.format(pool.lifeMultiplier)} = ${traceNumber(pool.basePool)}${pool.poolRule ? ` → ${traceNumber(pool.pool)} (${pool.poolRule})` : ''}${pool.extraShield ? ` + ${traceNumber(pool.extraShield)} ES${disciplineLevel !== null ? ` (Discipline Lv ${disciplineLevel})` : ''}` : ''}${pool.damageTaken !== 1 ? ` ÷ ${tiny.format(pool.damageTaken)} damage taken (Meat Shield I)` : ''}${pool.actors > 1 ? ` × ${pool.actors} actors` : ''} × ${pct(pool.present)} present = ${traceNumber(pool.available)} per summon × ${unit.count} = ${traceNumber(scaled.durability)}`,
+    sources: known([src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.extraShield > 0 && disciplineSource ? [disciplineSource] : []), ...(pool.damageTaken !== 1 ? [src.support('Meat Shield I')] : [])]),
   }] : [])
   const durability: TraceSection = { title: 'Durability', summary: `Available minion HP pool ${traceNumber(metrics.durability)}`, lines: [...poolLines, { label: 'Available minion HP pool', value: traceNumber(metrics.durability) }] }
   const weights = rankingObjectiveWeights(context.objective)
@@ -255,12 +258,15 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
   const { metrics, freeze, scores, shock } = trace
   const seconds = (value: number | null | undefined) => value == null ? 'none' : `${traceNumber(value)}s`
   const weights = rankingObjectiveWeights(context.objective)
+  const disciplineNote = context.snapshot.resources?.disciplineLevel != null && (context.snapshot.resources?.extraShield ?? 0) > 0
+    ? ` · Discipline Lv ${context.snapshot.resources.disciplineLevel} (+${traceNumber(context.snapshot.resources.extraShield!)} ES, 0 Spirit)`
+    : ''
   return [
     `Lineup #${rank} (${code}) · ranked for ${metricLabels[context.metric]} · Priority ${weights.label}`,
     `Boss DPS ${traceNumber(metrics.damage.singleTarget)} · Pack DPS ${traceNumber(metrics.damage.multipleMobs)} · Average ${traceNumber(metrics.damage.averageDps)} · Shock ${factor(shock)}`,
     `Score ${fine.format(scores.fitScore)} = DPS ${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + Durability ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + Control ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)}`,
     `First Freeze boss ${seconds(freeze.singleTarget.firstFreeze?.seconds)} vs threshold ${freeze.singleTarget.threshold === null ? 'unknown' : traceNumber(freeze.singleTarget.threshold)} · pack ${seconds(freeze.multipleMobs.firstFreeze?.seconds)} vs ${freeze.multipleMobs.threshold === null ? 'unknown' : traceNumber(freeze.multipleMobs.threshold)}`,
-    `Available minion HP pool ${traceNumber(metrics.durability)}`,
+    `Available minion HP pool ${traceNumber(metrics.durability)}${disciplineNote}`,
     ...trace.units.map(({ unit, contribution }) => {
       const muster = unit.supports?.includes('Muster') && unit.damage_multiplier !== undefined && unit.damage_multiplier !== 1 ? ` · Muster ${factor(unit.damage_multiplier)}` : ''
       return `${unit.count} × ${unit.name} · level ${unit.effective_level ?? 'unknown'}${muster} · per summon boss ${traceNumber(contribution.damage.singleTarget)}, pack ${traceNumber(contribution.damage.multipleMobs)}, Freeze ${traceNumber(contribution.freezePressure.singleTarget)} · supports ${unit.supports?.length ? unit.supports.join(', ') : 'none'}`

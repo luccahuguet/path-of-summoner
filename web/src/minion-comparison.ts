@@ -124,9 +124,9 @@ const shares = (values: MetricValues[]) => values.map(value => Object.fromEntrie
 
 // Additive per-minion split of already computed army totals, aligned with candidate.allocations.
 // Shock multiplies every hit, so each minion keeps its Shocked share and the enabling minion is only tagged.
-export function attributeMinions(snapshot: Pick<PlanningSnapshot, 'groups'>, candidate: Pick<MusterCandidate, 'allocations' | 'units' | 'scenario'>, assumptions: DamageAssumptions, hits: HitComponent[]): MinionAttribution[] {
+export function attributeMinions(snapshot: Pick<PlanningSnapshot, 'groups'> & { resources?: Pick<PlanningSnapshot['resources'], 'extraShield'> }, candidate: Pick<MusterCandidate, 'allocations' | 'units' | 'scenario'>, assumptions: DamageAssumptions, hits: HitComponent[]): MinionAttribution[] {
   const damage = summarizeHitsByUnit(hits, candidate.units), freeze = summarizeHitsByUnit(hits, candidate.units, 'mitigated', true)
-  const capacity = calculateArmyCapacityByUnit(candidate.units, 1, assumptions, {})
+  const capacity = calculateArmyCapacityByUnit(candidate.units, 1, assumptions, {}, snapshot.resources?.extraShield ?? 0)
   const damageShare = shares(damage), freezeShare = shares(freeze)
   // Dead-only armies fall back to full-count raw capacity so shares stay honest.
   const available = capacity.reduce((sum, c) => sum + c.available, 0), raw = capacity.reduce((sum, c) => sum + c.raw, 0)
@@ -359,7 +359,7 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
     const choices = candidate.allocations.flatMap((a, index) => {
       const slots = snapshot.groups.find(g => g.id === a.group)!.inputs.supportSockets.value!
       if (a.supports.length >= slots) return []
-      const freezePressure = calculateArmyMetrics([candidate.units[index]], 1, assumptions, {}).freezePressure.singleTarget
+      const freezePressure = calculateArmyMetrics([candidate.units[index]], 1, assumptions, {}, snapshot.resources.extraShield).freezePressure.singleTarget
       return utility.filter(s => s.compatible_groups.includes(a.group) && (s.name !== 'Deep Freeze' || freezePressure > 0)).map(support => ({ group: a.group, support }))
     }).sort((a, b) => a.group.localeCompare(b.group) || a.support.name.localeCompare(b.support.name))
     // ponytail: deterministic utility fill; model utility benefits before optimizing their allocation.
@@ -375,7 +375,7 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
     const hitComponents = calculateArmyHits(candidate.units, 1, assumptions, {})
     const freezeControl = calculateFreezeControl(candidate.metrics, assumptions)
     const unitBreakdowns = attributeMinions(snapshot, candidate, assumptions, hitComponents)
-    return { ...row, candidate, utilitySupports, hitComponents, unitBreakdowns, rawDamage: summarizeArmyHits(hitComponents, 'raw'), capacity: calculateArmyCapacity(candidate.units, 1, assumptions, {}), freezeControl, firstFreeze: freezeControl.singleTarget.firstFreeze }
+    return { ...row, candidate, utilitySupports, hitComponents, unitBreakdowns, rawDamage: summarizeArmyHits(hitComponents, 'raw'), capacity: calculateArmyCapacity(candidate.units, 1, assumptions, {}, snapshot.resources.extraShield), freezeControl, firstFreeze: freezeControl.singleTarget.firstFreeze }
   })
   const baseDiagnostics = [...search.diagnostics, ...search.scenarios[0].diagnostics]
   const extraDiagnostics = search.completion === 'complete' && !rows.length ? explainNoLineups(snapshot, baseDiagnostics) : []
@@ -469,7 +469,8 @@ function previewArmy(snapshot: PlanningSnapshot, assumptions: DamageAssumptions,
       spirit.max += cost.max
       return unit
     })
-    const metrics = calculateArmyMetrics(units, 1, assumptions, {}), capacity = calculateArmyCapacity(units, 1, assumptions, {})
+    const extraShield = snapshot.resources.extraShield ?? 0
+    const metrics = calculateArmyMetrics(units, 1, assumptions, {}, extraShield), capacity = calculateArmyCapacity(units, 1, assumptions, {}, extraShield)
     if (![...Object.values(metrics.damage), capacity.raw, capacity.available, spirit.min, spirit.max].every(Number.isFinite)) return null
     const budget = snapshot.resources.spirit.value
     return { spirit: { ...spirit, budget, remaining: budget === null ? null : budget - spirit.max }, damage: { ...metrics.damage }, capacity, fitScore: null }
@@ -499,7 +500,7 @@ export function compareCustomArmy(result: Pick<Comparison, 'snapshot' | 'assumpt
   const scores = scoreArmyMetrics(candidate.metrics, result.reference, result.metric, assumptions, result.objective)
   const hitComponents = calculateArmyHits(candidate.units, 1, assumptions, {})
   const freezeControl = calculateFreezeControl(candidate.metrics, assumptions)
-  const capacity = calculateArmyCapacity(candidate.units, 1, assumptions, {})
+  const capacity = calculateArmyCapacity(candidate.units, 1, assumptions, {}, snapshot.resources.extraShield ?? 0)
   const firstFreeze = freezeControl.singleTarget.firstFreeze
   const key = allocationKey(candidate.allocations)
   const matched = result.rows.findIndex(row => allocationKey(row.candidate.allocations) === key)

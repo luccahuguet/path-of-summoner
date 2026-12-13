@@ -675,7 +675,19 @@ export function unitEnablesShock(unit: MinionUnit, assumptions: DamageAssumption
   return assumptions.shock_uptime > 0 && firesNativeLightning(unit, assumptions)
 }
 
+// Pinned 1.0.0 Stoic Sceptre Discipline Total Energy Shield table (dcfa74d1 act_int.lua#L5771-L5790).
+// Reserves 0 Spirit natively; + Minion skill levels does not scale Discipline (no SkillType.Minion).
+export const disciplineLevelRange = [1, 20] as const
+export const disciplineTotalEsTable = [18, 20, 26, 32, 41, 51, 62, 74, 89, 104, 122, 140, 162, 185, 209, 235, 250, 278, 309, 328] as const
+export function disciplineExtraShield(level: number) {
+  if (!Number.isSafeInteger(level) || level < disciplineLevelRange[0] || level > disciplineLevelRange[1]) {
+    throw new Error(`Discipline level must be a whole number from ${disciplineLevelRange[0]} to ${disciplineLevelRange[1]}`)
+  }
+  return disciplineTotalEsTable[level - 1]
+}
+
 function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield: number, trace?: PoolTrace[]) {
+  if (!Number.isFinite(extraShield) || extraShield < 0) throw new Error('Extra shield must be a nonnegative finite number')
   const { present } = normalizeMinionPresence(unit.presence)
   const actors = minionActorCount(unit)
   if (unit.count === 0) return { raw: 0, available: 0 }
@@ -715,14 +727,16 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
     return { raw: 0, available: 0 }
   }
   const damageTaken = supports.includes('Meat Shield I') ? 0.65 : 1
-  const capacity = actors * (pool + extraShield) / damageTaken
+  const appliedExtraShield = basePool > 0 ? extraShield : 0
+  const capacity = actors * (pool + appliedExtraShield) / damageTaken
   const available = capacity * present
-  trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, extraShield, damageTaken, actors, raw: capacity, present, available })
+  trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, extraShield: appliedExtraShield, damageTaken, actors, raw: capacity, present, available })
   return { raw: capacity, available }
 }
 
 // Aligned with units. Each entry sums to calculateArmyCapacity in the same order.
 export function calculateArmyCapacityByUnit(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0, trace?: PoolTrace[]) {
+  if (!Number.isFinite(extraShield) || extraShield < 0) throw new Error('Extra shield must be a nonnegative finite number')
   return units.map(unit => unitCapacity(unit, mageLevel, assumptions, supportProfiles, extraShield, trace))
 }
 

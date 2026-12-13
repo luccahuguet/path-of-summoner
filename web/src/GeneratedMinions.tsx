@@ -1,6 +1,6 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
-import { minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, freezeThresholdSummary, packCoverageSummary, packFormationLabels, rankingObjectives, type DamageMetric, type MinionUnit, type RankingObjective } from './minion-budget'
+import { minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, freezeThresholdSummary, packCoverageSummary, packFormationLabels, rankingObjectives, type DamageMetric, type MinionUnit, type RankingObjective } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
@@ -138,7 +138,7 @@ function migrateLegacyWarriorLevel(inputs: PlanningOverrides): PlanningOverrides
   return next
 }
 const planningLabels: Record<string, string> = {
-  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
+  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', discipline_level: 'Discipline aura (Stoic Sceptre)', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
   gem_level_bonus: '+ Minion skill levels',
   warrior_follows_common_level: 'Warrior follows Gem level + Minion skill levels',
   warrior_sceptre_level: 'Warrior sceptre level',
@@ -165,6 +165,13 @@ function planningValues(inputs: object, path: string[] = []): { label: string; v
         }),
         ...(efficiency.custom ?? []).map(row => ({ label: 'Custom reservation', value: reservationModifierText(row) })),
       ]
+    }
+    if (key === 'discipline_level') {
+      const level = value as number
+      if (typeof level === 'number' && Number.isSafeInteger(level) && level >= disciplineLevelRange[0] && level <= disciplineLevelRange[1]) {
+        return [{ label: planningLabels.discipline_level, value: `Discipline Lv ${level} (+${number.format(disciplineExtraShield(level))} ES, 0 Spirit)` }]
+      }
+      return [{ label: planningLabels.discipline_level, value: String(value) }]
     }
     if (key === 'max_support_gems' && !path.length) {
       const byLevel = (inputs as PlanningOverrides).support_gems_by_level
@@ -1044,9 +1051,11 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
             const supportPart = inventoryUsage
               ? `${supportGems}/${inventoryUsage.totalOwned} support gems (${formatSupportInventoryUsage(inventoryUsage)})`
               : `${supportGems} support gems`
+            const disciplineLevel = result().snapshot.resources.disciplineLevel
             const contents = [
               `PoE2 minion combination #${index() + 1} (${armyCode(candidate.units)}) · ${result().case}`,
               `Spirit: ${range(candidate.resources.spirit.min, candidate.resources.spirit.max)} / ${result().snapshot.resources.spirit.value} (${number.format(candidate.resources.spirit.remaining)} spare)`,
+              ...(disciplineLevel !== null ? [`Sceptre aura: Discipline Lv ${disciplineLevel} (+${number.format(result().snapshot.resources.extraShield)} ES, 0 Spirit)`] : []),
               ...reservationSummary(result().snapshot),
               `Gems: ${skillPart} · ${supportPart}`,
               ...(attributeUsage ? [`Support attributes: ${formatAttributeUsage(attributeUsage)}`] : []),
@@ -1098,6 +1107,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
             </summary>
             <div class="generated-detail">
               <p class="fit-breakdown" title={`Priority: ${rankingObjectiveLabel(result().objective)}. Weights are your ranking preference, not measured survival.`}>{fitBreakdownLine(row, result().objective)}</p>
+              <Show when={result().snapshot.resources.disciplineLevel !== null}><p class="discipline-detail"><strong>Sceptre aura:</strong> Discipline Lv {result().snapshot.resources.disciplineLevel} (+{number.format(result().snapshot.resources.extraShield)} ES) · Total ES to minions in Presence · 0 Spirit natively</p></Show>
               <Show when={skillInventoryUsage}>{usage => <p class="skill-inventory-detail"><strong>Skill gems used:</strong> {formatSkillInventoryUsage(usage())} ({usage().totalUsed} of {usage().totalOwned} owned){usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</p>}</Show>
               <Show when={inventoryUsage}>{usage => <p class="support-inventory-detail"><strong>Support gems used:</strong> {formatSupportInventoryUsage(usage())} ({usage().totalUsed} of {usage().totalOwned} owned)</p>}</Show>
               <Show when={attributeUsage}>{usage => <p class="support-attribute-detail"><strong>Support attributes used:</strong> {formatAttributeUsageDetail(usage())}</p>}</Show>
@@ -1240,6 +1250,8 @@ export default function GeneratedMinions(props: {
   const sharedOverrides = shared ? migrateLegacyWarriorLevel(structuredClone(shared.overrides)) : undefined
   const [draft, setDraft] = createSignal<PlanningOverrides>(sharedOverrides ? structuredClone(sharedOverrides) : { ...defaultLevels })
   const [overrides, setOverrides] = createSignal<PlanningOverrides>(structuredClone(sharedOverrides ?? initialDefaultInputs))
+  const [stoicSelected, setStoicSelected] = createSignal(sharedOverrides?.discipline_level !== undefined)
+  const [disciplineEnabled, setDisciplineEnabled] = createSignal(sharedOverrides?.discipline_level !== undefined)
   const [includeSupportVariants, setIncludeSupportVariants] = createSignal(shared?.includeSupportVariants ?? false)
   const [shareStatus, setShareStatus] = createSignal('')
   const [shareError, setShareError] = createSignal(untrack(() => props.share?.error ?? ''))
@@ -1348,6 +1360,63 @@ export default function GeneratedMinions(props: {
   const isCustomFreeWarriors = () => {
     const count = freeWarriors()
     return typeof count === 'number' && Number.isFinite(count) && count !== 0 && count !== 2
+  }
+  type SceptreType = 'rattling' | 'stoic' | 'other'
+  const disciplineLevel = () => draft().discipline_level
+  const isValidDisciplineLevel = (level: number | undefined): level is number =>
+    typeof level === 'number' && Number.isSafeInteger(level) && level >= disciplineLevelRange[0] && level <= disciplineLevelRange[1]
+  const disciplineActive = () => disciplineEnabled() || disciplineLevel() !== undefined
+  const sceptreType = (): SceptreType => {
+    if (disciplineActive()) return 'stoic'
+    if (freeWarriors() > 0) return 'rattling'
+    if (stoicSelected()) return 'stoic'
+    return 'other'
+  }
+  const defaultDisciplineLevel = () => {
+    const level = gemLevel()
+    return typeof level === 'number' && Number.isFinite(level)
+      ? Math.min(disciplineLevelRange[1], Math.max(disciplineLevelRange[0], Math.round(level)))
+      : 5
+  }
+  const selectSceptre = (type: SceptreType) => {
+    batch(() => {
+      if (type === 'rattling') {
+        setStoicSelected(false)
+        setDisciplineEnabled(false)
+        setDraft(previous => {
+          const { discipline_level: _disc, ...rest } = previous
+          return { ...rest, free_warriors_from_sceptre: 2 }
+        })
+      } else if (type === 'stoic') {
+        setStoicSelected(true)
+        setDraft(previous => ({ ...previous, free_warriors_from_sceptre: 0 }))
+      } else {
+        setStoicSelected(false)
+        setDisciplineEnabled(false)
+        setDraft(previous => {
+          const { discipline_level: _disc, ...rest } = previous
+          return { ...rest, free_warriors_from_sceptre: 0 }
+        })
+      }
+    })
+  }
+  const toggleDiscipline = (checked: boolean) => {
+    batch(() => {
+      setStoicSelected(true)
+      setDisciplineEnabled(checked)
+      if (checked) {
+        setDraft(previous => ({
+          ...previous,
+          free_warriors_from_sceptre: 0,
+          discipline_level: isValidDisciplineLevel(previous.discipline_level) ? previous.discipline_level : defaultDisciplineLevel(),
+        }))
+      } else {
+        setDraft(previous => {
+          const { discipline_level: _disc, ...rest } = previous
+          return rest
+        })
+      }
+    })
   }
   const ullrEfficiency = () => currentInputs().bones_of_ullr_efficiency_percent ?? defaultBudget.bones_of_ullr_efficiency_percent
   let cancelSearch = () => {}
@@ -1479,6 +1548,7 @@ export default function GeneratedMinions(props: {
   })
   const prepareDraft = (inputs: PlanningOverrides) => {
     if (inputs.effective_level === undefined) throw new Error('Gem level is required.')
+    if (disciplineEnabled() && inputs.discipline_level === undefined) throw new Error('Discipline level is required.')
     return prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, objective: objective(), case: props.case, overrides: inputs })
   }
   const draftComparison = createMemo(() => { try { return prepareDraft(currentInputs()) } catch { return undefined } })
@@ -1587,7 +1657,7 @@ export default function GeneratedMinions(props: {
     }, autoCompareDelayMs)
   }, { defer: true }))
   const step2SignatureOf = (inputs: PlanningOverrides) => {
-    const { spirit: _spirit, free_warriors_from_sceptre: _free, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
+    const { spirit: _spirit, free_warriors_from_sceptre: _free, discipline_level: _disc, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
     return inputKey(step2Fields)
   }
   const step2DraftSignature = createMemo(() => step2SignatureOf(draft()))
@@ -1642,6 +1712,12 @@ export default function GeneratedMinions(props: {
     if (warriorEnabled && typeof freeWarriors === 'number' && Number.isFinite(freeWarriors) && freeWarriors > 0) {
       parts.push(`${number.format(freeWarriors)} free ${freeWarriors === 1 ? 'Warrior' : 'Warriors'}`)
     }
+    const disc = inputs.discipline_level
+    if (isValidDisciplineLevel(disc)) {
+      parts.push(`Discipline Lv ${disc} (+${number.format(disciplineExtraShield(disc))} ES)`)
+    } else if (disciplineActive()) {
+      parts.push(disc === undefined ? 'Discipline level unset' : 'Invalid Discipline level')
+    }
     const ullr = ullrEfficiency()
     if (Number.isFinite(ullr) && ullr > 0) parts.push(`${decimal.format(ullr)}% Ullr`)
     return parts.join(' · ')
@@ -1672,13 +1748,29 @@ export default function GeneratedMinions(props: {
     const spiritText = validSpirit ? `${number.format(spirit)} Spirit` : 'Spirit unset'
     const warriorEnabled = draft().groups?.warrior?.summoned !== false
     const count = inputs.free_warriors_from_sceptre
-    const freeText = !validSpirit || !warriorEnabled || typeof count !== 'number' || !Number.isFinite(count) || count < 0
-      ? ''
-      : count === 2
-        ? 'Rattling Sceptre (2 free Warriors)'
-        : count === 0
-          ? 'No Warrior sceptre'
-          : `Custom: ${number.format(count)} free ${count === 1 ? 'Warrior' : 'Warriors'}`
+    const disc = inputs.discipline_level
+    const discText = isValidDisciplineLevel(disc) ? `Discipline Lv ${disc} (+${number.format(disciplineExtraShield(disc))} ES)` : ''
+    let freeText = ''
+    if (validSpirit) {
+      if (discText) {
+        if (warriorEnabled && typeof count === 'number' && Number.isFinite(count) && count > 0) {
+          const warriorNote = count === 2 ? 'Rattling Sceptre (2 free Warriors)' : `Custom: ${number.format(count)} free ${count === 1 ? 'Warrior' : 'Warriors'}`
+          freeText = `${warriorNote} · ${discText}`
+        } else {
+          freeText = `Stoic Sceptre · ${discText}`
+        }
+      } else if (sceptreType() === 'stoic' && count === 0) {
+        freeText = disciplineActive()
+          ? (disc === undefined ? 'Stoic Sceptre · Discipline level unset' : 'Stoic Sceptre · Invalid Discipline level')
+          : 'Stoic Sceptre (Discipline off)'
+      } else if (warriorEnabled && typeof count === 'number' && Number.isFinite(count) && count >= 0) {
+        freeText = count === 2
+          ? 'Rattling Sceptre (2 free Warriors)'
+          : count === 0
+            ? 'No Warrior sceptre'
+            : `Custom: ${number.format(count)} free ${count === 1 ? 'Warrior' : 'Warriors'}`
+      }
+    }
     return { spiritText, freeText }
   })
   const sidebarGemLevel = createMemo(() => {
@@ -2045,6 +2137,9 @@ export default function GeneratedMinions(props: {
       batch(() => {
         setPobImportResult(imported)
         setPobImportError('')
+        const hasDisc = imported.overrides.discipline_level !== undefined
+        setStoicSelected(hasDisc)
+        setDisciplineEnabled(hasDisc)
         setDraft(structuredClone(imported.overrides))
         setImportedSandbox(imported.sandboxRows.length ? { id: ++nextImportedSandboxId, rows: imported.sandboxRows } : undefined)
         apply(imported.overrides)
@@ -2082,6 +2177,8 @@ export default function GeneratedMinions(props: {
       setPobImportError('')
       setPobImportResult(undefined)
       setImportedSandbox(undefined)
+      setStoicSelected(false)
+      setDisciplineEnabled(false)
       setDraft({ ...defaultLevels })
       apply({ ...defaultLevels })
     })
@@ -2106,6 +2203,9 @@ export default function GeneratedMinions(props: {
       batch(() => {
         setSavedInputs(JSON.stringify(next))
         if (shared) return
+        const hasDisc = next.discipline_level !== undefined
+        setStoicSelected(hasDisc)
+        setDisciplineEnabled(hasDisc)
         setDraft(next)
         setOverrides(structuredClone(next))
       })
@@ -2357,7 +2457,7 @@ export default function GeneratedMinions(props: {
               </div>
             </summary>
             <div class="step-body">
-              <p class="step-lede">Set your Spirit pool and free sceptre Warriors, or expand gear options below.</p>
+              <p class="step-lede">Set your Spirit pool and sceptre type, or expand gear options below.</p>
               <div class="planning-fields planning-basics">
                 <label><span class="field-label"><InputIcon path={inputIconPaths.spirit} />Total Spirit</span>
                   <NumberInput name="spirit" waitOnClear min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} fallback={savedValues().spirit ?? defaultBudget.spirit} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
@@ -2367,20 +2467,66 @@ export default function GeneratedMinions(props: {
               </div>
               <fieldset class="sceptre-group">
                 <legend><span class="field-label"><InputIcon path={inputIconPaths.sceptre} />Your sceptre</span></legend>
-                <label class="planning-toggle">
-                  <input
-                    name="free-warriors-from-sceptre"
-                    type="checkbox"
-                    checked={freeWarriors() > 0}
-                    ref={input => createEffect(() => { input.indeterminate = isCustomFreeWarriors() })}
-                    onChange={event => setDraft(previous => ({ ...previous, free_warriors_from_sceptre: event.currentTarget.checked ? 2 : 0 }))}
-                  />
-                  <span>Rattling Sceptre equipped (2 free Warriors)<small>Any sceptre that grants Skeletal Warrior counts. Applies while Skeletal Warrior is enabled in Step 2.</small></span>
-                </label>
+                <div class="sceptre-choices">
+                  <label class="sceptre-choice" classList={{ active: sceptreType() === 'rattling' }}>
+                    <input name="sceptre-type" type="radio" value="rattling" checked={sceptreType() === 'rattling'} onChange={() => selectSceptre('rattling')} />
+                    <span><strong>Rattling Sceptre</strong><small>2 free Warriors</small></span>
+                  </label>
+                  <label class="sceptre-choice" classList={{ active: sceptreType() === 'stoic' }}>
+                    <input name="sceptre-type" type="radio" value="stoic" checked={sceptreType() === 'stoic'} onChange={() => selectSceptre('stoic')} />
+                    <span><strong>Stoic Sceptre</strong><small>Optional Discipline ES</small></span>
+                  </label>
+                  <label class="sceptre-choice" classList={{ active: sceptreType() === 'other' }}>
+                    <input name="sceptre-type" type="radio" value="other" checked={sceptreType() === 'other'} onChange={() => selectSceptre('other')} />
+                    <span><strong>Other / no sceptre</strong><small>0 free Warriors</small></span>
+                  </label>
+                </div>
+                <Show when={sceptreType() === 'rattling'}>
+                  <p class="sceptre-note">Any sceptre that grants Skeletal Warrior counts. Applies while Skeletal Warrior is enabled in Step 2.</p>
+                </Show>
+                <Show when={sceptreType() === 'stoic'}>
+                  <div class="sceptre-discipline">
+                    <label class="planning-toggle">
+                      <input
+                        name="discipline-aura"
+                        type="checkbox"
+                        checked={disciplineActive()}
+                        onChange={event => toggleDiscipline(event.currentTarget.checked)}
+                      />
+                      <span>Discipline aura (0 Spirit)<small>Adds flat Total Energy Shield to minions assumed in your Presence.</small></span>
+                    </label>
+                    <Show when={disciplineActive()}>
+                      <div class="sceptre-discipline-level">
+                        <label>
+                          <span>Discipline level</span>
+                          <NumberInput
+                            name="discipline-level"
+                            waitOnClear
+                            min={String(disciplineLevelRange[0])}
+                            max={String(disciplineLevelRange[1])}
+                            step="1"
+                            required
+                            inputmode="numeric"
+                            aria-label="Discipline level"
+                            value={draft().discipline_level ?? ''}
+                            onValue={value => setDraft(previous => ({ ...previous, discipline_level: value }))}
+                          />
+                        </label>
+                        <Show when={isValidDisciplineLevel(disciplineLevel())}>
+                          <span class="sceptre-discipline-readout">+{number.format(disciplineExtraShield(disciplineLevel()!))} Total ES to minions in Presence · 0 Spirit natively</span>
+                        </Show>
+                      </div>
+                    </Show>
+                    <p class="sceptre-note">Discipline reserves 0 Spirit natively (persistent supports like Clarity or Vitality are unmodeled), applies to minions assumed in your Presence, and is not raised by + Minion skill levels.</p>
+                  </div>
+                </Show>
+                <Show when={sceptreType() === 'other'}>
+                  <p class="sceptre-note">No free Skeletal Warriors and no Discipline aura.</p>
+                </Show>
                 <Show when={isCustomFreeWarriors()}>
                   <div class="sceptre-custom-count" role="status">
                     <span>Custom count: {number.format(freeWarriors())} free {freeWarriors() === 1 ? 'Warrior' : 'Warriors'}</span>
-                    <button type="button" name="reset-free-warriors" class="journal-button" onClick={() => setDraft(previous => ({ ...previous, free_warriors_from_sceptre: 2 }))}>Reset to 2</button>
+                    <button type="button" name="reset-free-warriors" class="journal-button" onClick={() => selectSceptre('rattling')}>Reset to 2</button>
                   </div>
                 </Show>
               </fieldset>
