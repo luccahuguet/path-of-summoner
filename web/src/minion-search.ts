@@ -1,5 +1,5 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, cappedPoison, iceArmourCapacityMultiplier, isFrostMageProfile, normalizeMinionPresence, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, scoreArmyMetrics } from './minion-budget.ts'
-import type { ArmyMetricBound, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SupportProfiles } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, cappedPoison, iceArmourCapacityMultiplier, isFrostMageProfile, normalizeMinionPresence, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, validateSceptreMods } from './minion-budget.ts'
+import type { ArmyMetricBound, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
 import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory, SupportGemInventory } from './minion-planning.ts'
 import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
 
@@ -75,6 +75,19 @@ function validSupportInventory(value: unknown): value is SupportGemInventory {
     finiteSum += v
   }
   return Number.isSafeInteger(finiteSum)
+}
+
+function resolveAssumptions(snapshot: PlanningSnapshot, assumptions: DamageAssumptions): DamageAssumptions {
+  const explicit = validateSceptreMods(assumptions.sceptre_mods)
+  const fromResources = validateSceptreMods(snapshot.resources.sceptreMods ?? undefined)
+  const mods: SceptreMods | undefined = explicit ?? fromResources
+  if (mods === undefined) {
+    if (assumptions.sceptre_mods === undefined) return assumptions
+    const { sceptre_mods: _removed, ...rest } = assumptions
+    return rest
+  }
+  if (assumptions.sceptre_mods === mods) return assumptions
+  return { ...assumptions, sceptre_mods: mods }
 }
 
 function prepare(snapshot: PlanningSnapshot, policy: MinionSearchPolicy) {
@@ -537,6 +550,7 @@ function prepareCountUpper(contributions: Metrics[], costs: number[], free: numb
 }
 
 function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allocations: MinionAllocation[], policy: MinionSearchPolicy, use: ResourceUse, cache: Map<string, Metrics>, measured?: Metrics, objective: RankingObjective = defaultRankingObjective): MinionCandidate {
+  assumptions = resolveAssumptions(snapshot, assumptions)
   // Returned allocations/resources belong to the candidate, not the traversal.
   allocations = allocations.map(a => a.skillGemLevel === undefined ? { group: a.group, count: a.count, supports: [...a.supports] } : { group: a.group, count: a.count, supports: [...a.supports], skillGemLevel: a.skillGemLevel })
   const groups = allocations.map(a => snapshot.groups.find(g => g.id === a.group)!)
@@ -592,6 +606,10 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
   }))
   // Generated units carry explicit levels/quality; shared fallback values are unused here.
   for (const [scope, value] of Object.entries(assumptions).filter(([key]) => !key.endsWith('_effective_level') && !key.endsWith('_quality'))) {
+    if (scope === 'sceptre_mods') {
+      assumptionsUsed.push({ scope, source: sceptreModSourceUrl, patch, confidence: 'high', note: sceptreModsProvenanceNote, value: cloneValue(value) })
+      continue
+    }
     const evidence = snapshot.assumptionEvidence[scope]
     assumptionsUsed.push({ scope, ...(evidence && JSON.stringify(evidence.value) === JSON.stringify(value) ? evidence : { source: 'Caller-supplied combat input', patch, confidence: 'low', note: 'Unverified modeling input. The declared evidence does not cover this value.' }), value: cloneValue(value) })
   }
@@ -748,6 +766,7 @@ export function evaluateMinionCandidate(
   scoring?: { metric: DamageMetric; reference: ArmyScoreReference },
 ) {
   rankingObjectiveWeights(objective)
+  assumptions = resolveAssumptions(snapshot, assumptions)
   calculateArmyMetrics([], 1, assumptions, {}, snapshot.resources.extraShield ?? 0) // Validate shared combat inputs without requiring absent skill levels.
   const context = prepare(snapshot, policy)
   ensure(Array.isArray(allocations), 'Candidate allocations must be an array')
@@ -887,7 +906,7 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
     const resourcesForCache = snapshot.resources.supportGemsByLevel
       ? { ...snapshot.resources, supportGemsByLevel: snapshot.resources.supportGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) }
       : snapshot.resources
-    const currentContext = cacheKey([assumptions, resourcesForCache, snapshot.catalog.supports])
+    const currentContext = cacheKey([resolveAssumptions(snapshot, assumptions), resourcesForCache, snapshot.catalog.supports])
     if (currentContext !== previousContext) { prepared.clear(); previousContext = currentContext }
   }
   const replay = (batchCache?: BatchCache, musterContext = false) => (policy: MinionSearchPolicy, onCandidate: (candidate: MinionCandidate) => void, onProgress?: (fraction: number) => void, canImprove?: (upper: Metrics) => boolean, referenceMetric?: DamageMetric, scoreReference?: ArmyScoreReference) =>
@@ -910,6 +929,7 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
 }
 
 function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, onCandidate: ((candidate: MinionCandidate) => void) | undefined, onProgress: ((fraction: number) => void) | undefined, cache: Map<string, Metrics>, canImprove?: (upper: Metrics) => boolean, referenceMetric?: DamageMetric, boundMetric?: DamageMetric, scoreReference?: ArmyScoreReference, shareEquivalentLoadouts = false, prepared = new Map<string, PreparedVariants>(), batchCache?: BatchCache, musterContext = false, fullSupportSets = false, variantLimit?: number, objective: RankingObjective = defaultRankingObjective) {
+  assumptions = resolveAssumptions(snapshot, assumptions)
   calculateArmyMetrics([], 1, assumptions, {}, snapshot.resources.extraShield ?? 0)
   const weights = rankingObjectiveWeights(objective)
   ensure(onCandidate === undefined || typeof onCandidate === 'function', 'Candidate consumer must be a function')
@@ -994,7 +1014,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const base = cacheKey([
         g.id, unitFor(g, { group: g.id, count: 1, supports: [], ...gemField }, {}, context.gemLevelBonus),
         g.skill.max_count, g.skill.tags.includes('companion'), g.skill.tags.includes('minion'), isUndeadMinion(g.skill), g.skill.reservation.scope,
-        groupSockets(g), context.extraShield,
+        groupSockets(g), context.extraShield, assumptions.sceptre_mods ?? null,
       ])
       variants = prepared.get(base)
       if (!variants) { variants = new Map(); prepared.set(base, variants) }

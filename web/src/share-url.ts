@@ -1,7 +1,7 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
-import { defaultRankingObjective, isRankingObjective, type DamageMetric, type RankingObjective } from './minion-budget.ts'
+import { defaultRankingObjective, isRankingObjective, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
-import { attributeLabels, canonicalAttributeLimits, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
+import { attributeLabels, canonicalAttributeLimits, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
 
 export interface ShareState {
   overrides: PlanningOverrides
@@ -22,8 +22,21 @@ const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'disc', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
+const params = ['v', 'spirit', 'fw', 'disc', 'smods', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
 type Param = typeof params[number]
+const sceptreModParamKeys = ['dmg', 'as', 'cs', 'life', 'phys', 'fire', 'cold', 'ltng'] as const
+const sceptreModScalarParams = {
+  dmg: 'ally_damage_percent',
+  as: 'ally_attack_speed_percent',
+  cs: 'ally_cast_speed_percent',
+  life: 'minion_life_percent',
+} as const
+const sceptreModRangeParams = {
+  phys: 'ally_added_attack_physical',
+  fire: 'ally_added_attack_fire',
+  cold: 'ally_added_attack_cold',
+  ltng: 'ally_added_attack_lightning',
+} as const
 const supportLevelKeys = ['1', '2', '3', '4', '5'] as const
 const skillLevelKeys = skillGemLevels.map(String)
 const attributeParamByName: Record<Attribute, 'str' | 'dex' | 'int'> = { strength: 'str', dexterity: 'dex', intelligence: 'int' }
@@ -63,6 +76,8 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
     gem_level_bonus: bonus,
   }
   if (overrides.discipline_level !== undefined) result.discipline_level = overrides.discipline_level
+  const sceptreMods = canonicalSceptreMods(overrides.sceptre_mods)
+  if (sceptreMods) result.sceptre_mods = sceptreMods
   if (overrides.quality !== undefined && overrides.quality !== defaultGemQuality) result.quality = overrides.quality
   const skillByLevel = canonicalSkillGemsByLevel(overrides.skill_gems_by_level)
   if (skillByLevel) result.skill_gems_by_level = skillByLevel
@@ -112,7 +127,12 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
 
 // Leave URL-safe separators readable. Escape characters that break links in chat and Markdown.
 const encodeValue = (value: string) => encodeURIComponent(value).replace(/%2C/g, ',').replace(/%3A/g, ':').replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
-const formatNumber = (value: number) => String(value)
+const formatNumber = (value: number) => {
+  if (Number.isInteger(value)) return String(value)
+  const raw = String(value)
+  if (!/[eE]/.test(raw)) return raw
+  return value.toFixed(10).replace(/\.?0+$/, '') || '0'
+}
 const pairs = (entries: [string, string][]) => entries.map(([key, value]) => `${key}:${value}`).join(',')
 
 export function encodeShareUrl(state: ShareState) {
@@ -122,6 +142,18 @@ export function encodeShareUrl(state: ShareState) {
   number('spirit', o.spirit, publicDefaultBudget.spirit)
   number('fw', o.free_warriors_from_sceptre, publicDefaultBudget.free_warriors_from_sceptre)
   number('disc', o.discipline_level)
+  if (o.sceptre_mods) {
+    const smEntries: [string, string][] = []
+    for (const [shortKey, field] of Object.entries(sceptreModScalarParams) as [keyof typeof sceptreModScalarParams, keyof SceptreMods][]) {
+      const value = o.sceptre_mods[field] as number | undefined
+      if (value !== undefined && value > 0) smEntries.push([shortKey, formatNumber(value)])
+    }
+    for (const [shortKey, field] of Object.entries(sceptreModRangeParams) as [keyof typeof sceptreModRangeParams, keyof SceptreMods][]) {
+      const range = o.sceptre_mods[field] as HitRange | undefined
+      if (range && (range[0] > 0 || range[1] > 0)) smEntries.push([shortKey, `${formatNumber(range[0])}-${formatNumber(range[1])}`])
+    }
+    if (smEntries.length) values.smods = pairs(smEntries)
+  }
   number('lvl', o.effective_level, defaultGemLevel)
   number('bonus', o.gem_level_bonus, publicDefaultBudget.gem_level_bonus)
   number('qual', o.quality)
@@ -228,6 +260,32 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     overrides.spirit = integerParam('spirit', 'Spirit')
     overrides.free_warriors_from_sceptre = integerParam('fw', 'Free Warriors')
     overrides.discipline_level = integerParam('disc', 'Discipline level', 1, 20)
+    if (raw('smods') !== undefined) {
+      const nonnegDecimal = /^(?:\d+\.?\d*|\.\d+)$/
+      const rangePattern = /^((?:\d+\.?\d*|\.\d+))-((?:\d+\.?\d*|\.\d+))$/
+      const mods: SceptreMods = {}
+      for (const [key, value] of parsePairs(raw('smods')!, sceptreModParamKeys, 'Sceptre ally mods')) {
+        if (Object.hasOwn(sceptreModScalarParams, key)) {
+          const field = sceptreModScalarParams[key as keyof typeof sceptreModScalarParams]
+          const max = sceptreModLimits[field]
+          const num = Number(value)
+          if (!nonnegDecimal.test(value) || !Number.isFinite(num) || num < 0 || num > max) {
+            fail(`Sceptre ally mod ${key} must be a finite number from 0 to ${max}.`)
+          }
+          mods[field] = num === 0 ? 0 : num
+        } else {
+          const field = sceptreModRangeParams[key as keyof typeof sceptreModRangeParams]
+          const match = value.match(rangePattern)
+          if (!match) return fail(`Sceptre ally mod ${key} must be a min-max range.`)
+          const min = Number(match[1]), max = Number(match[2])
+          if (!Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max < 0 || min > max || max > sceptreAddedMax) {
+            fail(`Sceptre ally mod ${key} must be a valid min-max range from 0 to ${sceptreAddedMax}.`)
+          }
+          mods[field] = [min === 0 ? 0 : min, max === 0 ? 0 : max]
+        }
+      }
+      overrides.sceptre_mods = mods
+    }
     overrides.effective_level = integerParam('lvl', 'Common gem level', 1)
     overrides.gem_level_bonus = integerParam('bonus', 'Gem level bonus')
     overrides.quality = integerParam('qual', 'Gem quality')

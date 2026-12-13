@@ -1,10 +1,10 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
-import { armyIceArmourMultiplier, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, freezeThresholdSummary, iceArmourBaseMaxUptime, packCoverageSummary, packFormationLabels, rankingObjectives, type DamageMetric, type MinionUnit, type RankingObjective } from './minion-budget'
+import { armyIceArmourMultiplier, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, type DamageMetric, type HitRange, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
-import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAttributeLimits, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAttributeLimits, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel } from './minion-planning'
+import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAttributeLimits, canonicalSceptreMods, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAttributeLimits, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
@@ -108,17 +108,20 @@ const shareLink = (query: string) => `${globalThis.location.origin}${globalThis.
 const activeShareLink = (query: string) => globalThis.location ? `${globalThis.location.origin}${globalThis.location.pathname}${query}` : (query || '/')
 const inputKey = (inputs: PlanningOverrides) => JSON.stringify(inputs, (_key, value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))) : value)
-const currentOverrides = ({ attributes, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
+const currentOverrides = ({ attributes, sceptre_mods, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
   const cleanedGroups = Object.fromEntries(Object.entries(groups ?? {}).map(([id, { base_level, quality, ...settings }]) => [id, settings]))
   const cleanedAttributes = canonicalAttributeLimits(attributes)
+  let cleanedSceptreMods: SceptreMods | undefined = sceptre_mods
+  try { cleanedSceptreMods = canonicalSceptreMods(sceptre_mods) } catch { cleanedSceptreMods = sceptre_mods }
+  const extra = { ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), ...(cleanedSceptreMods ? { sceptre_mods: cleanedSceptreMods } : {}) }
   if (rest.warrior_follows_common_level !== true && rest.warrior_sceptre_level !== undefined) {
     const { effective_level: _ignored, ...restWarrior } = cleanedGroups.warrior ?? {}
     if (Object.keys(restWarrior).length) cleanedGroups.warrior = restWarrior
     else delete cleanedGroups.warrior
-    return { ...rest, ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), ...(Object.keys(cleanedGroups).length ? { groups: cleanedGroups } : {}) }
+    return { ...rest, ...extra, ...(Object.keys(cleanedGroups).length ? { groups: cleanedGroups } : {}) }
   }
   // Preserve the former shared Warrior level once when loading older inputs.
-  return { ...rest, ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), groups: { ...cleanedGroups, warrior: { ...cleanedGroups.warrior, effective_level: cleanedGroups.warrior?.effective_level ?? (rest.effective_level ?? defaultGemLevel) + (rest.gem_level_bonus ?? 0) } } }
+  return { ...rest, ...extra, groups: { ...cleanedGroups, warrior: { ...cleanedGroups.warrior, effective_level: cleanedGroups.warrior?.effective_level ?? (rest.effective_level ?? defaultGemLevel) + (rest.gem_level_bonus ?? 0) } } }
 }
 // Migrate a legacy final Warrior level once to warrior_sceptre_level when representable (effective_level > gem_level_bonus),
 // preserving the exact effective Warrior level. Unrepresentable legacy levels (effective_level <= gem_level_bonus) stay final until edited.
@@ -138,7 +141,7 @@ function migrateLegacyWarriorLevel(inputs: PlanningOverrides): PlanningOverrides
   return next
 }
 const planningLabels: Record<string, string> = {
-  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', discipline_level: 'Discipline aura (Stoic Sceptre)', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
+  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', discipline_level: 'Discipline aura (Stoic Sceptre)', sceptre_mods: 'Sceptre ally mods', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
   gem_level_bonus: '+ Minion skill levels',
   warrior_follows_common_level: 'Warrior follows Gem level + Minion skill levels',
   warrior_sceptre_level: 'Warrior sceptre level',
@@ -172,6 +175,14 @@ function planningValues(inputs: object, path: string[] = []): { label: string; v
         return [{ label: planningLabels.discipline_level, value: `Discipline Lv ${level} (+${number.format(disciplineExtraShield(level))} ES, 0 Spirit)` }]
       }
       return [{ label: planningLabels.discipline_level, value: String(value) }]
+    }
+    if (key === 'sceptre_mods') {
+      try {
+        const normalized = normalizeSceptreMods(value)
+        return normalized ? [{ label: planningLabels.sceptre_mods, value: formatSceptreMods(normalized) }] : []
+      } catch {
+        return [{ label: planningLabels.sceptre_mods, value: 'Invalid value' }]
+      }
     }
     if (key === 'max_support_gems' && !path.length) {
       const byLevel = (inputs as PlanningOverrides).support_gems_by_level
@@ -1061,11 +1072,13 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                 : `${supportGems} support gems (${formatSupportInventoryUsage(inventoryUsage)})`
               : `${supportGems} support gems`
             const disciplineLevel = result().snapshot.resources.disciplineLevel
+            const activeSceptreMods = result().snapshot.resources.sceptreMods
             const contents = [
               `PoE2 minion combination #${index() + 1} (${armyCode(candidate.units)}) · ${result().case}`,
               `Spirit: ${range(candidate.resources.spirit.min, candidate.resources.spirit.max)} / ${result().snapshot.resources.spirit.value} (${number.format(candidate.resources.spirit.remaining)} spare)`,
               ...(disciplineLevel !== null ? [`Sceptre aura: Discipline Lv ${disciplineLevel} (+${number.format(result().snapshot.resources.extraShield)} ES, 0 Spirit)`] : []),
               ...(iceArmourMultiplier > 1 ? [`Ice Armour (opt-in command): ×${decimal.format(iceArmourMultiplier)} Durability (${percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime, 40% less Hit damage taken, 4 m area assumed, retaliation and cast time unscored)`] : []),
+              ...(activeSceptreMods ? [`Sceptre ally mods: ${formatSceptreMods(activeSceptreMods)}`] : []),
               ...reservationSummary(result().snapshot),
               `Gems: ${skillPart} · ${supportPart}`,
               ...(attributeUsage ? [`Support attributes: ${formatAttributeUsage(attributeUsage)}`] : []),
@@ -1096,7 +1109,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                 const unit = candidate.units[index]
                 const skill = groupFor(allocation.group)!.skill
                 const gemNote = allocation.skillGemLevel !== undefined ? ` · Lv ${allocation.skillGemLevel} skill gem` : ''
-                return `${unit.count} × ${unit.name}${actorCountNote(unit)} · level ${unit.effective_level}${gemNote} · quality ${unit.quality}%${result().snapshot.resources.reservationModifiers.length > 1 ? ` · ${reservationEfficiency(skill, result().snapshot.resources.reservationModifiers)}% efficiency` : ''} · present ${percent(unit.presence!.present!)}% · able to act ${percent(unit.presence!.acting!)}%\nSupports: ${supports.map(name => name ?? 'Empty slot').join(' | ')}\nShare: ${attributionLine(row, index, result().metric)}\n${minionActionSummary(skill, allocation.supports)}`
+                return `${unit.count} × ${unit.name}${actorCountNote(unit)} · level ${unit.effective_level}${gemNote} · quality ${unit.quality}%${result().snapshot.resources.reservationModifiers.length > 1 ? ` · ${reservationEfficiency(skill, result().snapshot.resources.reservationModifiers)}% efficiency` : ''} · present ${percent(unit.presence!.present!)}% · able to act ${percent(unit.presence!.acting!)}%\nSupports: ${supports.map(name => name ?? 'Empty slot').join(' | ')}\nShare: ${attributionLine(row, index, result().metric)}\n${minionActionSummary(skill, allocation.supports, result().assumptions.sceptre_mods)}`
               }),
             ].join('\n')
             await navigator.clipboard.writeText(contents)
@@ -1119,6 +1132,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               <p class="fit-breakdown" title={`Priority: ${rankingObjectiveLabel(result().objective)}. Weights are your ranking preference, not measured survival.`}>{fitBreakdownLine(row, result().objective)}</p>
               <Show when={result().snapshot.resources.disciplineLevel !== null}><p class="discipline-detail"><strong>Sceptre aura:</strong> Discipline Lv {result().snapshot.resources.disciplineLevel} (+{number.format(result().snapshot.resources.extraShield)} ES) · Total ES to minions in Presence · 0 Spirit natively</p></Show>
               <Show when={iceArmourMultiplier > 1}><p class="ice-armour-detail"><strong>Ice Armour (opt-in command):</strong> ×{decimal.format(iceArmourMultiplier)} Durability ({percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime · 40% less Hit damage taken) · 4 m area assumed · DPS, Freeze, retaliation and DoT unscored</p></Show>
+              <Show when={result().snapshot.resources.sceptreMods}>{mods => <p class="sceptre-mods-detail"><strong>Sceptre ally mods:</strong> {formatSceptreMods(mods())} · Presence mods assume minions stay in your Presence</p>}</Show>
               <Show when={skillInventoryUsage}>{usage => <p class="skill-inventory-detail"><strong>Skill gems used:</strong> {formatSkillInventoryUsage(usage())} ({usage().totalUsed} of {usage().totalOwned} owned){usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</p>}</Show>
               <Show when={inventoryUsage}>{usage => <p class="support-inventory-detail"><strong>Support gems used:</strong> {formatSupportInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`})</p>}</Show>
               <Show when={attributeUsage}>{usage => <p class="support-attribute-detail"><strong>Support attributes used:</strong> {formatAttributeUsageDetail(usage())}</p>}</Show>
@@ -1429,6 +1443,77 @@ export default function GeneratedMinions(props: {
       }
     })
   }
+  type SceptreScalarKey = 'ally_damage_percent' | 'ally_attack_speed_percent' | 'ally_cast_speed_percent' | 'minion_life_percent'
+  type SceptreAddedKey = 'ally_added_attack_physical' | 'ally_added_attack_fire' | 'ally_added_attack_cold' | 'ally_added_attack_lightning'
+  const [sceptreAddedHalf, setSceptreAddedHalf] = createSignal<Partial<Record<SceptreAddedKey, { min?: number; max?: number }>>>({})
+  const sceptreModsDraft = () => draft().sceptre_mods
+  const sceptreModsBadgeText = createMemo(() => {
+    const raw = sceptreModsDraft()
+    if (!raw) return ''
+    try { return formatSceptreModsBadge(normalizeSceptreMods(raw)) } catch { return 'Invalid' }
+  })
+  const hasAnySceptreModInput = () => {
+    const raw = sceptreModsDraft()
+    if (raw && Object.keys(raw).length > 0) return true
+    return Object.keys(sceptreAddedHalf()).length > 0
+  }
+  const setSceptreScalar = (key: SceptreScalarKey, value: number | undefined) => {
+    setDraft(previous => {
+      const next: SceptreMods = { ...(previous.sceptre_mods ?? {}) }
+      if (value === undefined || value === 0) delete next[key]
+      else next[key] = value
+      if (!Object.keys(next).length) {
+        const { sceptre_mods: _removed, ...rest } = previous
+        return rest
+      }
+      return { ...previous, sceptre_mods: next }
+    })
+  }
+  const sceptreAddedValue = (key: SceptreAddedKey, side: 0 | 1): number | '' => {
+    const half = sceptreAddedHalf()[key]
+    if (half) {
+      const v = side === 0 ? half.min : half.max
+      return v === undefined ? '' : v
+    }
+    const range = sceptreModsDraft()?.[key]
+    return range ? range[side] : ''
+  }
+  const setSceptreAdded = (key: SceptreAddedKey, side: 0 | 1, value: number | undefined) => {
+    batch(() => {
+      const existingHalf = sceptreAddedHalf()[key]
+      const existingRange = sceptreModsDraft()?.[key]
+      const currentMin = existingHalf ? existingHalf.min : existingRange?.[0]
+      const currentMax = existingHalf ? existingHalf.max : existingRange?.[1]
+      const nextMin = side === 0 ? value : currentMin
+      const nextMax = side === 1 ? value : currentMax
+      const cleared = (nextMin === undefined || nextMin === 0) && (nextMax === undefined || nextMax === 0)
+      setSceptreAddedHalf(prev => {
+        const copy = { ...prev }
+        if (cleared || (nextMin !== undefined && nextMax !== undefined)) delete copy[key]
+        else copy[key] = { min: nextMin, max: nextMax }
+        return copy
+      })
+      setDraft(previous => {
+        const next: SceptreMods = { ...(previous.sceptre_mods ?? {}) }
+        if (cleared) delete next[key]
+        else next[key] = [nextMin ?? 0, nextMax ?? 0] as HitRange
+        if (!Object.keys(next).length) {
+          const { sceptre_mods: _removed, ...rest } = previous
+          return rest
+        }
+        return { ...previous, sceptre_mods: next }
+      })
+    })
+  }
+  const clearSceptreMods = () => {
+    batch(() => {
+      setSceptreAddedHalf({})
+      setDraft(previous => {
+        const { sceptre_mods: _removed, ...rest } = previous
+        return rest
+      })
+    })
+  }
   const ullrEfficiency = () => currentInputs().bones_of_ullr_efficiency_percent ?? defaultBudget.bones_of_ullr_efficiency_percent
   let cancelSearch = () => {}
   const setGroup = (id: string, change: GroupOverride) => setDraft(previous => ({ ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], ...change } } }))
@@ -1676,7 +1761,7 @@ export default function GeneratedMinions(props: {
     }, autoCompareDelayMs)
   }, { defer: true }))
   const step2SignatureOf = (inputs: PlanningOverrides) => {
-    const { spirit: _spirit, free_warriors_from_sceptre: _free, discipline_level: _disc, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
+    const { spirit: _spirit, free_warriors_from_sceptre: _free, discipline_level: _disc, sceptre_mods: _smods, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
     return inputKey(step2Fields)
   }
   const step2DraftSignature = createMemo(() => step2SignatureOf(draft()))
@@ -1737,6 +1822,8 @@ export default function GeneratedMinions(props: {
     } else if (disciplineActive()) {
       parts.push(disc === undefined ? 'Discipline level unset' : 'Invalid Discipline level')
     }
+    const smodsBadge = sceptreModsBadgeText()
+    if (smodsBadge) parts.push(smodsBadge)
     const ullr = ullrEfficiency()
     if (Number.isFinite(ullr) && ullr > 0) parts.push(`${decimal.format(ullr)}% Ullr`)
     return parts.join(' · ')
@@ -2163,6 +2250,7 @@ export default function GeneratedMinions(props: {
         const hasDisc = imported.overrides.discipline_level !== undefined
         setStoicSelected(hasDisc)
         setDisciplineEnabled(hasDisc)
+        setSceptreAddedHalf({})
         setDraft(structuredClone(imported.overrides))
         setImportedSandbox(imported.sandboxRows.length ? { id: ++nextImportedSandboxId, rows: imported.sandboxRows } : undefined)
         apply(imported.overrides)
@@ -2202,6 +2290,7 @@ export default function GeneratedMinions(props: {
       setImportedSandbox(undefined)
       setStoicSelected(false)
       setDisciplineEnabled(false)
+      setSceptreAddedHalf({})
       setDraft({ ...defaultLevels })
       apply({ ...defaultLevels })
     })
@@ -2229,6 +2318,7 @@ export default function GeneratedMinions(props: {
         const hasDisc = next.discipline_level !== undefined
         setStoicSelected(hasDisc)
         setDisciplineEnabled(hasDisc)
+        setSceptreAddedHalf({})
         setDraft(next)
         setOverrides(structuredClone(next))
       })
@@ -2553,6 +2643,69 @@ export default function GeneratedMinions(props: {
                   </div>
                 </Show>
               </fieldset>
+              <details class="sceptre-mods-drawer army-guidance">
+                <summary>Sceptre ally mods (optional)<Show when={sceptreModsBadgeText()}><span class="per-skill-count"> · {sceptreModsBadgeText()}</span></Show></summary>
+                <div class="generated-detail">
+                  <div class="planning-fields sceptre-mods-grid">
+                    <label>Allies increased Damage %
+                      <NumberInput name="sceptre-ally-damage" waitOnClear min="0" max={String(sceptreModLimits.ally_damage_percent)} step="1" inputmode="decimal" placeholder="0" value={sceptreModsDraft()?.ally_damage_percent ?? ''} onValue={value => setSceptreScalar('ally_damage_percent', value)} />
+                      <small>Scales all minion hits, Poison and Freeze.</small>
+                    </label>
+                    <label>Allies increased Attack Speed %
+                      <NumberInput name="sceptre-ally-attack-speed" waitOnClear min="0" max={String(sceptreModLimits.ally_attack_speed_percent)} step="1" inputmode="decimal" placeholder="0" value={sceptreModsDraft()?.ally_attack_speed_percent ?? ''} onValue={value => setSceptreScalar('ally_attack_speed_percent', value)} />
+                      <small>Attack minions only, additive with Rapid Attacks I.</small>
+                    </label>
+                    <label>Allies increased Cast Speed %
+                      <NumberInput name="sceptre-ally-cast-speed" waitOnClear min="0" max={String(sceptreModLimits.ally_cast_speed_percent)} step="1" inputmode="decimal" placeholder="0" value={sceptreModsDraft()?.ally_cast_speed_percent ?? ''} onValue={value => setSceptreScalar('ally_cast_speed_percent', value)} />
+                      <small>Spell minions only, additive with Rapid Casting I.</small>
+                    </label>
+                    <label>Minions increased max Life %
+                      <NumberInput name="sceptre-minion-life" waitOnClear min="0" max={String(sceptreModLimits.minion_life_percent)} step="1" inputmode="decimal" placeholder="0" value={sceptreModsDraft()?.minion_life_percent ?? ''} onValue={value => setSceptreScalar('minion_life_percent', value)} />
+                      <small>Targetable minion Life only, not Energy Shield.</small>
+                    </label>
+                  </div>
+                  <div class="sceptre-mods-added-grid">
+                    <fieldset class="sceptre-mods-range">
+                      <legend>Allies added Attack Physical</legend>
+                      <div class="sceptre-mods-range-inputs">
+                        <NumberInput name="sceptre-added-phys-min" waitOnClear min="0" max="10000" step="1" inputmode="decimal" placeholder="Min" aria-label="Allies added Attack Physical min" value={sceptreAddedValue('ally_added_attack_physical', 0)} onValue={value => setSceptreAdded('ally_added_attack_physical', 0, value)} />
+                        <span class="sceptre-mods-range-sep" aria-hidden="true">to</span>
+                        <NumberInput name="sceptre-added-phys-max" waitOnClear min="0" max="10000" step="1" inputmode="decimal" placeholder="Max" aria-label="Allies added Attack Physical max" value={sceptreAddedValue('ally_added_attack_physical', 1)} onValue={value => setSceptreAdded('ally_added_attack_physical', 1, value)} />
+                      </div>
+                    </fieldset>
+                    <fieldset class="sceptre-mods-range">
+                      <legend>Allies added Attack Fire</legend>
+                      <div class="sceptre-mods-range-inputs">
+                        <NumberInput name="sceptre-added-fire-min" waitOnClear min="0" max="10000" step="1" inputmode="decimal" placeholder="Min" aria-label="Allies added Attack Fire min" value={sceptreAddedValue('ally_added_attack_fire', 0)} onValue={value => setSceptreAdded('ally_added_attack_fire', 0, value)} />
+                        <span class="sceptre-mods-range-sep" aria-hidden="true">to</span>
+                        <NumberInput name="sceptre-added-fire-max" waitOnClear min="0" max="10000" step="1" inputmode="decimal" placeholder="Max" aria-label="Allies added Attack Fire max" value={sceptreAddedValue('ally_added_attack_fire', 1)} onValue={value => setSceptreAdded('ally_added_attack_fire', 1, value)} />
+                      </div>
+                    </fieldset>
+                    <fieldset class="sceptre-mods-range">
+                      <legend>Allies added Attack Cold</legend>
+                      <div class="sceptre-mods-range-inputs">
+                        <NumberInput name="sceptre-added-cold-min" waitOnClear min="0" max="10000" step="1" inputmode="decimal" placeholder="Min" aria-label="Allies added Attack Cold min" value={sceptreAddedValue('ally_added_attack_cold', 0)} onValue={value => setSceptreAdded('ally_added_attack_cold', 0, value)} />
+                        <span class="sceptre-mods-range-sep" aria-hidden="true">to</span>
+                        <NumberInput name="sceptre-added-cold-max" waitOnClear min="0" max="10000" step="1" inputmode="decimal" placeholder="Max" aria-label="Allies added Attack Cold max" value={sceptreAddedValue('ally_added_attack_cold', 1)} onValue={value => setSceptreAdded('ally_added_attack_cold', 1, value)} />
+                      </div>
+                    </fieldset>
+                    <fieldset class="sceptre-mods-range">
+                      <legend>Allies added Attack Lightning</legend>
+                      <div class="sceptre-mods-range-inputs">
+                        <NumberInput name="sceptre-added-lightning-min" waitOnClear min="0" max="10000" step="1" inputmode="decimal" placeholder="Min" aria-label="Allies added Attack Lightning min" value={sceptreAddedValue('ally_added_attack_lightning', 0)} onValue={value => setSceptreAdded('ally_added_attack_lightning', 0, value)} />
+                        <span class="sceptre-mods-range-sep" aria-hidden="true">to</span>
+                        <NumberInput name="sceptre-added-lightning-max" waitOnClear min="0" max="10000" step="1" inputmode="decimal" placeholder="Max" aria-label="Allies added Attack Lightning max" value={sceptreAddedValue('ally_added_attack_lightning', 1)} onValue={value => setSceptreAdded('ally_added_attack_lightning', 1, value)} />
+                      </div>
+                    </fieldset>
+                  </div>
+                  <div class="sceptre-mods-footer">
+                    <p class="sceptre-note">Presence mods assume minions stay in your Presence. Minions increased max Life applies unconditionally to targetable minion Life. Ally Elemental Resistances, Accuracy, Crit and Life Regeneration remain unscored.</p>
+                    <Show when={hasAnySceptreModInput()}>
+                      <button type="button" name="clear-sceptre-mods" class="journal-button" onClick={clearSceptreMods}>Clear sceptre mods</button>
+                    </Show>
+                  </div>
+                </div>
+              </details>
               <details class="gear-reservation army-guidance">
                 <summary>Bones of Ullr & gear reservation<Show when={Number.isInteger(ullrEfficiency()) && ullrEfficiency() > 0}><span class="per-skill-count"> · {number.format(ullrEfficiency())}%</span></Show></summary>
                 <div class="generated-detail">

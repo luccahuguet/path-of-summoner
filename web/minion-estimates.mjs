@@ -4,7 +4,7 @@ import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
-import { armyIceArmourMultiplier, defaultFreezeWindow, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
+import { armyIceArmourMultiplier, defaultFreezeWindow, formatSceptreMods, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, createDefaultPlanningJournal, formatAttributeUsage, formatSkillGemAssignments, formatSkillInventoryUsage, formatSupportInventoryUsage, reservationGroupSummary, reservationSummary, searchConstraintSummary, skillGemBudgetSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
@@ -33,6 +33,7 @@ console.log(supportGemBudgetSummary(generated.snapshot))
 const constraints = searchConstraintSummary(generated.snapshot)
 if (constraints) console.log(`Search constraints: ${constraints}.`)
 if (generated.snapshot.resources.disciplineLevel !== null) console.log(`Stoic Sceptre aura: Discipline Lv ${generated.snapshot.resources.disciplineLevel} (+${generated.snapshot.resources.extraShield} ES, 0 Spirit). Applies to minions assumed in your Presence, not raised by + Minion skill levels, persistent supports unmodeled.`)
+if (generated.snapshot.resources.sceptreMods) console.log(`Sceptre ally mods: ${formatSceptreMods(generated.snapshot.resources.sceptreMods)}. Presence mods assume minions stay in your Presence. Minions increased max Life applies unconditionally to targetable minion Life only. Ally Elemental Resistances remain unscored.`)
 if (generated.snapshot.resources.loyalPack && generated.snapshot.eligibleGroups.some(g => g.id === 'hound' && g.inputs.summoned.value === true)) console.log('Loyal Pack: allocated (3 Infernal Hounds total sharing one skill setup at 0 Spirit).')
 for (const summary of reservationSummary(generated.snapshot)) console.log(summary)
 for (const g of generated.snapshot.groups) console.log(reservationGroupSummary(generated.snapshot, g))
@@ -87,7 +88,7 @@ for (const [index, row] of generated.rows.entries()) {
   if (attributeUsage) console.log(`#${index + 1} support attributes used: ${formatAttributeUsage(attributeUsage)}`)
   console.log(`#${index + 1} ${fitBreakdownLine(row, generated.objective)}`)
   for (const [i, a] of candidate.allocations.entries()) console.log(`#${index + 1} ${a.group} share: ${attributionLine(row, i, generated.metric)}`)
-  for (const a of candidate.allocations) console.log(`${a.group} action timing: ${minionActionSummary(generated.snapshot.groups.find(g => g.id === a.group).skill, a.supports)}`)
+  for (const a of candidate.allocations) console.log(`${a.group} action timing: ${minionActionSummary(generated.snapshot.groups.find(g => g.id === a.group).skill, a.supports, generated.assumptions.sceptre_mods)}`)
   console.log(`Presence / able to act (whole-encounter fractions): ${candidate.allocations.map((a, i) => `${a.group} ${candidate.units[i].presence.present} / ${candidate.units[i].presence.acting}`).join('; ') || 'none'}. Counts reserve full Spirit. Capacity is not current HP or death probability.`)
   if (row.utilitySupports.length) console.log(`Utility suggestions (unscored): ${row.utilitySupports.map(s => `${s.group}: ${s.name} (${s.effects.join(', ')})`).join('; ')}.`)
   const iceArmour = armyIceArmourMultiplier(candidate.units, generated.assumptions)

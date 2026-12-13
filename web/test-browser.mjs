@@ -4074,6 +4074,82 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Sceptre ally mods drawer, smods share URL, card detail, Clear, and zero overflow work in real Chrome at 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-smods-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/?v=1&smods=as:7,life:24,phys:2-4`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `smods search settled at ${viewport.width}px`)
+        const state = await cdp.evaluate(page.sessionId, `(async () => {
+          const drawer = document.querySelector('.sceptre-mods-drawer')
+          const summaryBefore = drawer?.querySelector('summary')?.innerText?.trim() ?? ''
+          if (drawer) drawer.open = true
+          const firstCard = document.querySelector('.generated-card')
+          const cardDetails = firstCard?.querySelector(':scope > details')
+          if (cardDetails) cardDetails.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const detailText = firstCard?.querySelector('.sceptre-mods-detail')?.innerText?.trim() ?? ''
+          const asInput = document.querySelector('input[name="sceptre-ally-attack-speed"]')
+          const lifeInput = document.querySelector('input[name="sceptre-minion-life"]')
+          const physMin = document.querySelector('input[name="sceptre-added-phys-min"]')
+          const physMax = document.querySelector('input[name="sceptre-added-phys-max"]')
+          const drawerOverflow = drawer ? drawer.scrollWidth - drawer.clientWidth : -1
+          return {
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            drawerOverflow,
+            summaryBefore,
+            detailText,
+            asVal: asInput?.value ?? '',
+            lifeVal: lifeInput?.value ?? '',
+            physMinVal: physMin?.value ?? '',
+            physMaxVal: physMax?.value ?? '',
+            urlSearch: location.search,
+          }
+        })()`)
+        assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal page overflow with Sceptre ally mods drawer open`)
+        assert.equal(state.drawerOverflow, 0, `${viewport.width}px: zero internal overflow inside Sceptre ally mods drawer`)
+        assert.match(state.summaryBefore, /Sceptre ally mods \(optional\) · \+7% AS · \+24% Life · \+2–4 Phys/)
+        assert.match(state.detailText, /Sceptre ally mods: \+7% ally Attack Speed · \+24% minion max Life · \+2–4 Attack Physical/)
+        assert.equal(state.asVal, '7')
+        assert.equal(state.lifeVal, '24')
+        assert.equal(state.physMinVal, '2')
+        assert.equal(state.physMaxVal, '4')
+        assert.match(state.urlSearch, /smods=as:7,life:24,phys:2-4/)
+
+        // Clear sceptre mods button clears all fields with zero overflow.
+        const cleared = await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="clear-sceptre-mods"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          return {
+            asVal: document.querySelector('input[name="sceptre-ally-attack-speed"]')?.value ?? '',
+            lifeVal: document.querySelector('input[name="sceptre-minion-life"]')?.value ?? '',
+            physMinVal: document.querySelector('input[name="sceptre-added-phys-min"]')?.value ?? '',
+            summaryAfter: document.querySelector('.sceptre-mods-drawer summary')?.innerText?.trim() ?? '',
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(cleared.asVal, '')
+        assert.equal(cleared.lifeVal, '')
+        assert.equal(cleared.physMinVal, '')
+        assert.equal(cleared.summaryAfter, 'Sceptre ally mods (optional)')
+        assert.equal(cleared.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow after clearing sceptre mods`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

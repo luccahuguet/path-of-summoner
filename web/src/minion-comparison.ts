@@ -1,4 +1,4 @@
-import { calculateArmy, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesIceArmour, unitEnablesShock, validateFreezeCalibration } from './minion-budget.ts'
+import { calculateArmy, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesIceArmour, unitEnablesShock, validateFreezeCalibration, validateSceptreMods } from './minion-budget.ts'
 import type { ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
@@ -125,9 +125,10 @@ const shares = (values: MetricValues[]) => values.map(value => Object.fromEntrie
 
 // Additive per-minion split of already computed army totals, aligned with candidate.allocations.
 // Shock multiplies every hit, so each minion keeps its Shocked share and the enabling minion is only tagged.
-export function attributeMinions(snapshot: Pick<PlanningSnapshot, 'groups'> & { resources?: Pick<PlanningSnapshot['resources'], 'extraShield'> }, candidate: Pick<MusterCandidate, 'allocations' | 'units' | 'scenario'>, assumptions: DamageAssumptions, hits: HitComponent[]): MinionAttribution[] {
+export function attributeMinions(snapshot: Pick<PlanningSnapshot, 'groups'> & { resources?: Partial<Pick<PlanningSnapshot['resources'], 'extraShield' | 'sceptreMods'>> }, candidate: Pick<MusterCandidate, 'allocations' | 'units' | 'scenario'>, assumptions: DamageAssumptions, hits: HitComponent[]): MinionAttribution[] {
+  const effectiveAssumptions = assumptions.sceptre_mods === undefined && snapshot.resources?.sceptreMods ? { ...assumptions, sceptre_mods: snapshot.resources.sceptreMods } : assumptions
   const damage = summarizeHitsByUnit(hits, candidate.units), freeze = summarizeHitsByUnit(hits, candidate.units, 'mitigated', true)
-  const capacity = calculateArmyCapacityByUnit(candidate.units, 1, assumptions, {}, snapshot.resources?.extraShield ?? 0)
+  const capacity = calculateArmyCapacityByUnit(candidate.units, 1, effectiveAssumptions, {}, snapshot.resources?.extraShield ?? 0)
   const damageShare = shares(damage), freezeShare = shares(freeze)
   // Dead-only armies fall back to full-count raw capacity so shares stay honest.
   const available = capacity.reduce((sum, c) => sum + c.available, 0), raw = capacity.reduce((sum, c) => sum + c.raw, 0)
@@ -189,7 +190,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   if (typeof selectedCase !== 'string' || !Object.hasOwn(comparisonCaseLabels, selectedCase)) throw new Error(`Case must be ${Object.keys(comparisonCaseLabels).join(', ')}`)
   const suppliedDamage = options.damageOverrides === undefined ? {} : options.damageOverrides
   if (!suppliedDamage || typeof suppliedDamage !== 'object' || Array.isArray(suppliedDamage)) throw new Error('Damage overrides must be an object')
-  const fields = ['uptime_basis', 'added_attack_cold', 'spectre_effective_level', 'warrior_effective_level', 'arsonist_effective_level', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'freeze_window', 'enemy_cold_resistance', 'enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_chaos_resistance', 'enemy_armour', 'enemy_level', 'enemy_life']
+  const fields = ['uptime_basis', 'added_attack_cold', 'sceptre_mods', 'spectre_effective_level', 'warrior_effective_level', 'arsonist_effective_level', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'freeze_window', 'enemy_cold_resistance', 'enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_chaos_resistance', 'enemy_armour', 'enemy_level', 'enemy_life']
   for (const [key, value] of Object.entries(suppliedDamage)) {
     if (!fields.includes(key)) throw new Error(`Unsupported damage override: ${key}`)
     if (value !== undefined && key.endsWith('_effective_level') && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)) throw new Error(`Damage override ${key} must be a positive integer`)
@@ -224,7 +225,23 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
     enemy_lightning_resistance: legacyTarget ? 0 : 30,
   }
   const targetOverrides = Object.fromEntries(Object.entries(targetInputs).map(([key, value]) => [key === 'freeze_threshold' ? key : `enemy_${key}`, value]))
-  const assumptions = { uptime_basis: 'conditional' as const, ...research.damage_assumptions, ...targetDefaults, ...combat, ...damage, ...targetOverrides, frost_mage_quality: quality, bind_spectre_quality: quality }
+  const hasDamageSceptreMods = Object.hasOwn(damage, 'sceptre_mods') && damage.sceptre_mods !== undefined
+  const resolvedSceptreMods = hasDamageSceptreMods ? validateSceptreMods(damage.sceptre_mods) : snapshot.resources.sceptreMods ?? undefined
+  if (hasDamageSceptreMods && resolvedSceptreMods === undefined && snapshot.resources.sceptreMods) {
+    snapshot = { ...snapshot, resources: { ...snapshot.resources, sceptreMods: null } }
+  }
+  const { sceptre_mods: _rawSceptreMods, ...cleanDamage } = damage
+  const assumptions: DamageAssumptions = {
+    uptime_basis: 'conditional' as const,
+    ...research.damage_assumptions,
+    ...targetDefaults,
+    ...combat,
+    ...cleanDamage,
+    ...targetOverrides,
+    ...(resolvedSceptreMods ? { sceptre_mods: resolvedSceptreMods } : {}),
+    frost_mage_quality: quality,
+    bind_spectre_quality: quality,
+  }
   Object.assign(assumptions, inputs?.damage_overrides)
   assumptions.frost_mage_quality = assumptions.bind_spectre_quality = quality
   calculateArmyHits([], 1, assumptions, {})
@@ -244,8 +261,17 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
     assumptionEvidence[key] = { value, source: key === 'enemy_level' && assumedLevel ? 'Default target assumption' : snapshot.catalog.source.files[key === 'enemy_level' ? 'skill_requirements' : key.endsWith('_resistance') ? 'target_config' : 'misc'], patch: snapshot.catalog.source.game_patch, confidence: 'low',
       note: legacyTarget ? 'Legacy Cold-only target: missing defenses are explicitly unmitigated assumptions, not verified zero defenses.' : key.endsWith('_resistance') ? 'Generic standard-boss model: fixed 30% effective elemental resistance, not a universal campaign monster stat.' : key === 'enemy_level' ? assumedLevel ? 'Assumed enemy level 80 because progression has no supported requirement-band estimate. Not measured or inferred progression. Supply Enemy level to override.' : 'Estimated from the midpoint of the common gem-level requirement band. Delayed upgrades can invalidate this progression proxy.' : key === 'freeze_threshold' ? 'Generic Unique boss assumption: level-based Poise × 6 (Unique modifier). Excludes the Map Boss ×3.13 and named-boss modifiers. Not verified for a particular boss.' : key === 'pack_freeze_threshold' ? 'Pack targets are modeled as Normal monsters: level-based Poise with no rarity multiplier. Datamined Magic ×1.26 and Rare ×2.25 Poise multipliers are unmodeled, so packs with them freeze more slowly than shown.' : 'Generic level-based monster armour. Not verified for a particular boss.' }
   }
-  for (const key of [...Object.keys(combat), ...Object.keys(damage)]) {
+  for (const key of [...Object.keys(combat), ...Object.keys(cleanDamage)]) {
     assumptionEvidence[key] = { value: assumptions[key as keyof DamageAssumptions], source: 'Planning / caller override', patch: snapshot.catalog.source.game_patch, confidence: 'low', note: 'User-selected modeling input. Not measured combat behavior.' }
+  }
+  if (resolvedSceptreMods) {
+    assumptionEvidence.sceptre_mods = {
+      value: resolvedSceptreMods,
+      source: sceptreModSourceUrl,
+      patch: snapshot.catalog.source.game_patch,
+      confidence: 'high',
+      note: sceptreModsProvenanceNote,
+    }
   }
   for (const key of Object.keys(inputs?.damage_overrides ?? {})) {
     if (key.endsWith('_quality')) continue

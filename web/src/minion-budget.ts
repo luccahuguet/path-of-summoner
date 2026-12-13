@@ -78,6 +78,117 @@ export function calculateArmy(units: MinionUnit[], efficiency: number) {
   }
 }
 
+export interface SceptreMods {
+  ally_damage_percent?: number
+  ally_attack_speed_percent?: number
+  ally_cast_speed_percent?: number
+  minion_life_percent?: number
+  ally_added_attack_physical?: HitRange
+  ally_added_attack_fire?: HitRange
+  ally_added_attack_cold?: HitRange
+  ally_added_attack_lightning?: HitRange
+}
+
+export const sceptreModLimits = Object.freeze({
+  ally_damage_percent: 1000,
+  ally_attack_speed_percent: 500,
+  ally_cast_speed_percent: 500,
+  minion_life_percent: 1000,
+})
+export const sceptreModKeys = [
+  'ally_damage_percent',
+  'ally_attack_speed_percent',
+  'ally_cast_speed_percent',
+  'minion_life_percent',
+  'ally_added_attack_physical',
+  'ally_added_attack_fire',
+  'ally_added_attack_cold',
+  'ally_added_attack_lightning',
+] as const
+export const sceptreModScalarKeys = ['ally_damage_percent', 'ally_attack_speed_percent', 'ally_cast_speed_percent', 'minion_life_percent'] as const
+export const sceptreModAddedKeys = ['ally_added_attack_physical', 'ally_added_attack_fire', 'ally_added_attack_cold', 'ally_added_attack_lightning'] as const
+export const sceptreModSourceUrl = `https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/${minionSnapshotCommit}/src/Data/ModItem.lua`
+
+const sceptreScalarLabels: Record<typeof sceptreModScalarKeys[number], string> = {
+  ally_damage_percent: 'Allies increased Damage %',
+  ally_attack_speed_percent: 'Allies increased Attack Speed %',
+  ally_cast_speed_percent: 'Allies increased Cast Speed %',
+  minion_life_percent: 'Minions increased max Life %',
+}
+export const sceptreAddedMax = 10000
+export const sceptreModsProvenanceNote = 'Optional sceptre ally and minion mods verified against pinned PoB2 1.0.0 ModItem.lua (AlliesInPresenceAllDamage, AlliesInPresenceIncreasedAttackSpeed, AlliesInPresenceIncreasedCastSpeed, AlliesInPresenceAdded{Physical,Fire,Cold,Lightning}Damage, MinionLife). Presence mods assume minions stay in your Presence. Minions increased max Life applies unconditionally to targetable minion Life only. Attack Spectre added Attack damage enters at ×1 without pre-1.0 fixup or unverified hidden +25% scaling as a 1.0 estimate. Ally Elemental Resistances remain unscored.'
+
+const sceptreAddedLabels: Record<typeof sceptreModAddedKeys[number], string> = {
+  ally_added_attack_physical: 'Allies added Attack Physical',
+  ally_added_attack_fire: 'Allies added Attack Fire',
+  ally_added_attack_cold: 'Allies added Attack Cold',
+  ally_added_attack_lightning: 'Allies added Attack Lightning',
+}
+
+// Validates and canonicalizes optional sceptre ally/minion mods, omitting 0 and [0, 0] entries.
+export function validateSceptreMods(value: unknown): SceptreMods | undefined {
+  if (value === undefined) return undefined
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Sceptre ally mods must be an object')
+  const record = value as Record<string, unknown>
+  for (const key of Object.keys(record)) {
+    if (!(sceptreModKeys as readonly string[]).includes(key)) throw new Error(`Unsupported sceptre ally mod field: ${key}`)
+  }
+  const clean: SceptreMods = {}
+  for (const key of sceptreModScalarKeys) {
+    const raw = record[key]
+    if (raw === undefined) continue
+    const max = sceptreModLimits[key]
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0 || raw > max) {
+      throw new Error(`${sceptreScalarLabels[key]} must be a finite number from 0 to ${max}`)
+    }
+    const normalized = raw === 0 ? 0 : raw
+    if (normalized > 0) clean[key] = normalized
+  }
+  for (const key of sceptreModAddedKeys) {
+    const raw = record[key]
+    if (raw === undefined) continue
+    if (!Array.isArray(raw) || raw.length !== 2 || [...raw].some(v => typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > sceptreAddedMax)) {
+      throw new Error(`${sceptreAddedLabels[key]} must be a [min, max] range from 0 to ${sceptreAddedMax}`)
+    }
+    const min = raw[0] === 0 ? 0 : raw[0]
+    const max = raw[1] === 0 ? 0 : raw[1]
+    if (min > max) throw new Error(`${sceptreAddedLabels[key]} minimum cannot exceed maximum`)
+    if (min > 0 || max > 0) clean[key] = [min, max]
+  }
+  return Object.keys(clean).length ? clean : undefined
+}
+
+const modNum = (value: number) => Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100)
+const modSpan = ([min, max]: HitRange) => min === max ? modNum(min) : `${modNum(min)}–${modNum(max)}`
+
+export function formatSceptreMods(mods: SceptreMods | null | undefined): string {
+  if (!mods) return ''
+  const parts: string[] = []
+  if (mods.ally_damage_percent) parts.push(`+${modNum(mods.ally_damage_percent)}% ally Damage`)
+  if (mods.ally_attack_speed_percent) parts.push(`+${modNum(mods.ally_attack_speed_percent)}% ally Attack Speed`)
+  if (mods.ally_cast_speed_percent) parts.push(`+${modNum(mods.ally_cast_speed_percent)}% ally Cast Speed`)
+  if (mods.minion_life_percent) parts.push(`+${modNum(mods.minion_life_percent)}% minion max Life`)
+  if (mods.ally_added_attack_physical) parts.push(`+${modSpan(mods.ally_added_attack_physical)} Attack Physical`)
+  if (mods.ally_added_attack_fire) parts.push(`+${modSpan(mods.ally_added_attack_fire)} Attack Fire`)
+  if (mods.ally_added_attack_cold) parts.push(`+${modSpan(mods.ally_added_attack_cold)} Attack Cold`)
+  if (mods.ally_added_attack_lightning) parts.push(`+${modSpan(mods.ally_added_attack_lightning)} Attack Lightning`)
+  return parts.join(' · ')
+}
+
+export function formatSceptreModsBadge(mods: SceptreMods | null | undefined): string {
+  if (!mods) return ''
+  const parts: string[] = []
+  if (mods.ally_damage_percent) parts.push(`+${modNum(mods.ally_damage_percent)}% Dmg`)
+  if (mods.ally_attack_speed_percent) parts.push(`+${modNum(mods.ally_attack_speed_percent)}% AS`)
+  if (mods.ally_cast_speed_percent) parts.push(`+${modNum(mods.ally_cast_speed_percent)}% CS`)
+  if (mods.minion_life_percent) parts.push(`+${modNum(mods.minion_life_percent)}% Life`)
+  if (mods.ally_added_attack_physical) parts.push(`+${modSpan(mods.ally_added_attack_physical)} Phys`)
+  if (mods.ally_added_attack_fire) parts.push(`+${modSpan(mods.ally_added_attack_fire)} Fire`)
+  if (mods.ally_added_attack_cold) parts.push(`+${modSpan(mods.ally_added_attack_cold)} Cold`)
+  if (mods.ally_added_attack_lightning) parts.push(`+${modSpan(mods.ally_added_attack_lightning)} Ltng`)
+  return parts.join(' · ')
+}
+
 export interface DamageAssumptions {
   frost_mage_quality?: number
   bind_spectre_quality?: number
@@ -107,6 +218,7 @@ export interface DamageAssumptions {
   freeze_window?: number
   uptime_basis?: 'conditional' | 'encounter'
   added_attack_cold?: HitRange
+  sceptre_mods?: SceptreMods
 }
 
 export type FreezeCalibration = Partial<Pick<DamageAssumptions, 'freeze_threshold' | 'pack_freeze_threshold' | 'freeze_window' | 'enemy_life' | 'pack_targets'>>
@@ -164,18 +276,27 @@ export interface HitComponent {
 }
 export interface TraceFactor { label: string; value: number }
 export interface MitigationTrace { physicalReduction: number; factor: Record<keyof TypedHit, number>; shock: number }
+export interface IncreasedSpeedTrace {
+  kind: 'attack' | 'cast'
+  supportLabel?: string
+  supportPercent: number
+  allyPercent: number
+  totalPercent: number
+}
 // Intermediate values recorded by calculateArmyHits while it computes a component. Never recomputed elsewhere.
 export interface HitTrace {
   profile: string
   gemLevel: number | null
   base: TypedHit
+  sceptreAddedAttack?: Partial<Record<'physical' | 'fire' | 'cold' | 'lightning', HitRange>>
+  sceptreAddedAttackScale?: number
   supportSteps: SupportStep[]
   factors: TraceFactor[]
   baseCritChance: number
   critChance: number
   critMultiplier: number
   mitigation: { nonCritical: MitigationTrace; critical: MitigationTrace }
-  timing: { baseInterval: number; attackTime?: number; cooldown?: number; cadence?: number; speedFactors: TraceFactor[]; actionsPerSecond: number; uptime: number; uptimeScope: string | null; actors: number }
+  timing: { baseInterval: number; attackTime?: number; cooldown?: number; cadence?: number; speedFactors: TraceFactor[]; increasedSpeed?: IncreasedSpeedTrace; actionsPerSecond: number; uptime: number; uptimeScope: string | null; actors: number }
 }
 export interface PoolTrace {
   unit: string
@@ -185,6 +306,7 @@ export interface PoolTrace {
   basePool: number
   pool: number
   poolRule: string | null
+  minionLifePercent?: number
   extraShield: number
   damageTaken: number
   actors: number
@@ -196,9 +318,11 @@ export interface ArmyTrace { hits: HitComponent[]; pools: PoolTrace[] }
 
 // Support stat values. The scored hit and the calculation trace read the same constants.
 export const supportValues = Object.freeze({ attunementGain: 0.25, attunementOther: 0.5, brutalityGain: 0.25, brutalityElemental: 0.5, elementalArmament: 1.25, heftMaximum: 1.3, heavySwing: 1.35, multishotI: 0.65, multishotII: 0.75, multishotSpeed: 0.8, multishotProjectiles: 2, rage: 1.3, rapidAttacks: 1.15 })
-// MORE multipliers on the whole supported hit, and on action speed, in calculator order.
+// MORE multipliers on the whole supported hit, and MORE speed modifiers on action speed, in calculator order.
 const hitMoreFactors = [['Controlled Destruction', 1.3], ['Multishot I', supportValues.multishotI], ['Multishot II', supportValues.multishotII], ['Meat Shield I', 0.65], ['Rage I', supportValues.rage]] as const
-const actionSpeedFactors = [['Rapid Casting I', 1.15], ['Rapid Attacks I', supportValues.rapidAttacks], ['Multishot I', supportValues.multishotSpeed], ['Multishot II', supportValues.multishotSpeed], ['Heavy Swing', 0.9]] as const
+const actionSpeedMoreFactors = [['Multishot I', supportValues.multishotSpeed], ['Multishot II', supportValues.multishotSpeed], ['Heavy Swing', 0.9]] as const
+const spellProfiles = new Set(['mage_current', 'mage_boss', 'mage_clear', 'storm_mage', 'frost_wraith', 'lightning_wraith', 'powered_zealot', 'unearthed_runecaster'])
+export const isSpellProfile = (profile: string) => spellProfiles.has(profile)
 const isMultishotSupport = (name: string) => name === 'Multishot I' || name === 'Multishot II'
 const hasMultishotSupport = (supports: readonly string[]) => supports.some(isMultishotSupport)
 const normalizeSupportName = (name: string) => name === 'Rage' ? 'Rage I' : name === 'Rapid Attacks' ? 'Rapid Attacks I' : name
@@ -345,19 +469,49 @@ function areaCoverage(profile: string, unit: MinionUnit, supports: string[], ass
 }
 // Cooldown-bound skills: attack speed reduces attackTime, never below cooldown (Spectres.lua#L4702-L4745, spectre.lua#L3994-L4042).
 const cooldownProfiles: Record<string, { attackTime: number; cooldown: number }> = { vaal_guard: { attackTime: 1.5, cooldown: actionIntervals.vaal_guard } }
-export function minionActionTiming(profile: string, supports: string[] = []) {
+export interface MinionActionTiming {
+  baseInterval: number
+  rate: number
+  speedFactors: TraceFactor[]
+  attackTime?: number
+  cooldown?: number
+  cadence?: number
+  increasedSpeed?: IncreasedSpeedTrace
+}
+export function minionActionTiming(profile: string, supports: string[] = [], sceptreMods?: SceptreMods): MinionActionTiming {
   const baseInterval = meleeProfiles[profile]?.attackTime ?? actionIntervals[profile]
   if (typeof baseInterval !== 'number') throw new Error(`Missing damage profile for ${profile}`)
+  const sm = validateSceptreMods(sceptreMods)
   const normalized = supports.map(normalizeSupportName)
   if (normalized.filter(name => name === 'Rapid Attacks I').length > 1) throw new Error('Duplicate Rapid Attacks support')
   if (normalized.filter(isMultishotSupport).length > 1) throw new Error('Multishot I and Multishot II share a gem family and cannot be socketed together')
-  const speedFactors = presentFactors(actionSpeedFactors, normalized)
+  const spell = isSpellProfile(profile)
+  const supportLabel = spell
+    ? (normalized.includes('Rapid Casting I') ? 'Rapid Casting I' : undefined)
+    : (normalized.includes('Rapid Attacks I') ? 'Rapid Attacks I' : undefined)
+  const supportPercent = supportLabel ? 15 : 0
+  const allyPercent = spell ? (sm?.ally_cast_speed_percent ?? 0) : (sm?.ally_attack_speed_percent ?? 0)
+  const moreFactors = presentFactors(actionSpeedMoreFactors, normalized)
+  const speedFactors: TraceFactor[] = []
+  let increasedSpeed: IncreasedSpeedTrace | undefined
+  if (allyPercent > 0) {
+    const totalPercent = supportPercent + allyPercent
+    const label = supportLabel
+      ? (spell ? 'Increased Cast Speed (Rapid Casting I + sceptre)' : 'Increased Attack Speed (Rapid Attacks I + sceptre)')
+      : (spell ? 'Sceptre increased Cast Speed' : 'Sceptre increased Attack Speed')
+    speedFactors.push({ label, value: 1 + totalPercent / 100 })
+    increasedSpeed = { kind: spell ? 'cast' : 'attack', ...(supportLabel ? { supportLabel } : {}), supportPercent, allyPercent, totalPercent }
+  } else if (supportLabel) {
+    speedFactors.push({ label: supportLabel, value: 1.15 })
+  }
+  speedFactors.push(...moreFactors)
+  const totalSpeed = product(speedFactors)
   const cd = cooldownProfiles[profile]
   if (cd) {
-    const cadence = Math.max(cd.cooldown, cd.attackTime / product(speedFactors))
-    return { baseInterval, rate: 1 / cadence, speedFactors, attackTime: cd.attackTime, cooldown: cd.cooldown, cadence }
+    const cadence = Math.max(cd.cooldown, cd.attackTime / totalSpeed)
+    return { baseInterval, rate: 1 / cadence, speedFactors, attackTime: cd.attackTime, cooldown: cd.cooldown, cadence, ...(increasedSpeed ? { increasedSpeed } : {}) }
   }
-  return { baseInterval, rate: product(speedFactors) / baseInterval, speedFactors }
+  return { baseInterval, rate: totalSpeed / baseInterval, speedFactors, ...(increasedSpeed ? { increasedSpeed } : {}) }
 }
 
 function actorLevel(gemLevel: number) {
@@ -439,6 +593,22 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
   if (!Array.isArray(addedAttackCold) || addedAttackCold.length !== 2 || [...addedAttackCold].some(value => typeof value !== 'number' || !Number.isFinite(value) || value < 0) || addedAttackCold[0] > addedAttackCold[1]) {
     throw new Error('Added attack Cold damage must be a nonnegative [min, max] range')
   }
+  const sceptreMods = validateSceptreMods(assumptions.sceptre_mods)
+  const allyDamageFactor = sceptreMods?.ally_damage_percent ? 1 + sceptreMods.ally_damage_percent / 100 : 1
+  const smPhys: HitRange = sceptreMods?.ally_added_attack_physical ?? [0, 0]
+  const smFire: HitRange = sceptreMods?.ally_added_attack_fire ?? [0, 0]
+  const smCold: HitRange = sceptreMods?.ally_added_attack_cold ?? [0, 0]
+  const smLtng: HitRange = sceptreMods?.ally_added_attack_lightning ?? [0, 0]
+  const smAddedMap: Partial<Record<'physical' | 'fire' | 'cold' | 'lightning', HitRange>> | undefined = (smPhys[1] > 0 || smFire[1] > 0 || smCold[1] > 0 || smLtng[1] > 0)
+    ? {
+      ...(smPhys[1] > 0 ? { physical: [...smPhys] as HitRange } : {}),
+      ...(smFire[1] > 0 ? { fire: [...smFire] as HitRange } : {}),
+      ...(smCold[1] > 0 ? { cold: [...smCold] as HitRange } : {}),
+      ...(smLtng[1] > 0 ? { lightning: [...smLtng] as HitRange } : {}),
+    }
+    : undefined
+  const sumRange = (a: HitRange, b: HitRange): HitRange => [a[0] + b[0], a[1] + b[1]]
+  const scaleRange = (range: HitRange, mult: number): HitRange => [range[0] * mult, range[1] * mult]
   const targets = assumptions.pack_targets
   if (targets === undefined) throw new Error('Pack targets must be a positive integer')
   const shock = armyShockMultiplier(units, assumptions, supportProfiles)
@@ -469,15 +639,18 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       continue
     }
     const uptime = minionFiringUptime(profile, assumptions, unit.presence)
-    const timing = minionActionTiming(profile, supports)
+    const timing = minionActionTiming(profile, supports, sceptreMods)
     const rate = timing.rate * uptime * actors
     let gemLevel: number | null = null
     const actorFor = (gem: number) => { gemLevel = gem; return actorLevel(gem) }
-    const add = (component: string, parts: TypedHit, critChance: number, spell: boolean, packTargets: number, qualityMultiplier = 1, freezeMultiplier = 1, delivery: { packOnly?: boolean; damage?: number; radius?: number } = {}) => {
+    const add = (component: string, parts: TypedHit, critChance: number, spell: boolean, packTargets: number, qualityMultiplier = 1, freezeMultiplier = 1, delivery: { packOnly?: boolean; damage?: number; radius?: number; addedAttackScale?: number } = {}) => {
       const supported = supportedHit(parts, supports, spell, trace)
       const scale = (hit: TypedHit, factor: number) => mapHit(hit, (_, value) => value * factor)
       // ponytail: preserve fractional support endpoints; full game rounding needs a wider snapshot audit.
-      const raw = scale(supported.hit, supported.damage * multiplier * qualityMultiplier * (delivery.damage ?? 1) * (unit.spectre ? 1 + quality / 100 : 1))
+      const totalFactor = allyDamageFactor === 1
+        ? supported.damage * multiplier * qualityMultiplier * (delivery.damage ?? 1) * (unit.spectre ? 1 + quality / 100 : 1)
+        : supported.damage * allyDamageFactor * multiplier * qualityMultiplier * (delivery.damage ?? 1) * (unit.spectre ? 1 + quality / 100 : 1)
+      const raw = scale(supported.hit, totalFactor)
       const critMultiplier = 2 // +100% crit damage: monster + player-minion intrinsic constants.
       const critical = scale(raw, critMultiplier)
       const chance = supports.includes('Controlled Destruction') ? 0 : critChance
@@ -485,11 +658,11 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       hits.push({ unit: unit.name, component, packTargets, freezeMultiplier, ...(delivery.packOnly ? { packOnly: true } : {}), ...(delivery.radius === undefined ? {} : { impactRadiusMetres: delivery.radius }), ...(poison ? { poison } : {}),
         nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock, trace ? record => { mitigation.nonCritical = record } : undefined), rate: rate * (1 - chance) },
         critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock, trace ? record => { mitigation.critical = record } : undefined), rate: rate * chance },
-        ...(trace ? { trace: { profile, gemLevel, base: structuredClone(parts), supportSteps: supported.steps, baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
-          factors: [...supported.factors, ...(multiplier === 1 ? [] : [{ label: supports.includes('Muster') ? 'Muster' : 'Damage multiplier', value: multiplier }]),
+        ...(trace ? { trace: { profile, gemLevel, base: structuredClone(parts), ...(!spell && smAddedMap ? { sceptreAddedAttack: structuredClone(smAddedMap), ...(delivery.addedAttackScale !== undefined && delivery.addedAttackScale !== 1 ? { sceptreAddedAttackScale: delivery.addedAttackScale } : {}) } : {}), supportSteps: supported.steps, baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
+          factors: [...supported.factors, ...(allyDamageFactor === 1 ? [] : [{ label: 'Sceptre increased Damage', value: allyDamageFactor }]), ...(multiplier === 1 ? [] : [{ label: supports.includes('Muster') ? 'Muster' : 'Damage multiplier', value: multiplier }]),
             ...(qualityMultiplier === 1 ? [] : [{ label: 'Gem quality', value: qualityMultiplier }]), ...(delivery.damage === undefined ? [] : [{ label: 'After Pierce', value: delivery.damage }]),
             ...(unit.spectre && quality ? [{ label: 'Bind Spectre quality', value: 1 + quality / 100 }] : [])],
-          timing: { baseInterval: timing.baseInterval, ...(timing.cooldown === undefined ? {} : { attackTime: timing.attackTime, cooldown: timing.cooldown, cadence: timing.cadence }), speedFactors: timing.speedFactors, actionsPerSecond: timing.rate, uptime, uptimeScope: firingUptimeScope(profile), actors } } } : {}),
+          timing: { baseInterval: timing.baseInterval, ...(timing.cooldown === undefined ? {} : { attackTime: timing.attackTime, cooldown: timing.cooldown, cadence: timing.cadence }), speedFactors: timing.speedFactors, ...(timing.increasedSpeed ? { increasedSpeed: timing.increasedSpeed } : {}), actionsPerSecond: timing.rate, uptime, uptimeScope: firingUptimeScope(profile), actors } } } : {}),
       })
     }
     const parts = (physical: HitRange = [0, 0], cold: HitRange = [0, 0], fire: HitRange = [0, 0], lightning: HitRange = [0, 0]): TypedHit => ({ physical, cold, fire, lightning })
@@ -538,7 +711,8 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
         add('Basic Spell after Pierce', spell, .05, true, Math.min(primary, targets - primary), 1, 1, { packOnly: true, damage: .8 })
       }
     } else if (profile === 'vaal_guard' || plagueBringerProfiles.includes(profile) || profile === 'faridun_impaler') {
-      // Spectre attacks: flat added attack Cold is not applied because 1.0 changed how Spectres scale flat added attack damage.
+      // Spectre attacks: legacy added_attack_cold stays unapplied, while sceptre Allies in Presence added Attack damage
+      // applies directly without multiplying by the pre-1.0 Spectre base-attack fixup ratio (REFERENCES.md, pos-mo8j).
       // Model convention (REFERENCES.md, pos-t206, pos-t206.2, pos-t206.4, pos-t206.5 & pos-ov8m): Vaal Guard allows Multishot I and II using its 2 s cooldown
       // cadence and distinct pack targets only (single-target grenade overlap is unmodeled). Pierce I stays excluded by model convention
       // because Explosive Grenade is a bouncing detonated area grenade with no modeled direct-hit projectile. Gargantuan Wasp,
@@ -547,19 +721,28 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       if (supports.some(s => ['Pierce', 'Pierce I'].includes(s)) || isMeleeSpectre && supports.some(s => ['Multishot I', 'Multishot II', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Spectre attack profile')
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       if (plagueBringerProfiles.includes(profile)) {
-        add('Combo attack as one hit', parts(spectreAttackHit(actor, 2, .2)), .05, false, 1)
+        const baseHit = spectreAttackHit(actor, 2, .2)
+        add('Combo attack as one hit', parts(smAddedMap ? sumRange(baseHit, smPhys) : baseHit, [...smCold], [...smFire], [...smLtng]), .05, false, 1)
       } else if (profile === 'faridun_impaler') {
-        add('Basic Attack (10 skills + Bleed unscored)', parts(spectreAttackHit(actor, 1.5, .2)), .05, false, 1)
+        const baseHit = spectreAttackHit(actor, 1.5, .2)
+        add('Basic Attack (10 skills + Bleed unscored)', parts(smAddedMap ? sumRange(baseHit, smPhys) : baseHit, [...smCold], [...smFire], [...smLtng]), .05, false, 1)
       } else {
-        // Explosive Grenade: baseMultiplier 4.4 and 20% Physical converted to Fire (spectre.lua#L3991-L4039).
+        // Explosive Grenade: baseMultiplier 4.4 and 20% Physical converted to Fire (spectre.lua#L3991-L4039, CalcOffence.lua#L4305).
         const grenade = spectreAttackHit(actor, 1, .2).map(value => value * 4.4) as HitRange
+        const grenadePhys = smAddedMap ? sumRange(grenade, scaleRange(smPhys, 4.4)) : grenade
         const coverage = areaCoverage(profile, unit, supports, assumptions)
-        add('Explosive Grenade', parts(grenade.map(value => value * .8) as HitRange, undefined, grenade.map(value => value * .2) as HitRange), .05, false, coverage.targets, 1, 1, { radius: coverage.radius })
+        add('Explosive Grenade', parts(
+          grenadePhys.map(value => value * .8) as HitRange,
+          smAddedMap ? scaleRange(smCold, 4.4) : undefined,
+          smAddedMap ? sumRange(grenadePhys.map(value => value * .2) as HitRange, scaleRange(smFire, 4.4)) : grenadePhys.map(value => value * .2) as HitRange,
+          smAddedMap ? scaleRange(smLtng, 4.4) : undefined,
+        ), .05, false, coverage.targets, 1, 1, { radius: coverage.radius, addedAttackScale: 4.4 })
       }
     } else if (profile === 'sniper') {
       const actor = actorFor(unit.effective_level ?? NaN)
       const base = Math.floor(allyDamage[actor]) * 1.15
-      const attack = parts([Math.floor(base * .7), Math.floor(base * 1.3)], [...addedAttackCold])
+      const sniperPhys: HitRange = [Math.floor(base * .7), Math.floor(base * 1.3)]
+      const attack = parts(smAddedMap ? sumRange(sniperPhys, smPhys) : sniperPhys, smAddedMap ? sumRange(addedAttackCold, smCold) : [...addedAttackCold], [...smFire], [...smLtng])
       const primary = hasMultishotSupport(supports) ? Math.min(1 + supportValues.multishotProjectiles, targets) : 1
       add('Automatic attack', attack, .05, false, primary, 1 + quality / 100)
       if (assumptions.pierce_followthrough && (supports.includes('Pierce I') || supports.includes('Pierce')) && targets > primary) {
@@ -572,8 +755,12 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const spread = melee?.spread ?? .3
       const physical: HitRange = [Math.floor(base * (1 - spread)), Math.floor(base * (1 + spread))]
       if (melee && (hasMultishotSupport(supports) || profile === 'ravenous_swarm' && (supports.includes('Pierce') || supports.includes('Pierce I')))) throw new Error('Projectile support on a melee profile')
-      // Neutral [0, 0] added attack Cold by default unless added_attack_cold is supplied.
-      const attack = melee ? parts(physical, [...addedAttackCold]) : parts(physical.map(value => value * .3) as HitRange, [...addedAttackCold], physical.map(value => value * .7) as HitRange)
+      // Neutral [0, 0] added attack Cold by default unless added_attack_cold or sceptre_mods is supplied.
+      const totalPhys = smAddedMap ? sumRange(physical, smPhys) : physical
+      const combinedCold = smAddedMap ? sumRange(addedAttackCold, smCold) : [...addedAttackCold] as HitRange
+      const attack = melee
+        ? parts(totalPhys, combinedCold, [...smFire], [...smLtng])
+        : parts(totalPhys.map(value => value * .3) as HitRange, combinedCold, smAddedMap ? sumRange(totalPhys.map(value => value * .7) as HitRange, smFire) : totalPhys.map(value => value * .7) as HitRange, [...smLtng])
       const coverage = melee && profile !== 'ravenous_swarm' ? { targets: 1, radius: undefined } : areaCoverage(profile, unit, supports, assumptions)
       add('Automatic attack', attack, .05, false, coverage.targets, 1, 1, { radius: coverage.radius })
     } else throw new Error(`Missing damage profile for ${unit.name}`)
@@ -738,6 +925,9 @@ export function disciplineExtraShield(level: number) {
 
 function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield: number, iceArmourFactor: number, trace?: PoolTrace[]) {
   if (!Number.isFinite(extraShield) || extraShield < 0) throw new Error('Extra shield must be a nonnegative finite number')
+  const sceptreMods = validateSceptreMods(assumptions.sceptre_mods)
+  const minionLifePercent = sceptreMods?.minion_life_percent ?? 0
+  const lifeInc = 1 + minionLifePercent / 100
   const { present } = normalizeMinionPresence(unit.presence)
   const actors = minionActorCount(unit)
   if (unit.count === 0) return { raw: 0, available: 0 }
@@ -754,28 +944,45 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   if (supports.filter(isMultishotSupport).length > 1) throw new Error('Multishot I and Multishot II share a gem family and cannot be socketed together')
   if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
   if (unit.quality !== undefined && (!Number.isFinite(unit.quality) || unit.quality < 0)) throw new Error('Minion quality must be a nonnegative percentage')
+  if (lifeMultiplier === 0) {
+    trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier: 0, basePool: 0, pool: 0, poolRule: 'Untargetable minion (0 defensive capacity)', extraShield: 0, damageTaken: 1, actors, raw: 0, present, available: 0 })
+    return { raw: 0, available: 0 }
+  }
+  const lifeModRule = minionLifePercent > 0 ? `+${modNum(minionLifePercent)}% increased max Life (sceptre)` : null
+  const combineRule = (...parts: (string | null | false | undefined)[]) => parts.filter(Boolean).join(', ') || null
   let pool = basePool, poolRule: string | null = null
   if (nativeEs) {
-    poolRule = profile === 'storm_mage' && unit.quality ? `Native ES split 85% Life and 15% ES, ${unit.quality}% quality adds ES` : 'Native ES split 85% Life and 15% ES'
+    poolRule = combineRule(
+      profile === 'storm_mage' && unit.quality ? `Native ES split 85% Life and 15% ES, ${unit.quality}% quality adds ES` : 'Native ES split 85% Life and 15% ES',
+      lifeModRule ? `${lifeModRule} on Life portion` : null,
+    )
     // Storm Mage quality adds ES from final Life. Cleric quality has no pool effect.
-    const life = Math.round(basePool * .85)
+    // % increased maximum Life scales the 85% Life portion only, leaving native 15% ES unscaled,
+    // rounding once over base * 0.85 * (1 + inc) to match PoB CalcPerform.lua.
+    const life = minionLifePercent > 0 ? Math.round(basePool * .85 * lifeInc) : Math.round(basePool * .85)
     pool = life + (Math.round(basePool * .15) + (profile === 'storm_mage' ? Math.round(life * (unit.quality ?? 0) / 100) : 0))
   } else if (profile === 'hound') {
-    poolRule = unit.quality ? `${unit.quality}% quality adds Life` : null
-    pool = Math.max(1, Math.round(basePool * (1 + (unit.quality ?? 0) / 100)))
+    poolRule = combineRule(unit.quality ? `${unit.quality}% quality adds Life` : null, lifeModRule)
+    pool = minionLifePercent > 0
+      ? Math.max(1, Math.round(basePool * lifeInc * (1 + (unit.quality ?? 0) / 100)))
+      : Math.max(1, Math.round(basePool * (1 + (unit.quality ?? 0) / 100)))
   } else if (profile === 'wolf_pack' && supports.includes('Loyalty')) {
-    poolRule = 'Loyalty 30% less Life'
-    pool = Math.max(1, Math.round(basePool * .7))
+    poolRule = combineRule('Loyalty 30% less Life', lifeModRule)
+    pool = minionLifePercent > 0
+      ? Math.max(1, Math.round(basePool * lifeInc * .7))
+      : Math.max(1, Math.round(basePool * .7))
   } else if (profile === 'rhoa_companion') {
     // Quality (+1% per point) and Loyalty (-30%) are both Life MORE mods. PoB ModDB rounds their product
     // to two decimals before it applies (REFERENCES.md, Rhoa Companion).
     const more = (1 + (unit.quality ?? 0) / 100) * (supports.includes('Loyalty') ? 1 + -30 / 100 : 1)
-    poolRule = [...(unit.quality ? [`${unit.quality}% quality adds Life`] : []), ...(supports.includes('Loyalty') ? ['Loyalty 30% less Life'] : [])].join(', ') || null
-    pool = Math.max(1, Math.round(basePool * (Math.floor(more * 100 + .5) / 100)))
-  }
-  if (lifeMultiplier === 0) {
-    trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier: 0, basePool: 0, pool: 0, poolRule: 'Untargetable minion (0 defensive capacity)', extraShield: 0, damageTaken: 1, actors, raw: 0, present, available: 0 })
-    return { raw: 0, available: 0 }
+    const moreMod = Math.floor(more * 100 + .5) / 100
+    poolRule = combineRule(unit.quality ? `${unit.quality}% quality adds Life` : null, supports.includes('Loyalty') ? 'Loyalty 30% less Life' : null, lifeModRule)
+    pool = minionLifePercent > 0
+      ? Math.max(1, Math.round(basePool * lifeInc * moreMod))
+      : Math.max(1, Math.round(basePool * moreMod))
+  } else if (minionLifePercent > 0) {
+    poolRule = lifeModRule
+    pool = Math.max(1, Math.round(basePool * lifeInc))
   }
   const baseDamageTaken = supports.includes('Meat Shield I') ? 0.65 : 1
   const damageTaken = baseDamageTaken * iceArmourFactor
@@ -783,13 +990,14 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   const baseCapacity = actors * (pool + appliedExtraShield) / baseDamageTaken
   const capacity = iceArmourFactor === 1 ? baseCapacity : baseCapacity / iceArmourFactor
   const available = capacity * present
-  trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, extraShield: appliedExtraShield, damageTaken, actors, raw: capacity, present, available })
+  trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, ...(minionLifePercent > 0 ? { minionLifePercent } : {}), extraShield: appliedExtraShield, damageTaken, actors, raw: capacity, present, available })
   return { raw: capacity, available }
 }
 
 // Aligned with units. Each entry sums to calculateArmyCapacity in the same order.
 export function calculateArmyCapacityByUnit(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0, trace?: PoolTrace[]) {
   if (!Number.isFinite(extraShield) || extraShield < 0) throw new Error('Extra shield must be a nonnegative finite number')
+  validateSceptreMods(assumptions.sceptre_mods)
   const iceArmourFactor = armyIceArmourDamageTakenFactor(units, assumptions)
   return units.map(unit => unitCapacity(unit, mageLevel, assumptions, supportProfiles, extraShield, iceArmourFactor, trace))
 }

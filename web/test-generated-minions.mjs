@@ -7080,3 +7080,100 @@ test('opt-in Ice Armour uptime UI edits, presets, card detail, Copy, trace, save
 
   view.dispose()
 })
+
+test('Sceptre ally mods (optional) drawer updates badge, Step 1 summary, worker requests, Copy, card detail, localStorage, smods URL, Clear, and Reset', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t, '')
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request; requests.push(request) } terminate() {} }
+  let view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const submit = save => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const drawer = () => view.nodes().find(n => n.type === 'details' && n.props?.class?.includes('sceptre-mods-drawer'))
+  const step1Summary = () => text(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step1').children[0].children[0].children.find(c => c.props?.class === 'step-collapsed-summary'))
+
+  // Collapsed by default with no badge and no Clear button.
+  assert.ok(drawer(), 'Sceptre ally mods drawer renders in Step 1')
+  assert.equal(drawer().props.open, undefined, 'Sceptre ally mods drawer starts collapsed')
+  assert.equal(text(drawer().children[0]), 'Sceptre ally mods (optional)')
+  assertAbsent(view.control('clear-sceptre-mods'))
+  assert.equal(requests.at(-1).options.overrides.sceptre_mods, undefined)
+
+  // Enter Lucca's sceptre (+7% AS, +24% Life) plus added Attack Physical (2 to 4).
+  view.control('sceptre-ally-attack-speed').props.onInput(inputEvent('7'))
+  view.control('sceptre-minion-life').props.onInput(inputEvent('24'))
+  view.control('sceptre-added-phys-min').props.onInput(inputEvent('2'))
+  assert.equal(valueOf(view.control('sceptre-added-phys-max')), '', 'Entering min alone keeps max visually empty')
+  view.control('sceptre-added-phys-max').props.onInput(inputEvent('4'))
+  assert.equal(text(drawer().children[0]), 'Sceptre ally mods (optional) · +7% AS · +24% Life · +2–4 Phys')
+  assert.match(step1Summary(), /\+7% AS · \+24% Life · \+2–4 Phys/)
+  assert.ok(view.control('clear-sceptre-mods'), 'Clear button appears when any mod is set')
+
+  // Save + Compare sends normalized sceptre_mods, updates URL with smods, and persists to localStorage.
+  submit(true)
+  assert.deepEqual(requests.at(-1).options.overrides.sceptre_mods, {
+    ally_attack_speed_percent: 7,
+    minion_life_percent: 24,
+    ally_added_attack_physical: [2, 4],
+  })
+  assert.equal(address.location.search, '?v=1&smods=as:7,life:24,phys:2-4')
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).sceptre_mods, {
+    ally_attack_speed_percent: 7,
+    minion_life_percent: 24,
+    ally_added_attack_physical: [2, 4],
+  })
+
+  // Render worker result and check card detail + Copy text (zero semicolons).
+  const req = workers.at(-1).request
+  const result = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    overrides: {
+      ...req.options.overrides,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' || s.id === 'sniper' }])),
+    },
+  })
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+  const detailNodes = view.nodes().filter(n => n.props?.class === 'sceptre-mods-detail')
+  assert.equal(detailNodes.length, result.rows.length)
+  assert.match(text(detailNodes[0]), /Sceptre ally mods: \+7% ally Attack Speed · \+24% minion max Life · \+2–4 Attack Physical/)
+
+  let copied = ''
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async value => { copied = value } } } })
+  t.after(() => { if (clipboardDescriptor) Object.defineProperty(globalThis, 'navigator', clipboardDescriptor); else delete globalThis.navigator })
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied, /Sceptre ally mods: \+7% ally Attack Speed · \+24% minion max Life · \+2–4 Attack Physical/)
+  assert.doesNotMatch(copied, /;/)
+
+  // Reload from localStorage restores sceptre_mods cleanly.
+  view.dispose()
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  assert.equal(valueOf(view.control('sceptre-ally-attack-speed')), 7)
+  assert.equal(valueOf(view.control('sceptre-minion-life')), 24)
+  assert.equal(valueOf(view.control('sceptre-added-phys-min')), 2)
+  assert.equal(valueOf(view.control('sceptre-added-phys-max')), 4)
+
+  // Clear sceptre mods removes all values and badge cleanly.
+  view.control('clear-sceptre-mods').props.onClick()
+  assert.equal(valueOf(view.control('sceptre-ally-attack-speed')), '')
+  assert.equal(valueOf(view.control('sceptre-minion-life')), '')
+  assert.equal(valueOf(view.control('sceptre-added-phys-min')), '')
+  assert.equal(valueOf(view.control('sceptre-added-phys-max')), '')
+  assert.equal(text(drawer().children[0]), 'Sceptre ally mods (optional)')
+  assertAbsent(view.control('clear-sceptre-mods'))
+  submit(false)
+  assert.equal(requests.at(-1).options.overrides.sceptre_mods, undefined)
+
+  // Loading a share URL with smods restores all inputs cleanly without overwriting localStorage.
+  view.dispose()
+  address.location.search = '?v=1&smods=dmg:45,cs:12,cold:1-3'
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  assert.equal(valueOf(view.control('sceptre-ally-damage')), 45)
+  assert.equal(valueOf(view.control('sceptre-ally-cast-speed')), 12)
+  assert.equal(valueOf(view.control('sceptre-added-cold-min')), 1)
+  assert.equal(valueOf(view.control('sceptre-added-cold-max')), 3)
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(valueOf(view.control('sceptre-ally-damage')), '')
+  assert.equal(requests.at(-1).options.overrides.sceptre_mods, undefined)
+  view.dispose()
+})

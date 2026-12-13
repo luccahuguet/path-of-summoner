@@ -827,9 +827,20 @@ footer a:hover, footer a:focus-visible { color: #ead099; }
 .sceptre-discipline-level > label { display: inline-flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.8rem; font-weight: 600; color: #e2d5b7; }
 .sceptre-discipline-level input[type="number"] { width: 4.5rem; }
 .sceptre-discipline-readout { font-size: 0.78rem; color: #d8c295; }
-.discipline-detail, .ice-armour-detail { margin: 0.35rem 0 0; font-size: 0.8rem; color: #d9c497; }
+.discipline-detail, .ice-armour-detail, .sceptre-mods-detail { margin: 0.35rem 0 0; font-size: 0.8rem; color: #d9c497; }
+.sceptre-mods-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sceptre-mods-added-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem 0.9rem; margin-top: 0.85rem; }
+.sceptre-mods-range { min-width: 0; margin: 0; padding: 0.55rem 0.7rem 0.65rem; border: 1px solid #35302a; border-radius: var(--radius-sm); background: #101215; }
+.sceptre-mods-range > legend { padding: 0 0.3rem; color: #d8d1c2; font-size: 0.78rem; font-weight: 600; }
+.sceptre-mods-range-inputs { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.45rem; }
+.sceptre-mods-range-inputs input[type="number"] { min-width: 0; width: 100%; box-sizing: border-box; }
+.sceptre-mods-range-sep { color: #9c9486; font-size: 0.76rem; }
+.sceptre-mods-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.85rem; margin-top: 0.7rem; }
+.sceptre-mods-footer .sceptre-note { flex: 1 1 16rem; margin-top: 0; }
+.sceptre-mods-footer .journal-button { padding: 0.28rem 0.68rem; font-size: 0.75rem; }
 .sceptre-custom-count { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; margin-top: 0.7rem; padding: 0.5rem 0.7rem; border: 1px solid #65553c; border-radius: var(--radius-sm); background: #181611; color: #e1c894; font-size: 0.78rem; }
 .sceptre-custom-count .journal-button { padding: 0.25rem 0.65rem; font-size: 0.74rem; }
 @media (max-width: 640px) {
   .sceptre-choices { grid-template-columns: 1fr; }
+  .sceptre-mods-grid, .sceptre-mods-added-grid { grid-template-columns: 1fr; }
 }

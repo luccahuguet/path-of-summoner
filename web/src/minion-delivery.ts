@@ -1,5 +1,5 @@
 import { hasNoModeledHits, minionActionTiming } from './minion-budget.ts'
-import type { AssumptionEvidence } from './minion-budget.ts'
+import type { AssumptionEvidence, SceptreMods } from './minion-budget.ts'
 import type { PlanningCatalog } from './minion-planning.ts'
 
 export const bruteCoverageWarning = 'Skeletal Brute estimates cover basic attacks only, a partial automatic gameplay profile. Bonebreaker strike/shockwave, Stun, quality effects and Shattering Roar are unmodeled. Rankings may undervalue Brutes.'
@@ -63,8 +63,8 @@ export function minionDeliveryDetails(catalog: PlanningCatalog, skill: PlanningC
   })
 }
 
-export function minionActionSummary(skill: PlanningCatalog['skills'][number], supports: string[] = []) {
+export function minionActionSummary(skill: PlanningCatalog['skills'][number], supports: string[] = [], sceptreMods?: SceptreMods) {
   if (hasNoModeledHits(skill.profiles[0])) return `No modeled hits. ${skill.delivery.components.join(' and ')} unmodeled. Native capacity and Muster type only.`
-  const timing = minionActionTiming(skill.profiles[0], supports)
+  const timing = minionActionTiming(skill.profiles[0], supports, sceptreMods)
   return `Modeled ${skill.delivery.action}: ${decimal.format(1 / timing.rate)}s/cycle · ${decimal.format(timing.rate)} actions/s per minion before uptime (base ${skill.delivery.values.base_interval_seconds.kind}).`
 }

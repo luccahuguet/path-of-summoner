@@ -1,4 +1,4 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, calculateArmyMetrics, calculateFreezeControl, campaignTarget, freezeDamageScale, iceArmourHitDamageReduction, rankingObjectiveWeights, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, calculateArmyMetrics, calculateFreezeControl, campaignTarget, formatSceptreMods, freezeDamageScale, iceArmourHitDamageReduction, rankingObjectiveWeights, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
@@ -12,7 +12,7 @@ export interface TraceSource { kind: TraceSourceKind; title: string; source: str
 export interface TraceLine { label: string; value: string; sources?: TraceSource[] }
 export interface TraceSection { title: string; summary?: string; lines: TraceLine[]; sections?: TraceSection[] }
 export interface TraceContext {
-  snapshot: Pick<PlanningSnapshot, 'catalog' | 'groups'> & { resources?: Pick<PlanningSnapshot['resources'], 'disciplineLevel' | 'extraShield'> }
+  snapshot: Pick<PlanningSnapshot, 'catalog' | 'groups'> & { resources?: Partial<Pick<PlanningSnapshot['resources'], 'disciplineLevel' | 'extraShield' | 'sceptreMods'>> }
   assumptions: DamageAssumptions
   reference: ArmyScoreReference
   metric: DamageMetric
@@ -22,7 +22,8 @@ export type TraceCandidate = Pick<MinionCandidate, 'allocations' | 'units' | 'as
 type Metrics = ReturnType<typeof calculateArmyMetrics>
 
 export function traceLineup(context: TraceContext, candidate: TraceCandidate) {
-  const { assumptions } = context
+  const sceptreMods = context.assumptions.sceptre_mods ?? context.snapshot.resources?.sceptreMods ?? undefined
+  const assumptions = sceptreMods && context.assumptions.sceptre_mods === undefined ? { ...context.assumptions, sceptre_mods: sceptreMods } : context.assumptions
   const extraShield = context.snapshot.resources?.extraShield ?? 0
   const units = candidate.units.map((unit, index) => {
     const sink: ArmyTrace = { hits: [], pools: [] }
@@ -122,7 +123,15 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
       : model
   // Pack size comes from pinned data, except Infernal Hounds, where Loyal Pack is a planning override.
   const actors = (profile: string) => profile === 'hound' ? scope('Loyal Pack', 'Loyal Pack') ?? model : model
-  return { scope, model, group, support, base, actors }
+  const sceptreMod = (anchor: string, title: string, note: string): TraceSource => ({
+    kind: 'Imported',
+    title,
+    source: `${sceptreModSourceUrl}#${anchor}`,
+    patch,
+    confidence: 'high',
+    note,
+  })
+  return { scope, model, group, support, base, actors, sceptreMod }
 }
 
 function freezeThresholdLine(assumptions: DamageAssumptions, threshold: number | null, pack: boolean) {
@@ -196,10 +205,11 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     confidence: 'high',
     note: 'Pinned 1.0.0 IceArmourSkeletonMageMinion: 40% less Hit damage taken (×0.60, stacking multiplicatively with Meat Shield I), 4 s duration, 6 s cooldown (66.7% base recast ceiling), 4.0 m radius, 1 s cast time. Retaliation Cold damage, Damage over Time, counts-as-Frozen and cast-time displacement remain unscored.',
   }
+  const minionLifeSource = src.sceptreMod('L1496-L1501', 'Sceptre minion maximum Life', 'Minions have increased maximum Life (ModItem.lua L1496-L1501). Applies unconditionally to targetable minion Life only, leaving native Energy Shield and Discipline ES unscaled.')
   const poolLines: TraceLine[] = trace.units.flatMap(({ unit, group, pool, scaled }) => pool ? [{
     label: unit.name,
     value: `Ally Life ${traceNumber(pool.allyLife)} at gem level ${pool.gemLevel} × ${tiny.format(pool.lifeMultiplier)} = ${traceNumber(pool.basePool)}${pool.poolRule ? ` → ${traceNumber(pool.pool)} (${pool.poolRule})` : ''}${pool.extraShield ? ` + ${traceNumber(pool.extraShield)} ES${disciplineLevel !== null ? ` (Discipline Lv ${disciplineLevel})` : ''}` : ''}${pool.damageTaken !== 1 ? ` ÷ ${tiny.format(pool.damageTaken)} damage taken (Meat Shield I)` : ''}${pool.actors > 1 ? ` × ${pool.actors} actors` : ''} × ${pct(pool.present)} present = ${traceNumber(pool.available)} per summon × ${unit.count} = ${traceNumber(scaled.durability)}`,
-    sources: known([src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.extraShield > 0 && disciplineSource ? [disciplineSource] : []), ...(pool.damageTaken !== 1 ? [src.support('Meat Shield I')] : [])]),
+    sources: known([src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.minionLifePercent ? [minionLifeSource] : []), ...(pool.extraShield > 0 && disciplineSource ? [disciplineSource] : []), ...(pool.damageTaken !== 1 ? [src.support('Meat Shield I')] : [])]),
   }] : [])
   const iceArmourLines: TraceLine[] = iceArmourUptime > 0 ? [
     { label: 'Pool before Ice Armour', value: traceNumber(beforeShock.durability) },
@@ -234,12 +244,34 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
   const raw = hit.nonCritical.raw
   const types = presentTypes(raw)
   const factorSource = (label: string) => label === 'Muster' || label === 'Damage multiplier' ? src.scope(`${group}.damageMultiplier`, label)
+    : label === 'Sceptre increased Damage' ? src.sceptreMod('L629-L636', 'Sceptre increased Damage', 'Allies in your Presence deal increased Damage (ModItem.lua L629-L636). Scales all modeled hits and hit-derived Poison and Freeze. Assumes minions stay in your Presence.')
     : label === 'Gem quality' || label === 'Bind Spectre quality' ? src.group(group, 'quality', label)
     : label === 'After Pierce' ? src.scope('pierce_delivery', 'Pierce delivery') : src.support(label)
   const resistance = (type: DamageType) => assumptions[`enemy_${type as Exclude<DamageType, 'physical'>}_resistance`] ?? 0
   const mixedCold = types.includes('cold') && types.length > 1
+  const addedAttackText = t.sceptreAddedAttack
+    ? (['physical', 'fire', 'cold', 'lightning'] as const)
+      .filter(type => t.sceptreAddedAttack![type] !== undefined)
+      .map(type => `${typeLabels[type]} ${span(t.sceptreAddedAttack![type]!)}`)
+      .join(' · ')
+    : null
+  const isSpectreAdded = spectreProfiles.includes(t.profile)
+  const addedAttackDetail = addedAttackText
+    ? `${addedAttackText}${t.sceptreAddedAttackScale && t.sceptreAddedAttackScale !== 1 ? ` ×${tiny.format(t.sceptreAddedAttackScale)} skill base multiplier` : ''}${t.profile === 'arsonist' ? ' (enters before 70% Phys to Fire conversion)' : t.profile === 'vaal_guard' ? ' (enters before 20% Phys to Fire conversion · 1.0 Spectre estimate without Spectre fixup)' : isSpectreAdded ? ' (1.0 Spectre estimate: enters base attack hit without Spectre fixup)' : ' (enters base attack hit)'}`
+    : null
+  const addedAttackSource: TraceSource = isSpectreAdded
+    ? {
+        kind: 'Assumption',
+        title: 'Sceptre added Attack damage on Spectre (1.0 estimate)',
+        source: `${sceptreModSourceUrl}#L577-L612`,
+        patch: src.model.patch,
+        confidence: 'low-medium',
+        note: 'Allies in your Presence added Attack damage (ModItem.lua L577-L612) enters Attack Spectres at ×1 (times skill base multiplier) without the pre-1.0 Spectre base-attack fixup or unverified SummonSpectrePlayer hidden +25% final-damage scaling. Assumes minions stay in your Presence.',
+      }
+    : src.sceptreMod('L577-L612', 'Sceptre added Attack damage', 'Allies in your Presence deal added Attack Physical, Fire, Cold or Lightning Damage (ModItem.lua L577-L612). Applies to Attack minions only before skill conversion and support multipliers. Assumes minions stay in your Presence.')
   const lines: TraceLine[] = [
     { label: t.gemLevel === null ? 'Base hit' : `Base hit at gem level ${t.gemLevel}`, value: hitText(t.base), sources: [src.base(t.profile)] },
+    ...(addedAttackDetail ? [{ label: 'Sceptre added Attack damage', value: addedAttackDetail, sources: [addedAttackSource] }] : []),
     ...t.supportSteps.map(step => ({ label: step.label, value: `${step.effect} → ${hitText(step.hit)}`, sources: [src.support(step.label)] })),
     ...t.factors.map(f => ({ label: f.label, value: f.label === 'Rage I' ? `${factor(f.value)} (30 Rage steady state · 10 melee hits to cap)` : factor(f.value), sources: known([factorSource(f.label)]) })),
     { label: 'Hit before defenses', value: `${hitText(raw)} · average ${traceNumber(average(raw))}` },
@@ -250,9 +282,30 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
     // Freeze reads only the mitigated Cold part, so mixed hits show it on its own.
     ...(mixedCold ? [{ label: 'Cold hit after defenses', value: `${traceNumber(mean(hit.nonCritical.mitigated.cold))} · crit ${traceNumber(mean(hit.critical.mitigated.cold))}` }] : []),
     { label: 'Base action time', value: t.timing.cooldown !== undefined && t.timing.attackTime !== undefined ? `1 action every ${traceNumber(t.timing.baseInterval)}s (${traceNumber(t.timing.attackTime)}s attack time, ${traceNumber(t.timing.cooldown)}s cooldown)` : `1 action every ${traceNumber(t.timing.baseInterval)}s`, sources: ['powered_zealot', 'plague_harvester', 'unearthed_runecaster', 'faridun_impaler', 'ravenous_swarm'].includes(t.profile) ? [src.model, src.base(t.profile)] : [src.model] },
-    ...t.timing.speedFactors.map(f => {
+    ...t.timing.speedFactors.map((f, idx) => {
       let value = factor(f.value)
       const cooldownBound = t.timing.cooldown !== undefined && t.timing.attackTime !== undefined && t.timing.cadence === t.timing.cooldown
+      const inc = idx === 0 ? t.timing.increasedSpeed : undefined
+      if (inc) {
+        const anchor = inc.kind === 'cast' ? 'L1067-L1070' : 'L1049-L1052'
+        const speedName = inc.kind === 'cast' ? 'Cast Speed' : 'Attack Speed'
+        const sceptreSource = src.sceptreMod(
+          anchor,
+          `Sceptre increased ${speedName}`,
+          `Allies in your Presence have increased ${speedName} (ModItem.lua ${anchor}). Stacks additively with ${inc.kind === 'cast' ? 'Rapid Casting I' : 'Rapid Attacks I'} (+15%) and multiplicatively with MORE speed modifiers. Assumes minions stay in your Presence.`,
+        )
+        if (inc.supportLabel) {
+          const marginal = (1 + inc.totalPercent / 100) / (1 + inc.allyPercent / 100)
+          value = cooldownBound
+            ? `${factor(f.value)} (${inc.supportPercent}% ${inc.supportLabel} + ${traceNumber(inc.allyPercent)}% sceptre = +${traceNumber(inc.totalPercent)}% increased ${speedName} · cooldown-bound at ${traceNumber(t.timing.cooldown!)}s · 0% Explosive Grenade speed gain, speeds only unscored basic attacks)`
+            : `${factor(f.value)} (${inc.supportPercent}% ${inc.supportLabel} + ${traceNumber(inc.allyPercent)}% sceptre = +${traceNumber(inc.totalPercent)}% increased ${speedName} · additive, marginal ${inc.supportLabel} gain ${factor(marginal)})`
+          return { label: `${f.label} action speed`, value, sources: [src.support(inc.supportLabel), sceptreSource] }
+        }
+        value = cooldownBound
+          ? `${factor(f.value)} (+${traceNumber(inc.allyPercent)}% sceptre ${speedName} · cooldown-bound at ${traceNumber(t.timing.cooldown!)}s · 0% Explosive Grenade speed gain, speeds only unscored basic attacks)`
+          : `${factor(f.value)} (+${traceNumber(inc.allyPercent)}% sceptre ${speedName} · assumes minions stay in your Presence)`
+        return { label: `${f.label} action speed`, value, sources: [sceptreSource] }
+      }
       if (f.label === 'Rapid Attacks I') {
         if (cooldownBound) {
           value = `${factor(f.value)} (cooldown-bound at ${traceNumber(t.timing.cooldown!)}s · 0% Explosive Grenade speed gain, speeds only unscored basic attacks)`
@@ -290,8 +343,10 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
   const iceArmourNote = iceArmour > 1
     ? ` · Ice Armour ${factor(iceArmour)} (${pct(context.assumptions.ice_armour_uptime ?? 0)} uptime, 40% less Hit damage, Durability only)`
     : ''
+  const sceptreModsText = formatSceptreMods(context.assumptions.sceptre_mods ?? context.snapshot.resources?.sceptreMods)
   return [
     `Lineup #${rank} (${code}) · ranked for ${metricLabels[context.metric]} · Priority ${weights.label}`,
+    ...(sceptreModsText ? [`Sceptre ally mods: ${sceptreModsText}`] : []),
     `Boss DPS ${traceNumber(metrics.damage.singleTarget)} · Pack DPS ${traceNumber(metrics.damage.multipleMobs)} · Average ${traceNumber(metrics.damage.averageDps)} · Shock ${factor(shock)}`,
     `Score ${fine.format(scores.fitScore)} = DPS ${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + Durability ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + Control ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)}`,
     `First Freeze boss ${seconds(freeze.singleTarget.firstFreeze?.seconds)} vs threshold ${freeze.singleTarget.threshold === null ? 'unknown' : traceNumber(freeze.singleTarget.threshold)} · pack ${seconds(freeze.multipleMobs.firstFreeze?.seconds)} vs ${freeze.multipleMobs.threshold === null ? 'unknown' : traceNumber(freeze.multipleMobs.threshold)}`,
