@@ -99,7 +99,8 @@ test('2, 3, 4 and 5 support sockets match independent exhaustive references in f
           exhaustive.push(candidate)
           return
         }
-        visit(index + 1, rows)
+        // Partial-support search always includes active free sceptre Warriors (pos-p4iu).
+        if (require_full_supports || ids[index] !== 'warrior') visit(index + 1, rows)
         const compatible = r.planning_catalog.supports.filter(s => s.compatible_groups.includes(ids[index])).map(s => s.name)
         const validSets = subsets(compatible).filter(s => require_full_supports ? s.length === support_sockets : s.length <= support_sockets)
         for (const supports of validSets) visit(index + 1, [...rows, allocation(ids[index], 1, supports)])

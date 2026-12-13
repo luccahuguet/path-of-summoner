@@ -131,6 +131,33 @@ function prepare(snapshot: PlanningSnapshot, policy: MinionSearchPolicy) {
   return { groups, supports, canonical, fixed, allowed, eligible, contextual, required, supportAllowed, inventory, inventorySuffixes, finiteSuffixStart, effectiveCap, skillInventory, gemLevelBonus, extraShield, attributeLimits, supportFitsAttribute }
 }
 
+// When the Rattling Sceptre free-Warrior grant is active, partial supports are allowed, and
+// Target Life is unset (enemy_life === undefined), adding the free Warriors with 0 supports
+// costs 0 Spirit, 0 support gems, 0 attributes, 0 Uncut Skill Gems and 0 Companion slots while
+// adding nonnegative DPS, durability, Freeze pressure and Undead reviving Muster credit.
+// Every Warrior-free lineup is then dominated, so exact search requires 'warrior' without
+// reporting it as a user-pinned group. With Target Life set, extra Warrior damage shortens
+// kill time and can lower Freeze-control score, so free Warriors are not forced there.
+export function isFreeWarriorForced(
+  snapshot: PlanningSnapshot,
+  assumptions: Pick<DamageAssumptions, 'enemy_life'>,
+  context: {
+    groups: Map<string, Group>
+    allowed: (g: Group) => boolean
+    eligible: (g: Group) => boolean
+  },
+  fullSupportSets = false,
+): boolean {
+  if (fullSupportSets || snapshot.resources.requireFullSupports || assumptions.enemy_life !== undefined) return false
+  const warrior = context.groups.get('warrior')
+  return warrior !== undefined
+    && warrior.grantAvailable
+    && warrior.freeCount > 0
+    && warrior.freeCount <= warrior.skill.max_count
+    && context.eligible(warrior)
+    && context.allowed(warrior)
+}
+
 export function unitFor(g: Group, allocation: MinionAllocation, policy: MinionSearchPolicy = {}, gemLevelBonus = 0): MinionUnit {
   const effectiveLevel = allocation.skillGemLevel === undefined
     ? g.inputs.effectiveLevel.value!
@@ -880,6 +907,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   ensure(onProgress === undefined || typeof onProgress === 'function', 'Progress consumer must be a function')
   ensure(canImprove === undefined || typeof canImprove === 'function', 'Search bound must be a function')
   const started = performance.now(), context = prepare(snapshot, policy)
+  const freeWarriorForced = isFreeWarriorForced(snapshot, assumptions, context, fullSupportSets)
+  const required = freeWarriorForced ? new Set([...context.required, 'warrior']) : context.required
   const musterMultiplier = musterContext && policy.requiredTypes?.length ? 1 + .07 * policy.requiredTypes.length : undefined
   const diagnostics = [...snapshot.diagnostics]
   const excludedGroups = snapshot.groups.filter(g => !context.allowed(g) || !context.eligible(g)).map(g => ({ group: g.id, reasons: [...(context.eligible(g) ? [] : g.missing), ...(context.allowed(g) ? [] : ['excluded by scenario policy or unconfirmed/disabled summoning'])] }))
@@ -1384,7 +1413,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   const reserve = (index: number, covered: (type: string) => boolean, weight: (i: number) => number) => {
     let total = 0
     const types = new Set((policy.requiredTypes ?? []).filter(type => !covered(type)))
-    for (let i = index; i < searchGroups.length; i++) if (context.required.has(searchGroups[i].id)) {
+    for (let i = index; i < searchGroups.length; i++) if (required.has(searchGroups[i].id)) {
       total += weight(i)
       if (suppliesType(searchGroups[i], searchGroups[i].revivingType, musterScoped)) types.delete(searchGroups[i].revivingType)
     }
@@ -1402,7 +1431,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     const types = new Set((policy.requiredTypes ?? []).filter(type => !covered(type)))
     for (let i = index; i < searchGroups.length; i++) {
       const g = searchGroups[i]
-      if (context.required.has(g.id)) {
+      if (required.has(g.id)) {
         if (g.usesSkillGem) needed.push(g.skill.min_cut_level!)
         if (suppliesType(g, g.revivingType, musterScoped)) types.delete(g.revivingType)
       }
@@ -1525,7 +1554,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   // loadouts remain in the domain; only provably losing branches are skipped.
   const selectGroups = (index: number, selected: MinionAllocation[], start: number, share: number, sets = searchLoadoutSets, levelSets?: (Map<number, string[][]> | null)[], lowestAuto = Infinity) => {
     const remaining = searchGroups.slice(index)
-    if ([...context.required].some(id => !selected.some(a => a.group === id) && !remaining.some(g => g.id === id)) || (policy.requiredTypes ?? []).some(type => !selected.some(a => suppliesType(context.groups.get(a.group)!, type, musterScoped)) && !remaining.some(g => suppliesType(g, type, musterScoped)))) {
+    if ([...required].some(id => !selected.some(a => a.group === id) && !remaining.some(g => g.id === id)) || (policy.requiredTypes ?? []).some(type => !selected.some(a => suppliesType(context.groups.get(a.group)!, type, musterScoped)) && !remaining.some(g => suppliesType(g, type, musterScoped)))) {
       prunedBranches++; report(start + share); return
     }
     const covered = (type: string) => selected.some(a => suppliesType(context.groups.get(a.group)!, type, musterScoped))
@@ -1604,7 +1633,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         return searchPerGroup[i].upper
       })
       const boundCosts = searchGroups.map((g, i) => active.has(g.id) ? preparedForAllocation(active.get(g.id)!).cost.max : searchPerGroup[i].cost.max)
-      const minimums = searchGroups.map((g, i) => active.has(g.id) || i >= index && context.required.has(g.id) ? Math.max(1, g.freeCount) : 0)
+      const minimums = searchGroups.map((g, i) => active.has(g.id) || i >= index && required.has(g.id) ? Math.max(1, g.freeCount) : 0)
       const maxima = searchGroups.map((g, i) => possible[i] ? g.skill.max_count : 0)
       if (minimums.some((min, i) => min > maxima[i])) { prunedBranches++; report(start + share); return }
       const shock = possible.some((yes, i) => yes && searchGroups[i].skill.profiles.some(hasNativeLightningHit)) ? shockMultiplierFor(assumptions.shock_uptime) : 1
@@ -1615,7 +1644,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     }
 
     const g = searchGroups[index]
-    const optional = !context.required.has(g.id)
+    const optional = !required.has(g.id)
     const auto = searchAutoVariants[index]
     if (auto !== null && remainingSkillGems !== null) {
       const spiritBudget = snapshot.resources.spirit.value!
@@ -1686,7 +1715,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   const selectCounts = () => {
     const counts = searchGroups.map(() => 0)
     const chosenLevels = new Array<number | undefined>(searchGroups.length).fill(undefined)
-    const minimums = searchGroups.map(g => context.required.has(g.id) ? Math.max(1, g.freeCount) : 0)
+    const minimums = searchGroups.map(g => required.has(g.id) ? Math.max(1, g.freeCount) : 0)
     const maxima = searchGroups.map((g, i) => searchLoadoutSets[i].length ? g.skill.max_count : 0)
     const bound = prepareCountUpper(searchPerGroup.map(g => g.upper), searchPerGroup.map(g => g.cost.max), searchGroups.map(g => g.freeCount), snapshot.resources.spirit.value!, searchPotentialShock, boundMetric, scoreReference, searchPerGroup.map(g => g.fitUpper.get(searchPotentialShock)!), assumptions, weights, { minimums, maxima })
     const optimisticCalibration = { ...assumptions, enemy_life: undefined }
@@ -1811,7 +1840,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       }
       if (searchGroups.reduce((n, g, i) => n + (i < index && g.skill.tags.includes('companion') ? counts[i] : 0), 0) > 1) { prunedBranches++; report(start + share); return }
       const remaining = searchGroups.slice(index).filter((_, i) => searchLoadoutSets[index + i].length)
-      if ([...context.required].some(id => !active.some(g => g.id === id) && !remaining.some(g => g.id === id)) || (policy.requiredTypes ?? []).some(type => !active.some(g => suppliesType(g, type, musterScoped)) && !remaining.some(g => suppliesType(g, type, musterScoped)))) { prunedBranches++; report(start + share); return }
+      if ([...required].some(id => !active.some(g => g.id === id) && !remaining.some(g => g.id === id)) || (policy.requiredTypes ?? []).some(type => !active.some(g => suppliesType(g, type, musterScoped)) && !remaining.some(g => suppliesType(g, type, musterScoped)))) { prunedBranches++; report(start + share); return }
       // Reserve Spirit, skill gems and support gems for unsatisfied pins and required types. Weights
       // match the leaf checks, so no composition that would reach supports is skipped.
       const covered = (type: string) => active.some(g => suppliesType(g, type, musterScoped))
@@ -1877,7 +1906,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           if (canUseTopM && countHigherGems(remainingSkillGems, lv) > maxAdditionalUncut(index, minRemSpirit) + countCustomMinCuts.length) return []
           return [{ lv, minCost, cost, max }]
         })
-        const choices = levelPlans.reduce((sum, p) => sum + (p.max - min + 1), 0) + Number(!context.required.has(g.id))
+        const choices = levelPlans.reduce((sum, p) => sum + (p.max - min + 1), 0) + Number(!required.has(g.id))
         if (!choices) { report(start + share); return }
         const step = share / choices
         let offset = 0
@@ -1894,7 +1923,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           remainingSkillGems[lv - 1]++
           remainingSkillTotal++
         }
-        if (!context.required.has(g.id)) {
+        if (!required.has(g.id)) {
           counts[index] = minimums[index] = maxima[index] = 0
           visit(index + 1, spent, minimumSpent, start + offset * step, step, lowestAuto)
         }
@@ -1905,7 +1934,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const isCustomSkillGem = remainingSkillGems !== null && g.usesSkillGem
       const canPickCustom = !isCustomSkillGem || remainingSkillTotal > 0
       const max = canPickCustom && searchLoadoutSets[index].length ? Math.min(g.skill.max_count, cost === 0 ? g.skill.max_count : g.freeCount + Math.floor((snapshot.resources.spirit.value! - spent) / cost)) : 0
-      const choices = Math.max(0, max - min + 1) + Number(!context.required.has(g.id))
+      const choices = Math.max(0, max - min + 1) + Number(!required.has(g.id))
       if (!choices) { report(start + share); return }
       const step = share / choices
       let offset = 0
@@ -1924,7 +1953,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           countCustomMinCuts.pop()
         }
       }
-      if (!context.required.has(g.id)) {
+      if (!required.has(g.id)) {
         counts[index] = minimums[index] = maxima[index] = 0
         visit(index + 1, spent, minimumSpent, start + offset * step, step, lowestAuto)
       }
@@ -1966,7 +1995,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     // Nonempty Undead compositions belong to one type context. Keep regular preflight diagnostics.
     if (musterContext && !policy.requiredTypes?.length && !searchGroups.length) {
       // A pinned group outside this context leaves no legal army, not an empty one.
-      if (context.required.size) prunedBranches++
+      if (required.size) prunedBranches++
       else {
         loadouts++
         if (!canImprove || canImprove(emptyMetrics())) {
@@ -2003,6 +2032,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     else selectGroups(0, [], 0, 1)
   }
   report(1, true)
-  if (!loadouts) diagnostics.push({ scope: 'search', code: 'empty-domain', message: 'No feasible candidates under the declared inputs, resources and scenario policy.' })
+  const deferredToUndeadContext = musterContext && !policy.requiredTypes?.length && snapshot.resources.spirit.value !== null
+    && [...required].some(id => groups.some(g => g.id === id && isUndeadMinion(g.skill)))
+  if (!loadouts && !deferredToUndeadContext) diagnostics.push({ scope: 'search', code: 'empty-domain', message: 'No feasible candidates under the declared inputs, resources and scenario policy.' })
   return { candidates, diagnostics, excludedGroups, completion: snapshot.resources.spirit.value === null ? 'unavailable' as const : 'complete' as const, statistics: { loadouts, countVectors, prunedBranches, cachedContributions: cache.size, elapsedMs: performance.now() - started } }
 }

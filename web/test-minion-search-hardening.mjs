@@ -30,7 +30,8 @@ function enumerate({ r, snapshot, assumptions }, full) {
   const options = groups.map(g => {
     const sockets = g.inputs.supportSockets.value
     const sets = subsets(pool.filter(s => s.compatible_groups.includes(g.id)).map(s => s.name)).filter(set => full ? set.length === sockets : set.length <= sockets)
-    const rows = [null]
+    // Partial-support search always includes active free sceptre Warriors (pos-p4iu).
+    const rows = !full && g.id === 'warrior' && g.grantAvailable && g.freeCount > 0 ? [] : [null]
     for (let count = 1; count <= g.skill.max_count; count++) for (const supports of sets) rows.push({ group: g.id, count, supports })
     return rows
   })

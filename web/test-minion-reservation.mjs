@@ -81,7 +81,8 @@ test('scoped reservation matches an independent count domain, exhaustive referen
     const before = structuredClone({ b, r, overrides })
     const { snapshot, assumptions } = prepareMinionComparison(b, r, { overrides })
     const expected = []
-    for (const warrior of [0, 2, 3]) for (const mage of [0, 1, 2, 3]) for (const wolf of [0, 1]) for (const hound of [0, 1]) {
+    // Free sceptre Warriors are always included in partial-support mode (pos-p4iu).
+    for (const warrior of [2, 3]) for (const mage of [0, 1, 2, 3]) for (const wolf of [0, 1]) for (const hound of [0, 1]) {
       const counts = { warrior, 'frost-mage': mage, 'wolf-pack': wolf, hound }
       const spent = Math.max(0, warrior - 2) * costs.warrior + mage * costs['frost-mage'] + wolf * costs['wolf-pack']
       const feasible = spent <= 120

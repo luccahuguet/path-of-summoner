@@ -65,7 +65,8 @@ test('partial support budgets match independent exhaustive allocation across met
       exhaustive.push(candidate)
       return
     }
-    visit(index + 1, rows)
+    // Partial-support search always includes active free sceptre Warriors (pos-p4iu).
+    if (ids[index] !== 'warrior') visit(index + 1, rows)
     for (const supports of subsets(names)) visit(index + 1, [...rows, allocation(ids[index], 1, supports)])
   }
   visit(0, [])
@@ -319,7 +320,8 @@ test('support_gems_by_level matches independent exhaustive oracle across metrics
         if (candidate) exhaustive.push(candidate)
         return
       }
-      visit(index + 1, rows)
+      // Partial-support search always includes active free sceptre Warriors (pos-p4iu).
+      if (require_full_supports || ids[index] !== 'warrior') visit(index + 1, rows)
       const compatible = r.planning_catalog.supports
         .filter(s => s.compatible_groups.includes(ids[index]) && (require_full_supports || Object.values(s.coverage).includes('scored')))
         .map(s => s.name)
@@ -506,7 +508,7 @@ test('exact search with support attribute limits and support_gems_by_level match
         if (candidate) exhaustive.push(candidate)
         return
       }
-      visit(index + 1, rows)
+      if (require_full_supports || b.current_minions.free_warriors_from_sceptre === 0 || ids[index] !== 'warrior') visit(index + 1, rows)
       const compatible = r.planning_catalog.supports
         .filter(s => s.compatible_groups.includes(ids[index]) && (require_full_supports || Object.values(s.coverage).includes('scored')))
         .map(s => s.name)
@@ -734,7 +736,7 @@ test('support_gems_by_level with unlimited tiers matches independent brute-force
         if (candidate) exhaustive.push(candidate)
         return
       }
-      visit(index + 1, rows)
+      if (require_full_supports || b.current_minions.free_warriors_from_sceptre === 0 || ids[index] !== 'warrior') visit(index + 1, rows)
       const compatible = r.planning_catalog.supports
         .filter(s => s.compatible_groups.includes(ids[index]) && (require_full_supports || Object.values(s.coverage).includes('scored')))
         .map(s => s.name)

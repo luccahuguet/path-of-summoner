@@ -2,7 +2,7 @@ import { calculateArmyMetrics, defaultRankingObjective } from './minion-budget.t
 import type { ArmyMetricBound, ArmyScoreReference, DamageAssumptions, DamageMetric, RankingObjective } from './minion-budget.ts'
 import { attributeIndex, isUndeadMinion, matchSkillInventory, supportInventorySuffixes, supportInventoryTotal } from './minion-planning.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
-import { companionsFit, createMinionRankingSearch, evaluateMinionCandidate } from './minion-search.ts'
+import { companionsFit, createMinionRankingSearch, evaluateMinionCandidate, isFreeWarriorForced } from './minion-search.ts'
 import type { MinionAllocation, MinionCandidate, MinionSearchPolicy } from './minion-search.ts'
 
 export interface MusterScenario {
@@ -106,8 +106,19 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
   // An unavailable pin or a second pinned Companion leaves every scenario empty. Planning diagnostics explain why.
   const pinned = constraints.requiredGroups.map(id => groupMap.get(id))
   if (pinned.some(g => g === undefined) || !companionsFit(pinned.map(g => ({ group: g!.id, count: 1, supports: [] })), groupMap)) return { scenarios: [regular], considered: 1 }
-  // Every Muster context must count each pinned Undead group's reviving type.
-  const pinnedTypes = [...new Set(pinned.filter(g => isUndeadMinion(g!.skill)).map(g => g!.revivingType))]
+  const forcedFreeWarrior = isFreeWarriorForced(
+    snapshot,
+    assumptions,
+    { groups: groupMap, eligible: g => g.eligible, allowed: g => g.inputs.summoned.value !== false },
+    fullSupportSets,
+  )
+  // Every Muster context must count each pinned Undead group's reviving type
+  // and Skeletal Warrior's type whenever free sceptre Warriors are forced.
+  const forcedWarrior = forcedFreeWarrior ? groupMap.get('warrior')! : undefined
+  const requiredRevivingTypes = [...new Set([
+    ...pinned.filter(g => isUndeadMinion(g!.skill)).map(g => g!.revivingType),
+    ...(forcedWarrior && isUndeadMinion(forcedWarrior.skill) ? [forcedWarrior.revivingType] : []),
+  ])]
   const undeadGroups = groups.filter(g => isUndeadMinion(g.skill))
   const placements = mode === 'contexts' ? [] : undeadGroups.filter(g => minimumFeasible(snapshot, assumptions, g, true))
   const types = [...new Set(undeadGroups.map(g => g.revivingType))].sort()
@@ -152,7 +163,7 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
     && (musterAttrCap === null || supportedGroups.length <= musterAttrCap)
   const required = pinned as Group[]
   for (const revivingTypes of nonemptySubsets(types)) {
-    if (pinnedTypes.some(type => !revivingTypes.includes(type))) continue
+    if (requiredRevivingTypes.some(type => !revivingTypes.includes(type))) continue
     if (pruneCompanions && !companionsFit(revivingTypes.flatMap(type => {
       const g = forcedCompanions.get(type)
       return g ? [{ group: g.id, count: Math.max(1, g.freeCount), supports: [] }] : []
@@ -211,6 +222,9 @@ export function createMusterRankingSearch(snapshot: PlanningSnapshot, assumption
       return { ...prepared[index], completion: result.completion, statistics: result.statistics, diagnostics: result.diagnostics, excludedGroups: result.excludedGroups }
     })
     const diagnostics = [...snapshot.diagnostics]
+    if (contexts && !loadouts && scenarios.length && !scenarios[0].diagnostics.some(d => d.code === 'empty-domain')) {
+      scenarios[0].diagnostics.push({ scope: 'search', code: 'empty-domain', message: 'No feasible candidates under the declared inputs, resources and scenario policy.' })
+    }
     if (!searchConstraints(snapshot, allowedSupports).musterAvailable && snapshot.catalog.supports.some(s => s.name === 'Muster' && s.context === 'muster')) diagnostics.push({ scope: 'muster', code: 'muster-excluded', message: 'Muster is excluded from the support pool. Only the regular branch was searched.' })
     else if (considered === 1 || contexts && !snapshot.groups.some(g => minimumFeasible(snapshot, assumptions, g, true))) diagnostics.push({ scope: 'muster', code: 'no-legal-placement', message: 'Muster placement is unavailable under the declared catalog, inputs and resources. Only the regular branch was searched.' })
     if (!loadouts) diagnostics.push({ scope: 'search', code: 'empty-domain', message: 'No feasible regular or Muster candidates under the declared inputs and resources.' })

@@ -152,7 +152,7 @@ test('coverage supports compete for four slots and exact ranks match independent
     const { snapshot, assumptions } = prepareMinionComparison(f.b, f.r, options)
     const names = id => f.r.planning_catalog.supports.filter(s => s.compatible_groups.includes(id)).map(s => s.name)
     const expected = []
-    for (let warrior = 0; warrior <= 2; warrior++) for (let mage = 0; mage <= 2; mage++) {
+    for (let warrior = assumptions.enemy_life === undefined ? 1 : 0; warrior <= 2; warrior++) for (let mage = 0; mage <= 2; mage++) {
       if (Math.max(0, warrior - 1) * 2 + mage * 2 > 5) continue
       for (const ws of warrior ? subsets(names('warrior')).filter(s => s.length <= 4) : [[]]) for (const ms of mage ? subsets(names('frost-mage')).filter(s => s.length <= 4) : [[]]) {
         const allocations = [...(warrior ? [{ group: 'warrior', count: warrior, supports: ws }] : []), ...(mage ? [{ group: 'frost-mage', count: mage, supports: ms }] : [])]
@@ -212,7 +212,8 @@ test('Physical support combinations match independent exhaustive metrics, maxima
     const { snapshot, assumptions } = prepareMinionComparison(f.b, f.r, { overrides: f.overrides })
     const exhaustive = []
     const loadouts = group => subsets(names.filter(name => group === 'warrior' || name !== 'Heavy Swing')).filter(s => s.length <= 4)
-    for (let w = 0; w <= 3; w++) for (let o = 0; o <= 2; o++) {
+    // Free sceptre Warrior is always included in partial-support mode (pos-p4iu).
+    for (let w = 1; w <= 3; w++) for (let o = 0; o <= 2; o++) {
       if (Math.max(0, w - 1) * 2 + o * 2 > 6) continue
       for (const ws of w ? loadouts('warrior') : [[]]) for (const os of o ? loadouts(other) : [[]]) {
         const allocations = [{ group: 'warrior', count: w, supports: ws }, { group: other, count: o, supports: os }].filter(a => a.count)
@@ -282,7 +283,7 @@ test('Physical support combinations match independent exhaustive metrics, maxima
         }).slice(0, 10)
         const actual = compareMinionOptions(f.b, f.r, { overrides: f.overrides, metric, includeSupportVariants })
         for (const scope of Object.keys(reference)) near(actual.reference[scope], reference[scope])
-        assert.equal(actual.rows.length, 10)
+        assert.equal(actual.rows.length, includeSupportVariants ? 10 : 8)
         assert.deepEqual(actual.rows.map(r => r.candidate.id), expected.map(r => r.candidate.id), `${other}/${metric}/${includeSupportVariants}`)
         for (const [index, row] of actual.rows.entries()) {
           for (const scope of ['damage', 'freezePressure']) for (const component of ['singleTarget', 'multipleMobs', 'averageDps']) near(row.candidate.metrics[scope][component], expected[index].candidate.metrics[scope][component])
@@ -553,6 +554,7 @@ test('count-first ranking preserves all numeric opportunities and feasibility be
 
 test('count-vector duplicate bounds preserve arbitrary producer order and canonical candidate grouping', () => {
   const f = fixture(['warrior', 'frost-mage', 'lightning-wraith'], ['Cold Attunement', 'Meat Shield I', 'Muster'])
+  f.b.character.spirit = 7
   const { snapshot, assumptions } = prepareMinionComparison(f.b, f.r, { overrides: f.overrides })
   const candidates = searchMusterMinions(snapshot, assumptions).candidates.map((candidate, index) => {
     if (index % 2) { candidate.allocations.reverse(); candidate.units.reverse() }
@@ -728,7 +730,8 @@ test('global top ten matches independently enumerated counts, supports, metrics 
       if (spent > snapshot.resources.spirit.value) return
       if (index < groups.length) {
         const g = groups[index]
-        visit(index + 1, rows, spent)
+        // Partial-support search without Target Life always includes active free sceptre Warriors (pos-p4iu).
+        if (!(!snapshot.resources.requireFullSupports && assumptions.enemy_life === undefined && g.id === 'warrior' && g.grantAvailable && g.freeCount > 0 && g.freeCount <= g.skill.max_count)) visit(index + 1, rows, spent)
         const names = r.planning_catalog.supports.filter(s => s.compatible_groups.includes(g.id)).map(s => s.name)
         const efficiency = g.skill.reservation.scope === 'undead' ? b.reservation.bones_of_ullr_efficiency_percent : 0
         const cost = Math.round(g.inputs.baseSpirit.value[1] / (1 + efficiency / 100))
@@ -1115,7 +1118,7 @@ test('mitigated Physical/Cold mixed armies match independent hit arithmetic, abs
     const options = { overrides: { ...f.overrides, target } }
     const { snapshot, assumptions } = prepareMinionComparison(f.b, f.r, options)
     const expected = []
-    for (let warrior = 0; warrior <= 2; warrior++) for (let mage = 0; mage <= 2; mage++) {
+    for (let warrior = assumptions.enemy_life === undefined ? 1 : 0; warrior <= 2; warrior++) for (let mage = 0; mage <= 2; mage++) {
       if (Math.max(0, warrior - 1) * 2 + mage * 2 > 5) continue
       const names = id => f.r.planning_catalog.supports.filter(s => s.compatible_groups.includes(id)).map(s => s.name)
       for (const ws of warrior ? subsets(names('warrior')).filter(s => s.length <= 4) : [[]]) for (const ms of mage ? subsets(names('frost-mage')).filter(s => s.length <= 4) : [[]]) {
@@ -1260,13 +1263,15 @@ test('replayed Muster search invalidates presence, ability and firing basis with
     assert.deepEqual(both.units.find(u => u.name === selected.skill.name).presence, presence)
   }
   const partial = snapshot.groups.find(g => g.id === 'frost-mage')
+  selected.inputs.presence.value = { present: 0, acting: 0 }
   partial.inputs.presence.value = { present: .5, acting: .25 }
+  assumptions.warrior_attack_uptime = 0
   assumptions.ranged_firing_uptime = .2
   const conditional = replay()
   assumptions.uptime_basis = 'encounter'
   const aggregate = replay()
   assert.deepEqual(aggregate, searchMusterMinions(snapshot, assumptions).candidates)
-  const one = rows => rows.find(c => c.allocations.length === 1 && c.allocations[0].group === 'frost-mage' && !c.allocations[0].supports.length)
+  const one = rows => rows.find(c => c.allocations.length === 2 && c.allocations.every(a => a.count === 1 && !a.supports.length) && c.allocations.some(a => a.group === 'frost-mage') && c.allocations.some(a => a.group === 'warrior'))
   assert.notEqual(one(conditional).id, one(aggregate).id)
   near(one(aggregate).metrics.damage.singleTarget, one(conditional).metrics.damage.singleTarget * 4)
 })

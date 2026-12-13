@@ -78,7 +78,10 @@ function bruteForceSkillGemOracle(b, r, overrides, activeIds, supportNames, metr
       return
     }
     const group = eligible[idx]
-    chooseGroupsAndLevels(idx + 1, assigned)
+    // Partial-support search without Target Life always includes active free sceptre Warriors (pos-p4iu).
+    if (!(!snapshot.resources.requireFullSupports && assumptions.enemy_life === undefined && group.id === 'warrior' && group.grantAvailable && group.freeCount > 0 && group.freeCount <= group.skill.max_count)) {
+      chooseGroupsAndLevels(idx + 1, assigned)
+    }
     if (remaining !== null && group.usesSkillGem) {
       const minCut = group.skill.min_cut_level
       for (let lv = 1; lv <= 20; lv++) {

@@ -43,7 +43,8 @@ test('regular search matches independent exhaustive counts, support choices and 
     return (Math.round(effect * .8) + Math.round(effect * 1.2)) / 2
   }
   const key = rows => JSON.stringify(rows.map(a => [a.group, a.count, [...a.supports].sort()]).sort())
-  for (let w = 0; w <= 2; w++) for (let m = 0; m <= 2; m++) {
+  // Free sceptre Warrior is always included in partial-support mode (pos-p4iu).
+  for (let w = 1; w <= 2; w++) for (let m = 0; m <= 2; m++) {
     if (Math.max(0, w - 1) * 2 + m * 2 > 5) continue
     for (const ws of w ? loadouts.slice(0, 2) : [[]]) for (const ms of m ? loadouts : [[]]) {
       const rows = [allocation('warrior', w, ws), allocation('frost-mage', m, ms)].filter(a => a.count)
@@ -317,7 +318,9 @@ test('zero Spirit, free minima, finite zero-cost bounds, intervals and unknown S
   r.planning_catalog.skills.find(g => g.id === 'warrior').max_count = 255
   const zero = normalizeMinionPlanning(b, r, { spirit: 0, groups: { warrior: { base_spirit: [0, 0] } } })
   const bounded = searchRegularMinions(zero, r.damage_assumptions, { allowedGroups: ['warrior'] })
-  assert.equal(bounded.candidates.length, 511, 'Empty plus each count 1–255 with or without the available Cold support')
+  assert.equal(bounded.candidates.length, 510, 'Each count 1–255 with or without the available Cold support (free Warrior forced)')
+  const zeroNoFree = normalizeMinionPlanning(b, r, { spirit: 0, free_warriors_from_sceptre: 0, groups: { warrior: { base_spirit: [0, 0] } } })
+  assert.equal(searchRegularMinions(zeroNoFree, r.damage_assumptions, { allowedGroups: ['warrior'] }).candidates.length, 511, 'Empty plus each count 1–255 when free Warriors are 0')
   const interval = normalizeMinionPlanning(b, r, { spirit: 4, groups: { 'frost-mage': { base_spirit: [2, 5] } } })
   assert.ok(evaluateMinionCandidate(interval, r.damage_assumptions, [allocation('frost-mage')]).reasons.includes('Spirit budget'))
   b.character.spirit = null

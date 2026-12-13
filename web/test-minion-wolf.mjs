@@ -114,7 +114,8 @@ test('Wolf Pack and Hound coexistence preserves exhaustive domains, reference ma
   const { snapshot, assumptions: a } = prepareMinionComparison(journal, r, { overrides })
   for (const muster of [false, true]) {
     const expected = []
-    for (let warriors = 0; warriors <= 3; warriors++) for (let wolf = 0; wolf <= 1; wolf++) for (let hound = 0; hound <= 1; hound++) {
+    // Free sceptre Warriors are always included in partial-support mode (pos-p4iu).
+    for (let warriors = 2; warriors <= 3; warriors++) for (let wolf = 0; wolf <= 1; wolf++) for (let hound = 0; hound <= 1; hound++) {
       // 1.0.0 L736: Infernal Hound is not a Companion and coexists with Wolf Pack.
       if (warriors === 1 || 60 * wolf + 2 * Math.max(0, warriors - 2) > 64) continue
       const groups = [['warrior', warriors], ['wolf-pack', wolf], ['hound', hound]].filter(([, count]) => count)

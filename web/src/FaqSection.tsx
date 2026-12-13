@@ -53,7 +53,7 @@ const faqItems: readonly FaqItem[] = [
     question: 'What do Score and Durability mean?',
     answer: () => (
       <p>
-        Score (0–100) blends modeled DPS, Durability and timely first Freeze using your chosen Priority. Each lineup card shows its exact formula. Durability compares an army's minion HP pool (including optional Stoic Sceptre Discipline Total ES at 0 native Spirit when enabled in Step 1) against the highest pool in that search, and copied text summaries also show a composite Safety number. Neither measures real survival.
+        Score (0–100) blends modeled DPS, Durability and timely first Freeze using your chosen Priority. Each lineup card shows its exact formula. Durability compares an army's minion HP pool (including optional Stoic Sceptre Discipline Total ES at 0 native Spirit when enabled in Step 1) against the highest pool in that search, and copied text summaries also show a composite Safety number. Neither measures real survival. When Rattling Sceptre's free Skeletal Warriors are active in default partial-support mode without a custom Target Life, ranked lineups always include them instead of repeating weaker Warrior-free rows. Custom Target Life, Require full support sets and the Check my current army sandbox still accept Warrior-free armies.
       </p>
     ),
   },

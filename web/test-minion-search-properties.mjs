@@ -266,10 +266,12 @@ function exhaustiveEnumerate(snapshot, assumptions) {
       if (evaluated.candidate) candidates.push(evaluated.candidate)
       return
     }
-    // Omit this group.
-    visit(index + 1, rows, spentSpirit, usedSupports, usedCompanions)
-
     const { group, unitCost, isCompanion, minCount, maxCount, supportSets } = perGroup[index]
+    // Omit this group unless partial-support mode without Target Life forces active free sceptre Warriors (pos-p4iu).
+    if (!(!requireFull && assumptions.enemy_life === undefined && group.id === 'warrior' && group.grantAvailable && group.freeCount > 0 && group.freeCount <= group.skill.max_count)) {
+      visit(index + 1, rows, spentSpirit, usedSupports, usedCompanions)
+    }
+
     if (!supportSets.length) return
     for (let count = minCount; count <= maxCount; count++) {
       const nextCompanions = usedCompanions + (isCompanion ? count : 0)

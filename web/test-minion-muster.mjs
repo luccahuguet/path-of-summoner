@@ -156,7 +156,8 @@ test('conditioned search matches direct exhaustive counts, supports, scarcity an
   const visit = (index, rows) => {
     if (index < groups.length) {
       const g = groups[index]
-      visit(index + 1, [...rows, row(g.id, 0)])
+      // Free sceptre Warrior is always included in partial-support mode (pos-p4iu).
+      if (g.id !== 'warrior') visit(index + 1, [...rows, row(g.id, 0)])
       const names = g.id === 'warrior' ? ['Cold Attunement', 'Muster'] : ['Cold Attunement', 'Rapid Casting I', 'Muster']
       for (let count = 1; count <= 2; count++) for (const supports of subsets(names)) visit(index + 1, [...rows, row(g.id, count, supports)])
       return
