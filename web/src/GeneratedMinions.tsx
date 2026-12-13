@@ -3170,7 +3170,7 @@ export default function GeneratedMinions(props: {
                 <div class="planning-fields planning-options-grid">
                   <label>Enemy level
                     <NumberInput name="enemy-level" min="1" max="85" step="1" placeholder={String(draftTarget()?.enemy_level ?? 'Unknown')} value={draft().target?.level ?? ''} onValue={value => setTarget({ level: value })} />
-                    <small>Optional area level. Leave blank to estimate from gem level.</small>
+                    <small>Optional area level. Leave blank to estimate from gem level (holds at inferred default 81 for gem levels 19–20).</small>
                   </label>
                   <label for="army-scenario">Sensitivity preset
                     <select id="army-scenario" value={props.case} onChange={event => props.onCaseChange?.(event.currentTarget.value as MinionComparisonCase)}>

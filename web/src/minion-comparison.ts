@@ -215,9 +215,24 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   const targetInputs = Object.fromEntries(Object.entries(overrides.target ?? {}).filter(([, value]) => value !== undefined))
   const requirements = snapshot.catalog.skill_requirements.character_levels
   const gem = overrides.effective_level
-  const midpoint = gem < requirements.length ? Math.round((Math.max(1, requirements[gem - 1]) + requirements[gem] - 1) / 2) : null
-  const inferredLevel = midpoint !== null && midpoint >= 1 && midpoint <= 85 ? midpoint : null
+  const bandMidpoint = (levelIndex: number) => levelIndex >= 1 && levelIndex < requirements.length
+    ? Math.round((Math.max(1, requirements[levelIndex - 1]) + requirements[levelIndex] - 1) / 2)
+    : null
+  let lastValidInferredLevel: number | null = null
+  let lastValidInferredGem = 0
+  for (let g = 1; g < requirements.length; g++) {
+    const candidate = bandMidpoint(g)
+    if (candidate !== null && candidate >= 1 && candidate <= 85) {
+      lastValidInferredLevel = candidate
+      lastValidInferredGem = g
+    }
+  }
+  const midpoint = bandMidpoint(gem)
+  const directInferredLevel = midpoint !== null && midpoint >= 1 && midpoint <= 85 ? midpoint : null
+  const heldInferredLevel = directInferredLevel === null && lastValidInferredLevel !== null && gem > lastValidInferredGem ? lastValidInferredLevel : null
+  const inferredLevel = directInferredLevel ?? heldInferredLevel
   const suppliedLevel = overrides.target?.level ?? damage.enemy_level
+  const usingHeldDefault = suppliedLevel === undefined && directInferredLevel === null && heldInferredLevel !== null
   const assumedLevel = suppliedLevel === undefined && inferredLevel === null
   const level = suppliedLevel ?? inferredLevel ?? 80
   // Old Cold-only files explicitly retain unmitigated assumptions for missing defenses.
@@ -265,8 +280,8 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   // A source for a default is not evidence for a user's replacement value.
   const assumptionEvidence = { ...snapshot.assumptionEvidence }
   for (const [key, value] of Object.entries(targetDefaults)) {
-    assumptionEvidence[key] = { value, source: key === 'enemy_level' && assumedLevel ? 'Default target assumption' : snapshot.catalog.source.files[key === 'enemy_level' ? 'skill_requirements' : key.endsWith('_resistance') ? 'target_config' : 'misc'], patch: snapshot.catalog.source.game_patch, confidence: 'low',
-      note: legacyTarget ? 'Legacy Cold-only target: missing defenses are explicitly unmitigated assumptions, not verified zero defenses.' : key.endsWith('_resistance') ? 'Generic standard-boss model: fixed 30% effective elemental resistance, not a universal campaign monster stat.' : key === 'enemy_level' ? assumedLevel ? 'Assumed enemy level 80 because progression has no supported requirement-band estimate. Not measured or inferred progression. Supply Enemy level to override.' : 'Estimated from the midpoint of the common gem-level requirement band. Delayed upgrades can invalidate this progression proxy.' : key === 'freeze_threshold' ? 'Generic Unique boss assumption: level-based Poise × 6 (Unique modifier). Excludes the Map Boss ×3.13 and named-boss modifiers. Not verified for a particular boss.' : key === 'pack_freeze_threshold' ? 'Pack targets are modeled as Normal monsters: level-based Poise with no rarity multiplier. Datamined Magic ×1.26 and Rare ×2.25 Poise multipliers are unmodeled, so packs with them freeze more slowly than shown.' : 'Generic level-based monster armour. Not verified for a particular boss.' }
+    assumptionEvidence[key] = { value, source: key === 'enemy_level' && usingHeldDefault ? 'Inferred default target assumption' : key === 'enemy_level' && assumedLevel ? 'Default target assumption' : snapshot.catalog.source.files[key === 'enemy_level' ? 'skill_requirements' : key.endsWith('_resistance') ? 'target_config' : 'misc'], patch: snapshot.catalog.source.game_patch, confidence: 'low',
+      note: legacyTarget ? 'Legacy Cold-only target: missing defenses are explicitly unmitigated assumptions, not verified zero defenses.' : key.endsWith('_resistance') ? 'Generic standard-boss model: fixed 30% effective elemental resistance, not a universal campaign monster stat.' : key === 'enemy_level' ? usingHeldDefault ? `Inferred default enemy level ${level}, held at the last supported requirement-band estimate because gem level ${gem} has no supported band in the 1–85 table. Set Enemy level to target a specific endgame map or boss.` : assumedLevel ? 'Assumed enemy level 80 because progression has no supported requirement-band estimate. Not measured or inferred progression. Supply Enemy level to override.' : 'Estimated from the midpoint of the common gem-level requirement band. Delayed upgrades can invalidate this progression proxy.' : key === 'freeze_threshold' ? 'Generic Unique boss assumption: level-based Poise × 6 (Unique modifier). Excludes the Map Boss ×3.13 and named-boss modifiers. Not verified for a particular boss.' : key === 'pack_freeze_threshold' ? 'Pack targets are modeled as Normal monsters: level-based Poise with no rarity multiplier. Datamined Magic ×1.26 and Rare ×2.25 Poise multipliers are unmodeled, so packs with them freeze more slowly than shown.' : 'Generic level-based monster armour. Not verified for a particular boss.' }
   }
   for (const key of [...Object.keys(combat), ...Object.keys(cleanDamage)]) {
     assumptionEvidence[key] = { value: assumptions[key as keyof DamageAssumptions], source: 'Planning / caller override', patch: snapshot.catalog.source.game_patch, confidence: 'low', note: 'User-selected modeling input. Not measured combat behavior.' }
@@ -289,12 +304,14 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   for (const key of Object.keys(targetOverrides)) assumptionEvidence[key] = { value: assumptions[key as keyof DamageAssumptions], source: 'Planning target override', patch: snapshot.catalog.source.game_patch, confidence: 'low', note: 'User-selected target assumption. Not independently measured.' }
   assumptionEvidence.uptime_basis = { value: assumptions.uptime_basis, source: 'Declared firing basis', patch: snapshot.catalog.source.game_patch, confidence: 'low', note: (assumptions.uptime_basis === 'encounter' ? 'Whole-encounter firing already includes inability to act and is not multiplied by acting again.' : 'Firing is conditional on ability to act. Omitted basis declares an unmeasured assumption. Aggregate observations must explicitly choose encounter basis.') + ' Shock uptime remains a whole-encounter assumption, without presence correlation.' }
   const diagnostics = [...snapshot.diagnostics]
-  if (assumedLevel && !legacyTarget) diagnostics.push({ scope: 'target', code: 'assumed-enemy-level',
-    message: 'Using assumed enemy level 80 because this gem level has no supported progression estimate. Set Enemy level to match your area.',
+  if ((usingHeldDefault || assumedLevel) && !legacyTarget) diagnostics.push({ scope: 'target', code: 'assumed-enemy-level',
+    message: usingHeldDefault
+      ? `Holding inferred default enemy level ${level} because gem level ${gem} has no supported requirement band in the 1–85 table. Set Enemy level for a specific endgame map or boss.`
+      : 'Using assumed enemy level 80 because this gem level has no supported progression estimate. Set Enemy level to match your area.',
   })
   if (assumptions.freeze_threshold === undefined) diagnostics.push({ scope: 'control', code: 'unknown-freeze-threshold', message: 'Freeze threshold is unknown. Timely control earns zero credit until calibrated.' })
   snapshot = { ...snapshot, assumptionEvidence, diagnostics }
-  const target = { name: legacyTarget ? 'Legacy target assumptions' : 'Generic campaign boss (assumption)', level: legacyTarget ? null : level, levelSource: legacyTarget ? 'unknown' : suppliedLevel !== undefined ? 'supplied' : assumedLevel ? 'assumed default' : 'inferred from common gem level' }
+  const target = { name: legacyTarget ? 'Legacy target assumptions' : 'Generic campaign boss (assumption)', level: legacyTarget ? null : level, levelSource: legacyTarget ? 'unknown' : suppliedLevel !== undefined ? 'supplied' : usingHeldDefault ? 'inferred default' : assumedLevel ? 'assumed default' : 'inferred from common gem level' }
   return { snapshot, assumptions, target, commonGemLevel: gem, gemLevelBonus: overrides.gem_level_bonus ?? 0, metric, objective, case: selectedCase, includeSupportVariants }
 }
 

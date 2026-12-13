@@ -72,19 +72,19 @@ test('levels 11, 13, 16 and 20 match independent pinned attack, spell, reservati
   assert.deepEqual(mage(20), [[132, 198], [107, 160]])
 })
 
-test('higher engraving uses real requirement bands or an explicit assumed target', () => {
+test('higher engraving uses real requirement bands or holds the last inferred default monotonically', () => {
   assert.deepEqual(research.planning_catalog.skill_requirements.character_levels, [0, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90])
   assert.deepEqual(research.planning_catalog.skill_requirements.intelligence, [0, 9, 14, 21, 28, 35, 41, 48, 57, 65, 74, 82, 92, 103, 113, 116, 126, 137, 147, 157])
-  for (const [gem, level] of [[11, 43], [13, 55], [15, 65], [16, 69], [18, 81], [19, 80], [20, 80], [21, 80]]) {
+  for (const [gem, level] of [[11, 43], [13, 55], [15, 65], [16, 69], [18, 81], [19, 81], [20, 81], [21, 81]]) {
     const options = { overrides: { effective_level: gem } }
     const result = prepareMinionComparison(journal, research, options)
     assert.equal(result.target.level, level)
     assert.equal(result.snapshot.diagnostics.some(d => d.code === 'assumed-enemy-level'), gem >= 19)
-    assert.equal(result.target.levelSource, gem >= 19 ? 'assumed default' : 'inferred from common gem level')
+    assert.equal(result.target.levelSource, gem >= 19 ? 'inferred default' : 'inferred from common gem level')
     if (gem >= 19) {
-      assert.equal(result.assumptions.enemy_armour, 4803)
-      assert.equal(result.assumptions.freeze_threshold, 1281810)
-      assert.equal(result.snapshot.assumptionEvidence.enemy_level.source, 'Default target assumption')
+      assert.equal(result.assumptions.enemy_armour, 5081)
+      assert.equal(result.assumptions.freeze_threshold, 1351620)
+      assert.equal(result.snapshot.assumptionEvidence.enemy_level.source, 'Inferred default target assumption')
     }
     const supplied = prepareMinionComparison(journal, research, { overrides: { ...options.overrides, target: { level: 85 } } })
     assert.equal(supplied.target.level, 85)
@@ -99,11 +99,11 @@ test('higher engraving uses real requirement bands or an explicit assumed target
   assert.equal(boosted.snapshot.groups.find(g => g.id === 'reaver').eligible, false)
   for (const gem of [19, 20]) for (const armour of [undefined, 0, 500]) for (const freeze_threshold of [undefined, 900]) {
     const { snapshot, assumptions } = prepareMinionComparison(journal, research, { overrides: { effective_level: gem, target: { armour, freeze_threshold } } })
-    assert.equal(assumptions.enemy_armour, armour ?? 4803)
-    assert.equal(assumptions.freeze_threshold, freeze_threshold ?? 1281810)
+    assert.equal(assumptions.enemy_armour, armour ?? 5081)
+    assert.equal(assumptions.freeze_threshold, freeze_threshold ?? 1351620)
     const warning = snapshot.diagnostics.find(d => d.code === 'assumed-enemy-level').message
-    assert.match(warning, /assumed enemy level 80/)
-    assert.doesNotMatch(warning, /unknown|unmitigated|zero credit/)
+    assert.match(warning, /inferred default enemy level 81/)
+    assert.doesNotMatch(warning, /unknown|unmitigated|zero credit|;/)
   }
   const supplied = prepareMinionComparison(journal, research, { overrides: { effective_level: 20 }, damageOverrides: { enemy_level: 38 } })
   assert.equal(supplied.target.level, 38)
@@ -112,9 +112,9 @@ test('higher engraving uses real requirement bands or an explicit assumed target
 })
 
 test('default targets split boss Unique Poise from ordinary pack Poise, and supplied thresholds cover both', () => {
-  for (const [options, level] of [[{ overrides: { effective_level: 20 } }, 80], [{ overrides: { effective_level: 20 }, damageOverrides: { enemy_level: 38 } }, 38]]) {
+  for (const [options, level] of [[{ overrides: { effective_level: 20 } }, 81], [{ overrides: { effective_level: 20 }, damageOverrides: { enemy_level: 38 } }, 38]]) {
     const { assumptions, snapshot } = prepareMinionComparison(journal, research, options)
-    const poise = { 80: 213635, 38: 2093 }[level]
+    const poise = { 81: 225270, 38: 2093 }[level]
     assert.equal(assumptions.freeze_threshold, poise * 6, 'Boss keeps the Unique ×6 Poise modifier')
     assert.equal(assumptions.pack_freeze_threshold, poise, 'Pack targets are Normal monsters with base Poise')
     assert.match(snapshot.assumptionEvidence.freeze_threshold.note, /Poise × 6 \(Unique modifier\)\. Excludes the Map Boss ×3\.13/)

@@ -1096,12 +1096,46 @@ test('progression comes from required common gem bands, supports an enemy overri
   }
   for (const [key, targetKey] of [['enemy_armour', 'armour'], ['enemy_cold_resistance', 'cold_resistance'], ['enemy_fire_resistance', 'fire_resistance'], ['enemy_lightning_resistance', 'lightning_resistance'], ['freeze_threshold', 'freeze_threshold']]) assert.throws(() => prepareMinionComparison(journal, research, { case: 'conservative', overrides: { target: { [targetKey]: 30 } }, damageOverrides: { [key]: NaN } }), /armour|resistance|threshold/)
   const outside = prepareMinionComparison(journal, research, { overrides: { effective_level: 21 } })
-  assert.equal(outside.target.level, 80)
-  assert.equal(outside.target.levelSource, 'assumed default')
-  assert.equal(outside.assumptions.freeze_threshold, 1281810)
-  assert.equal(outside.assumptions.enemy_armour, 4803)
+  assert.equal(outside.target.level, 81)
+  assert.equal(outside.target.levelSource, 'inferred default')
+  assert.equal(outside.assumptions.freeze_threshold, 1351620)
+  assert.equal(outside.assumptions.enemy_armour, 5081)
   for (const target of [null, [], { label: 'Boss' }, { level: 0 }, { level: 86 }, { level: 1.5 }, { armour: -1 }, { armour: null }, { cold_resistance: '0' }, { fire_resistance: 101 }, { lightning_resistance: -101 }, { freeze_threshold: 0 }, ...[0, -1, NaN, Infinity, null, '5'].map(life => ({ life }))]) {
     assert.throws(() => prepareMinionComparison(journal, research, { case: 'conservative', overrides: { target } }), /target override/)
+  }
+})
+
+test('inferred enemy level is monotonic from gem level 1 to 20 and holds at inferred default 81 for levels 19–20', () => {
+  const inferredLevels = []
+  for (let gem = 1; gem <= 20; gem++) {
+    const prepared = prepareMinionComparison(journal, research, { overrides: { effective_level: gem } })
+    inferredLevels.push(prepared.target.level)
+    if (gem > 1) {
+      assert.ok(prepared.target.level >= inferredLevels[gem - 2], `Gem level ${gem} dropped inferred enemy level from ${inferredLevels[gem - 2]} to ${prepared.target.level}`)
+    }
+    if (gem <= 18) {
+      assert.equal(prepared.target.levelSource, 'inferred from common gem level')
+      assert.equal(prepared.snapshot.diagnostics.some(d => d.code === 'assumed-enemy-level'), false)
+    } else {
+      assert.equal(prepared.target.level, 81)
+      assert.equal(prepared.target.levelSource, 'inferred default')
+      assert.equal(prepared.assumptions.enemy_armour, 5081)
+      assert.equal(prepared.assumptions.freeze_threshold, 1351620)
+      assert.equal(prepared.assumptions.pack_freeze_threshold, 225270)
+      const notice = prepared.snapshot.diagnostics.find(d => d.code === 'assumed-enemy-level')
+      assert.ok(notice, `Gem level ${gem} must report the held inferred-default notice`)
+      assert.match(notice.message, /inferred default enemy level 81/)
+      assert.doesNotMatch(notice.message, /;/)
+    }
+  }
+  assert.equal(inferredLevels[17], 81, 'Gem level 18 hits inferred enemy level 81')
+  assert.equal(inferredLevels[18], 81, 'Gem level 19 holds at inferred default 81')
+  assert.equal(inferredLevels[19], 81, 'Gem level 20 holds at inferred default 81')
+  for (const gem of [18, 19, 20]) {
+    const explicit = prepareMinionComparison(journal, research, { overrides: { effective_level: gem, target: { level: 85 } } })
+    assert.equal(explicit.target.level, 85)
+    assert.equal(explicit.target.levelSource, 'supplied')
+    assert.equal(explicit.snapshot.diagnostics.some(d => d.code === 'assumed-enemy-level'), false)
   }
 })
 
