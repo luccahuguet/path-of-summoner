@@ -16,6 +16,7 @@ import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { yamlJsonPlugin } from './vite.config.ts'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, compareMinionOptions, fitBreakdownLine, prepareMinionComparison } from './src/minion-comparison.ts'
 import { campaignTarget, rankingObjectives } from './src/minion-budget.ts'
+import { comparePowerLevels, summarizePowerLevel } from './src/area-power.ts'
 import { estimateAreaCadence } from './src/cadence-kill-time.ts'
 import { defaultPublicJournal, formatSpiritBreakpoints, nextSpiritBreakpoints, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
 import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, ravenousSwarmCoverageWarning, rhoaCoverageWarning } from './src/minion-delivery.ts'
@@ -7816,6 +7817,134 @@ test('Custom Target armour override honours 5,000 Armour on active level in Area
   assert.doesNotMatch(cleanText, /Custom Target armour/)
   assert.doesNotMatch(cleanText, /table Armour for this area level/)
   assert.doesNotMatch(cleanText, /;/)
+
+  view.dispose()
+})
+
+test('Absolute Power headline, limiter, relative Score label, confidence link, live threshold sync, and Highest Power level sort work with zero worker round-trips and zero semicolons', async t => {
+  browserStorage(t)
+  browserAddress(t, '')
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request; requests.push(request) } terminate() {} }
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const req = workers.at(-1).request
+  // Use Stoic (free_warriors_from_sceptre: 0) at L7 100sp so ranked cards include BOTH damage-limited and holding-limited lineups
+  // AND Highest Power level genuinely re-orders against Score order.
+  const result = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    overrides: {
+      ...req.options.overrides,
+      spirit: 100,
+      free_warriors_from_sceptre: 0,
+      effective_level: 7,
+    },
+  })
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+  const requestCountBefore = requests.length
+
+  const armyList = () => view.nodes().find(n => n.props?.id === 'generated-minion-options')
+  const cards = () => (armyList()?.children ?? []).filter(n => n.type === 'article' && n.props?.['data-candidate-id'])
+  const cardIds = () => cards().map(n => n.props['data-candidate-id'])
+  const defaultIds = result.rows.map(r => r.candidate.id)
+  const initialCardById = new Map(cards().map(c => [c.props['data-candidate-id'], c]))
+  const scoreIndexById = new Map(result.rows.map((r, i) => [r.candidate.id, i]))
+
+  // 1. Every ranked card renders Power: area level N, a limiter, relative Score label, tooltip with both thresholds/defaults, and low-medium confidence link.
+  const powerBars = () => view.nodes().filter(n => n.type === 'div' && n.props?.class === 'power-headline-bar')
+  assert.equal(powerBars().length, result.rows.length, 'Every ranked card renders a Power headline bar')
+  const limitersSeen = new Set()
+  for (const card of cards()) {
+    const cardText = text(card)
+    assert.match(cardText, /Power: area level \d+\+?/, 'Card renders Power: area level N headline')
+    assert.match(cardText, /limited by (?:damage|holding|damage and holding)/, 'Card renders Power limiter')
+    assert.match(cardText, /vs the best option for these inputs/, 'Card labels relative Score clearly')
+    assert.match(cardText, /Low-medium confidence: monster DPS assumption/, 'Card surfaces low-medium confidence monster DPS notice')
+    assert.doesNotMatch(cardText, /;|can handle/i, 'Card copy has zero semicolons and no survivability claims')
+  }
+  for (const bar of powerBars()) {
+    limitersSeen.add(bar.props['data-power-limiter'])
+    const tip = String(bar.props.title ?? '')
+    assert.match(tip, /Rare ≤ 5s, default 5s/, 'Tooltip shows Rare kill threshold and default')
+    assert.match(tip, /hold ≥ 30s, default 30s/, 'Tooltip shows Hold threshold and default')
+    assert.match(tip, /Low-medium confidence: monster DPS assumption/, 'Tooltip explains low-medium confidence monster DPS assumption')
+    assert.doesNotMatch(tip, /;|can handle/i)
+  }
+  assert.ok(limitersSeen.has('damage') && limitersSeen.has('holding'), 'Default Stoic L7 lineups include both damage-limited and holding-limited cards')
+
+  const confidenceLinks = view.nodes().filter(n => n.type === 'a' && n.props?.class === 'power-confidence-link')
+  assert.equal(confidenceLinks.length, result.rows.length)
+  assert.equal(confidenceLinks[0].props.href, '#faq-area-power', 'Confidence link points to #faq-area-power')
+  const faqSource = readFileSync(new URL('./src/FaqSection.tsx', import.meta.url), 'utf8')
+  assert.match(faqSource, /id: 'faq-area-power'/, '#faq-area-power target exists in FaqSection')
+  assert.match(faqSource, /Low-medium confidence monster DPS assumption/, '#faq-area-power explains the monster DPS assumption')
+
+  // 2. Step 3 Results order defaults to Score, offers Highest Power level right next to Score, and re-orders cleanly while preserving Score rank badges and DOM nodes.
+  const orderSelect = view.control('results-order')
+  assert.equal(orderSelect.props.value, 'score')
+  const optionValues = orderSelect.children.filter(c => c?.type === 'option').map(o => o.props.value)
+  assert.deepEqual(optionValues, ['score', 'power', 'discreteNormal', 'discreteRare'], 'Highest Power level appears right next to Score (default)')
+
+  const expectedPowerIds = (rareSec, holdSec) => [...result.rows]
+    .map((row, idx) => ({
+      id: row.candidate.id,
+      idx,
+      power: summarizePowerLevel(
+        { units: row.candidate.units, assumptions: result.assumptions, extraShield: result.snapshot.resources.extraShield },
+        { rareKillThresholdSeconds: rareSec, holdThresholdSeconds: holdSec },
+        row.capacity.available,
+      ),
+    }))
+    .sort((a, b) => comparePowerLevels(a.power, b.power) || (a.idx - b.idx))
+    .map(entry => entry.id)
+
+  orderSelect.props.onChange({ currentTarget: { value: 'power' } })
+  assert.equal(requests.length, requestCountBefore, 'Sorting by Highest Power level never reruns the worker')
+  assert.deepEqual(cardIds(), expectedPowerIds(5, 30), 'Highest Power level order matches comparePowerLevels + Score rank tie-break')
+  assert.notDeepEqual(cardIds(), defaultIds, 'Highest Power level genuinely re-orders Stoic L7 lineups vs Score order')
+  for (const card of cards()) {
+    const id = card.props['data-candidate-id']
+    assertSameNode(card, initialCardById.get(id), 'Power sort moves existing card nodes without remounting')
+    const scoreIdx = scoreIndexById.get(id)
+    assert.equal(Boolean(card.props.classList?.['top-scored']), scoreIdx === 0)
+    assert.ok(text(card).includes(`#${String(scoreIdx + 1).padStart(2, '0')}`), 'Preserves original Score rank badge')
+  }
+  const orderBar = view.nodes().find(n => n.props?.class === 'results-order-bar')
+  assert.match(text(orderBar), /Re-orders these top \d+ lineups by highest Power level/)
+  assert.doesNotMatch(text(orderBar), /;|can handle/i)
+
+  // 3. Editing Rare kill-time and Minion hold thresholds via toolbar updates EVERY card, Power sort, and synced AreaPowerDrawer with ZERO worker round-trips.
+  const firstDrawer = view.nodes().find(n => n.type === 'details' && n.props?.class === 'area-power-drawer')
+  firstDrawer.props.onToggle({ currentTarget: { open: true } })
+  const rareToolbarInput = view.control('power-rare-threshold')
+  const holdToolbarInput = view.control('power-hold-threshold')
+  assert.ok(rareToolbarInput && holdToolbarInput)
+  rareToolbarInput.props.onInput(inputEvent('15'))
+  holdToolbarInput.props.onInput(inputEvent('60'))
+  assert.equal(requests.length, requestCountBefore, 'Editing toolbar thresholds never reruns the worker')
+  assert.deepEqual(cardIds(), expectedPowerIds(15, 60), 'Editing thresholds re-sorts Power order live')
+  assert.match(String(powerBars()[0].props.title), /Rare ≤ 15s, default 5s/)
+  assert.match(String(powerBars()[0].props.title), /hold ≥ 60s, default 30s/)
+  const syncedDrawerText = text(firstDrawer)
+  assert.match(syncedDrawerText, /Kills a Rare in under 15 s up to area level/)
+  assert.match(syncedDrawerText, /Holds at least 60 s up to area level/)
+  assert.doesNotMatch(syncedDrawerText, /;|can handle/i)
+
+  // 4. Editing Hold threshold inside AreaPowerDrawer syncs back to toolbar and all cards with zero worker round-trips.
+  const drawerHoldInput = view.control('area-power-hold-threshold')
+  assert.ok(drawerHoldInput)
+  drawerHoldInput.props.onInput(inputEvent('20'))
+  assert.equal(requests.length, requestCountBefore)
+  assert.equal(holdToolbarInput.props.value, '20')
+  assert.match(String(powerBars()[0].props.title), /hold ≥ 20s, default 30s/)
+
+  // 5. Loading #1 into Custom Army Sandbox also displays a live-synced Power headline bar.
+  view.nodes().find(n => n.type === 'button' && n.props?.name === 'load-into-sandbox').props.onClick()
+  assert.equal(powerBars().length, result.rows.length + 1, 'Feasible Custom Army Sandbox also renders Power headline bar')
+
+  // Switching back to Score restores default order cleanly.
+  orderSelect.props.onChange({ currentTarget: { value: 'score' } })
+  assert.equal(requests.length, requestCountBefore)
+  assert.deepEqual(cardIds(), defaultIds)
 
   view.dispose()
 })

@@ -14,7 +14,21 @@ import { exportLineupToPobCode, importPobCode, type PobImportSuccess } from './p
 import type { ComparisonRequest, ComparisonResponse } from './minion-comparison.worker'
 import { CalculationTrace, type LineupIssueUrl } from './CalculationTrace'
 import { AreaPowerDrawer } from './AreaPowerDrawer'
-import { formatAreaSeconds } from './area-power'
+import {
+  comparePowerLevels,
+  defaultHoldThresholdSeconds,
+  defaultRareKillThresholdSeconds,
+  formatAreaSeconds,
+  formatPowerCeilings,
+  formatPowerDetail,
+  formatPowerHeadline,
+  formatPowerLimiter,
+  formatThresholdSeconds,
+  holdThresholdRange,
+  rareKillThresholdRange,
+  summarizePowerLevel,
+  type PowerLevelSummary,
+} from './area-power'
 import { estimateAreaCadence, type DiscreteKillTimeResult } from './cadence-kill-time'
 import { monsterTableLevelRange } from './monster-tables'
 
@@ -730,13 +744,94 @@ const freezeVsTop = (delta: number | null | undefined) => {
   return magnitude === '0' ? 'Same as #1' : `${magnitude}s ${delta > 0 ? 'slower' : 'faster'} vs #1`
 }
 
-function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open: boolean; onRows: (rows: SandboxRow[]) => void; onOpen: (open: boolean) => void; onLoad: (allocations: readonly MinionAllocation[]) => void; ref?: (element: HTMLDetailsElement) => void }) {
+function openAreaPowerAssumption() {
+  const faq = globalThis.document?.getElementById('faq-area-power')
+  if (faq && 'open' in faq) (faq as HTMLDetailsElement).open = true
+  faq?.scrollIntoView?.({ block: 'start' })
+}
+
+function PowerHeadlineBar(props: { power: PowerLevelSummary; compact?: boolean }) {
+  const damageCeiling = () => {
+    const o = props.power.offence
+    if (!o.hasDamage) return 'none'
+    if (o.maxAreaLevel === null) return '< L1'
+    return `L${o.maxAreaLevel}${o.reachesCap ? '+' : ''}`
+  }
+  const holdingCeiling = () => {
+    const h = props.power.holding
+    if (!h.hasCapacity) return 'none'
+    if (h.maxAreaLevel === null) return '< L1'
+    return `L${h.maxAreaLevel}${h.reachesCap ? '+' : ''}`
+  }
+  return <div
+    class="power-headline-bar"
+    classList={{ 'is-compact': Boolean(props.compact) }}
+    data-power-level={props.power.powerAreaLevel ?? ''}
+    data-power-limiter={props.power.limitingSide}
+    title={formatPowerDetail(props.power)}
+  >
+    <div class="power-headline-main">
+      <strong class="power-headline-value">{formatPowerHeadline(props.power)}</strong>
+      <span
+        class="power-limiter-tag"
+        classList={{
+          'is-damage': props.power.limitingSide === 'damage',
+          'is-holding': props.power.limitingSide === 'holding',
+          'is-both': props.power.limitingSide === 'both',
+        }}
+      >{formatPowerLimiter(props.power)}</span>
+    </div>
+    <div class="power-headline-meta">
+      <span class="power-ceilings">
+        Damage {damageCeiling()} · Holding {holdingCeiling()}
+      </span>
+      <a
+        class="power-confidence-link"
+        href="#faq-area-power"
+        title="Low-medium confidence: monster DPS assumption. Click to read how area-level kill time and baseline minion hold work."
+        onClick={openAreaPowerAssumption}
+      >
+        Low-medium confidence: monster DPS assumption
+      </a>
+    </div>
+  </div>
+}
+
+function CustomArmySandbox(props: {
+  result: Comparison
+  rows: SandboxRow[]
+  open: boolean
+  onRows: (rows: SandboxRow[]) => void
+  onOpen: (open: boolean) => void
+  onLoad: (allocations: readonly MinionAllocation[]) => void
+  rareKillThresholdSeconds: number
+  onRareKillThresholdChange: (value: number) => void
+  holdThresholdSeconds: number
+  onHoldThresholdChange: (value: number) => void
+  ref?: (element: HTMLDetailsElement) => void
+}) {
   const snapshot = () => props.result.snapshot
   const groupFor = (id: string) => snapshot().groups.find(g => g.id === id)
   const supportFor = (name: string) => snapshot().catalog.supports.find(s => s.name === name || s.aliases.includes(name))
   const socketsFor = (id: string) => groupFor(id)?.inputs.supportSockets.value ?? snapshot().resources.supportSockets
   const comparison = createMemo(() => compareCustomArmy(props.result, props.rows.map(row => ({ group: row.group, count: row.count, supports: row.supports.filter(Boolean) }))))
   const feasible = () => { const c = comparison(); return c.status === 'feasible' ? c : undefined }
+  const feasiblePower = createMemo(() => {
+    const c = feasible()
+    if (!c) return null
+    return summarizePowerLevel(
+      {
+        units: c.candidate.units,
+        assumptions: props.result.assumptions,
+        extraShield: props.result.snapshot.resources.extraShield,
+      },
+      {
+        rareKillThresholdSeconds: props.rareKillThresholdSeconds,
+        holdThresholdSeconds: props.holdThresholdSeconds,
+      },
+      c.capacity.available,
+    )
+  })
   const infeasible = () => { const c = comparison(); return c.status === 'infeasible' ? c : undefined }
   const top = () => props.result.rows[0]
   const blankRow = (group: PlanningSnapshot['groups'][number]): SandboxRow => ({ group: group.id, count: Math.max(1, group.freeCount), supports: Array<string>(socketsFor(group.id)).fill('') })
@@ -832,8 +927,9 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
       </div>
       <div class="sandbox-result" role="status" aria-live="polite">
         <Show when={feasible()}>{c => <>
+          <Show when={feasiblePower()}>{power => <PowerHeadlineBar power={power()} compact />}</Show>
           <dl class="sandbox-stats">
-            <div><dt>Score</dt><dd><strong>{roundedFit(c().fitScore)}</strong><small>{c().matchedRank ? `Matches #${c().matchedRank}` : top() ? `vs #1 ${roundedFit(top()!.fitScore)}` : 'No ranked #1'}</small></dd></div>
+            <div><dt>Score</dt><dd><strong>{roundedFit(c().fitScore)}</strong><small>{c().matchedRank ? `Matches #${c().matchedRank}` : top() ? `vs #1 ${roundedFit(top()!.fitScore)}` : 'No ranked #1'} · vs best for these inputs</small></dd></div>
             <div><dt>Boss DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.singleTarget)}</strong><small>{percentVsTop(c().vsTop?.bossDpsPercent)}</small></dd></div>
             <div><dt>Pack DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.multipleMobs)}</strong><small>{percentVsTop(c().vsTop?.packDpsPercent)}</small></dd></div>
             <Show when={props.result.metric === 'averageDps'}><div><dt>Average DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.averageDps)}</strong><small>{percentVsTop(c().vsTop?.averageDpsPercent)}</small></dd></div></Show>
@@ -846,7 +942,17 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
           </dl>
           <p class="army-score-note">Feasible under current inputs. Score uses the ranked list's reference and the {rankingObjectives[props.result.objective ?? defaultRankingObjective].label} priority, so it compares directly with the cards below.</p>
           <p class="army-score-note fit-breakdown">{fitBreakdownLine(c(), props.result.objective)}</p>
-          <AreaPowerDrawer units={c().candidate.units} assumptions={props.result.assumptions} extraShield={props.result.snapshot.resources.extraShield} baseLevel={props.result.target.level} customTargetArmour={props.result.target.armourSource === 'supplied' ? props.result.assumptions.enemy_armour : undefined} />
+          <AreaPowerDrawer
+            units={c().candidate.units}
+            assumptions={props.result.assumptions}
+            extraShield={props.result.snapshot.resources.extraShield}
+            baseLevel={props.result.target.level}
+            customTargetArmour={props.result.target.armourSource === 'supplied' ? props.result.assumptions.enemy_armour : undefined}
+            rareKillThresholdSeconds={props.rareKillThresholdSeconds}
+            onRareKillThresholdChange={props.onRareKillThresholdChange}
+            holdThresholdSeconds={props.holdThresholdSeconds}
+            onHoldThresholdChange={props.onHoldThresholdChange}
+          />
         </>}</Show>
         <Show when={infeasible()}>{c => <div class="sandbox-infeasible">
           <p><strong>Not feasible under current inputs</strong></p>
@@ -908,7 +1014,39 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
   // Local sandbox state only. It never touches draft inputs, storage, share URLs or the worker.
   const [sandboxRows, setSandboxRows] = createSignal<SandboxRow[]>([])
   const [sandboxOpen, setSandboxOpen] = createSignal(false)
-  const [resultsOrder, setResultsOrder] = createSignal<'score' | 'discreteNormal' | 'discreteRare'>('score')
+  const [resultsOrder, setResultsOrder] = createSignal<'score' | 'power' | 'discreteNormal' | 'discreteRare'>('score')
+  const [rareKillThreshold, setRareKillThreshold] = createSignal(defaultRareKillThresholdSeconds)
+  const [rareThresholdText, setRareThresholdText] = createSignal(String(defaultRareKillThresholdSeconds))
+  const [holdThreshold, setHoldThreshold] = createSignal(defaultHoldThresholdSeconds)
+  const [holdThresholdText, setHoldThresholdText] = createSignal(String(defaultHoldThresholdSeconds))
+  createEffect(() => {
+    const active = rareKillThreshold()
+    const current = untrack(rareThresholdText).trim()
+    if (current !== '' && Number(current) === active) return
+    setRareThresholdText(String(active))
+  })
+  createEffect(() => {
+    const active = holdThreshold()
+    const current = untrack(holdThresholdText).trim()
+    if (current !== '' && Number(current) === active) return
+    setHoldThresholdText(String(active))
+  })
+  const handleRareThresholdInput = (raw: string) => {
+    setRareThresholdText(raw)
+    const trimmed = raw.trim()
+    if (!trimmed) return
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed) || parsed < rareKillThresholdRange[0] || parsed > rareKillThresholdRange[1]) return
+    setRareKillThreshold(parsed)
+  }
+  const handleHoldThresholdInput = (raw: string) => {
+    setHoldThresholdText(raw)
+    const trimmed = raw.trim()
+    if (!trimmed) return
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed) || parsed < holdThresholdRange[0] || parsed > holdThresholdRange[1]) return
+    setHoldThreshold(parsed)
+  }
   const activeAreaLevel = createMemo(() => {
     const raw = result().target.level ?? result().assumptions.enemy_level ?? 12
     return Number.isSafeInteger(raw) && raw >= monsterTableLevelRange[0] && raw <= monsterTableLevelRange[1] ? raw : 12
@@ -917,9 +1055,23 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
     result().target.armourSource === 'supplied' ? result().assumptions.enemy_armour : undefined
   )
   const scoreIndexById = createMemo(() => new Map(result().rows.map((row, i) => [row.candidate.id, i])))
+  const powerById = createMemo(() => {
+    const rareSec = rareKillThreshold()
+    const holdSec = holdThreshold()
+    const assumptions = result().assumptions
+    const extraShield = result().snapshot.resources.extraShield
+    return new Map(result().rows.map(row => [
+      row.candidate.id,
+      summarizePowerLevel(
+        { units: row.candidate.units, assumptions, extraShield },
+        { rareKillThresholdSeconds: rareSec, holdThresholdSeconds: holdSec },
+        row.capacity.available,
+      ),
+    ]))
+  })
   const cadenceById = createMemo(() => {
     const order = resultsOrder()
-    if (order === 'score') return new Map<string, DiscreteKillTimeResult>()
+    if (order !== 'discreteNormal' && order !== 'discreteRare') return new Map<string, DiscreteKillTimeResult>()
     const rarity = order === 'discreteNormal' ? 'normal' : 'rare'
     const level = activeAreaLevel()
     const overrideArmour = customTargetArmour()
@@ -938,9 +1090,22 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
   })
   const orderedRows = createMemo(() => {
     const rows = result().rows
-    if (resultsOrder() === 'score') return rows
-    const byId = cadenceById()
+    const order = resultsOrder()
+    if (order === 'score') return rows
     const indexMap = scoreIndexById()
+    if (order === 'power') {
+      const powers = powerById()
+      return [...rows].sort((a, b) => {
+        const pa = powers.get(a.candidate.id)
+        const pb = powers.get(b.candidate.id)
+        if (pa && pb) {
+          const cmp = comparePowerLevels(pa, pb)
+          if (cmp !== 0) return cmp
+        }
+        return (indexMap.get(a.candidate.id) ?? 0) - (indexMap.get(b.candidate.id) ?? 0)
+      })
+    }
+    const byId = cadenceById()
     return [...rows].sort((a, b) => {
       const ta = byId.get(a.candidate.id)?.discreteSeconds ?? Infinity
       const tb = byId.get(b.candidate.id)?.discreteSeconds ?? Infinity
@@ -1046,7 +1211,19 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
       </div>
     </details>
     <Show when={result().completion === 'complete'}>
-      <CustomArmySandbox result={result()} rows={sandboxRows()} open={sandboxOpen()} onRows={setSandboxRows} onOpen={setSandboxOpen} onLoad={loadSandbox} ref={element => { sandbox = element }} />
+      <CustomArmySandbox
+        result={result()}
+        rows={sandboxRows()}
+        open={sandboxOpen()}
+        onRows={setSandboxRows}
+        onOpen={setSandboxOpen}
+        onLoad={loadSandbox}
+        rareKillThresholdSeconds={rareKillThreshold()}
+        onRareKillThresholdChange={setRareKillThreshold}
+        holdThresholdSeconds={holdThreshold()}
+        onHoldThresholdChange={setHoldThreshold}
+        ref={element => { sandbox = element }}
+      />
     </Show>
     <Show when={result().rows.length > 0}>
       <div class="results-order-bar">
@@ -1056,16 +1233,53 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
             name="results-order"
             aria-label="Results order"
             value={resultsOrder()}
-            onChange={event => setResultsOrder(event.currentTarget.value as 'score' | 'discreteNormal' | 'discreteRare')}
+            onChange={event => setResultsOrder(event.currentTarget.value as 'score' | 'power' | 'discreteNormal' | 'discreteRare')}
           >
             <option value="score">Score (default, average DPS)</option>
+            <option value="power">Highest Power level</option>
             <option value="discreteNormal">Fastest Normal kill (discrete)</option>
             <option value="discreteRare">Fastest Rare kill (discrete)</option>
           </select>
         </label>
+        <div class="power-threshold-controls" role="group" aria-label="Power level thresholds">
+          <label class="power-threshold-field" for="power-rare-threshold" title={`Rare kill-time target in seconds (default ${defaultRareKillThresholdSeconds} s, range ${rareKillThresholdRange[0]}–${rareKillThresholdRange[1]} s)`}>
+            <span>Rare ≤</span>
+            <input
+              id="power-rare-threshold"
+              name="power-rare-threshold"
+              type="number"
+              min={rareKillThresholdRange[0]}
+              max={rareKillThresholdRange[1]}
+              step="0.5"
+              aria-label="Rare kill-time target (s)"
+              value={rareThresholdText()}
+              onInput={event => handleRareThresholdInput(event.currentTarget.value)}
+              onBlur={() => setRareThresholdText(String(rareKillThreshold()))}
+            />
+            <span>s</span>
+          </label>
+          <label class="power-threshold-field" for="power-hold-threshold" title={`Minion hold target in seconds (default ${defaultHoldThresholdSeconds} s, range ${holdThresholdRange[0]}–${holdThresholdRange[1]} s)`}>
+            <span>Hold ≥</span>
+            <input
+              id="power-hold-threshold"
+              name="power-hold-threshold"
+              type="number"
+              min={holdThresholdRange[0]}
+              max={holdThresholdRange[1]}
+              step="1"
+              aria-label="Minion hold target (s)"
+              value={holdThresholdText()}
+              onInput={event => handleHoldThresholdInput(event.currentTarget.value)}
+              onBlur={() => setHoldThresholdText(String(holdThreshold()))}
+            />
+            <span>s</span>
+          </label>
+        </div>
         <Show when={resultsOrder() !== 'score'}>
           <p class="results-order-note">
-            Re-orders these top {result().rows.length} lineups by modeled discrete-hit {resultsOrder() === 'discreteNormal' ? 'Normal (1×)' : 'Rare (8×)'} kill time at area level {activeAreaLevel()}{customTargetArmour() !== undefined ? ` with custom Target armour ${decimal.format(customTargetArmour()!)}` : ''} while preserving each card's Score rank (rate-weighted periodic hit mixture, half-interval first-hit wait, uniform hit rolls, continuous Poison DoT starting at the first hit). Average DPS remains the default ranking basis.
+            {resultsOrder() === 'power'
+              ? `Re-orders these top ${result().rows.length} lineups by highest Power level (min of Rare ≤ ${formatThresholdSeconds(rareKillThreshold())} s damage ceiling and hold ≥ ${formatThresholdSeconds(holdThreshold())} s holding ceiling across L1–85) while preserving each card's Score rank. Average DPS remains the default ranking basis.`
+              : `Re-orders these top ${result().rows.length} lineups by modeled discrete-hit ${resultsOrder() === 'discreteNormal' ? 'Normal (1×)' : 'Rare (8×)'} kill time at area level ${activeAreaLevel()}${customTargetArmour() !== undefined ? ` with custom Target armour ${decimal.format(customTargetArmour()!)}` : ''} while preserving each card's Score rank (rate-weighted periodic hit mixture, half-interval first-hit wait, uniform hit rolls, continuous Poison DoT starting at the first hit). Average DPS remains the default ranking basis.`}
           </p>
         </Show>
       </div>
@@ -1076,6 +1290,11 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         const scoreIndex = () => scoreIndexById().get(candidate.id) ?? index()
         const scoreRank = () => scoreIndex() + 1
         const cadence = () => cadenceById().get(candidate.id) ?? null
+        const power = () => powerById().get(candidate.id) ?? summarizePowerLevel(
+          { units: candidate.units, assumptions: result().assumptions, extraShield: result().snapshot.resources.extraShield },
+          { rareKillThresholdSeconds: rareKillThreshold(), holdThresholdSeconds: holdThreshold() },
+          row.capacity.available,
+        )
         const fitScore = Math.round(row.fitScore * 10) / 10
         const durabilityScore = Math.round(row.durabilityScore * 10) / 10
         const controlScore = Math.round(row.controlScore)
@@ -1189,7 +1408,8 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               supportGemBudgetSummary(result().snapshot),
               ...(searchConstraintSummary(result().snapshot) ? [searchConstraintSummary(result().snapshot)!] : []),
               `Gem levels: Gem level ${result().commonGemLevel} · + Minion skill levels: +${result().gemLevelBonus}. Per-minion levels below include bonuses and overrides.`,
-              `${encounterLabels[result().metric]}: ${number.format(candidate.metrics.damage[result().metric])} · Score: ${fitScore}/100 · Safety: ${Math.round(row.safetyScore * 10) / 10}/100`,
+              `${encounterLabels[result().metric]}: ${number.format(candidate.metrics.damage[result().metric])} · Score: ${fitScore}/100 (relative) · Safety: ${Math.round(row.safetyScore * 10) / 10}/100`,
+              `${formatPowerHeadline(power())} (${formatPowerLimiter(power())} · ${formatPowerCeilings(power())}, low-med confidence)`,
               `Priority: ${rankingObjectiveLabel(result().objective)} · ${fitBreakdownLine(row, result().objective)}`,
               `Target: ${targetSummary()}`,
               `Combat: ${combatSummary()}`,
@@ -1222,7 +1442,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         return <article class="army-card generated-card" classList={{ 'top-scored': scoreIndex() === 0 }} data-candidate-id={candidate.id} data-score={row.fitScore}>
           <details>
             <summary class="list-heading army-heading">
-              <div class="army-position"><span class="army-rank">#{String(scoreRank()).padStart(2, '0')}<span class="sr-only"> generated option</span></span><div class="army-score" aria-label={`Score ${fitScore} out of 100`}><span class="army-score-label">Score</span><strong>{fitScore}</strong></div></div>
+              <div class="army-position"><span class="army-rank">#{String(scoreRank()).padStart(2, '0')}<span class="sr-only"> generated option</span></span><div class="army-score" aria-label={`Score ${fitScore} out of 100`} title="Relative 1–100 Score vs the best option for these inputs. Compare absolute Power across different inputs."><span class="army-score-label">Score</span><strong>{fitScore}</strong><span class="army-score-relative">vs the best option for these inputs</span></div></div>
               <div class="army-overview">
                 <div class="army-identity">
                   <span class="generated-mechanic">{candidate.scenario.supportedGroups.length ? `Muster +${Math.round((candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</span>
@@ -1270,7 +1490,17 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               </div></Show>
               <Show when={row.utilitySupports.length}><p><strong>Utility suggestions (unscored):</strong> {row.utilitySupports.map(s => `${groupName(s.group)}: ${s.name} (${s.effects.join(', ')})`).join(' · ')}.</p></Show>
               <Show when={candidate.allocations.some(a => a.group === 'ravenous-swarm')}><p class="generated-limit">{ravenousSwarmCoverageWarning}</p></Show>
-              <AreaPowerDrawer units={candidate.units} assumptions={result().assumptions} extraShield={result().snapshot.resources.extraShield} baseLevel={result().target.level} customTargetArmour={customTargetArmour()} />
+              <AreaPowerDrawer
+                units={candidate.units}
+                assumptions={result().assumptions}
+                extraShield={result().snapshot.resources.extraShield}
+                baseLevel={result().target.level}
+                customTargetArmour={customTargetArmour()}
+                rareKillThresholdSeconds={rareKillThreshold()}
+                onRareKillThresholdChange={setRareKillThreshold}
+                holdThresholdSeconds={holdThreshold()}
+                onHoldThresholdChange={setHoldThreshold}
+              />
               <details class="theorycrafter-details"><summary>Details for theorycrafters</summary>
                 <div class="theorycrafter-body">
                   <ul class="generated-inputs"><For each={lineup}>{entry => {
@@ -1297,6 +1527,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               </details>
             </div>
           </details>
+          <PowerHeadlineBar power={power()} />
           <div class="spirit-budget-bar" data-spirit-used={spiritUsed} data-spirit-total={totalSpirit} data-spirit-remaining={spiritRemaining}>
             <div class="spirit-budget-meta">
               <span class="spirit-budget-used">{spiritUsageText}</span>

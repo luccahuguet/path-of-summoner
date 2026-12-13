@@ -1,12 +1,17 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, Show, untrack } from 'solid-js'
 import type { DamageAssumptions, MinionUnit } from './minion-budget'
 import {
+  defaultHoldThresholdSeconds,
   defaultRareKillThresholdSeconds,
   estimateAreaPower,
   evaluateAreaLevel,
   formatAreaSeconds,
+  formatHoldingSummaryLine,
+  formatPowerHeadline,
+  formatPowerLimiter,
   formatRareKillBadge,
   formatRareKillSummaryLine,
+  holdThresholdRange,
   rareKillThresholdRange,
   selectCompactAreaLevels,
   summarizeRareKillHorizon,
@@ -24,11 +29,36 @@ export function AreaPowerDrawer(props: {
   extraShield: number
   baseLevel?: number | null
   customTargetArmour?: number | null
+  rareKillThresholdSeconds?: number
+  onRareKillThresholdChange?: (value: number) => void
+  holdThresholdSeconds?: number
+  onHoldThresholdChange?: (value: number) => void
 }) {
   const [open, setOpen] = createSignal(false)
-  const [threshold, setThreshold] = createSignal(defaultRareKillThresholdSeconds)
-  const [thresholdText, setThresholdText] = createSignal(String(defaultRareKillThresholdSeconds))
+  const [localThreshold, setLocalThreshold] = createSignal(defaultRareKillThresholdSeconds)
+  const threshold = () => props.rareKillThresholdSeconds ?? localThreshold()
+  const [thresholdText, setThresholdText] = createSignal(String(untrack(threshold)))
   const [thresholdHint, setThresholdHint] = createSignal('')
+  createEffect(() => {
+    const active = threshold()
+    const currentText = untrack(thresholdText).trim()
+    if (currentText !== '' && Number(currentText) === active) return
+    setThresholdText(String(active))
+    setThresholdHint('')
+  })
+
+  const [localHoldThreshold, setLocalHoldThreshold] = createSignal(defaultHoldThresholdSeconds)
+  const holdThreshold = () => props.holdThresholdSeconds ?? localHoldThreshold()
+  const [holdThresholdText, setHoldThresholdText] = createSignal(String(untrack(holdThreshold)))
+  const [holdThresholdHint, setHoldThresholdHint] = createSignal('')
+  createEffect(() => {
+    const active = holdThreshold()
+    const currentText = untrack(holdThresholdText).trim()
+    if (currentText !== '' && Number(currentText) === active) return
+    setHoldThresholdText(String(active))
+    setHoldThresholdHint('')
+  })
+
   const resolvedBaseLevel = createMemo(() => {
     const raw = props.baseLevel ?? props.assumptions.enemy_level ?? 12
     return Number.isSafeInteger(raw) && raw >= monsterTableLevelRange[0] && raw <= monsterTableLevelRange[1] ? raw : 12
@@ -47,6 +77,7 @@ export function AreaPowerDrawer(props: {
   })
 
   const thresholdId = createUniqueId()
+  const holdThresholdId = createUniqueId()
   const levelId = createUniqueId()
   const sliderId = createUniqueId()
 
@@ -58,6 +89,7 @@ export function AreaPowerDrawer(props: {
       extraShield: props.extraShield,
       baseLevel: resolvedBaseLevel(),
       rareKillThresholdSeconds: threshold(),
+      holdThresholdSeconds: holdThreshold(),
       overrideArmour: customArmour(),
     })
   })
@@ -105,6 +137,7 @@ export function AreaPowerDrawer(props: {
       est.baseLevel,
       inspectedLevel(),
       est.rareKillSummary.maxAreaLevel,
+      est.holdingSummary.maxAreaLevel,
     ])
     const byLevel = new Map(est.rows.map(row => [row.level, row]))
     return selected.map(level => byLevel.get(level)!).filter(Boolean)
@@ -123,7 +156,25 @@ export function AreaPowerDrawer(props: {
       return
     }
     setThresholdHint('')
-    setThreshold(parsed)
+    setLocalThreshold(parsed)
+    props.onRareKillThresholdChange?.(parsed)
+  }
+
+  const handleHoldThresholdInput = (raw: string) => {
+    setHoldThresholdText(raw)
+    const trimmed = raw.trim()
+    if (!trimmed) {
+      setHoldThresholdHint(`Enter ${holdThresholdRange[0]}–${holdThresholdRange[1]} s (using ${holdThreshold()} s)`)
+      return
+    }
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed) || parsed < holdThresholdRange[0] || parsed > holdThresholdRange[1]) {
+      setHoldThresholdHint(`Use a target from ${holdThresholdRange[0]} to ${holdThresholdRange[1]} s`)
+      return
+    }
+    setHoldThresholdHint('')
+    setLocalHoldThreshold(parsed)
+    props.onHoldThresholdChange?.(parsed)
   }
 
   const selectLevel = (level: number) => {
@@ -158,12 +209,16 @@ export function AreaPowerDrawer(props: {
             <strong>Offence and minion-pool estimate only</strong> — not a survival verdict. The level table uses continuous average DPS while the inspected level also compares discrete-hit cadence and overkill, updating monster Life, Armour and single-attacker baseline DPS by area level while keeping your active enemy resistances (Cold {est().resistances.cold}% · Fire {est().resistances.fire}% · Lightning {est().resistances.lightning}% · Chaos {est().resistances.chaos}%). Generic Unique uses the 29× rarity Life multiplier while real bosses and bespoke boss skills vary widely. Excludes player defences, minion resistances, monster variety multipliers, multi-attacker packs and AoE, Cleric heals and revives, aggro, body-blocking, map mods and player damage.
           </p>
           <p class="area-power-summary-line">
-            <strong>{formatRareKillSummaryLine(est().rareKillSummary)}</strong>
+            <strong>{formatPowerHeadline(est().powerLevel)} ({formatPowerLimiter(est().powerLevel)})</strong>
+            {' · '}
+            <span>{formatRareKillSummaryLine(est().rareKillSummary)}</span>
             <Show when={est().rareKillSummary.maxAreaLevel !== null}>
               <span class="area-power-summary-meta">
-                {' '}· At L{est().rareKillSummary.maxAreaLevel}: Rare {formatAreaSeconds(est().rareKillSummary.rareKillSecondsAtMax)} · baseline hold {est().availableCapacity > 0 ? formatAreaSeconds(est().rareKillSummary.baselineHoldSecondsAtMax) : '0s (untargetable)'}
+                {' '}(At L{est().rareKillSummary.maxAreaLevel}: Rare {formatAreaSeconds(est().rareKillSummary.rareKillSecondsAtMax)} · baseline hold {est().availableCapacity > 0 ? formatAreaSeconds(est().rareKillSummary.baselineHoldSecondsAtMax) : '0s (no available minion pool)'})
               </span>
             </Show>
+            {' · '}
+            <span>{formatHoldingSummaryLine(est().holdingSummary)}</span>
           </p>
           <div class="area-power-controls">
             <label class="area-power-field" for={thresholdId}>
@@ -180,6 +235,22 @@ export function AreaPowerDrawer(props: {
               />
               <Show when={thresholdHint()}>
                 <small class="area-power-hint">{thresholdHint()}</small>
+              </Show>
+            </label>
+            <label class="area-power-field" for={holdThresholdId}>
+              <span>Minion hold target (s)</span>
+              <input
+                id={holdThresholdId}
+                name="area-power-hold-threshold"
+                type="number"
+                min={holdThresholdRange[0]}
+                max={holdThresholdRange[1]}
+                step="1"
+                value={holdThresholdText()}
+                onInput={event => handleHoldThresholdInput(event.currentTarget.value)}
+              />
+              <Show when={holdThresholdHint()}>
+                <small class="area-power-hint">{holdThresholdHint()}</small>
               </Show>
             </label>
             <div class="area-power-field area-power-level-field">
@@ -248,7 +319,7 @@ export function AreaPowerDrawer(props: {
                 </div>
                 <div>
                   <dt>Baseline minion hold</dt>
-                  <dd><strong>{row().availableCapacity > 0 ? formatAreaSeconds(row().baselineHoldSeconds) : '0s'}</strong><small>{row().availableCapacity > 0 ? `vs 1× attacker (${oneDecimal.format(row().baselineMonsterDps)} DPS)` : 'Untargetable minions only'}</small></dd>
+                  <dd><strong>{row().availableCapacity > 0 ? formatAreaSeconds(row().baselineHoldSeconds) : '0s'}</strong><small>{row().availableCapacity > 0 ? `vs 1× attacker (${oneDecimal.format(row().baselineMonsterDps)} DPS)` : 'No available targetable minion pool'}</small></dd>
                 </div>
               </dl>
               <Show when={inspectedCadence()}>{cadence => {

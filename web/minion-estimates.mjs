@@ -5,16 +5,30 @@ import { parseArgs } from 'node:util'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
 import { armyIceArmourMultiplier, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, formatSceptreMods, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
-import { defaultRareKillThresholdSeconds, estimateAreaPower, formatAreaSeconds, formatRareKillSummaryLine, selectCompactAreaLevels, validateRareKillThreshold } from './src/area-power.ts'
+import {
+  defaultHoldThresholdSeconds,
+  defaultRareKillThresholdSeconds,
+  estimateAreaPower,
+  formatAreaSeconds,
+  formatHoldingSummaryLine,
+  formatPowerDetail,
+  formatPowerHeadline,
+  formatPowerLimiter,
+  formatRareKillSummaryLine,
+  selectCompactAreaLevels,
+  validateHoldThreshold,
+  validateRareKillThreshold,
+} from './src/area-power.ts'
 import { estimateAreaCadence, formatOverkillPercent } from './src/cadence-kill-time.ts'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, createDefaultPlanningJournal, formatAttributeUsage, formatSkillGemAssignments, formatSkillInventoryUsage, formatSupportInventoryUsage, reservationGroupSummary, reservationSummary, searchConstraintSummary, skillGemBudgetSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
 const build = createDefaultPlanningJournal()
 const research = loadResolvedMinionCatalog()
-const { positionals, values } = parseArgs({ allowPositionals: true, options: { planning: { type: 'string' }, objective: { type: 'string', default: 'balanced' }, 'support-variants': { type: 'boolean', default: false }, 'area-levels': { type: 'boolean', default: false }, 'rare-kill-seconds': { type: 'string' } } })
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { planning: { type: 'string' }, objective: { type: 'string', default: 'balanced' }, 'support-variants': { type: 'boolean', default: false }, 'area-levels': { type: 'boolean', default: false }, 'rare-kill-seconds': { type: 'string' }, 'hold-seconds': { type: 'string' } } })
 assert.ok(positionals.length <= 4, 'Expected at most Spectre level, Shock uptime, metric, and case')
 const rareKillThreshold = values['rare-kill-seconds'] === undefined ? defaultRareKillThresholdSeconds : validateRareKillThreshold(Number(values['rare-kill-seconds']))
+const holdThreshold = values['hold-seconds'] === undefined ? defaultHoldThresholdSeconds : validateHoldThreshold(Number(values['hold-seconds']))
 const overrides = values.planning === undefined ? {} : parse(readFileSync(values.planning, 'utf8'))
 const metric = positionals[2] ?? 'averageDps'
 const selectedCase = positionals[3] ?? 'default'
@@ -127,9 +141,11 @@ for (const [index, row] of generated.rows.entries()) {
       extraShield: generated.snapshot.resources.extraShield,
       baseLevel: generated.target.level ?? undefined,
       rareKillThresholdSeconds: rareKillThreshold,
+      holdThresholdSeconds: holdThreshold,
       overrideArmour: customTargetArmour,
     })
-    console.log(`#${index + 1} Area-level kill and hold estimate (offence and minion pool only; active resistances Cold ${areaPower.resistances.cold}% / Fire ${areaPower.resistances.fire}% / Lightning ${areaPower.resistances.lightning}% / Chaos ${areaPower.resistances.chaos}%): ${formatRareKillSummaryLine(areaPower.rareKillSummary)}.`)
+    console.log(`#${index + 1} ${formatPowerHeadline(areaPower.powerLevel)} (${formatPowerLimiter(areaPower.powerLevel)}): ${formatPowerDetail(areaPower.powerLevel)}`)
+    console.log(`#${index + 1} Area-level kill and hold estimate (offence and minion pool only, active resistances Cold ${areaPower.resistances.cold}% / Fire ${areaPower.resistances.fire}% / Lightning ${areaPower.resistances.lightning}% / Chaos ${areaPower.resistances.chaos}%): ${formatRareKillSummaryLine(areaPower.rareKillSummary)}. ${formatHoldingSummaryLine(areaPower.holdingSummary)}.`)
     if (customTargetArmour !== undefined) {
       console.log(`#${index + 1} Active area level L${areaPower.baseLevel} uses custom Target armour ${customTargetArmour} to match Boss DPS. Other area levels and the L1-85 Rare summary use table Armour.`)
     }
@@ -142,7 +158,7 @@ for (const [index, row] of generated.rows.entries()) {
     const normalCad = baseCadence.byRarity.normal
     const rareCad = baseCadence.byRarity.rare
     console.log(`#${index + 1} Discrete-hit cadence at L${baseCadence.level}${baseCadence.armourSource === 'override' ? ` (custom Target armour ${baseCadence.enemyArmour})` : ''} (steady-state staggered arrival, uniform hit rolls, continuous Poison DoT): Normal ${formatAreaSeconds(normalCad.discreteSeconds)} (${Math.round(normalCad.effectiveDpsAfterOverkill)} eff DPS, ${formatOverkillPercent(normalCad.overkillWastePercent)} overkill) | Rare ${formatAreaSeconds(rareCad.discreteSeconds)} (${Math.round(rareCad.effectiveDpsAfterOverkill)} eff DPS, ${formatOverkillPercent(rareCad.overkillWastePercent)} overkill).`)
-    const compactLevels = selectCompactAreaLevels(areaPower.minLevel, areaPower.maxLevel, [areaPower.baseLevel, areaPower.rareKillSummary.maxAreaLevel])
+    const compactLevels = selectCompactAreaLevels(areaPower.minLevel, areaPower.maxLevel, [areaPower.baseLevel, areaPower.rareKillSummary.maxAreaLevel, areaPower.holdingSummary.maxAreaLevel])
     const byLevel = new Map(areaPower.rows.map(r => [r.level, r]))
     console.table(compactLevels.map(level => {
       const r = byLevel.get(level)

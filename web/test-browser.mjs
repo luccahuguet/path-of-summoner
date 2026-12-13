@@ -4748,6 +4748,145 @@ if (!hasSmokeUrlFlag) {
       `mobile hero mark (${measurements.get(390).heroMark.rect.width}px) is strictly smaller than desktop (${measurements.get(1280).heroMark.rect.width}px)`,
     )
   })
+
+  test('Absolute Power headline, limiter, relative Score label, live threshold edits, Highest Power sort, and confidence link have zero overflow at 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-power-headline-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    for (const viewport of viewports) {
+      // Load Stoic (fw=0) so L7 100sp shows both damage-limited and holding-limited cards and Power sort re-orders vs Score.
+      const page = await cdp.openPage(`${server.origin}/?v=1&fw=0`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `power-headline search settled at ${viewport.width}px`)
+        const state = await cdp.evaluate(page.sessionId, `(async () => {
+          const cards = [...document.querySelectorAll('#generated-minion-options .generated-card')]
+          const defaultIds = cards.map(el => el.getAttribute('data-candidate-id'))
+          const firstCard = cards[0]
+          const powerBar = firstCard?.querySelector('.power-headline-bar')
+          const scoreRelative = firstCard?.querySelector('.army-score-relative')?.innerText?.trim() ?? ''
+          const initialPowerText = powerBar?.innerText?.trim() ?? ''
+          const initialTooltip = powerBar?.getAttribute('title') ?? ''
+          const limiters = [...document.querySelectorAll('#generated-minion-options .power-headline-bar')].map(el => el.getAttribute('data-power-limiter'))
+          const initialPageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+          const powerBarOverflow = powerBar ? powerBar.scrollWidth - powerBar.clientWidth : -1
+
+          // Switch Results order to Highest Power level.
+          const orderSelect = document.querySelector('#results-order')
+          if (orderSelect) {
+            orderSelect.value = 'power'
+            orderSelect.dispatchEvent(new Event('change', { bubbles: true }))
+          }
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const powerOrderCards = [...document.querySelectorAll('#generated-minion-options .generated-card')]
+          const powerOrderIds = powerOrderCards.map(el => el.getAttribute('data-candidate-id'))
+          const topPowerRankBadge = powerOrderCards[0]?.querySelector('.army-rank')?.innerText?.trim() ?? ''
+          const orderBar = document.querySelector('.results-order-bar')
+          const orderBarText = orderBar?.innerText?.trim() ?? ''
+          const orderBarOverflow = orderBar ? orderBar.scrollWidth - orderBar.clientWidth : -1
+
+          // Edit Rare and Hold thresholds in toolbar and verify card + opened AreaPowerDrawer stay synced.
+          const rareInput = document.querySelector('input[name="power-rare-threshold"]')
+          const holdInput = document.querySelector('input[name="power-hold-threshold"]')
+          if (rareInput) {
+            rareInput.value = '15'
+            rareInput.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+          if (holdInput) {
+            holdInput.value = '60'
+            holdInput.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const updatedTopCard = document.querySelector('#generated-minion-options .generated-card')
+          const updatedPowerBar = updatedTopCard?.querySelector('.power-headline-bar')
+          const updatedPowerText = updatedPowerBar?.innerText?.trim() ?? ''
+          const updatedTooltip = updatedPowerBar?.getAttribute('title') ?? ''
+          const cardDetails = updatedTopCard?.querySelector(':scope > details')
+          if (cardDetails) cardDetails.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const drawer = updatedTopCard?.querySelector('.area-power-drawer')
+          drawer?.querySelector('.area-power-summary')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const drawerText = drawer?.innerText ?? ''
+          const drawerOverflow = drawer ? drawer.scrollWidth - drawer.clientWidth : -1
+          const afterEditPageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+
+          // Click the low-medium confidence link and confirm #faq-area-power opens visibly with the monster DPS explanation.
+          const confidenceLink = updatedPowerBar?.querySelector('.power-confidence-link')
+          const confidenceHref = confidenceLink?.getAttribute('href') ?? ''
+          confidenceLink?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const faqItem = document.getElementById('faq-area-power')
+          const faqOpen = Boolean(faqItem?.open)
+          const faqText = faqItem?.innerText ?? ''
+          const afterLinkPageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+
+          return {
+            cardCount: cards.length,
+            defaultIds,
+            powerOrderIds,
+            topPowerRankBadge,
+            scoreRelative,
+            initialPowerText,
+            initialTooltip,
+            limiters,
+            orderBarText,
+            updatedPowerText,
+            updatedTooltip,
+            drawerText,
+            confidenceHref,
+            faqOpen,
+            faqText,
+            initialPageOverflow,
+            powerBarOverflow,
+            orderBarOverflow,
+            drawerOverflow,
+            afterEditPageOverflow,
+            afterLinkPageOverflow,
+          }
+        })()`)
+
+        assert.ok(state.cardCount >= 5, `${viewport.width}px: rendered ranked lineup cards`)
+        assert.equal(state.scoreRelative, 'vs the best option for these inputs', `${viewport.width}px: Score carries relative subtitle`)
+        assert.match(state.initialPowerText, /Power: area level \d+\+?/, `${viewport.width}px: Power headline visible on card`)
+        assert.match(state.initialPowerText, /limited by (?:damage|holding|damage and holding)/, `${viewport.width}px: limiter visible on card`)
+        assert.match(state.initialTooltip, /Rare ≤ 5s, default 5s/)
+        assert.match(state.initialTooltip, /hold ≥ 30s, default 30s/)
+        assert.match(state.initialTooltip, /Low-medium confidence: monster DPS assumption/)
+        assert.ok(state.limiters.includes('damage') && state.limiters.includes('holding'), `${viewport.width}px: shows both damage-limited and holding-limited cards`)
+        assert.notDeepEqual(state.powerOrderIds, state.defaultIds, `${viewport.width}px: Highest Power level genuinely re-orders Stoic L7 cards`)
+        assert.match(state.topPowerRankBadge, /^#\d{2}/, `${viewport.width}px: preserves Score rank badge when Power-sorted`)
+        assert.match(state.orderBarText, /Re-orders these top \d+ lineups by highest Power level/)
+        assert.match(state.updatedTooltip, /Rare ≤ 15s, default 5s/)
+        assert.match(state.updatedTooltip, /hold ≥ 60s, default 30s/)
+        assert.match(state.drawerText, /Kills a Rare in under 15 s up to area level/)
+        assert.match(state.drawerText, /Holds at least 60 s up to area level/)
+        assert.equal(state.confidenceHref, '#faq-area-power', `${viewport.width}px: confidence link targets #faq-area-power`)
+        assert.equal(state.faqOpen, true, `${viewport.width}px: clicking confidence link opens #faq-area-power`)
+        assert.match(state.faqText, /Low-medium confidence monster DPS assumption/, `${viewport.width}px: #faq-area-power explains monster DPS assumption`)
+        assert.doesNotMatch(state.initialPowerText, /;|can handle/i)
+        assert.doesNotMatch(state.updatedPowerText, /;|can handle/i)
+        assert.doesNotMatch(state.orderBarText, /;|can handle/i)
+        assert.doesNotMatch(state.faqText, /;|can handle/i)
+        assert.equal(state.initialPageOverflow, 0, `${viewport.width}px: zero initial horizontal page overflow`)
+        assert.equal(state.powerBarOverflow, 0, `${viewport.width}px: zero overflow inside power-headline-bar`)
+        assert.equal(state.orderBarOverflow, 0, `${viewport.width}px: zero overflow inside results-order-bar`)
+        assert.equal(state.drawerOverflow, 0, `${viewport.width}px: zero overflow inside area-power-drawer`)
+        assert.equal(state.afterEditPageOverflow, 0, `${viewport.width}px: zero horizontal page overflow after threshold edits`)
+        assert.equal(state.afterLinkPageOverflow, 0, `${viewport.width}px: zero horizontal page overflow after jumping to #faq-area-power`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

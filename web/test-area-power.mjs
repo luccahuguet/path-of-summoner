@@ -19,14 +19,23 @@ import {
   monsterTableLevelRange,
 } from './src/monster-tables.ts'
 import {
+  comparePowerLevels,
+  defaultHoldThresholdSeconds,
   defaultRareKillThresholdSeconds,
   estimateAreaPower,
   evaluateAreaLevel,
   formatAreaSeconds,
+  formatHoldingSummaryLine,
+  formatPowerDetail,
+  formatPowerHeadline,
+  formatPowerLimiter,
   formatRareKillBadge,
   formatRareKillSummaryLine,
   selectCompactAreaLevels,
+  summarizeHoldingHorizon,
+  summarizePowerLevel,
   summarizeRareKillHorizon,
+  validateHoldThreshold,
   validateRareKillThreshold,
 } from './src/area-power.ts'
 import { calculateArmyArmourBreak, calculateArmyMetrics, campaignTarget, disciplineExtraShield } from './src/minion-budget.ts'
@@ -349,9 +358,12 @@ test('estimateAreaPower default window, compact level selection, and CLI --area-
     groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' || s.id === 'frost-mage' }])),
   }))
   const cli = fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url))
-  const out = execFileSync(process.execPath, [cli, '--planning', planPath, '--area-levels', '--rare-kill-seconds', '8'], { encoding: 'utf8' })
+  const out = execFileSync(process.execPath, [cli, '--planning', planPath, '--area-levels', '--rare-kill-seconds', '8', '--hold-seconds', '25'], { encoding: 'utf8' })
+  assert.match(out, /#1 Power: area level \d+\+? \(limited by (?:damage|holding|damage and holding)\):/)
+  assert.match(out, /Low-medium confidence: monster DPS assumption/)
   assert.match(out, /#1 Area-level kill and hold estimate \(offence and minion pool only/)
   assert.match(out, /Kills a Rare in under 8 s up to area level \d+/)
+  assert.match(out, /Holds at least 25 s up to area level \d+/)
   assert.match(out, /Generic Unique \(29x\)/)
   assert.match(out, /Baseline hold \(1x attacker\)/)
   assert.doesNotMatch(out, /can handle/i)
@@ -515,4 +527,205 @@ test('explicit target.armour override applies on active area level only, matches
   assert.match(out, /#1 Active area level L38 uses custom Target armour 5000 to match Boss DPS\. Other area levels and the L1-85 Rare summary use table Armour\./)
   assert.match(out, /#1 Discrete-hit cadence at L38 \(custom Target armour 5000\)/)
   assert.match(out, /5000 \(custom\)/)
+})
+
+test('summarizeHoldingHorizon binary search matches full L1–85 linear scan, handles zero-capacity, cap, below-L1, and validates thresholds', () => {
+  assert.equal(defaultHoldThresholdSeconds, 30)
+  assert.equal(validateHoldThreshold(defaultHoldThresholdSeconds), 30)
+  for (const bad of [0, -10, 0.99, 600.1, NaN, Infinity]) {
+    assert.throws(() => validateHoldThreshold(bad))
+  }
+
+  const armies = [
+    [{ name: 'Skeletal Frost Mage', count: 2, base_spirit: [43, 43], role: 'Spell', damage_profile: 'mage_current', effective_level: 7, quality: 0, supports: [] }],
+    [
+      { name: 'Skeletal Frost Mage', count: 2, base_spirit: [43, 43], role: 'Spell', damage_profile: 'mage_current', effective_level: 10, quality: 0, supports: [] },
+      { name: 'Skeletal Warrior', count: 2, base_spirit: [22, 22], role: 'Melee', damage_profile: 'warrior', effective_level: 10, quality: 0, supports: ['Meat Shield I'] },
+    ],
+    [{ name: 'Skeletal Frost Mage', count: 8, base_spirit: [39, 39], role: 'Spell', damage_profile: 'mage_current', effective_level: 20, quality: 20, supports: [] }],
+    [{ name: 'Skeletal Warrior', count: 1, base_spirit: [22, 22], role: 'Melee', damage_profile: 'warrior', effective_level: 1, quality: 0, supports: [] }],
+  ]
+  const thresholds = [1, 5, 10, 20, 30, 60, 120, 600]
+  for (const units of armies) {
+    let previousMax = 86
+    for (const threshold of thresholds) {
+      const fast = summarizeHoldingHorizon({ units, assumptions: baseAssumptions }, threshold)
+      let linearMax = null
+      let linearHold = null
+      for (let level = 1; level <= 85; level++) {
+        const row = evaluateAreaLevel({ units, assumptions: baseAssumptions }, level)
+        if (row.baselineHoldSeconds >= threshold) {
+          linearMax = level
+          linearHold = row.baselineHoldSeconds
+        }
+      }
+      assert.equal(fast.maxAreaLevel, linearMax, `Holding binary search matches linear scan at ${threshold}s`)
+      assert.equal(fast.baselineHoldSecondsAtMax, linearHold)
+      assert.equal(fast.reachesCap, linearMax === 85)
+      if (fast.maxAreaLevel !== null) {
+        assert.ok(fast.maxAreaLevel <= previousMax, `Holding maxAreaLevel is non-increasing as threshold rises (${threshold}s)`)
+        previousMax = fast.maxAreaLevel
+      }
+    }
+  }
+
+  // Untargetable Ravenous Swarm alone has zero targetable capacity and returns cleanly without NaN/Infinity.
+  const swarmOnly = [{
+    name: 'Ravenous Swarm',
+    count: 1,
+    actors_per_count: 4,
+    base_spirit: [30, 30],
+    role: 'Melee',
+    damage_profile: 'ravenous_swarm',
+    effective_level: 10,
+    quality: 0,
+    supports: ['Meat Shield I'],
+    poison: { chance: 1 },
+  }]
+  const swarmHold = summarizeHoldingHorizon({ units: swarmOnly, assumptions: baseAssumptions, extraShield: disciplineExtraShield(10) }, 30)
+  assert.equal(swarmHold.hasCapacity, false)
+  assert.equal(swarmHold.availableCapacity, 0)
+  assert.equal(swarmHold.maxAreaLevel, null)
+  assert.equal(swarmHold.baselineHoldSecondsAtMax, null)
+  assert.equal(swarmHold.reachesCap, false)
+  assert.equal(formatHoldingSummaryLine(swarmHold), 'No available targetable minion HP pool')
+
+  // Zero-presence targetable Warrior also has zero available pool without mislabeling it as untargetable.
+  const zeroPresenceWarrior = [{ name: 'Skeletal Warrior', count: 2, base_spirit: [22, 22], role: 'Melee', damage_profile: 'warrior', effective_level: 10, quality: 0, supports: [], presence: { present: 0, acting: 0 } }]
+  const zeroPresenceHold = summarizeHoldingHorizon({ units: zeroPresenceWarrior, assumptions: baseAssumptions }, 30)
+  assert.equal(zeroPresenceHold.hasCapacity, false)
+  assert.equal(zeroPresenceHold.availableCapacity, 0)
+  assert.equal(formatHoldingSummaryLine(zeroPresenceHold), 'No available targetable minion HP pool')
+  assert.ok(!formatHoldingSummaryLine(zeroPresenceHold).toLowerCase().includes('untargetable'))
+
+  // Non-finite or negative capacity is rejected before passing into any horizon or area-power evaluator.
+  for (const badCap of [Infinity, -Infinity, NaN, -1]) {
+    assert.throws(() => evaluateAreaLevel({ units: armies[0], assumptions: baseAssumptions }, 10, badCap), /finite/i)
+    assert.throws(() => summarizeRareKillHorizon({ units: armies[0], assumptions: baseAssumptions }, 5, badCap), /finite/i)
+    assert.throws(() => summarizeHoldingHorizon({ units: armies[0], assumptions: baseAssumptions }, 30, badCap), /finite/i)
+    assert.throws(() => summarizePowerLevel({ units: armies[0], assumptions: baseAssumptions }, {}, badCap), /finite/i)
+  }
+  const threeWarriors = [{ name: 'Skeletal Warrior', count: 3, base_spirit: [22, 22], role: 'Melee', damage_profile: 'warrior', effective_level: 10, quality: 0, supports: [] }]
+  assert.throws(() => summarizePowerLevel({ units: threeWarriors, assumptions: baseAssumptions, extraShield: Number.MAX_VALUE }), /finite/i)
+  assert.throws(() => estimateAreaPower({ units: threeWarriors, assumptions: baseAssumptions, extraShield: Number.MAX_VALUE, baseLevel: 10 }), /finite/i)
+
+  // Tiny Lv1 Warrior falls below L1 at a 600s hold target.
+  const tinyHold = summarizeHoldingHorizon({ units: armies[3], assumptions: baseAssumptions }, 600)
+  assert.equal(tinyHold.hasCapacity, true)
+  assert.equal(tinyHold.maxAreaLevel, null)
+  assert.equal(tinyHold.reachesCap, false)
+  assert.equal(formatHoldingSummaryLine(tinyHold), 'Baseline minion hold falls under 600 s even at area level 1')
+
+  // Large Lv20 army caps cleanly at L85.
+  const cappedHold = summarizeHoldingHorizon({ units: armies[2], assumptions: baseAssumptions }, 20)
+  assert.equal(cappedHold.hasCapacity, true)
+  assert.equal(cappedHold.maxAreaLevel, 85)
+  assert.equal(cappedHold.reachesCap, true)
+  assert.equal(formatHoldingSummaryLine(cappedHold), 'Holds at least 20 s up to area level 85 (table cap)')
+})
+
+test('summarizePowerLevel computes min(offence, holding), identifies damage/holding/both/none limiters, and shifts monotonically', () => {
+  // 1. Damage-limited case: tanky 1x Frost Mage + 2x Meat Shield Warriors at Lv7 (high HP pool, modest DPS).
+  const damageLimitedUnits = [
+    { name: 'Skeletal Frost Mage', count: 1, base_spirit: [43, 43], role: 'Spell', damage_profile: 'mage_current', effective_level: 7, quality: 0, supports: [] },
+    { name: 'Skeletal Warrior', count: 2, base_spirit: [22, 22], role: 'Melee', damage_profile: 'warrior', effective_level: 7, quality: 0, supports: ['Meat Shield I'] },
+  ]
+  const dmgLimited = summarizePowerLevel({ units: damageLimitedUnits, assumptions: baseAssumptions }, { rareKillThresholdSeconds: 5, holdThresholdSeconds: 30 })
+  assert.ok(dmgLimited.offence.maxAreaLevel !== null && dmgLimited.holding.maxAreaLevel !== null)
+  assert.ok(dmgLimited.offence.maxAreaLevel < dmgLimited.holding.maxAreaLevel)
+  assert.equal(dmgLimited.powerAreaLevel, dmgLimited.offence.maxAreaLevel)
+  assert.equal(dmgLimited.limitingSide, 'damage')
+  assert.equal(formatPowerHeadline(dmgLimited), `Power: area level ${dmgLimited.powerAreaLevel}`)
+  assert.equal(formatPowerLimiter(dmgLimited), 'limited by damage')
+  const dmgDetail = formatPowerDetail(dmgLimited)
+  assert.match(dmgDetail, /Rare ≤ 5s, default 5s/)
+  assert.match(dmgDetail, /hold ≥ 30s, default 30s/)
+  assert.match(dmgDetail, /Low-medium confidence: monster DPS assumption/)
+  assert.doesNotMatch(dmgDetail, /;|can handle/i)
+
+  // 2. Holding-limited case: glass-cannon 2x Frost Mages at Lv7 with 0% Cold res and 30s hold target (high DPS, low HP pool).
+  const glassUnits = [
+    { name: 'Skeletal Frost Mage', count: 2, base_spirit: [43, 43], role: 'Spell', damage_profile: 'mage_current', effective_level: 7, quality: 0, supports: ['Controlled Destruction', 'Rapid Casting II', 'Cold Attunement'] },
+  ]
+  const holdLimited = summarizePowerLevel(
+    { units: glassUnits, assumptions: { ...baseAssumptions, enemy_cold_resistance: 0 } },
+    { rareKillThresholdSeconds: 5, holdThresholdSeconds: 30 },
+  )
+  assert.ok(holdLimited.offence.maxAreaLevel !== null && holdLimited.holding.maxAreaLevel !== null)
+  assert.ok(holdLimited.holding.maxAreaLevel < holdLimited.offence.maxAreaLevel)
+  assert.equal(holdLimited.powerAreaLevel, holdLimited.holding.maxAreaLevel)
+  assert.equal(holdLimited.limitingSide, 'holding')
+  assert.equal(formatPowerHeadline(holdLimited), `Power: area level ${holdLimited.powerAreaLevel}`)
+  assert.equal(formatPowerLimiter(holdLimited), 'limited by holding')
+
+  // 3. Equal ('both') case: match hold threshold directly to the offence ceiling's baseline hold seconds.
+  const targetLevel = dmgLimited.offence.maxAreaLevel
+  const exactRow = evaluateAreaLevel({ units: damageLimitedUnits, assumptions: baseAssumptions }, targetLevel)
+  const nextRow = evaluateAreaLevel({ units: damageLimitedUnits, assumptions: baseAssumptions }, targetLevel + 1)
+  const midHoldThreshold = (exactRow.baselineHoldSeconds + nextRow.baselineHoldSeconds) / 2
+  const equalCase = summarizePowerLevel(
+    { units: damageLimitedUnits, assumptions: baseAssumptions },
+    { rareKillThresholdSeconds: 5, holdThresholdSeconds: midHoldThreshold },
+  )
+  assert.equal(equalCase.offence.maxAreaLevel, targetLevel)
+  assert.equal(equalCase.holding.maxAreaLevel, targetLevel)
+  assert.equal(equalCase.powerAreaLevel, targetLevel)
+  assert.equal(equalCase.limitingSide, 'both')
+  assert.equal(formatPowerLimiter(equalCase), 'limited by damage and holding')
+
+  // 4. Monotonicity: raising Rare kill threshold never lowers Power; raising Hold threshold never raises Power.
+  let prevPower = -1
+  for (const rareSec of [1, 3, 5, 15, 60]) {
+    const p = summarizePowerLevel({ units: damageLimitedUnits, assumptions: baseAssumptions }, { rareKillThresholdSeconds: rareSec, holdThresholdSeconds: 30 })
+    const level = p.powerAreaLevel ?? 0
+    assert.ok(level >= prevPower, `Power is non-decreasing as Rare kill target rises (${rareSec}s)`)
+    prevPower = level
+  }
+  let prevHoldPower = 86
+  for (const holdSec of [5, 15, 30, 60, 180]) {
+    const p = summarizePowerLevel({ units: glassUnits, assumptions: { ...baseAssumptions, enemy_cold_resistance: 0 } }, { rareKillThresholdSeconds: 10, holdThresholdSeconds: holdSec })
+    const level = p.powerAreaLevel ?? 0
+    assert.ok(level <= prevHoldPower, `Power is non-increasing as Hold target rises (${holdSec}s)`)
+    prevHoldPower = level
+  }
+
+  // 5. Edge cases: Cleric-only (0 DPS), Ravenous Swarm-only (0 capacity), empty army, below-L1 both, capped L85+.
+  const clericOnly = [{ name: 'Skeletal Cleric', count: 2, base_spirit: [20, 20], role: 'Support', damage_profile: 'cleric', effective_level: 13, quality: 0, supports: [] }]
+  const clericPower = summarizePowerLevel({ units: clericOnly, assumptions: baseAssumptions })
+  assert.equal(clericPower.powerAreaLevel, null)
+  assert.equal(clericPower.limitingSide, 'damage')
+  assert.equal(formatPowerHeadline(clericPower), 'Power: none')
+  assert.equal(formatPowerLimiter(clericPower), 'limited by damage')
+
+  const swarmOnly = [{ name: 'Ravenous Swarm', count: 1, actors_per_count: 4, base_spirit: [30, 30], role: 'Melee', damage_profile: 'ravenous_swarm', effective_level: 10, quality: 0, supports: [], poison: { chance: 1 } }]
+  const swarmPower = summarizePowerLevel({ units: swarmOnly, assumptions: baseAssumptions })
+  assert.equal(swarmPower.powerAreaLevel, null)
+  assert.equal(swarmPower.limitingSide, 'holding')
+  assert.equal(formatPowerHeadline(swarmPower), 'Power: none')
+  assert.equal(formatPowerLimiter(swarmPower), 'limited by holding')
+
+  const emptyPower = summarizePowerLevel({ units: [], assumptions: baseAssumptions })
+  assert.equal(emptyPower.powerAreaLevel, null)
+  assert.equal(emptyPower.limitingSide, 'none')
+  assert.equal(formatPowerHeadline(emptyPower), 'Power: none')
+
+  const weakUnit = [{ name: 'Skeletal Warrior', count: 1, base_spirit: [22, 22], role: 'Melee', damage_profile: 'warrior', effective_level: 1, quality: 0, supports: [] }]
+  const belowL1 = summarizePowerLevel({ units: weakUnit, assumptions: baseAssumptions }, { rareKillThresholdSeconds: 0.5, holdThresholdSeconds: 600 })
+  assert.equal(belowL1.powerAreaLevel, null)
+  assert.equal(belowL1.limitingSide, 'both')
+  assert.equal(formatPowerHeadline(belowL1), 'Power: below area level 1')
+
+  const strongArmy = [{ name: 'Skeletal Frost Mage', count: 10, base_spirit: [39, 39], role: 'Spell', damage_profile: 'mage_current', effective_level: 20, quality: 20, supports: ['Controlled Destruction', 'Rapid Casting I'] }]
+  const cappedPower = summarizePowerLevel({ units: strongArmy, assumptions: { ...baseAssumptions, enemy_cold_resistance: 0 } }, { rareKillThresholdSeconds: 120, holdThresholdSeconds: 10 })
+  assert.equal(cappedPower.powerAreaLevel, 85)
+  assert.equal(cappedPower.reachesCap, true)
+  assert.equal(cappedPower.limitingSide, 'both')
+  assert.equal(formatPowerHeadline(cappedPower), 'Power: area level 85+')
+
+  // 6. comparePowerLevels ranks higher powerAreaLevel first, then breaks ties by max(offence, holding) desc.
+  assert.ok(comparePowerLevels(cappedPower, dmgLimited) < 0)
+  assert.ok(comparePowerLevels(dmgLimited, clericPower) < 0)
+  const tieA = { ...dmgLimited, powerAreaLevel: 10, offence: { ...dmgLimited.offence, maxAreaLevel: 10 }, holding: { ...dmgLimited.holding, maxAreaLevel: 40 } }
+  const tieB = { ...dmgLimited, powerAreaLevel: 10, offence: { ...dmgLimited.offence, maxAreaLevel: 10 }, holding: { ...dmgLimited.holding, maxAreaLevel: 25 } }
+  assert.ok(comparePowerLevels(tieA, tieB) < 0, 'Tied powerAreaLevel breaks tie by higher non-limiting ceiling')
 })
