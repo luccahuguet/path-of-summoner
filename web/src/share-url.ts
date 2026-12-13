@@ -1,7 +1,7 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
 import { defaultArmourBreakHorizonSeconds, defaultRankingObjective, isRankingObjective, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
-import { attributeLabels, canonicalAttributeLimits, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
+import { attributeLabels, canonicalAttributeLimits, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
 
 export interface ShareState {
   overrides: PlanningOverrides
@@ -158,7 +158,10 @@ export function encodeShareUrl(state: ShareState) {
   number('lvl', o.effective_level, defaultGemLevel)
   number('bonus', o.gem_level_bonus, publicDefaultBudget.gem_level_bonus)
   number('qual', o.quality)
-  if (o.skill_gems_by_level) values.skinv = skillGemLevels.filter(level => o.skill_gems_by_level![level] !== undefined).map(level => `${level}x${formatNumber(o.skill_gems_by_level![level]!)}`).join(',')
+  if (o.skill_gems_by_level) values.skinv = skillGemLevels.filter(level => o.skill_gems_by_level![level] !== undefined).map(level => {
+    const count = o.skill_gems_by_level![level]!
+    return `${level}x${count === 'unlimited' ? 'inf' : formatNumber(count)}`
+  }).join(',')
   number('sock', o.support_sockets)
   number('maxsup', o.max_support_gems)
   if (o.support_gems_by_level) values.supinv = pairs(supportGemLevels.filter(level => o.support_gems_by_level![level] !== undefined).map(level => {
@@ -214,7 +217,7 @@ const parseInteger = (raw: string, label: string, min = 0, max = Number.MAX_SAFE
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < min || value > max) fail(`${label} must be a whole number${max !== Number.MAX_SAFE_INTEGER ? ` from ${min} to ${max}` : min ? ` of at least ${min}` : ''}.`)
   return value
 }
-const parseSupportInventoryCount = (raw: string, label: string): SupportGemLevelCount => {
+const parseInventoryCount = (raw: string, label: string): SupportGemLevelCount & SkillGemLevelCount => {
   if (raw === 'inf') return 'unlimited'
   const value = Number(raw)
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < 0) fail(`${label} must be a whole number or inf.`)
@@ -298,13 +301,13 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
         return [key, value] as const
       })
       if (new Set(entries.map(([key]) => key)).size !== entries.length) fail('Skill gems by level repeats a field.')
-      overrides.skill_gems_by_level = Object.fromEntries(entries.map(([key, value]) => [Number(key) as SkillGemLevel, parseInteger(value, `Level ${key} skill gems`)]))
+      overrides.skill_gems_by_level = Object.fromEntries(entries.map(([key, value]) => [Number(key) as SkillGemLevel, parseInventoryCount(value, `Level ${key} skill gems`)]))
     }
     overrides.support_sockets = integerParam('sock', 'Support sockets', 2, 5)
     overrides.max_support_gems = integerParam('maxsup', 'Support gem limit')
     if (raw('supinv') !== undefined) {
       if (overrides.max_support_gems !== undefined) fail('Use either maxsup or supinv, not both.')
-      overrides.support_gems_by_level = Object.fromEntries(parsePairs(raw('supinv')!, supportLevelKeys, 'Support gems by level').map(([key, value]) => [Number(key) as SupportGemLevel, parseSupportInventoryCount(value, `Level ${key} support gems`)]))
+      overrides.support_gems_by_level = Object.fromEntries(parsePairs(raw('supinv')!, supportLevelKeys, 'Support gems by level').map(([key, value]) => [Number(key) as SupportGemLevel, parseInventoryCount(value, `Level ${key} support gems`)]))
     }
     if (raw('attr') !== undefined) {
       overrides.attributes = Object.fromEntries(parsePairs(raw('attr')!, attributeParamKeys, 'Support attribute limits').map(([key, value]) => {

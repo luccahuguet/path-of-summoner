@@ -91,7 +91,7 @@ for (const [index, row] of generated.rows.entries()) {
   for (const hit of row.hitComponents) console.log(`${hit.unit} ${hit.component}: ${hit.packTargets} expected pack targets${hit.impactRadiusMetres === undefined ? '' : `, ${hit.impactRadiusMetres} m impact radius`}${hit.packOnly ? ', pack only, 20% less damage' : ''}${hit.poison ? `, ${Math.round(hit.poison.chance * 100)}% Poison chance, ${hit.poison.duration} s Poison` : ''}.`)
   console.log(`#${index + 1} supports: ${candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`)
   const skillUsage = candidateSkillInventoryUsage(generated.snapshot, candidate.allocations)
-  if (skillUsage) console.log(`#${index + 1} skill gems used: ${formatSkillInventoryUsage(skillUsage)} (${skillUsage.totalUsed}/${skillUsage.totalOwned})${skillUsage.assignments.length ? ` · ${formatSkillGemAssignments(skillUsage)}` : ''}`)
+  if (skillUsage) console.log(`#${index + 1} skill gems used: ${formatSkillInventoryUsage(skillUsage)} (${Number.isFinite(skillUsage.totalOwned) ? `${skillUsage.totalUsed}/${skillUsage.totalOwned}` : `${skillUsage.totalUsed} total`})${skillUsage.assignments.length ? ` · ${formatSkillGemAssignments(skillUsage)}` : ''}`)
   const inventoryUsage = candidateSupportInventoryUsage(generated.snapshot, candidate.allocations)
   if (inventoryUsage) console.log(`#${index + 1} support gems used: ${formatSupportInventoryUsage(inventoryUsage)} (${Number.isFinite(inventoryUsage.totalOwned) ? `${inventoryUsage.totalUsed}/${inventoryUsage.totalOwned}` : `${inventoryUsage.totalUsed} total`})`)
   const attributeUsage = candidateAttributeUsage(generated.snapshot, candidate.allocations)

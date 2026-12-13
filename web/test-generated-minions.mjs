@@ -7559,3 +7559,138 @@ test('Data-driven minion context tips render in MinionPool and ranked lineup car
   customView.dispose()
   view.dispose()
 })
+
+test('Skill gems by level Unlimited toggle, compact rows, display copy, localStorage/share URL round-trip, and help text', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t, '?v=1&spirit=180&fw=0&skinv=6xinf,10x1')
+  const workers = []
+  class ControlledWorker {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request }
+    terminate() {}
+  }
+  const view = await clientView(t, ControlledWorker, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+
+  // Restored share link populates Lv6 Unlimited and Lv10 finite compact rows.
+  const activeRows = view.nodes().filter(n => n.props?.['data-skill-level'] !== undefined)
+  assert.deepEqual(activeRows.map(n => n.props['data-skill-level']), [6, 10])
+  const lv6UnlimBtn = view.control('skill-level-6-unlimited')
+  const lv10UnlimBtn = view.control('skill-level-10-unlimited')
+  assert.ok(lv6UnlimBtn, 'Level 6 row renders Unlimited toggle button')
+  assert.ok(lv10UnlimBtn, 'Level 10 row renders Unlimited toggle button')
+  assert.equal(lv6UnlimBtn.props['aria-pressed'], true)
+  assert.equal(lv10UnlimBtn.props['aria-pressed'], false)
+  assert.equal(valueOf(view.control('skill-level-6')), '')
+  assert.equal(view.control('skill-level-6').props.placeholder, '∞')
+  assert.equal(view.control('skill-level-6-decrease').props.disabled, true)
+  assert.equal(view.control('skill-level-6-increase').props.disabled, true)
+  assert.equal(valueOf(view.control('skill-level-10')), 1)
+  assert.equal(view.control('skill-level-10-increase').props.disabled, false)
+
+  // Help text plainly states one skill gem summons one minion type with zero semicolons.
+  const skillFieldset = view.nodes().find(n => n.props?.id === 'skill-gems-by-level')
+  const fieldsetText = text(skillFieldset)
+  assert.match(fieldsetText, /One skill gem summons one minion type/)
+  assert.match(fieldsetText, /Lv6 unlimited · Lv10 ×1/)
+  assert.doesNotMatch(fieldsetText, /Infinity|;/)
+
+  // Step 2 summary and sidebar show "Lv6 unlimited · Lv10 ×1".
+  const sidebarLink = view.control('sidebar-open-skill-inventory')
+  assert.ok(sidebarLink)
+  assert.match(text(sidebarLink), /Lv6 unlimited · Lv10 ×1/)
+  const step2SummaryNode = view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step2')?.children?.[0]
+  assert.ok(step2SummaryNode)
+  assert.match(text(step2SummaryNode), /Skill gems Lv6 unlimited · Lv10 ×1/)
+
+  // Run worker response for restored unlimited setup.
+  const req = workers.at(-1).request
+  const result = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    overrides: {
+      ...req.options.overrides,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ['sniper', 'arsonist', 'frost-wraith'].includes(s.id) }])),
+    },
+  })
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+
+  // Lineup card stat, detail, Sandbox, and Copy display unlimited usage cleanly with zero Infinity and zero semicolons.
+  const skillStat = view.nodes().find(n => n.props?.['data-skill-inventory'])
+  assert.ok(skillStat)
+  assert.match(skillStat.props['data-skill-inventory'], /Lv6 unlimited \(\d+ used\) · Lv10 [01]\/1/)
+  assert.doesNotMatch(text(skillStat), /Infinity|\/Infinity/)
+  const skillDetail = view.nodes().find(n => n.props?.class === 'skill-inventory-detail')
+  assert.match(text(skillDetail), /Lv6 unlimited \(\d+ used\) · Lv10 [01]\/1 \(\d+ total\)/)
+  assert.doesNotMatch(text(skillDetail), /Infinity|of \d+ owned|;/)
+
+  let copied = ''
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async value => { copied = value } } } })
+  t.after(() => { if (clipboardDescriptor) Object.defineProperty(globalThis, 'navigator', clipboardDescriptor); else delete globalThis.navigator })
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied, /Gems: \d+ skill gems \(Lv6 unlimited \(\d+ used\) · Lv10 [01]\/1/)
+  assert.match(copied, /Skill gems owned: Lv6 unlimited · Lv10 ×1/)
+  assert.doesNotMatch(copied, /Infinity|;/)
+
+  // Load into Sandbox shows unlimited skill gem usage without Infinity.
+  view.nodes().find(n => n.type === 'button' && n.props?.name === 'load-into-sandbox').props.onClick()
+  const sandboxResult = view.nodes().find(n => n.props?.class === 'sandbox-result')
+  assert.match(text(sandboxResult), /Lv6 unlimited \(\d+ used\)/)
+  assert.doesNotMatch(text(sandboxResult), /Infinity/)
+
+  // Toggling Lv6 Unlimited off switches cleanly to finite 1 (row remains), and toggling Lv10 (count 2 -> Unlimited -> 2) remembers finite count.
+  lv6UnlimBtn.props.onClick()
+  assert.equal(view.control('skill-level-6-unlimited').props['aria-pressed'], false)
+  assert.equal(valueOf(view.control('skill-level-6')), 1, 'Toggling Unlimited off reverts cleanly to finite 1 without removing row')
+  view.control('skill-level-10-increase').props.onClick()
+  assert.equal(valueOf(view.control('skill-level-10')), 2)
+  view.control('skill-level-10-unlimited').props.onClick()
+  assert.equal(view.control('skill-level-10-unlimited').props['aria-pressed'], true)
+  assert.equal(valueOf(view.control('skill-level-10')), '')
+  view.control('skill-level-10-unlimited').props.onClick()
+  assert.equal(view.control('skill-level-10-unlimited').props['aria-pressed'], false)
+  assert.equal(valueOf(view.control('skill-level-10')), 2, 'Toggling Unlimited off restores previous finite count')
+
+  // Typing a finite number directly while Unlimited switches cleanly to finite.
+  view.control('skill-level-6-unlimited').props.onClick()
+  assert.equal(view.control('skill-level-6-unlimited').props['aria-pressed'], true)
+  view.control('skill-level-6').props.onInput({ currentTarget: { value: '3', valueAsNumber: 3, validity: { badInput: false } } })
+  assert.equal(view.control('skill-level-6-unlimited').props['aria-pressed'], false)
+  assert.equal(valueOf(view.control('skill-level-6')), 3)
+
+  // Toggle Lv6 back to Unlimited, set Lv10 to 1, Save to localStorage, and verify JSON/YAML export + localStorage restore round-trip cleanly.
+  view.control('skill-level-6-unlimited').props.onClick()
+  view.control('skill-level-10-decrease').props.onClick()
+  view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning').props.onSubmit({ preventDefault() {}, submitter: { name: 'save-inputs' } })
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).skill_gems_by_level, { 6: 'unlimited', 10: 1 })
+
+  const blobs = []
+  t.mock.method(URL, 'createObjectURL', blob => { blobs.push(blob); return 'blob:planning' })
+  t.mock.method(URL, 'revokeObjectURL', () => {})
+  const previousDocument = globalThis.document
+  globalThis.document = { createElement: () => ({ click() {} }) }
+  t.after(() => { if (previousDocument === undefined) delete globalThis.document; else globalThis.document = previousDocument })
+  for (const format of ['json', 'yaml']) {
+    await view.control(`export-planning-${format}`).props.onClick()
+    const parsed = parse(await blobs.at(-1).text())
+    assert.deepEqual(parsed.skill_gems_by_level, { 6: 'unlimited', 10: 1 })
+    assert.equal(normalizeMinionPlanning(journal, research, parsed).resources.skillGemsByLevel[5], Infinity)
+    assert.equal(normalizeMinionPlanning(journal, research, parsed).resources.skillGemsByLevel[9], 1)
+  }
+
+  // Clear button removes all rows and shows blank help text plainly stating one skill gem summons one minion type.
+  view.control('clear-skill-inventory').props.onClick()
+  assert.equal(view.nodes().filter(n => n.props?.['data-skill-level'] !== undefined).length, 0)
+  assertAbsent(view.control('sidebar-open-skill-inventory'))
+  const blankFieldsetText = text(view.nodes().find(n => n.props?.id === 'skill-gems-by-level'))
+  assert.match(blankFieldsetText, /One skill gem summons one minion type/)
+  assert.doesNotMatch(blankFieldsetText, /;/)
+
+  // Restoring from saved localStorage (without URL params) reloads { 6: 'unlimited', 10: 1 } cleanly.
+  const restoreAddress = browserAddress(t, '')
+  const restored = await clientView(t, ControlledWorker, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(restored.control('skill-level-6-unlimited').props['aria-pressed'], true)
+  assert.equal(valueOf(restored.control('skill-level-10')), 1)
+  assert.ok(Array.isArray(address.replaced) && Array.isArray(restoreAddress.replaced))
+  restored.dispose()
+  view.dispose()
+})

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import {
   canonicalSkillGemsByLevel,
@@ -618,6 +619,11 @@ test('share URL skinv encodes, decodes, round-trips cleanly and rejects invalid 
     '?v=1&skinv=1x1.5',
     '?v=1&skinv=1x1,1x2',
     '?v=1&skinv=1:1',
+    '?v=1&skinv=6:inf',
+    '?v=1&skinv=6xInfinity',
+    '?v=1&skinv=6xunlimited',
+    '?v=1&skinv=6xINF',
+    '?v=1&skinv=6xinf,6x1',
     '?v=1&skinv=abc',
   ]) {
     const res = decodeShareUrl(bad, research)
@@ -626,4 +632,208 @@ test('share URL skinv encodes, decodes, round-trips cleanly and rejects invalid 
     assert.equal(typeof res.error, 'string', bad)
     assert.doesNotMatch(res.error, /;/, bad)
   }
+
+  // Unlimited skill_gems_by_level encodes as inf in skinv and round-trips cleanly:
+  const mixedOverrides = { ...publicDefaultInputs, skill_gems_by_level: { 6: 'unlimited', 10: 1 } }
+  const mixedQuery = encodeShareUrl({ ...base, overrides: mixedOverrides })
+  assert.equal(mixedQuery, '?v=1&skinv=6xinf,10x1')
+  const decodedMixed = decodeShareUrl(mixedQuery, research)
+  assert.equal(decodedMixed.error, undefined)
+  assert.deepEqual(decodedMixed.state.overrides, canonicalShareOverrides(mixedOverrides))
+  assert.equal(encodeShareUrl(decodedMixed.state), mixedQuery)
+  assert.equal(encodeShareUrl({ ...base, overrides: { ...publicDefaultInputs, skill_gems_by_level: { 1: 0, 6: 'unlimited', 10: 1 } } }), '?v=1&skinv=6xinf,10x1')
+  assert.equal(encodeShareUrl({ ...base, overrides: { ...publicDefaultInputs, skill_gems_by_level: { 20: 'unlimited' } } }), '?v=1&skinv=20xinf')
+})
+
+test('skill_gems_by_level unlimited per level: normalization, matching, YAML/JSON round-trip, and formatting', () => {
+  const mixed = normalizeSkillGemsByLevel({ 6: 'unlimited', 10: 1 })
+  assert.equal(mixed.length, 20)
+  assert.equal(mixed[5], Infinity)
+  assert.equal(mixed[9], 1)
+  assert.equal(skillInventoryTotal(mixed), Infinity)
+  assert.equal(formatSkillInventory(mixed), 'Lv6 unlimited · Lv10 ×1')
+  assert.deepEqual(canonicalSkillGemsByLevel({ 1: 0, 6: 'unlimited', 10: 1 }), { 6: 'unlimited', 10: 1 })
+
+  // Reject invalid unlimited-like strings or non-finite values in overrides.
+  for (const bad of [{ 6: 'UNLIMITED' }, { 6: 'inf' }, { 6: Infinity }, { 6: -Infinity }, { 6: 'Unlimited' }]) {
+    assert.throws(() => normalizeSkillGemsByLevel(bad), /Skill gems by level/)
+  }
+
+  // Exact Hall matching isolates higher finite levels from lower unlimited levels.
+  assert.deepEqual(matchSkillInventory([1, 3, 5, 7], mixed), [6, 6, 6, 10])
+  assert.equal(matchSkillInventory([7, 7], mixed), null, 'Two Lv7+ skills cannot share a single finite Lv10 gem even with unlimited Lv6')
+  assert.deepEqual(matchSkillInventory([1, 3, 5], mixed), [6, 6, 6], 'Unlimited Lv6 covers any number of Lv1-6 skills without touching Lv10')
+
+  // YAML and JSON round-trip cleanly.
+  const yamlText = stringifyYaml({ spirit: 200, skill_gems_by_level: { 6: 'unlimited', 10: 1 } })
+  const parsedYaml = parseYaml(yamlText)
+  assert.deepEqual(normalizeSkillGemsByLevel(parsedYaml.skill_gems_by_level), mixed)
+  const parsedJson = JSON.parse(JSON.stringify({ spirit: 200, skill_gems_by_level: { 6: 'unlimited', 10: 1 } }))
+  assert.deepEqual(normalizeSkillGemsByLevel(parsedJson.skill_gems_by_level), mixed)
+
+  // Public mutable snapshots accept Infinity and still reject invalid entries.
+  const { snapshot, assumptions } = prepareMinionComparison(journal, research, { overrides: { spirit: 160, skill_gems_by_level: { 6: 'unlimited', 10: 1 } } })
+  assert.equal(snapshot.resources.skillGemsByLevel[5], Infinity)
+  assert.equal(skillGemBudgetSummary(snapshot), 'Skill gems owned: Lv6 unlimited · Lv10 ×1')
+  const validEval = evaluateMinionCandidate(snapshot, assumptions, [{ group: 'sniper', count: 1, supports: [], skillGemLevel: 6 }])
+  assert.equal(validEval.reasons.length, 0)
+  assert.deepEqual(validEval.candidate.assumptions.find(a => a.scope === 'Skill gems by level').value, { 6: 'unlimited', 10: 1 })
+  snapshot.resources.skillGemsByLevel = snapshot.resources.skillGemsByLevel.map((v, i) => i === 2 ? -1 : v)
+  assert.throws(() => evaluateMinionCandidate(snapshot, assumptions, []), /Skill gems by level/)
+})
+
+test('mixed finite + unlimited skill_gems_by_level enforces Bind Spectre Lv7+ isolation, matches Lv20 unconstrained, and matches brute-force oracle', () => {
+  const r = structuredClone(research)
+  r.planning_catalog.supports = r.planning_catalog.supports.filter(s => ['Cold Attunement', 'Meat Shield I', 'Muster'].includes(s.name))
+  for (const skill of r.planning_catalog.skills) skill.max_count = 2
+  const b = structuredClone(journal)
+  b.reservation.bones_of_ullr_efficiency_percent = 0
+
+  // 1. { 6: 'unlimited', 10: 1 } with Bind Spectre (Lv7+) & Skeletons:
+  // Bind Spectre can NEVER use Lv6 and at most 1 Bind Spectre species can appear (consuming Lv10),
+  // while Sniper, Arsonist, and Frost Mage can freely use unlimited Lv6.
+  const activeSpectreIds = ['sniper', 'arsonist', 'frost-mage', 'frost-wraith', 'lightning-wraith']
+  const spectreGroups = Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { summoned: activeSpectreIds.includes(s.id) }]))
+  const mixedOverrides = {
+    spirit: 220,
+    free_warriors_from_sceptre: 0,
+    bones_of_ullr_efficiency_percent: 0,
+    skill_gems_by_level: { 6: 'unlimited', 10: 1 },
+    support_gems_by_level: { 1: 'unlimited', 3: 1 },
+    sceptre_mods: { ally_damage_percent: 30, ally_attack_speed_percent: 10 },
+    groups: spectreGroups,
+  }
+  for (const includeSupportVariants of [false, true]) {
+    const actual = compareMinionOptions(b, r, { overrides: mixedOverrides, includeSupportVariants })
+    const finiteEquiv = compareMinionOptions(b, r, {
+      overrides: { ...mixedOverrides, skill_gems_by_level: { 6: 20, 10: 1 } },
+      includeSupportVariants,
+    })
+    assert.ok(actual.rows.length > 0, `includeSupportVariants=${includeSupportVariants}: mixed unlimited produces lineups`)
+    assert.deepEqual(actual.reference, finiteEquiv.reference, `includeSupportVariants=${includeSupportVariants}: unlimited Lv6 matches 20x Lv6 reference`)
+    assert.deepEqual(actual.rows.map(row => row.candidate.id), finiteEquiv.rows.map(row => row.candidate.id), `includeSupportVariants=${includeSupportVariants}: unlimited Lv6 matches 20x Lv6 ranked IDs`)
+    for (const row of actual.rows) {
+      const spectres = row.candidate.allocations.filter(a => a.group === 'frost-wraith' || a.group === 'lightning-wraith')
+      assert.ok(spectres.length <= 1, 'At most 1 distinct Bind Spectre species can fit in { 6: unlimited, 10: 1 }')
+      for (const s of spectres) assert.equal(s.skillGemLevel, 10, 'Bind Spectre must consume the finite Lv10 gem, never Lv6')
+      const usage = candidateSkillInventoryUsage(actual.snapshot, row.candidate.allocations)
+      assert.ok(usage)
+      assert.equal(usage.totalOwned, Infinity)
+      assert.match(formatSkillInventoryUsage(usage), /Lv6 unlimited \(\d+ used\) · Lv10 [01]\/1/)
+      assert.doesNotMatch(formatSkillInventoryUsage(usage), /Infinity|;/)
+    }
+  }
+
+  // Pinning 2 Bind Spectre species under { 6: 'unlimited', 10: 1 } fails cleanly with explicit explanation and no Infinity/semicolons.
+  const impossibleDualSpectre = compareMinionOptions(b, r, {
+    overrides: { ...mixedOverrides, required_groups: ['frost-wraith', 'lightning-wraith'] },
+  })
+  assert.equal(impossibleDualSpectre.rows.length, 0)
+  const pinDiag = impossibleDualSpectre.diagnostics.find(d => d.code === 'pinned-skill-gems')
+  assert.ok(pinDiag, 'Impossible dual-Spectre pin emits pinned-skill-gems diagnostic')
+  assert.match(pinDiag.message, /Lv6 unlimited · Lv10 ×1/)
+  assert.doesNotMatch(pinDiag.message, /Infinity|;/)
+
+  // 2. Independent brute-force oracle parity for mixed finite + unlimited inventories,
+  // including { 6: 'unlimited', 10: 1 }, { 1: 'unlimited', 3: 1 }, support_gems_by_level, sceptre_mods, Muster,
+  // custom minion levels, gem_level_bonus clamping, enemy_life, and includeSupportVariants: true/false.
+  const oracleCases = [
+    {
+      label: '{ 6: unlimited, 10: 1 } with Bind Spectre + Skeletons + Muster + support_gems_by_level + sceptre_mods',
+      ids: ['sniper', 'arsonist', 'frost-wraith', 'lightning-wraith'],
+      overrides: {
+        spirit: 180,
+        free_warriors_from_sceptre: 0,
+        bones_of_ullr_efficiency_percent: 0,
+        skill_gems_by_level: { 6: 'unlimited', 10: 1 },
+        support_gems_by_level: { 1: 'unlimited', 3: 1 },
+        sceptre_mods: { ally_damage_percent: 25, ally_cast_speed_percent: 12 },
+      },
+    },
+    {
+      label: '{ 1: unlimited, 3: 1 } with Sniper + Arsonist + Warrior',
+      ids: ['warrior', 'sniper', 'arsonist'],
+      overrides: {
+        spirit: 140,
+        free_warriors_from_sceptre: 1,
+        bones_of_ullr_efficiency_percent: 0,
+        skill_gems_by_level: { 1: 'unlimited', 3: 1 },
+      },
+    },
+    {
+      label: '{ 6: unlimited, 10: 1 } with custom Frost Wraith level + gem_level_bonus clamping',
+      ids: ['sniper', 'arsonist', 'frost-wraith'],
+      overrides: {
+        spirit: 170,
+        free_warriors_from_sceptre: 0,
+        bones_of_ullr_efficiency_percent: 0,
+        gem_level_bonus: 12,
+        skill_gems_by_level: { 6: 'unlimited', 10: 1 },
+        groups: { 'frost-wraith': { summoned: true, effective_level: 14 } },
+      },
+    },
+    {
+      label: '{ 1: unlimited, 3: 1 } with enemy_life disabling top-M',
+      ids: ['sniper', 'arsonist'],
+      overrides: {
+        spirit: 120,
+        free_warriors_from_sceptre: 0,
+        bones_of_ullr_efficiency_percent: 0,
+        skill_gems_by_level: { 1: 'unlimited', 3: 1 },
+        target: { life: 250, freeze_threshold: 500 },
+      },
+    },
+    {
+      label: '{ 3: 2, 12: unlimited } with unlimited level above finite level (top-M Infinity path)',
+      ids: ['sniper', 'arsonist', 'frost-wraith'],
+      overrides: {
+        spirit: 160,
+        free_warriors_from_sceptre: 0,
+        bones_of_ullr_efficiency_percent: 0,
+        skill_gems_by_level: { 3: 2, 12: 'unlimited' },
+      },
+    },
+    {
+      label: '{ 4: unlimited, 8: 1, 16: unlimited } with gem_level_bonus 3 and mixed high unlimited',
+      ids: ['sniper', 'arsonist', 'frost-wraith'],
+      overrides: {
+        spirit: 170,
+        free_warriors_from_sceptre: 0,
+        bones_of_ullr_efficiency_percent: 0,
+        gem_level_bonus: 3,
+        skill_gems_by_level: { 4: 'unlimited', 8: 1, 16: 'unlimited' },
+      },
+    },
+  ]
+  for (const tc of oracleCases) {
+    const groups = Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { summoned: tc.ids.includes(s.id), ...(tc.overrides.groups?.[s.id] ?? {}) }]))
+    const overrides = { ...tc.overrides, groups }
+    for (const includeSupportVariants of [false, true]) {
+      const expected = bruteForceSkillGemOracle(b, r, overrides, tc.ids, ['Cold Attunement', 'Meat Shield I', 'Muster'], 'averageDps', includeSupportVariants)
+      const actual = compareMinionOptions(b, r, { overrides, includeSupportVariants })
+      assert.ok(actual.rows.length > 0, `${tc.label} variants=${includeSupportVariants}: found lineups`)
+      assert.deepEqual(actual.reference, expected.ranked.reference, `${tc.label} variants=${includeSupportVariants}: reference matches brute-force oracle`)
+      assert.deepEqual(actual.rows.map(row => row.candidate.id), expected.ranked.rows.map(row => row.candidate.id), `${tc.label} variants=${includeSupportVariants}: ranked IDs match brute-force oracle`)
+    }
+  }
+
+  // 3. { 20: 'unlimited' } parity with unconstrained effective_level: 20 search.
+  const lv20Ids = ['sniper', 'arsonist', 'frost-mage', 'frost-wraith']
+  const lv20Groups = Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { summoned: lv20Ids.includes(s.id) }]))
+  const withUnlimited20 = compareMinionOptions(b, r, {
+    overrides: { spirit: 160, free_warriors_from_sceptre: 0, effective_level: 20, skill_gems_by_level: { 20: 'unlimited' }, groups: lv20Groups },
+  })
+  const plainLv20 = compareMinionOptions(b, r, {
+    overrides: { spirit: 160, free_warriors_from_sceptre: 0, effective_level: 20, groups: lv20Groups },
+  })
+  assert.deepEqual(withUnlimited20.reference, plainLv20.reference, '{ 20: unlimited } matches unconstrained Lv 20 reference')
+  assert.deepEqual(withUnlimited20.rows.map(row => row.candidate.id), plainLv20.rows.map(row => row.candidate.id), '{ 20: unlimited } matches unconstrained Lv 20 ranked lineups')
+
+  // 4. Sandbox compareCustomArmy works cleanly with unlimited skill gems.
+  const sandboxOk = compareCustomArmy(withUnlimited20, [{ group: 'sniper', count: 1, supports: [] }, { group: 'arsonist', count: 1, supports: [] }])
+  assert.equal(sandboxOk.status, 'feasible')
+  const sandboxUsage = candidateSkillInventoryUsage(withUnlimited20.snapshot, sandboxOk.candidate.allocations)
+  assert.equal(sandboxUsage.totalUsed, 2)
+  assert.equal(sandboxUsage.totalOwned, Infinity)
+  assert.equal(formatSkillInventoryUsage(sandboxUsage), 'Lv20 unlimited (2 used)')
 })

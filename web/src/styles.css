@@ -440,7 +440,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .support-inventory-unlimited.is-active { border-color: #d1b77d; background: #2d2416; color: #f3e6c8; font-weight: 650; }
 .support-inventory-row.is-unlimited .sidebar-stepper-input::placeholder { color: #f3e6c8; font-size: 1rem; font-weight: 650; }
 .support-attribute-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.35rem; min-width: 0; }
-.support-inventory-label { color: #b9ad92; font-size: 0.74rem; font-weight: 500; }
+.support-inventory-label { color: #b9ad92; font-size: 0.74rem; font-weight: 500; white-space: nowrap; }
 .support-attribute-row[data-attribute] .support-inventory-label { color: color-mix(in srgb, var(--card-tint, #b9ad92) 48%, #e8e2d5); }
 .support-attribute-capacity { color: #989d96; font-size: 0.68rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .support-inventory-row.is-set .support-inventory-label, .support-attribute-row.is-set .support-inventory-label { color: color-mix(in srgb, var(--card-tint, #f3e6c8) 38%, white); font-weight: 650; }
@@ -459,10 +459,12 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .support-inventory-detail, .support-attribute-detail, .skill-inventory-detail { margin: 0.35rem 0 0; color: #ddd8ca; font-size: 0.8rem; }
 .skill-inventory { margin-top: 1rem; }
 .skill-inventory-controls { display: grid; gap: 0.6rem; margin-top: 0.35rem; }
-.skill-inventory-grid { margin-top: 0; }
-.skill-inventory-row-head { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; }
-.skill-inventory-remove { padding: 0 0.35rem; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: #989d96; font: inherit; font-size: 0.82rem; line-height: 1.2; cursor: pointer; }
+.skill-inventory-grid { margin-top: 0; grid-template-columns: repeat(auto-fill, minmax(min(8.6rem, 100%), 1fr)); }
+.skill-inventory-row-head { gap: 0.2rem; }
+.skill-inventory-row-actions { display: inline-flex; align-items: center; gap: 0.15rem; flex: none; }
+.skill-inventory-remove { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; min-height: 24px; padding: 0 0.15rem; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: #989d96; font: inherit; font-size: 0.85rem; line-height: 1; cursor: pointer; }
 .skill-inventory-remove:hover { border-color: #65553c; color: #f3e6c8; }
+.skill-inventory-remove:focus-visible { outline: 2px solid #ead099; outline-offset: 2px; }
 .skill-inventory-add { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .skill-inventory-add-label { display: inline-flex; align-items: center; }
 .skill-inventory-select { min-width: 5.5rem; padding: 0.42rem 0.55rem; border: 1px solid #65553c; border-radius: var(--radius-sm); background: #111416; color: #f3e6c8; font: inherit; font-size: 0.8rem; font-variant-numeric: tabular-nums; }

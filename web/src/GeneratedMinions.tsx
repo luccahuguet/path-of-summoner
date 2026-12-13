@@ -4,7 +4,7 @@ import { armourBreakHorizonRange, armyIceArmourMultiplier, calculateArmyArmourBr
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
-import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAttributeLimits, canonicalSceptreMods, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAttributeLimits, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel } from './minion-planning'
+import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAttributeLimits, canonicalSceptreMods, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAttributeLimits, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
@@ -841,7 +841,7 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
             <div><dt>First Freeze</dt><dd><strong>{c().firstFreeze ? freezeTime(c().firstFreeze!.seconds) : 'Threshold unknown'}</strong><small>{freezeVsTop(c().vsTop ? c().vsTop!.firstFreezeDelta : undefined)}</small></dd></div>
             <div><dt>Available minion HP pool</dt><dd><strong>{number.format(c().capacity.available)}</strong><small>{c().vsTop ? `${signed(c().vsTop!.capacityDelta)} vs #1` : 'No ranked #1'}</small></dd></div>
             <div><dt>Muster</dt><dd><strong>{c().candidate.scenario.supportedGroups.length ? `+${Math.round((c().candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</strong><small>{c().candidate.scenario.supportedGroups.length ? `${c().candidate.scenario.revivingTypes.length} Undead ${c().candidate.scenario.revivingTypes.length === 1 ? 'type' : 'types'}` : 'No Muster bonus'}</small></dd></div>
-            <Show when={candidateSkillInventoryUsage(snapshot(), c().candidate.allocations)}>{usage => <div><dt>Skill gems</dt><dd><strong>{usage().totalUsed}/{usage().totalOwned}</strong><small>{formatSkillInventoryUsage(usage())}{usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</small></dd></div>}</Show>
+            <Show when={candidateSkillInventoryUsage(snapshot(), c().candidate.allocations)}>{usage => <div><dt>Skill gems</dt><dd><strong>{Number.isFinite(usage().totalOwned) ? `${usage().totalUsed}/${usage().totalOwned}` : usage().totalUsed}</strong><small>{formatSkillInventoryUsage(usage())}{usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</small></dd></div>}</Show>
             <Show when={candidateAttributeUsage(snapshot(), c().candidate.allocations)}>{usage => <div><dt>Support attributes</dt><dd><strong>{formatAttributeUsage(usage())}</strong><small>Cumulative +5 per support</small></dd></div>}</Show>
           </dl>
           <p class="army-score-note">Feasible under current inputs. Score uses the ranked list's reference and the {rankingObjectives[props.result.objective ?? defaultRankingObjective].label} priority, so it compares directly with the cards below.</p>
@@ -1155,7 +1155,9 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
           setCopyStatus('Copying…')
           try {
             const skillPart = skillInventoryUsage
-              ? `${skillInventoryUsage.totalUsed}/${skillInventoryUsage.totalOwned} skill gems (${formatSkillInventoryUsage(skillInventoryUsage)}${skillInventoryUsage.assignments.length ? ` · ${formatSkillGemAssignments(skillInventoryUsage)}` : ''})`
+              ? Number.isFinite(skillInventoryUsage.totalOwned)
+                ? `${skillInventoryUsage.totalUsed}/${skillInventoryUsage.totalOwned} skill gems (${formatSkillInventoryUsage(skillInventoryUsage)}${skillInventoryUsage.assignments.length ? ` · ${formatSkillGemAssignments(skillInventoryUsage)}` : ''})`
+                : `${skillInventoryUsage.totalUsed} skill gems (${formatSkillInventoryUsage(skillInventoryUsage)}${skillInventoryUsage.assignments.length ? ` · ${formatSkillGemAssignments(skillInventoryUsage)}` : ''})`
               : `${skillGems} skill gems`
             const supportPart = inventoryUsage
               ? Number.isFinite(inventoryUsage.totalOwned)
@@ -1235,7 +1237,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               <Show when={iceArmourMultiplier > 1}><p class="ice-armour-detail"><strong>Ice Armour (opt-in command):</strong> ×{decimal.format(iceArmourMultiplier)} Durability ({percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime · 40% less Hit damage taken) · 4 m area assumed · DPS, Freeze, retaliation and DoT unscored</p></Show>
               <Show when={result().snapshot.resources.sceptreMods}>{mods => <p class="sceptre-mods-detail"><strong>Sceptre ally mods:</strong> {formatSceptreMods(mods())} · Presence mods assume minions stay in your Presence</p>}</Show>
               <Show when={armourBreak.armourBreakPerSecond > 0}><p class="armour-break-detail"><strong>Armour Break:</strong> {decimal.format(armourBreak.armourBreakPerSecond)}/s ({armourBreak.timeToFullBreakSeconds === null ? '0 target Armour' : `breaks ${number.format(armourBreak.enemyArmour)} Armour in ${decimal.format(armourBreak.timeToFullBreakSeconds)} s`}) · Rare/Unique 1x rate · {armourBreakStatusText}</p></Show>
-              <Show when={skillInventoryUsage}>{usage => <p class="skill-inventory-detail"><strong>Skill gems used:</strong> {formatSkillInventoryUsage(usage())} ({usage().totalUsed} of {usage().totalOwned} owned){usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</p>}</Show>
+              <Show when={skillInventoryUsage}>{usage => <p class="skill-inventory-detail"><strong>Skill gems used:</strong> {formatSkillInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`}){usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</p>}</Show>
               <Show when={inventoryUsage}>{usage => <p class="support-inventory-detail"><strong>Support gems used:</strong> {formatSupportInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`})</p>}</Show>
               <Show when={attributeUsage}>{usage => <p class="support-attribute-detail"><strong>Support attributes used:</strong> {formatAttributeUsageDetail(usage())}</p>}</Show>
               <Show when={candidate.scenario.supportedGroups.length} fallback={<p>Regular supports. No Muster bonus.</p>}><p><strong>Muster:</strong> {candidate.scenario.revivingTypes.length} distinct Undead reviving types → {Math.round((candidate.scenario.multiplier - 1) * 100)}% more damage on {candidate.scenario.supportedGroups.map(groupName).join(', ')}. Spectre species share one type. Extra copies add no type bonus.</p></Show>
@@ -1311,7 +1313,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               }>{usage =>
                 <div class="skill-inventory-stat" data-skill-inventory={formatSkillInventoryUsage(usage())} title={`Uncut Skill Gems used versus owned by level (${formatSkillInventoryUsage(usage())}). Ravenous Swarm, Wolf Pack, Rhoa Companion (Spirit gems), sceptre Warriors, and Infernal Hound do not use these gems.`}>
                   <dt class="sr-only">Skill gems</dt>
-                  <dd><strong>{usage().totalUsed}/{usage().totalOwned}</strong><span class="army-stat-unit">skill gems</span><span class="support-inventory-levels">{formatSkillInventoryUsage(usage())}</span></dd>
+                  <dd><strong>{Number.isFinite(usage().totalOwned) ? `${usage().totalUsed}/${usage().totalOwned}` : usage().totalUsed}</strong><span class="army-stat-unit">skill gems</span><span class="support-inventory-levels">{formatSkillInventoryUsage(usage())}</span></dd>
                 </div>
               }</Show>
               <Show when={inventoryUsage} fallback={
@@ -1779,7 +1781,9 @@ export default function GeneratedMinions(props: {
   const sidebarSkillInventory = createMemo(() => {
     const inv = draftSkillInventory()
     if (!inv) return 'Invalid inventory'
-    const parts = skillGemLevels.flatMap((level, i) => inv[i] > 0 ? [`Lv${level} ×${inv[i]}`] : [])
+    const parts = skillGemLevels.flatMap((level, i) =>
+      inv[i] === Infinity ? [`Lv${level} unlimited`] : inv[i] > 0 ? [`Lv${level} ×${inv[i]}`] : [],
+    )
     return parts.length ? parts.join(' · ') : '0 gems'
   })
   const hasSupportInventory = createMemo(() => {
@@ -2047,20 +2051,34 @@ export default function GeneratedMinions(props: {
       : Math.max(0, Number.isInteger(current) ? current + 1 : Math.ceil(current))
     setDraft(previous => ({ ...previous, max_support_gems: next }))
   }
-  const setSkillLevel = (level: SkillGemLevel, value: number | undefined) => setDraft(previous => {
-    const nextMap: SkillGemsByLevel = { ...previous.skill_gems_by_level }
-    if (value === undefined) delete nextMap[level]
-    else nextMap[level] = value
-    const hasAny = skillGemLevels.some(l => nextMap[l] !== undefined)
-    const next: PlanningOverrides = { ...previous }
-    if (hasAny) next.skill_gems_by_level = nextMap
-    else delete next.skill_gems_by_level
-    return next
-  })
+  const lastFiniteSkillCounts = new Map<SkillGemLevel, number>()
+  const setSkillLevel = (level: SkillGemLevel, value: SkillGemLevelCount | undefined) => {
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) lastFiniteSkillCounts.set(level, value)
+    else if (value === undefined) lastFiniteSkillCounts.delete(level)
+    setDraft(previous => {
+      const nextMap: SkillGemsByLevel = { ...previous.skill_gems_by_level }
+      if (value === undefined) delete nextMap[level]
+      else nextMap[level] = value
+      const hasAny = skillGemLevels.some(l => nextMap[l] !== undefined)
+      const next: PlanningOverrides = { ...previous }
+      if (hasAny) next.skill_gems_by_level = nextMap
+      else delete next.skill_gems_by_level
+      return next
+    })
+  }
+  const toggleSkillLevelUnlimited = (level: SkillGemLevel) => {
+    const current = draft().skill_gems_by_level?.[level]
+    if (isUnlimitedSkillCount(current)) {
+      setSkillLevel(level, lastFiniteSkillCounts.get(level) ?? 1)
+    } else {
+      if (typeof current === 'number' && Number.isFinite(current) && current > 0) lastFiniteSkillCounts.set(level, current)
+      setSkillLevel(level, 'unlimited')
+    }
+  }
   const stepSkillLevel = (level: SkillGemLevel, delta: -1 | 1) => {
     const current = draft().skill_gems_by_level?.[level]
-    if (current === undefined || !Number.isFinite(current)) {
-      if (delta > 0) setSkillLevel(level, 1)
+    if (typeof current !== 'number' || !Number.isFinite(current)) {
+      if (delta > 0 && !isUnlimitedSkillCount(current)) setSkillLevel(level, 1)
       return
     }
     const next = delta < 0
@@ -2075,11 +2093,14 @@ export default function GeneratedMinions(props: {
     const remaining = availableSkillLevels().filter(l => l !== level)
     if (remaining.length) setAddSkillLevel(remaining.find(l => l > level) ?? remaining[0])
   }
-  const clearSkillInventory = () => setDraft(previous => {
-    const next: PlanningOverrides = { ...previous }
-    delete next.skill_gems_by_level
-    return next
-  })
+  const clearSkillInventory = () => {
+    lastFiniteSkillCounts.clear()
+    setDraft(previous => {
+      const next: PlanningOverrides = { ...previous }
+      delete next.skill_gems_by_level
+      return next
+    })
+  }
   const openSkillInventory = () => {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return
     const target = document.getElementById('skill-gems-by-level')
@@ -2960,35 +2981,39 @@ export default function GeneratedMinions(props: {
                 <div class="support-inventory-grid skill-inventory-grid">
                   <For each={activeSkillLevels()}>{level => {
                     const count = () => draft().skill_gems_by_level?.[level]
+                    const unlimited = () => isUnlimitedSkillCount(count())
                     const decreaseDisabled = () => {
                       const current = count()
-                      return current === undefined || (typeof current === 'number' && Number.isFinite(current) && current <= 0)
+                      return current === undefined || isUnlimitedSkillCount(current) || (typeof current === 'number' && Number.isFinite(current) && current <= 0)
                     }
-                    return <div class="support-inventory-row is-set" data-skill-level={level}>
-                      <div class="skill-inventory-row-head">
-                        <span class="support-inventory-label">Level {level}</span>
-                        <button type="button" name={`skill-level-${level}-remove`} class="skill-inventory-remove" aria-label={`Remove Level ${level} skill gems`} title={`Remove Level ${level}`} onClick={event => {
-                          const container = event?.currentTarget?.closest?.('fieldset')
-                          const currentLevels = activeSkillLevels()
-                          const idx = currentLevels.indexOf(level)
-                          const nextLevel = currentLevels[idx + 1] ?? currentLevels[idx - 1]
-                          setSkillLevel(level, undefined)
-                          queueMicrotask(() => {
-                            if (!container) return
-                            const target = (nextLevel !== undefined
-                              ? container.querySelector<HTMLElement>(`button[name="skill-level-${nextLevel}-remove"]`)
-                              : null)
-                              ?? container.querySelector<HTMLElement>('select[name="skill-level-add-select"], button[name="skill-level-add"]')
-                            target?.focus()
-                          })
-                        }}>×</button>
+                    return <div class="support-inventory-row skill-inventory-row is-set" data-skill-level={level} classList={{ 'is-unlimited': unlimited() }}>
+                      <div class="support-inventory-row-head skill-inventory-row-head">
+                        <span class="support-inventory-label">Lv {level}</span>
+                        <div class="skill-inventory-row-actions">
+                          <button type="button" name={`skill-level-${level}-unlimited`} class="support-inventory-unlimited" classList={{ 'is-active': unlimited() }} aria-pressed={unlimited()} aria-label={`Unlimited Level ${level} skill gems`} title={unlimited() ? `Turn off unlimited for Level ${level} skill gems` : `Mark Level ${level} skill gems as unlimited`} onClick={() => toggleSkillLevelUnlimited(level)}><span aria-hidden="true">∞</span> Unlimited</button>
+                          <button type="button" name={`skill-level-${level}-remove`} class="skill-inventory-remove" aria-label={`Remove Level ${level} skill gems`} title={`Remove Level ${level}`} onClick={event => {
+                            const container = event?.currentTarget?.closest?.('fieldset')
+                            const currentLevels = activeSkillLevels()
+                            const idx = currentLevels.indexOf(level)
+                            const nextLevel = currentLevels[idx + 1] ?? currentLevels[idx - 1]
+                            setSkillLevel(level, undefined)
+                            queueMicrotask(() => {
+                              if (!container) return
+                              const target = (nextLevel !== undefined
+                                ? container.querySelector<HTMLElement>(`button[name="skill-level-${nextLevel}-remove"]`)
+                                : null)
+                                ?? container.querySelector<HTMLElement>('select[name="skill-level-add-select"], button[name="skill-level-add"]')
+                              target?.focus()
+                            })
+                          }}>×</button>
+                        </div>
                       </div>
                       <div class="sidebar-stepper support-inventory-stepper" role="group" aria-label={`Level ${level} skill gems`}>
                         <button type="button" name={`skill-level-${level}-decrease`} class="sidebar-step" aria-label={`Decrease Level ${level} skill gems`} disabled={decreaseDisabled()} onClick={() => stepSkillLevel(level, -1)}>−</button>
                         <div class="sidebar-stepper-value">
-                          <NumberInput name={`skill-level-${level}`} class="sidebar-stepper-input" min="0" step="1" inputmode="numeric" aria-label={`Level ${level} skill gems`} placeholder="0" value={count() ?? ''} onValue={value => setSkillLevel(level, value)} />
+                          <NumberInput name={`skill-level-${level}`} class="sidebar-stepper-input" min="0" step="1" inputmode="numeric" aria-label={`Level ${level} skill gems`} placeholder={unlimited() ? '∞' : '0'} value={typeof count() === 'number' ? count() as number : ''} onValue={value => setSkillLevel(level, value)} />
                         </div>
-                        <button type="button" name={`skill-level-${level}-increase`} class="sidebar-step" aria-label={`Increase Level ${level} skill gems`} onClick={() => stepSkillLevel(level, 1)}>+</button>
+                        <button type="button" name={`skill-level-${level}-increase`} class="sidebar-step" aria-label={`Increase Level ${level} skill gems`} disabled={unlimited()} onClick={() => stepSkillLevel(level, 1)}>+</button>
                       </div>
                     </div>
                   }}</For>
@@ -3008,10 +3033,10 @@ export default function GeneratedMinions(props: {
             </div>
             <small class="support-inventory-hint">
               {draftSkillInventory()
-                ? `Using owned skill gems: ${formatSkillInventory(draftSkillInventory()!)}. Applies to Uncut Skill Gem minions and Spectres (one Level 7+ gem per Spectre species). Ravenous Swarm, Wolf Pack, Rhoa Companion (Spirit gems), sceptre Warriors, and Infernal Hound do not use these gems.`
+                ? `Using owned skill gems: ${formatSkillInventory(draftSkillInventory()!)}. One skill gem summons one minion type (one Level 7+ gem per Spectre species). Ravenous Swarm, Wolf Pack, Rhoa Companion (Spirit gems), sceptre Warriors, and Infernal Hound do not use these gems.`
                 : hasSkillInventory()
-                  ? 'Enter whole numbers of 0 or more for each Skill gems by level row.'
-                  : 'Optional uncut skill gems you own (Lv 1–Lv 20). Blank uses Gem level above. Applies to Uncut Skill Gem minions and Spectres (one Level 7+ gem per Spectre species). Ravenous Swarm, Wolf Pack, Rhoa Companion (Spirit gems), sceptre Warriors, and Infernal Hound do not use these gems.'}
+                  ? 'Enter whole numbers of 0 or more or mark a level Unlimited.'
+                  : 'Optional uncut skill gems you own (Lv 1–Lv 20). Blank uses Gem level above. Mark any level Unlimited if you have plenty of it. One skill gem summons one minion type (one Level 7+ gem per Spectre species). Ravenous Swarm, Wolf Pack, Rhoa Companion (Spirit gems), sceptre Warriors, and Infernal Hound do not use these gems.'}
             </small>
           </fieldset>
           <div class="support-constraints-grid">

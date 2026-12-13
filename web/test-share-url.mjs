@@ -60,6 +60,9 @@ test('common inputs round-trip through short readable parameters', () => {
   assert.equal(encodeShareUrl(state({ ...publicDefaultInputs, max_support_gems: 5, support_gems_by_level: { 1: 1, 2: 1, 3: 0 } })), '?v=1&supinv=1:1,2:1', 'Inventory replaces max_support_gems and drops zero tiers when positive tiers exist')
   assert.equal(encodeShareUrl(state({ ...publicDefaultInputs, support_gems_by_level: {} })), '', 'Empty inventory stays out of the URL')
   assert.equal(roundTrip(state({ ...publicDefaultInputs, skill_gems_by_level: { 1: 1, 2: 1, 3: 1 } })), '?v=1&skinv=1x1,2x1,3x1', 'Skill gems by level encodes as skinv and round-trips')
+  assert.equal(roundTrip(state({ ...publicDefaultInputs, skill_gems_by_level: { 6: 'unlimited', 10: 1 } })), '?v=1&skinv=6xinf,10x1', 'Unlimited skill gems by level encodes as inf and round-trips')
+  assert.equal(roundTrip(state({ ...publicDefaultInputs, skill_gems_by_level: { 20: 'unlimited' } })), '?v=1&skinv=20xinf', 'Single unlimited skill level round-trips')
+  assert.equal(encodeShareUrl(state({ ...publicDefaultInputs, skill_gems_by_level: { 1: 0, 6: 'unlimited', 10: 1 } })), '?v=1&skinv=6xinf,10x1', 'Unlimited skill inventory drops zero levels')
   assert.equal(roundTrip(state({ ...publicDefaultInputs, skill_gems_by_level: { 1: 0 } })), '?v=1&skinv=1x0', 'Explicit zero skill gem inventory round-trips')
   assert.equal(encodeShareUrl(state({ ...publicDefaultInputs, skill_gems_by_level: { 1: 0, 2: 0 } })), '?v=1&skinv=1x0', 'Multi-level all-zero skill gem inventory canonicalizes to 1x0')
   assert.deepEqual(decodeShareUrl('?v=1&skinv=1x0,2x0', research).state.overrides.skill_gems_by_level, { 1: 0 })
@@ -119,7 +122,7 @@ test('malformed, truncated, out-of-range and unknown-version links fail with a p
     '?v=1&spirit=', '?v=1&spirit=abc', '?v=1&spirit=-5', '?v=1&spirit=1.5', '?v=1&spirit=Infinity', '?v=1&spirit=1e400', '?v=1&spirit=99999999999999999999', '?v=1&spirit=0x10', '?v=1&spirit=150&spirit=200',
     '?v=1&lvl=0', '?v=1&sock=1', '?v=1&sock=6', '?v=1&fw=999', '?v=1&ullr=-1', '?v=1&ullr=-0', '?v=1&ullr=25.5', '?v=1&ullr=NaN', '?v=1&full=2', '?v=1&loyal=yes', '?v=1&variants=true',
     '?v=1&supinv=', '?v=1&supinv=0:1', '?v=1&supinv=6:1', '?v=1&supinv=1:-1', '?v=1&supinv=1:1.5', '?v=1&supinv=1:bad', '?v=1&supinv=1:Infinity', '?v=1&supinv=1:unlimited', '?v=1&supinv=1:INF', '?v=1&supinv=1:1,1:2', '?v=1&supinv=1:inf,1:2', '?v=1&maxsup=2&supinv=1:1', '?v=1&maxsup=2&supinv=1:inf',
-    '?v=1&skinv=', '?v=1&skinv=0x1', '?v=1&skinv=21x1', '?v=1&skinv=1x-1', '?v=1&skinv=1x1.5', '?v=1&skinv=1x1,1x2', '?v=1&skinv=1:1', '?v=1&skinv=x3', '?v=1&skinv=1x',
+    '?v=1&skinv=', '?v=1&skinv=0x1', '?v=1&skinv=21x1', '?v=1&skinv=1x-1', '?v=1&skinv=1x1.5', '?v=1&skinv=1x1,1x2', '?v=1&skinv=1:1', '?v=1&skinv=6:inf', '?v=1&skinv=6xInfinity', '?v=1&skinv=6xunlimited', '?v=1&skinv=6xINF', '?v=1&skinv=6xinf,6x1', '?v=1&skinv=x3', '?v=1&skinv=1x',
     '?v=1&attr=', '?v=1&attr=foo:5', '?v=1&attr=str:-1', '?v=1&attr=str:1.5', '?v=1&attr=str:5,str:10', '?v=1&attr=str:',
     '?v=1&wlvl=9', '?v=1&wfollow=0&wlvl=0',
     '?v=1&wsceptre=2', '?v=1&wfollow=1&wsceptre=2', '?v=1&wfollow=0&wsceptre=0', '?v=1&wfollow=0&wsceptre=-1', '?v=1&wfollow=0&wsceptre=1.5', '?v=1&wfollow=0&wsceptre=2&wlvl=3',

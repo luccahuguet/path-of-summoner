@@ -110,6 +110,17 @@ function validSupportInventory(value: unknown): value is SupportGemInventory {
   return Number.isSafeInteger(finiteSum)
 }
 
+function validSkillInventory(value: unknown): value is SkillGemInventory {
+  if (!Array.isArray(value) || value.length !== 20) return false
+  let finiteSum = 0
+  for (const v of value) {
+    if (v === Infinity) continue
+    if (!integer(v)) return false
+    finiteSum += v
+  }
+  return Number.isSafeInteger(finiteSum)
+}
+
 function resolveAssumptions(snapshot: PlanningSnapshot, assumptions: DamageAssumptions): DamageAssumptions {
   const explicit = validateSceptreMods(assumptions.sceptre_mods)
   const fromResources = validateSceptreMods(snapshot.resources.sceptreMods ?? undefined)
@@ -127,7 +138,7 @@ function prepare(snapshot: PlanningSnapshot, policy: MinionSearchPolicy) {
   const inventory = snapshot.resources.supportGemsByLevel ?? null
   ensure(inventory === null || validSupportInventory(inventory), 'Support gems by level must be five nonnegative whole numbers or Infinity')
   const skillInventory = snapshot.resources.skillGemsByLevel ?? null
-  ensure(skillInventory === null || Array.isArray(skillInventory) && skillInventory.length === 20 && skillInventory.every(v => integer(v)) && Number.isSafeInteger(skillInventoryTotal(skillInventory)), 'Skill gems by level must be twenty nonnegative whole numbers')
+  ensure(skillInventory === null || validSkillInventory(skillInventory), 'Skill gems by level must be twenty nonnegative whole numbers or Infinity')
   const gemLevelBonus = snapshot.resources.gemLevelBonus ?? 0
   ensure(integer(gemLevelBonus), 'Gem level bonus must be a nonnegative whole number')
   const extraShield = snapshot.resources.extraShield ?? 0
@@ -797,7 +808,10 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
         note: 'Stoic Sceptre Discipline reserves 0 Spirit natively and grants flat Total Energy Shield to minions assumed in your Presence. + Minion skill levels does not raise Discipline because it has no Minion skill tag. Persistent support gems socketed into Discipline (such as Clarity or Vitality) remain unmodeled.',
       },
     }] : []),
-    ...(snapshot.resources.skillGemsByLevel ? [{ scope: 'Skill gems by level', value: Object.fromEntries(skillGemLevels.map((level, i) => [level, snapshot.resources.skillGemsByLevel![i]]).filter(([, count]) => count > 0)), kind: 'assumed', source: 'planning override: owned uncut skill gems by level', evidence: undefined }] : []),
+    ...(snapshot.resources.skillGemsByLevel ? [{ scope: 'Skill gems by level', value: Object.fromEntries(skillGemLevels.flatMap((level, i): [number, number | 'unlimited'][] => {
+      const count = snapshot.resources.skillGemsByLevel![i]
+      return count === Infinity ? [[level, 'unlimited']] : count > 0 ? [[level, count]] : []
+    })), kind: 'assumed', source: 'planning override: owned uncut skill gems by level', evidence: undefined }] : []),
     ...(snapshot.resources.supportGemsByLevel ? [{ scope: 'Support gems by level', value: Object.fromEntries(supportGemLevels.flatMap((level, i): [number, number | 'unlimited'][] => {
       const count = snapshot.resources.supportGemsByLevel![i]
       return count === Infinity ? [[level, 'unlimited']] : count > 0 ? [[level, count]] : []
@@ -1134,8 +1148,12 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
   let previousContext: string
   const refreshContext = () => {
     // Caller-owned inputs can change between replays; identity alone is insufficient.
-    const resourcesForCache = snapshot.resources.supportGemsByLevel
-      ? { ...snapshot.resources, supportGemsByLevel: snapshot.resources.supportGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) }
+    const resourcesForCache = snapshot.resources.supportGemsByLevel || snapshot.resources.skillGemsByLevel
+      ? {
+          ...snapshot.resources,
+          ...(snapshot.resources.supportGemsByLevel ? { supportGemsByLevel: snapshot.resources.supportGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) } : {}),
+          ...(snapshot.resources.skillGemsByLevel ? { skillGemsByLevel: snapshot.resources.skillGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) } : {}),
+        }
       : snapshot.resources
     const currentContext = cacheKey([resolveAssumptions(snapshot, assumptions), resourcesForCache, snapshot.catalog.supports])
     if (currentContext !== previousContext) { prepared.clear(); previousContext = currentContext }

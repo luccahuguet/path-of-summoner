@@ -4389,6 +4389,134 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Skill gems by level compact row geometry, Unlimited toggle, usage copy, and zero overflow across 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-skill-gem-unlim-'))
+    let server, cdp
+    t.after(async () => { await cdp?.close(); await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+    server = await serveDist()
+    cdp = await openCdpChrome(join(directory, 'chrome'))
+
+    for (const viewport of [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]) {
+      const page = await cdp.openPage(`${server.origin}/?v=1&spirit=160&fw=0&skinv=6xinf,10x1`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `skill gem unlimited page settled at ${viewport.width}px`)
+        const state = await cdp.evaluate(page.sessionId, `(async () => {
+          const step2 = document.querySelector('details[data-step="step2"]')
+          if (step2) step2.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const skillFieldset = document.querySelector('#skill-gems-by-level')
+          const skillFieldsetWidth = skillFieldset ? skillFieldset.getBoundingClientRect().width : 0
+          const supportRowWidth = document.querySelector('#support-gems-by-level [data-support-level]')?.getBoundingClientRect().width ?? 0
+          const rows = [...document.querySelectorAll('#skill-gems-by-level [data-skill-level]')].map(el => {
+            const btn = el.querySelector('button.support-inventory-unlimited')
+            const input = el.querySelector('input')
+            const stepper = el.querySelector('.support-inventory-stepper')
+            return {
+              level: Number(el.dataset.skillLevel),
+              pressed: btn?.getAttribute('aria-pressed') ?? '',
+              value: input?.value ?? '',
+              placeholder: input?.placeholder ?? '',
+              rowWidth: el.getBoundingClientRect().width,
+              stepperWidth: stepper ? stepper.getBoundingClientRect().width : 0,
+              overflow: el.scrollWidth - el.clientWidth,
+            }
+          })
+          const firstCard = document.querySelector('.generated-card')
+          const details = firstCard?.querySelector(':scope > details')
+          if (details) details.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const stat = firstCard?.querySelector('.skill-inventory-stat')
+          const detail = firstCard?.querySelector('.skill-inventory-detail')
+          const sidebarLink = document.querySelector('button[name="sidebar-open-skill-inventory"]')
+          return {
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            fieldsetOverflow: skillFieldset ? skillFieldset.scrollWidth - skillFieldset.clientWidth : -1,
+            fieldsetText: skillFieldset?.innerText ?? '',
+            skillFieldsetWidth,
+            supportRowWidth,
+            rows,
+            cardCount: document.querySelectorAll('.generated-card').length,
+            statAttr: stat?.dataset?.skillInventory ?? '',
+            statText: stat?.innerText ?? '',
+            detailText: detail?.innerText ?? '',
+            sidebarText: sidebarLink?.innerText ?? '',
+            urlSearch: location.search,
+          }
+        })()`)
+
+        assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow with Skill gems by level Unlimited`)
+        assert.equal(state.fieldsetOverflow, 0, `${viewport.width}px: Skill gems by level fieldset has zero internal overflow`)
+        assert.equal(state.rows.length, 2, `${viewport.width}px: renders Lv6 and Lv10 compact rows`)
+        assert.ok(state.rows.every(r => r.overflow === 0), `${viewport.width}px: every skill level row has zero horizontal overflow`)
+        assert.equal(state.rows[0].level, 6)
+        assert.equal(state.rows[0].pressed, 'true', `${viewport.width}px: Lv6 Unlimited button is pressed`)
+        assert.equal(state.rows[0].value, '')
+        assert.equal(state.rows[0].placeholder, '∞')
+        assert.equal(state.rows[1].level, 10)
+        assert.equal(state.rows[1].pressed, 'false')
+        assert.equal(state.rows[1].value, '1')
+        const maxRatio = viewport.mobile ? 0.52 : 0.45
+        assert.ok(state.rows[0].stepperWidth < state.skillFieldsetWidth * maxRatio, `${viewport.width}px: Skill gem stepper stays compact (${Math.round(state.rows[0].stepperWidth)}px inside ${Math.round(state.skillFieldsetWidth)}px fieldset)`)
+        assert.match(state.fieldsetText, /One skill gem summons one minion type/)
+        assert.doesNotMatch(state.fieldsetText, /Infinity|;/)
+        assert.ok(state.cardCount > 0, `${viewport.width}px: ranked lineup cards render`)
+        assert.match(state.statAttr, /Lv6 unlimited \(\d+ used\) · Lv10 [01]\/1/)
+        assert.doesNotMatch(state.statText, /Infinity|\/Infinity/)
+        assert.match(state.detailText, /Lv6 unlimited \(\d+ used\) · Lv10 [01]\/1 \(\d+ total\)/)
+        assert.doesNotMatch(state.detailText, /Infinity|of \d+ owned/)
+        assert.match(state.sidebarText, /Lv6 unlimited · Lv10 ×1/)
+        assert.match(state.urlSearch, /skinv=6xinf,10x1/)
+
+        // Remove Lv10 leaving ONLY ONE row (Lv6) and verify it STILL stays compact (does not stretch full width!),
+        // and verify Unlimited toggles cleanly finite <-> unlimited live!
+        const singleRowAndToggle = await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="skill-level-10-remove"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const fieldsetWidth = document.querySelector('#skill-gems-by-level')?.getBoundingClientRect().width ?? 0
+          const onlyRow = document.querySelector('#skill-gems-by-level [data-skill-level="6"]')
+          const singleRowWidth = onlyRow ? onlyRow.getBoundingClientRect().width : 0
+          const singleStepperWidth = onlyRow?.querySelector('.support-inventory-stepper')?.getBoundingClientRect().width ?? 0
+          document.querySelector('button[name="skill-level-6-unlimited"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const pressedAfterOff = document.querySelector('button[name="skill-level-6-unlimited"]')?.getAttribute('aria-pressed')
+          const valueAfterOff = document.querySelector('input[name="skill-level-6"]')?.value ?? ''
+          document.querySelector('button[name="skill-level-6-unlimited"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const pressedAfterOn = document.querySelector('button[name="skill-level-6-unlimited"]')?.getAttribute('aria-pressed')
+          const placeholderAfterOn = document.querySelector('input[name="skill-level-6"]')?.placeholder ?? ''
+          return {
+            rowCount: document.querySelectorAll('#skill-gems-by-level [data-skill-level]').length,
+            fieldsetWidth,
+            singleRowWidth,
+            singleStepperWidth,
+            pressedAfterOff,
+            valueAfterOff,
+            pressedAfterOn,
+            placeholderAfterOn,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(singleRowAndToggle.rowCount, 1, `${viewport.width}px: removing Lv10 leaves 1 compact row`)
+        const singleMaxRatio = viewport.mobile ? 0.52 : 0.45
+        assert.ok(singleRowAndToggle.singleRowWidth < singleRowAndToggle.fieldsetWidth * singleMaxRatio, `${viewport.width}px: single skill gem row stays compact (${Math.round(singleRowAndToggle.singleRowWidth)}px inside ${Math.round(singleRowAndToggle.fieldsetWidth)}px fieldset)`)
+        assert.ok(singleRowAndToggle.singleStepperWidth < singleRowAndToggle.fieldsetWidth * singleMaxRatio, `${viewport.width}px: single skill gem stepper does not stretch across container`)
+        assert.equal(singleRowAndToggle.pressedAfterOff, 'false', `${viewport.width}px: Unlimited toggle turns off cleanly`)
+        assert.equal(singleRowAndToggle.valueAfterOff, '1', `${viewport.width}px: Unlimited off switches cleanly to finite 1`)
+        assert.equal(singleRowAndToggle.pressedAfterOn, 'true', `${viewport.width}px: Unlimited toggle turns back on cleanly`)
+        assert.equal(singleRowAndToggle.placeholderAfterOn, '∞', `${viewport.width}px: Unlimited on shows ∞ placeholder`)
+        assert.equal(singleRowAndToggle.pageOverflow, 0, `${viewport.width}px: zero overflow after single-row toggle`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

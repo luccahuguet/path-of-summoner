@@ -88,8 +88,10 @@ export type SupportGemInventory = readonly [number, number, number, number, numb
 export const isUnlimitedSupportCount = (value: unknown): value is 'unlimited' => value === 'unlimited'
 export type SkillGemLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20
 export const skillGemLevels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] as const
-export type SkillGemsByLevel = Partial<Record<SkillGemLevel, number>>
+export type SkillGemLevelCount = number | 'unlimited'
+export type SkillGemsByLevel = Partial<Record<SkillGemLevel, SkillGemLevelCount>>
 export type SkillGemInventory = readonly number[]
+export const isUnlimitedSkillCount = (value: unknown): value is 'unlimited' => value === 'unlimited'
 
 export interface PlanningOverrides {
   spirit?: number
@@ -373,30 +375,39 @@ export function normalizeSkillGemsByLevel(value: unknown): SkillGemInventory | n
   ensure(object(value), 'Skill gems by level must be an object')
   for (const key of Object.keys(value)) ensure(skillLevelKeys.includes(key), `Unsupported skill gems by level field: ${key}`)
   let hasDefined = false
+  let finiteSum = 0
   const counts = new Array<number>(20).fill(0)
   for (const level of skillGemLevels) {
     const raw = value[String(level)]
     if (raw === undefined) continue
     hasDefined = true
-    ensure(integer(raw), 'Skill gems by level counts must be nonnegative whole numbers')
-    counts[level - 1] = raw
+    if (isUnlimitedSkillCount(raw)) {
+      counts[level - 1] = Infinity
+    } else {
+      ensure(integer(raw), 'Skill gems by level counts must be nonnegative whole numbers or "unlimited"')
+      counts[level - 1] = raw
+      finiteSum += raw
+    }
   }
   if (!hasDefined) return null
-  ensure(Number.isSafeInteger(skillInventoryTotal(counts)), 'Skill gems by level total must be a safe whole number')
+  ensure(Number.isSafeInteger(finiteSum), 'Skill gems by level total must be a safe whole number')
   return counts
 }
 export function canonicalSkillGemsByLevel(value: SkillGemsByLevel | undefined): SkillGemsByLevel | undefined {
   if (value === undefined) return undefined
   const entries = skillGemLevels.filter(level => value[level] !== undefined)
   if (!entries.length) return undefined
-  const positive = entries.filter(level => (value[level] as number) > 0)
+  const positive = entries.filter(level => value[level] === 'unlimited' || (value[level] as number) > 0)
   if (!positive.length) return { 1: 0 }
   return Object.fromEntries(positive.map(level => [level, value[level]!])) as SkillGemsByLevel
 }
 export function formatSkillInventory(inventory: SkillGemInventory) {
-  const parts = skillGemLevels.flatMap((level, i) => inventory[i] > 0 ? [`Lv${level} ×${inventory[i]}`] : [])
+  const parts = skillGemLevels.flatMap((level, i) =>
+    inventory[i] === Infinity ? [`Lv${level} unlimited`] : inventory[i] > 0 ? [`Lv${level} ×${inventory[i]}`] : [],
+  )
   if (!parts.length) return '0 gems'
-  return `${parts.join(' · ')} (${skillInventoryTotal(inventory)} total)`
+  const total = skillInventoryTotal(inventory)
+  return Number.isFinite(total) ? `${parts.join(' · ')} (${total} total)` : parts.join(' · ')
 }
 export function baseSpiritForSkillAtLevel(skill: PlanningCatalog['skills'][number], level: number | null): [number, number] | null {
   const reservation = skill.reservation
@@ -454,7 +465,9 @@ export function candidateSkillInventoryUsage(
 }
 export function formatSkillInventoryUsage(usage: NonNullable<ReturnType<typeof candidateSkillInventoryUsage>>) {
   if (!usage.levels.length) return '0/0'
-  return usage.levels.map(({ level, used, owned }) => `Lv${level} ${used}/${owned}`).join(' · ')
+  return usage.levels.map(({ level, used, owned }) =>
+    owned === Infinity ? `Lv${level} unlimited (${used} used)` : `Lv${level} ${used}/${owned}`,
+  ).join(' · ')
 }
 export function formatSkillGemAssignments(usage: NonNullable<ReturnType<typeof candidateSkillInventoryUsage>>) {
   return usage.assignments.map(a => `${a.name} (Lv${a.skillGemLevel} gem)`).join(', ')
