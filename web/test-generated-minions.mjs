@@ -2202,9 +2202,12 @@ test('Skeletal Cleric capacity-only proposals agree across worker, browser, Copy
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
-  // 52 Spirit at level 13: one Reaver (31) plus one Cleric (21) earns +14% Muster from two configured Undead types.
+  // 52 Spirit at level 13: one Reaver (31) plus one Cleric (21) adds Cleric capacity and a second configured Undead type.
+  // Reaver fills all four sockets with stronger attack supports, and Cleric drops zero-delta Muster in partial mode.
   assert.deepEqual(result.rows[0].candidate.allocations.map(a => [a.group, a.count]), [['cleric', 1], ['reaver', 1]])
-  assert.ok(Math.abs(result.rows[0].candidate.scenario.multiplier - 1.14) < 1e-12)
+  assert.deepEqual(result.rows[0].candidate.scenario.revivingTypes, ['cleric', 'reaver'])
+  assert.deepEqual(result.rows[0].candidate.allocations[0].supports, ['Elemental Army', 'Last Gasp', 'Meat Shield I'])
+  assert.ok(result.rows[0].candidate.allocations.every(a => !a.supports.includes('Muster')), 'No allocation carries zero-delta Muster in this partial-mode lineup')
   await view.control('copy-combination').props.onClick()
   assert.ok(writes[0].split('\n').includes(clericCoverageWarning), 'Copy carries the complete Cleric warning')
   assert.match(writes[0], /Skeletal Cleric · level 13 · quality 20%/)

@@ -273,7 +273,7 @@ test('Physical support combinations match independent exhaustive metrics, maxima
         const controlScore = timelyControl(candidate.metrics, assumptions, metric)
         const protectionScore = (durabilityScore + controlScore) / 2
         return { candidate, dpsScore, durabilityScore, controlScore, protectionScore, safetyScore: (2 * protectionScore + dpsScore) / 3, fitScore: (6 * dpsScore + 4 * protectionScore) / 10 }
-      }).sort((a, b) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || (a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0))
+      }).sort((a, b) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || a.candidate.allocations.reduce((n, row) => n + row.supports.length, 0) - b.candidate.allocations.reduce((n, row) => n + row.supports.length, 0) || (a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0))
       for (const includeSupportVariants of [false, true]) {
         const seen = new Set()
         const expected = scored.filter(row => {
@@ -367,7 +367,7 @@ test('equivalent loadouts share numeric traversal without losing full ID ties, s
   const utility = fixture(['frost-mage'], ['Heft', 'Deep Freeze', 'Elemental Army'])
   const result = compareMinionOptions(utility.b, utility.r, { overrides: utility.overrides })
   for (const row of result.rows.filter(row => row.candidate.allocations.length)) {
-    assert.deepEqual(row.candidate.allocations[0].supports, ['Deep Freeze', 'Elemental Army', 'Heft'], 'Neutral Heft wins the numeric ID tie before utility fills spare slots')
+    assert.deepEqual(row.candidate.allocations[0].supports, ['Deep Freeze', 'Elemental Army'], 'Zero-delta Heft is dropped in favor of fewer numeric supports before utility fills spare slots')
     assert.deepEqual(row.utilitySupports.map(s => s.name), ['Deep Freeze', 'Elemental Army'])
     assert.deepEqual(evaluateMusterCandidate(result.snapshot, result.assumptions, row.candidate.allocations).candidate, row.candidate)
   }
@@ -756,7 +756,7 @@ test('global top ten matches independently enumerated counts, supports, metrics 
         const dpsScore = score(row.metrics.damage[metric], reference.damage), durabilityScore = score(row.metrics.durability, reference.durability), controlScore = timelyControl(row.metrics, assumptions, metric)
         const protectionScore = (durabilityScore + controlScore) / 2, safetyScore = (2 * protectionScore + dpsScore) / 3
         return { ...row, dpsScore, durabilityScore, controlScore, protectionScore, safetyScore, fitScore: (6 * dpsScore + 4 * protectionScore) / 10 }
-      }).sort((a, b) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || (a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0))
+      }).sort((a, b) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || a.candidate.allocations.reduce((n, row) => n + row.supports.length, 0) - b.candidate.allocations.reduce((n, row) => n + row.supports.length, 0) || (a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0))
       for (const includeSupportVariants of [false, true]) {
         const result = compareMinionOptions(b, r, { ...options, metric, includeSupportVariants })
         for (const field of Object.keys(reference)) near(result.reference[field], reference[field])
@@ -890,7 +890,7 @@ test('sensitivity levels rerun resource legality; fixed proposals are revalidate
   const fixed = evaluateMusterCandidate(normal.snapshot, normal.assumptions, conservative.rows[0].candidate.allocations)
   assert.equal(fixed.candidate, null)
   assert.ok(fixed.reasons.includes('Spirit budget'))
-  const locks = ['Deep Freeze', 'Elemental Army', 'Last Gasp', 'Magnified Area I']
+  const locks = ['Cold Attunement', 'Deep Freeze', 'Elemental Army', 'Last Gasp']
   const locked = fixture(['frost-mage'], locks)
   locked.b.current_minions.skeletal_frost_mages.supports = locks
   for (const selectedCase of Object.keys(comparisonCaseLabels)) {

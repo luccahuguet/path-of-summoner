@@ -225,7 +225,7 @@ const GOLDEN_SCENARIOS = [
           {
             group: 'cleric',
             count: 1,
-            supports: ['Magnified Area I', 'Meat Shield I', 'Muster', 'Rapid Casting I'],
+            supports: ['Elemental Army', 'Last Gasp', 'Meat Shield I'],
           },
           {
             group: 'frost-mage',
@@ -307,7 +307,7 @@ const GOLDEN_SCENARIOS = [
           {
             group: 'arsonist',
             count: 1,
-            supports: ['Elemental Armament II', 'Fire Attunement', 'Pierce I', 'Rapid Attacks I'],
+            supports: ['Elemental Armament II', 'Fire Attunement', 'Maim', 'Rapid Attacks I'],
           },
           {
             group: 'frost-mage',

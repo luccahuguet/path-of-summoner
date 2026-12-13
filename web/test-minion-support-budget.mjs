@@ -380,14 +380,14 @@ test('support_gems_by_level matches independent exhaustive oracle across metrics
 
 test('utility fill obeys remaining support gem levels (blocks Tier 2 Maim when only Lv1 remains)', () => {
   const b = structuredClone(journal), r = structuredClone(research)
-  b.current_minions.free_warriors_from_sceptre = 1
-  // Elemental Armament II (T2) is scored, Maim (T2) and Elemental Army (T1) are utility.
+  b.current_minions.free_warriors_from_sceptre = 0
+  // Elemental Armament II (T2) is scored and boosts Arsonist Fire attack DPS; Maim (T2) and Elemental Army (T1) are utility.
   r.planning_catalog.supports = r.planning_catalog.supports.filter(s => ['Elemental Armament II', 'Maim', 'Elemental Army'].includes(s.name))
   for (const skill of r.planning_catalog.skills) skill.max_count = 1
   const overrides = {
     spirit: 100, effective_level: 10, support_sockets: 3,
     support_gems_by_level: { 1: 1, 2: 1 },
-    groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' }])),
+    groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'arsonist' }])),
   }
   const result = compareMinionOptions(b, r, { overrides })
   assert.equal(result.rows.length, 1)

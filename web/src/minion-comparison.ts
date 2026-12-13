@@ -6,7 +6,7 @@ import { attributeCostsForSupports, attributeLimitExcess, defaultGemLevel, defau
 import { minimumPinnedSkillSpirit, minimumSpiritSkillAssignment, unitFor } from './minion-search.ts'
 import type { MinionAllocation } from './minion-search.ts'
 import type { PlanningJournal, PlanningOverrides, PlanningResearch, PlanningSnapshot } from './minion-planning.ts'
-import { compareCodeUnits } from './minion-search.ts'
+import { compareCodeUnits, totalSupportGems } from './minion-search.ts'
 
 export const comparisonCaseLabels = { default: 'Default / custom inputs', conservative: 'Level 7 Spectres · no Shock', reducedUptime: 'Lightning Wraith uptime 75%', rangedDowntime: 'All ranged uptime 75%', equalUptime: 'Melee and ranged uptime 75%' }
 export type MinionComparisonCase = keyof typeof comparisonCaseLabels
@@ -35,7 +35,11 @@ export interface ComparisonProgress {
 type RankedCandidate = { candidate: MusterCandidate } & ReturnType<typeof scoreArmyMetrics>
 // Ranked rows retained per comparison. Support-variant search relies on this limit.
 export const rankedRowLimit = 10
-const compare = (a: RankedCandidate, b: RankedCandidate) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || compareCodeUnits(a.candidate.id, b.candidate.id)
+const compare = (a: RankedCandidate, b: RankedCandidate) =>
+  b.fitScore - a.fitScore
+  || b.protectionScore - a.protectionScore
+  || totalSupportGems(a.candidate) - totalSupportGems(b.candidate)
+  || compareCodeUnits(a.candidate.id, b.candidate.id)
 
 const isEmptyArmy = (candidate: Pick<MusterCandidate, 'allocations'>) =>
   Array.isArray(candidate.allocations) && !candidate.allocations.some(a => a.count > 0)
@@ -94,7 +98,7 @@ export function rankMinionCandidates(visit: (consume: (candidate: MusterCandidat
       const cutoff = duplicate ?? rows[rankedRowLimit - 1]
       if (upper.fitScoreUpper !== undefined && upper.fitScoreUpper < cutoff.fitScore) return false
       const score = scoreArmyMetrics(upper, reference, metric, optimisticCalibration, objective)
-      // Equal-score branches may contain an earlier ID or canonical duplicate origin.
+      // Equal-score branches may contain fewer support gems, an earlier ID, or a canonical duplicate origin.
       return score.fitScore > cutoff.fitScore || score.fitScore === cutoff.fitScore && score.protectionScore >= cutoff.protectionScore
     }, reference)
   }

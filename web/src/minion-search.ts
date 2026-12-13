@@ -10,6 +10,10 @@ export interface MinionAllocation { group: string; count: number; supports: stri
 // Deterministic, locale-independent UTF-16 code-unit order for opaque JSON IDs.
 // Single-level and context-free, so prefix-free JSON array keys factor cleanly across class products in every locale.
 export const compareCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
+export const totalSupportGems = (candidate: Pick<MinionCandidate, 'allocations'>) =>
+  Array.isArray(candidate.allocations)
+    ? candidate.allocations.reduce((total, a) => total + (a.count > 0 && Array.isArray(a.supports) ? a.supports.length : 0), 0)
+    : 0
 
 export interface MinionSearchPolicy {
   allowedGroups?: string[]
@@ -1023,14 +1027,16 @@ export function evaluateMinionCandidate(
   const autoAssigned = new Map<string, number>()
   let best: { candidate: MinionCandidate; fitScore: number; protectionScore: number } | null = null
   const isBetter = (next: { candidate: MinionCandidate; fitScore: number; protectionScore: number }, current: { candidate: MinionCandidate; fitScore: number; protectionScore: number }) => {
+    const supportDelta = totalSupportGems(next.candidate) - totalSupportGems(current.candidate)
+    const tieBreak = () => supportDelta < 0 || supportDelta === 0 && compareCodeUnits(next.candidate.id, current.candidate.id) < 0
     if (scoring) {
       return next.fitScore > current.fitScore
         || next.fitScore === current.fitScore && next.protectionScore > current.protectionScore
-        || next.fitScore === current.fitScore && next.protectionScore === current.protectionScore && compareCodeUnits(next.candidate.id, current.candidate.id) < 0
+        || next.fitScore === current.fitScore && next.protectionScore === current.protectionScore && tieBreak()
     }
     return next.candidate.metrics.damage.averageDps > current.candidate.metrics.damage.averageDps
       || next.candidate.metrics.damage.averageDps === current.candidate.metrics.damage.averageDps && next.candidate.metrics.durability > current.candidate.metrics.durability
-      || next.candidate.metrics.damage.averageDps === current.candidate.metrics.damage.averageDps && next.candidate.metrics.durability === current.candidate.metrics.durability && compareCodeUnits(next.candidate.id, current.candidate.id) < 0
+      || next.candidate.metrics.damage.averageDps === current.candidate.metrics.damage.averageDps && next.candidate.metrics.durability === current.candidate.metrics.durability && tieBreak()
   }
   const visit = (idx: number) => {
     if (idx === unassignedAuto.length) {
@@ -1166,8 +1172,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   }
   const loadoutFit = scoreReference && boundMetric ? (c: PreparedLoadout) => damageCapacityFit(potentialArmourBreak ? c.brokenContribution : c.contribution, boundMetric, scoreReference, potentialShock, weights, potentialIceArmour) : undefined
   // Ranking collapses each equivalent-loadout class to one traversal representative.
-  // Shared mode emits each class product's smallest ID. Variant mode emits only the
-  // smallest IDs that can still fill the ranked rows.
+  // Shared mode keeps the fewest-supports, smallest-ID winner per cost-undominated state.
+  // Variant mode groups equal-length equivalent states and emits only the smallest IDs that can still fill the ranked rows.
   const alternatives = scoreReference && (shareEquivalentLoadouts || variantLimit !== undefined) ? new Map<string[], string[][]>() : null
   const orderKey = JSON.stringify([scoreReference, boundMetric, potentialShock, potentialIceArmour, potentialArmourBreak, Boolean(canImprove && loadoutFit), Boolean(alternatives), shareEquivalentLoadouts, objective])
   const attrLimits = context.attributeLimits
@@ -1271,9 +1277,9 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const equivalents = new Map<string[], string[][]>()
       if (alternatives) {
         if (shareEquivalentLoadouts) {
-          // In shared mode each composition keeps one winner, breaking exact ties by smallest ID.
+          // In shared mode each composition keeps one winner, breaking exact ties by fewest support gems, then smallest ID.
           // Within one identical (metrics, brokenMetrics, shock, iceArmour, nativeBreakRate, corrosionBreakFactor, Muster) state,
-          // any loadout dominated in cost by an earlier-ID member can never win a legal composition and is dropped exactly.
+          // any loadout dominated in cost by an earlier (length asc, identity asc) member can never win a legal composition and is dropped exactly.
           const byMetric = new Map<string, string[][]>()
           for (const supports of sets) {
             const loadout = loadouts.get(supports)!
@@ -1289,7 +1295,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           const filtered: string[][] = []
           for (const members of byMetric.values()) {
             if (members.length === 1) { filtered.push(members[0]); continue }
-            const ordered = [...members].sort((a, b) => compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
+            const ordered = [...members].sort((a, b) => a.length - b.length || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
             const kept: { supports: string[]; loadout: PreparedLoadout }[] = []
             for (const supports of ordered) {
               const loadout = loadouts.get(supports)!
@@ -1326,40 +1332,41 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           if (canImprove && loadoutFit && sets.length > 1) {
             const fitScores = new Map<string[], number>()
             for (const s of sets) fitScores.set(s, loadoutFit(loadouts.get(s)!))
-            sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
+            sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || a.length - b.length || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
           }
         } else {
-          // A class fixes group inputs, costs and Muster status, preserving multiplier/evidence.
-          // All seven raw dimensions (both unbroken and broken Armour), buff capabilities and capped support costs must agree.
+          // A class fixes group inputs, support count, costs and Muster status, preserving multiplier/evidence.
+          // All seven raw dimensions (both unbroken and broken Armour), buff capabilities, support count and capped support costs must agree.
           const states = new Map<string, string[][]>()
           for (const supports of sets) {
             const loadout = loadouts.get(supports)!
-            const costKey = hasInv ? loadout.tierKey >> (3 * context.finiteSuffixStart) : hasCap ? supports.length : null
-            const state = JSON.stringify([loadout.contribution, potentialArmourBreak ? loadout.brokenContribution : null, loadout.shock, loadout.iceArmour, potentialArmourBreak ? loadout.nativeBreakRate : 0, potentialArmourBreak ? loadout.corrosionBreakFactor : 0, musterMultiplier !== undefined && supports.includes('Muster'), costKey, attrStateKey(loadout.attrCosts)])
+            const costKey = hasInv ? loadout.tierKey >> (3 * context.finiteSuffixStart) : null
+            const state = JSON.stringify([loadout.contribution, potentialArmourBreak ? loadout.brokenContribution : null, loadout.shock, loadout.iceArmour, potentialArmourBreak ? loadout.nativeBreakRate : 0, potentialArmourBreak ? loadout.corrosionBreakFactor : 0, musterMultiplier !== undefined && supports.includes('Muster'), supports.length, costKey, attrStateKey(loadout.attrCosts)])
             const members = states.get(state)
             if (members) members.push(supports)
             else states.set(state, [supports])
           }
           sets = [...states.values()].map(members => {
             // Candidate IDs differ only in these JSON-encoded support arrays, which are
-            // prefix-free. Under UTF-16 code-unit order (single-level and context-free),
-            // ID order across a class product is unconditionally the lexicographic order
-            // of each group's cached identity in every locale.
-            if (members.length > 1) {
-              equivalents.set(members[0], [...members].sort((a, b) => compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity)))
-            }
-            return members[0]
+            // prefix-free. Because every member of a class shares supports.length, totalSupportGems
+            // is constant across any class product; under UTF-16 code-unit order (single-level and
+            // context-free), rank order across a class product is unconditionally the lexicographic
+            // order of each group's cached identity in every locale.
+            if (members.length === 1) return members[0]
+            const sorted = [...members].sort((a, b) => compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
+            equivalents.set(sorted[0], sorted)
+            return sorted[0]
           })
           if (canImprove && loadoutFit && sets.length > 1) {
             const fitScores = new Map<string[], number>()
             for (const s of sets) fitScores.set(s, loadoutFit(loadouts.get(s)!))
-            sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
+            sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || a.length - b.length || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
           }
         }
       } else if (canImprove && loadoutFit && sets.length > 1) {
         const fitScores = new Map<string[], number>()
         for (const s of sets) fitScores.set(s, loadoutFit(loadouts.get(s)!))
-        sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
+        sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || a.length - b.length || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
       }
       ordering = { sets, alternatives: equivalents, fitUpper, referenceFrontiers: new Map() }
       group.orderings.set(orderKey, ordering)
@@ -1549,7 +1556,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     if (!classes) publish(vector)
     else if (shareEquivalentLoadouts) publish(vector.map((a, i) => ({ ...a, supports: classes[i][0] })))
     else {
-      // Equal scores rank by ID, so only a product's first rows-many IDs can be retained.
+      // Equal scores and equal total support counts rank by ID, so only a product's first rows-many IDs can be retained.
       const chosen = vector.map(a => ({ ...a }))
       let remaining = variantLimit!
       const choose = (index: number) => {
@@ -2406,7 +2413,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const bval = potentialArmourBreak ? value(loadout.brokenContribution) : val
       return { supports, loadout, val, bval, shk: variant.shock(supports), ice: variant.iceArmour(supports), nbrk: loadout.nativeBreakRate, cbrk: loadout.corrosionBreakFactor, weight: costWeight(loadout, supports.length) }
     })
-    scored.sort((a, b) => Math.max(b.val, b.bval) - Math.max(a.val, a.bval) || b.bval - a.bval || b.val - a.val || b.shk - a.shk || b.ice - a.ice || b.nbrk - a.nbrk || b.cbrk - a.cbrk || a.weight - b.weight)
+    scored.sort((a, b) => Math.max(b.val, b.bval) - Math.max(a.val, a.bval) || b.bval - a.bval || b.val - a.val || b.shk - a.shk || b.ice - a.ice || b.nbrk - a.nbrk || b.cbrk - a.cbrk || a.weight - b.weight || a.supports.length - b.supports.length || compareCodeUnits(a.loadout.identity, b.loadout.identity))
     const frontier: typeof scored = []
     for (const item of scored) {
       let dominated = false
