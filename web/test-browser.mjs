@@ -3756,7 +3756,7 @@ if (!hasSmokeUrlFlag) {
         assert.equal(state.faqVisible, true, `${viewport.width}px: FAQ section renders`)
         assert.equal(state.faqBelowResults, true, `${viewport.width}px: FAQ sits below ranked lineups`)
         assert.equal(state.faqRightAligned, true, `${viewport.width}px: FAQ aligns with masthead main column right edge`)
-        assert.equal(state.items.length, 11, `${viewport.width}px: all 11 FAQ items render`)
+        assert.equal(state.items.length, 12, `${viewport.width}px: all 12 FAQ items render`)
         assert.ok(state.items.every(item => item.open === false), `${viewport.width}px: all FAQ items start collapsed`)
         assert.ok(state.items.every(item => item.id.startsWith('faq-')), `${viewport.width}px: every FAQ item has a faq-* anchor id`)
         assert.ok(state.externalFaqLinks.some(link => link.href === referencesUrl), `${viewport.width}px: FAQ links to REFERENCES.md on GitHub`)
@@ -4145,6 +4145,82 @@ if (!hasSmokeUrlFlag) {
         assert.equal(cleared.physMinVal, '')
         assert.equal(cleared.summaryAfter, 'Sceptre ally mods (optional)')
         assert.equal(cleared.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow after clearing sceptre mods`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
+
+  test('Area-level kill and hold drawer opens, updates Rare target and area level live, and has zero overflow at 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-area-power-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `area-power search settled at ${viewport.width}px`)
+        const state = await cdp.evaluate(page.sessionId, `(async () => {
+          const firstCard = document.querySelector('.generated-card')
+          const cardDetails = firstCard?.querySelector(':scope > details')
+          if (cardDetails) cardDetails.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const drawer = firstCard?.querySelector('.area-power-drawer')
+          const initiallyClosed = Boolean(drawer && !drawer.open)
+          const badgeBefore = drawer?.querySelector('.area-power-badge')?.innerText?.trim() ?? ''
+          drawer?.querySelector('.area-power-summary')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const openAfterClick = Boolean(drawer?.open)
+          const textInitial = drawer?.innerText ?? ''
+          const thresholdInput = drawer?.querySelector('input[name="area-power-threshold"]')
+          if (thresholdInput) {
+            thresholdInput.value = '12'
+            thresholdInput.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+          const levelSlider = drawer?.querySelector('input[name="area-power-level-slider"]')
+          if (levelSlider) {
+            levelSlider.value = '35'
+            levelSlider.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const table = drawer?.querySelector('.area-power-table')
+          const tableWrap = drawer?.querySelector('.area-power-table-wrap')
+          return {
+            initiallyClosed,
+            badgeBefore,
+            openAfterClick,
+            textInitial,
+            badgeAfter: drawer?.querySelector('.area-power-badge')?.innerText?.trim() ?? '',
+            textAfter: drawer?.innerText ?? '',
+            rowCount: drawer?.querySelectorAll('.area-power-table tbody tr').length ?? 0,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            drawerOverflow: drawer ? drawer.scrollWidth - drawer.clientWidth : -1,
+            tableWrapOverflow: tableWrap ? tableWrap.scrollWidth - tableWrap.clientWidth : -1,
+            tableOverflow: table ? table.scrollWidth - table.clientWidth : -1,
+          }
+        })()`)
+        assert.equal(state.initiallyClosed, true, `${viewport.width}px: area-power drawer starts collapsed`)
+        assert.match(state.badgeBefore, /Rare ≤ 5s up to L\d+ · offence and minion pool only/)
+        assert.equal(state.openAfterClick, true, `${viewport.width}px: area-power drawer opens on click`)
+        assert.match(state.textInitial, /Offence and minion-pool estimate only — not a survival verdict/)
+        assert.match(state.textInitial, /Generic Unique uses the 29× rarity Life multiplier/)
+        assert.match(state.badgeAfter, /Rare ≤ 12s up to L\d+ · offence and minion pool only/)
+        assert.match(state.textAfter, /Kills a Rare in under 12 s up to area level \d+/)
+        assert.match(state.textAfter, /Area level 35/)
+        assert.ok(state.rowCount >= 6, `${viewport.width}px: compact area-level table renders surrounding levels`)
+        assert.doesNotMatch(state.textAfter, /;|can handle/i, `${viewport.width}px: zero semicolons and no survivability claims`)
+        assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal page overflow with area-power drawer open`)
+        assert.equal(state.drawerOverflow, 0, `${viewport.width}px: zero internal overflow inside area-power drawer`)
+        assert.equal(state.tableWrapOverflow, 0, `${viewport.width}px: zero overflow inside area-power table wrapper`)
+        assert.equal(state.tableOverflow, 0, `${viewport.width}px: zero overflow inside area-power table`)
       } finally {
         await page.close()
       }

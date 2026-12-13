@@ -58,6 +58,15 @@ const faqItems: readonly FaqItem[] = [
     ),
   },
   {
+    id: 'faq-area-power',
+    question: 'What does the Area-level kill and hold estimate show?',
+    answer: () => (
+      <p>
+        Open Area-level kill and hold estimate inside any expanded lineup card or feasible sandbox army to see estimated single-target kill times for Normal (1×), Magic (2.48×), Rare (8×) and Generic Unique (29×) monsters plus baseline minion hold time across area levels 1–85. It updates monster Life, Armour and single-attacker baseline DPS by area level from PoE2 1.0 tables while keeping your active enemy resistance assumptions. You can change the Rare kill-time target (default 5 s) and inspect any area level without rerunning the search. It is an offence and minion-pool estimate only, never a survival claim: Generic Unique excludes per-boss variety multipliers and bespoke boss skills, and player defences, minion resistances, monster variety multipliers, multi-attacker packs and AoE, Cleric heals and revives, aggro, body-blocking, map mods and player damage remain unmodeled.
+      </p>
+    ),
+  },
+  {
     id: 'faq-levels',
     question: 'How do I set different levels per minion?',
     answer: () => (

@@ -13,6 +13,7 @@ import { exportGggBuild } from './ggg-build'
 import { exportLineupToPobCode, importPobCode, type PobImportSuccess } from './pob-code'
 import type { ComparisonRequest, ComparisonResponse } from './minion-comparison.worker'
 import { CalculationTrace, type LineupIssueUrl } from './CalculationTrace'
+import { AreaPowerDrawer } from './AreaPowerDrawer'
 
 type Comparison = ReturnType<typeof compareMinionOptions>
 type GroupOverride = NonNullable<PlanningOverrides['groups']>[string]
@@ -833,6 +834,7 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
           </dl>
           <p class="army-score-note">Feasible under current inputs. Score uses the ranked list's reference and the {rankingObjectives[props.result.objective ?? defaultRankingObjective].label} priority, so it compares directly with the cards below.</p>
           <p class="army-score-note fit-breakdown">{fitBreakdownLine(c(), props.result.objective)}</p>
+          <AreaPowerDrawer units={c().candidate.units} assumptions={props.result.assumptions} extraShield={props.result.snapshot.resources.extraShield} baseLevel={props.result.target.level} />
         </>}</Show>
         <Show when={infeasible()}>{c => <div class="sandbox-infeasible">
           <p><strong>Not feasible under current inputs</strong></p>
@@ -1164,6 +1166,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               </div></Show>
               <Show when={row.utilitySupports.length}><p><strong>Utility suggestions (unscored):</strong> {row.utilitySupports.map(s => `${groupName(s.group)}: ${s.name} (${s.effects.join(', ')})`).join(' · ')}.</p></Show>
               <Show when={candidate.allocations.some(a => a.group === 'ravenous-swarm')}><p class="generated-limit">{ravenousSwarmCoverageWarning}</p></Show>
+              <AreaPowerDrawer units={candidate.units} assumptions={result().assumptions} extraShield={result().snapshot.resources.extraShield} baseLevel={result().target.level} />
               <details class="theorycrafter-details"><summary>Details for theorycrafters</summary>
                 <div class="theorycrafter-body">
                   <ul class="generated-inputs"><For each={lineup}>{entry => {

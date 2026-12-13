@@ -1,0 +1,259 @@
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show, untrack } from 'solid-js'
+import type { DamageAssumptions, MinionUnit } from './minion-budget'
+import {
+  defaultRareKillThresholdSeconds,
+  estimateAreaPower,
+  evaluateAreaLevel,
+  formatAreaSeconds,
+  formatRareKillBadge,
+  formatRareKillSummaryLine,
+  rareKillThresholdRange,
+  selectCompactAreaLevels,
+  summarizeRareKillHorizon,
+} from './area-power'
+import { monsterTableLevelRange } from './monster-tables'
+
+const wholeNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const oneDecimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
+
+export function AreaPowerDrawer(props: {
+  units: readonly MinionUnit[]
+  assumptions: DamageAssumptions
+  extraShield: number
+  baseLevel?: number | null
+}) {
+  const [open, setOpen] = createSignal(false)
+  const [threshold, setThreshold] = createSignal(defaultRareKillThresholdSeconds)
+  const [thresholdText, setThresholdText] = createSignal(String(defaultRareKillThresholdSeconds))
+  const [thresholdHint, setThresholdHint] = createSignal('')
+  const resolvedBaseLevel = createMemo(() => {
+    const raw = props.baseLevel ?? props.assumptions.enemy_level ?? 12
+    return Number.isSafeInteger(raw) && raw >= monsterTableLevelRange[0] && raw <= monsterTableLevelRange[1] ? raw : 12
+  })
+  const [inspectedLevel, setInspectedLevel] = createSignal(untrack(resolvedBaseLevel))
+  const [levelText, setLevelText] = createSignal(String(untrack(resolvedBaseLevel)))
+  createEffect(() => {
+    const base = resolvedBaseLevel()
+    setInspectedLevel(base)
+    setLevelText(String(base))
+  })
+
+  const thresholdId = createUniqueId()
+  const levelId = createUniqueId()
+  const sliderId = createUniqueId()
+
+  const estimate = createMemo(() => {
+    if (!open()) return null
+    return estimateAreaPower({
+      units: props.units,
+      assumptions: props.assumptions,
+      extraShield: props.extraShield,
+      baseLevel: resolvedBaseLevel(),
+      rareKillThresholdSeconds: threshold(),
+    })
+  })
+
+  const summary = createMemo(() => estimate()?.rareKillSummary ?? summarizeRareKillHorizon(
+    { units: props.units, assumptions: props.assumptions, extraShield: props.extraShield },
+    threshold(),
+  ))
+
+  const inspectedRow = createMemo(() => {
+    const est = estimate()
+    if (!est) return null
+    const level = inspectedLevel()
+    return est.rows.find(row => row.level === level)
+      ?? evaluateAreaLevel(
+        { units: props.units, assumptions: props.assumptions, extraShield: props.extraShield },
+        level,
+        est.availableCapacity,
+      )
+  })
+
+  const tableRows = createMemo(() => {
+    const est = estimate()
+    if (!est) return []
+    const selected = selectCompactAreaLevels(est.minLevel, est.maxLevel, [
+      est.baseLevel,
+      inspectedLevel(),
+      est.rareKillSummary.maxAreaLevel,
+    ])
+    const byLevel = new Map(est.rows.map(row => [row.level, row]))
+    return selected.map(level => byLevel.get(level)!).filter(Boolean)
+  })
+
+  const handleThresholdInput = (raw: string) => {
+    setThresholdText(raw)
+    const trimmed = raw.trim()
+    if (!trimmed) {
+      setThresholdHint(`Enter ${rareKillThresholdRange[0]}–${rareKillThresholdRange[1]} s (using ${threshold()} s)`)
+      return
+    }
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed) || parsed < rareKillThresholdRange[0] || parsed > rareKillThresholdRange[1]) {
+      setThresholdHint(`Use a target from ${rareKillThresholdRange[0]} to ${rareKillThresholdRange[1]} s`)
+      return
+    }
+    setThresholdHint('')
+    setThreshold(parsed)
+  }
+
+  const selectLevel = (level: number) => {
+    const clamped = Math.min(monsterTableLevelRange[1], Math.max(monsterTableLevelRange[0], Math.round(level)))
+    setInspectedLevel(clamped)
+    setLevelText(String(clamped))
+  }
+
+  const handleLevelInput = (raw: string) => {
+    setLevelText(raw)
+    const trimmed = raw.trim()
+    if (!trimmed) return
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed)) return
+    const clamped = Math.min(monsterTableLevelRange[1], Math.max(monsterTableLevelRange[0], Math.round(parsed)))
+    setInspectedLevel(clamped)
+  }
+
+  const handleLevelBlur = () => {
+    setLevelText(String(inspectedLevel()))
+  }
+
+  return (
+    <details class="area-power-drawer" onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary class="area-power-summary">
+        <span class="area-power-title">Area-level kill and hold estimate</span>
+        <span class="area-power-badge">{formatRareKillBadge(summary())}</span>
+      </summary>
+      <Show when={open() && estimate()}>{est => (
+        <div class="area-power-body">
+          <p class="area-power-scope">
+            <strong>Offence and minion-pool estimate only</strong> — not a survival verdict. Uses continuous average DPS (no first-hit delay or overkill), updating monster Life, Armour and single-attacker baseline DPS by area level while keeping your active enemy resistances (Cold {est().resistances.cold}% · Fire {est().resistances.fire}% · Lightning {est().resistances.lightning}% · Chaos {est().resistances.chaos}%). Generic Unique uses the 29× rarity Life multiplier while real bosses and bespoke boss skills vary widely. Excludes player defences, minion resistances, monster variety multipliers, multi-attacker packs and AoE, Cleric heals and revives, aggro, body-blocking, map mods and player damage.
+          </p>
+          <p class="area-power-summary-line">
+            <strong>{formatRareKillSummaryLine(est().rareKillSummary)}</strong>
+            <Show when={est().rareKillSummary.maxAreaLevel !== null}>
+              <span class="area-power-summary-meta">
+                {' '}· At L{est().rareKillSummary.maxAreaLevel}: Rare {formatAreaSeconds(est().rareKillSummary.rareKillSecondsAtMax)} · baseline hold {est().availableCapacity > 0 ? formatAreaSeconds(est().rareKillSummary.baselineHoldSecondsAtMax) : '0s (untargetable)'}
+              </span>
+            </Show>
+          </p>
+          <div class="area-power-controls">
+            <label class="area-power-field" for={thresholdId}>
+              <span>Rare kill-time target (s)</span>
+              <input
+                id={thresholdId}
+                name="area-power-threshold"
+                type="number"
+                min={rareKillThresholdRange[0]}
+                max={rareKillThresholdRange[1]}
+                step="0.5"
+                value={thresholdText()}
+                onInput={event => handleThresholdInput(event.currentTarget.value)}
+              />
+              <Show when={thresholdHint()}>
+                <small class="area-power-hint">{thresholdHint()}</small>
+              </Show>
+            </label>
+            <div class="area-power-field area-power-level-field">
+              <label for={levelId}>Inspect area level ({monsterTableLevelRange[0]}–{monsterTableLevelRange[1]})</label>
+              <div class="area-power-level-inputs">
+                <input
+                  id={sliderId}
+                  name="area-power-level-slider"
+                  type="range"
+                  min={monsterTableLevelRange[0]}
+                  max={monsterTableLevelRange[1]}
+                  step="1"
+                  aria-label="Inspect area level slider"
+                  value={inspectedLevel()}
+                  onInput={event => selectLevel(Number(event.currentTarget.value))}
+                />
+                <input
+                  id={levelId}
+                  name="area-power-level"
+                  type="number"
+                  min={monsterTableLevelRange[0]}
+                  max={monsterTableLevelRange[1]}
+                  step="1"
+                  value={levelText()}
+                  onInput={event => handleLevelInput(event.currentTarget.value)}
+                  onBlur={handleLevelBlur}
+                />
+              </div>
+            </div>
+          </div>
+          <Show when={inspectedRow()}>{row => (
+            <div class="area-power-inspected">
+              <p class="area-power-inspected-meta">
+                <strong>Area level {row().level}</strong> · Armour {wholeNumber.format(row().enemyArmour)} · Single-target DPS at this level {wholeNumber.format(row().singleTargetDps)} · Pool {wholeNumber.format(row().availableCapacity)} vs {oneDecimal.format(row().baselineMonsterDps)}/s baseline attacker
+              </p>
+              <dl class="area-power-metrics">
+                <div>
+                  <dt>Normal (1×)</dt>
+                  <dd><strong>{formatAreaSeconds(row().killSeconds.normal)}</strong><small>{wholeNumber.format(row().monsterLife.normal)} Life</small></dd>
+                </div>
+                <div>
+                  <dt>Magic (2.48×)</dt>
+                  <dd><strong>{formatAreaSeconds(row().killSeconds.magic)}</strong><small>{wholeNumber.format(Math.round(row().monsterLife.magic))} Life</small></dd>
+                </div>
+                <div>
+                  <dt>Rare (8×)</dt>
+                  <dd><strong>{formatAreaSeconds(row().killSeconds.rare)}</strong><small>{wholeNumber.format(row().monsterLife.rare)} Life</small></dd>
+                </div>
+                <div>
+                  <dt>Generic Unique (29×)</dt>
+                  <dd><strong>{formatAreaSeconds(row().killSeconds.unique)}</strong><small>{wholeNumber.format(row().monsterLife.unique)} Life · bosses vary</small></dd>
+                </div>
+                <div>
+                  <dt>Baseline minion hold</dt>
+                  <dd><strong>{row().availableCapacity > 0 ? formatAreaSeconds(row().baselineHoldSeconds) : '0s'}</strong><small>{row().availableCapacity > 0 ? `vs 1× attacker (${oneDecimal.format(row().baselineMonsterDps)} DPS)` : 'Untargetable minions only'}</small></dd>
+                </div>
+              </dl>
+            </div>
+          )}</Show>
+          <div class="area-power-table-wrap">
+            <table class="area-power-table">
+              <thead>
+                <tr>
+                  <th scope="col">Lv</th>
+                  <th scope="col">Normal</th>
+                  <th scope="col">Magic</th>
+                  <th scope="col">Rare</th>
+                  <th scope="col">Unique*</th>
+                  <th scope="col">Hold</th>
+                </tr>
+              </thead>
+              <tbody>
+                <For each={tableRows()}>{row => {
+                  const isActive = () => row.level === est().baseLevel
+                  const isInspected = () => row.level === inspectedLevel()
+                  const isMax = () => row.level === est().rareKillSummary.maxAreaLevel
+                  return (
+                    <tr
+                      classList={{
+                        'is-active-level': isActive(),
+                        'is-inspected-level': isInspected(),
+                        'is-max-level': isMax(),
+                      }}
+                      onClick={() => selectLevel(row.level)}
+                    >
+                      <th scope="row">L{row.level}</th>
+                      <td>{formatAreaSeconds(row.killSeconds.normal, true)}</td>
+                      <td>{formatAreaSeconds(row.killSeconds.magic, true)}</td>
+                      <td>{formatAreaSeconds(row.killSeconds.rare, true)}</td>
+                      <td>{formatAreaSeconds(row.killSeconds.unique, true)}</td>
+                      <td>{row.availableCapacity > 0 ? formatAreaSeconds(row.baselineHoldSeconds, true) : '0s'}</td>
+                    </tr>
+                  )
+                }}</For>
+              </tbody>
+            </table>
+          </div>
+          <p class="area-power-footnote">
+            * Generic Unique uses 29× Normal monster Life before per-boss variety multipliers. Baseline hold divides targetable Available minion pool by 1× single Normal attacker DPS. Click any row to inspect that level.
+          </p>
+        </div>
+      )}</Show>
+    </details>
+  )
+}

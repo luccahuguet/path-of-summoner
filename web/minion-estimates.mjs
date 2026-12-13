@@ -5,13 +5,15 @@ import { parseArgs } from 'node:util'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
 import { armyIceArmourMultiplier, calculateArmyArmourBreak, defaultArmourBreakUptime, defaultFreezeWindow, formatSceptreMods, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
+import { defaultRareKillThresholdSeconds, estimateAreaPower, formatAreaSeconds, formatRareKillSummaryLine, selectCompactAreaLevels, validateRareKillThreshold } from './src/area-power.ts'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, createDefaultPlanningJournal, formatAttributeUsage, formatSkillGemAssignments, formatSkillInventoryUsage, formatSupportInventoryUsage, reservationGroupSummary, reservationSummary, searchConstraintSummary, skillGemBudgetSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
 const build = createDefaultPlanningJournal()
 const research = loadResolvedMinionCatalog()
-const { positionals, values } = parseArgs({ allowPositionals: true, options: { planning: { type: 'string' }, objective: { type: 'string', default: 'balanced' }, 'support-variants': { type: 'boolean', default: false } } })
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { planning: { type: 'string' }, objective: { type: 'string', default: 'balanced' }, 'support-variants': { type: 'boolean', default: false }, 'area-levels': { type: 'boolean', default: false }, 'rare-kill-seconds': { type: 'string' } } })
 assert.ok(positionals.length <= 4, 'Expected at most Spectre level, Shock uptime, metric, and case')
+const rareKillThreshold = values['rare-kill-seconds'] === undefined ? defaultRareKillThresholdSeconds : validateRareKillThreshold(Number(values['rare-kill-seconds']))
 const overrides = values.planning === undefined ? {} : parse(readFileSync(values.planning, 'utf8'))
 const metric = positionals[2] ?? 'averageDps'
 const selectedCase = positionals[3] ?? 'default'
@@ -106,5 +108,30 @@ for (const [index, row] of generated.rows.entries()) {
     console.log(`#${index + 1} Armour Break: ${rate}/s (${timeText}, Rare/Unique 1x rate, ${effectText}).`)
   }
   if (candidate.scenario.supportedGroups.length) console.log(`Muster: ${candidate.scenario.revivingTypes.join(', ')}; ×${candidate.scenario.multiplier} on ${candidate.scenario.supportedGroups.join(', ')}.`)
+  if (values['area-levels']) {
+    const areaPower = estimateAreaPower({
+      units: candidate.units,
+      assumptions: generated.assumptions,
+      extraShield: generated.snapshot.resources.extraShield,
+      baseLevel: generated.target.level ?? undefined,
+      rareKillThresholdSeconds: rareKillThreshold,
+    })
+    console.log(`#${index + 1} Area-level kill and hold estimate (offence and minion pool only; active resistances Cold ${areaPower.resistances.cold}% / Fire ${areaPower.resistances.fire}% / Lightning ${areaPower.resistances.lightning}% / Chaos ${areaPower.resistances.chaos}%): ${formatRareKillSummaryLine(areaPower.rareKillSummary)}.`)
+    const compactLevels = selectCompactAreaLevels(areaPower.minLevel, areaPower.maxLevel, [areaPower.baseLevel, areaPower.rareKillSummary.maxAreaLevel])
+    const byLevel = new Map(areaPower.rows.map(r => [r.level, r]))
+    console.table(compactLevels.map(level => {
+      const r = byLevel.get(level)
+      return {
+        Level: `L${r.level}`,
+        Armour: r.enemyArmour,
+        'Boss DPS': Math.round(r.singleTargetDps),
+        'Normal (1x)': formatAreaSeconds(r.killSeconds.normal),
+        'Magic (2.48x)': formatAreaSeconds(r.killSeconds.magic),
+        'Rare (8x)': formatAreaSeconds(r.killSeconds.rare),
+        'Generic Unique (29x)': formatAreaSeconds(r.killSeconds.unique),
+        'Baseline hold (1x attacker)': r.availableCapacity > 0 ? formatAreaSeconds(r.baselineHoldSeconds) : '0s',
+      }
+    }))
+  }
   console.log(`Assumptions: ${candidate.assumptions.map(a => `${a.scope}=${JSON.stringify(a.value)} (${a.source}; patch ${a.patch}; ${a.confidence} confidence; ${a.note})`).join('; ') || 'none'}`)
 }

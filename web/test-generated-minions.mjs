@@ -7258,3 +7258,73 @@ test('Armour Break uptime input, ranked card detail, Copy text, trace, and URL r
 
   view.dispose()
 })
+
+test('Area-level kill and hold drawer opens cleanly, updates Rare threshold and area level live without worker round-trips, and contains zero semicolons or survivability claims', async t => {
+  browserStorage(t)
+  browserAddress(t, '')
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request; requests.push(request) } terminate() {} }
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const req = workers.at(-1).request
+  const result = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    overrides: {
+      ...req.options.overrides,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' || s.id === 'frost-mage' }])),
+    },
+  })
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+  const requestCountBefore = requests.length
+
+  const drawers = () => view.nodes().filter(n => n.type === 'details' && n.props?.class === 'area-power-drawer')
+  assert.equal(drawers().length, result.rows.length, 'Every ranked card renders an Area-level kill and hold drawer')
+  const firstDrawer = drawers()[0]
+  assert.equal(firstDrawer.props.open, undefined, 'Area-power drawer starts collapsed')
+  const collapsedSummary = text(firstDrawer.children[0])
+  assert.match(collapsedSummary, /Area-level kill and hold estimate/)
+  assert.match(collapsedSummary, /Rare ≤ 5s up to L\d+ · offence and minion pool only/)
+  assert.doesNotMatch(collapsedSummary, /;|can handle/i)
+
+  // Opening the drawer renders disclaimer, controls, single-level readout, and compact table.
+  firstDrawer.props.onToggle({ currentTarget: { open: true } })
+  const openedText = text(firstDrawer)
+  assert.match(openedText, /Offence and minion-pool estimate only — not a survival verdict/)
+  assert.match(openedText, /Generic Unique uses the 29× rarity Life multiplier while real bosses and bespoke boss skills vary widely/)
+  assert.match(openedText, /Cold 30% · Fire 30% · Lightning 30% · Chaos 0%/)
+  assert.match(openedText, /Kills a Rare in under 5 s up to area level \d+/)
+  assert.match(openedText, /Area level 24/)
+  assert.doesNotMatch(openedText, /;|can handle/i)
+
+  // Editing Rare kill-time threshold updates summary live with zero worker round-trips.
+  const thresholdInput = view.control('area-power-threshold')
+  assert.ok(thresholdInput)
+  thresholdInput.props.onInput(inputEvent('15'))
+  assert.equal(requests.length, requestCountBefore, 'Editing Rare kill-time target does not rerun the worker')
+  const updatedText = text(firstDrawer)
+  assert.match(updatedText, /Rare ≤ 15s up to L\d+ · offence and minion pool only/)
+  assert.match(updatedText, /Kills a Rare in under 15 s up to area level \d+/)
+
+  // Sliding/editing inspected area level updates the readout live with zero worker round-trips,
+  // and clearing the level box stays blank while typing without jumping to level 1.
+  const levelSlider = view.control('area-power-level-slider')
+  const levelNumber = view.control('area-power-level')
+  assert.ok(levelSlider && levelNumber)
+  levelSlider.props.onInput(inputEvent('40'))
+  assert.equal(requests.length, requestCountBefore, 'Sliding area level does not rerun the worker')
+  assert.match(text(firstDrawer), /Area level 40/)
+  assert.equal(levelNumber.props.value, '40')
+  levelNumber.props.onInput(inputEvent(''))
+  assert.equal(levelNumber.props.value, '', 'Clearing area-level box stays blank instead of clamping to 1')
+  assert.match(text(firstDrawer), /Area level 40/, 'Blank area-level box preserves inspected level while typing')
+  levelNumber.props.onInput(inputEvent('55'))
+  assert.match(text(firstDrawer), /Area level 55/)
+  levelNumber.props.onInput(inputEvent(''))
+  levelNumber.props.onBlur()
+  assert.equal(levelNumber.props.value, '55', 'Blurring blank area-level box restores inspected level')
+  assert.doesNotMatch(text(firstDrawer), /;|can handle/i)
+
+  // Loading #1 into Custom Army Sandbox also renders an Area-level kill and hold drawer.
+  view.nodes().find(n => n.type === 'button' && n.props?.name === 'load-into-sandbox').props.onClick()
+  assert.equal(drawers().length, result.rows.length + 1, 'Feasible Custom Army Sandbox includes an Area-level kill and hold drawer')
+  view.dispose()
+})
