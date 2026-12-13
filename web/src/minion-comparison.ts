@@ -1,4 +1,4 @@
-import { calculateArmy, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesShock, validateFreezeCalibration } from './minion-budget.ts'
+import { calculateArmy, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesIceArmour, unitEnablesShock, validateFreezeCalibration } from './minion-budget.ts'
 import type { ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
@@ -112,6 +112,7 @@ export interface MinionAttribution {
   capacity: { raw: number; available: number }
   capacityShare: number
   enablesShock: boolean
+  enablesIceArmour: boolean
   suppliesMusterType: boolean
   // Present only for a minion with positive Poison DPS. Already included in damage.
   poison?: MetricValues
@@ -138,6 +139,7 @@ export function attributeMinions(snapshot: Pick<PlanningSnapshot, 'groups'> & { 
     return { group: a.group, name: candidate.units[i].name, damage: unitDamage, damageShare: damageShare[i], freezePressure: freeze[i], freezeShare: freezeShare[i], capacity: capacity[i],
       capacityShare: available > 0 ? capacity[i].available / available : raw > 0 ? capacity[i].raw / raw : 0,
       enablesShock: unitEnablesShock(candidate.units[i], assumptions),
+      enablesIceArmour: unitEnablesIceArmour(candidate.units[i], assumptions),
       suppliesMusterType: muster && isUndeadMinion(group.skill) && candidate.scenario.revivingTypes.includes(group.revivingType),
       ...(poison && (poison.singleTarget > 0 || poison.multipleMobs > 0) ? { poison } : {}),
     }
@@ -158,7 +160,7 @@ export function attributionSummary(row: AttributedRow, index: number, metric: Da
     `${capacityKey === 'available' ? 'Available' : 'Raw'} capacity ${wholeNumber.format(attribution.capacity[capacityKey])} (${sharePercent(attribution.capacityShare)})`,
   ].join(' · ')
 }
-export const attributionTags = (attribution: MinionAttribution) => [...(attribution.enablesShock ? ['Enables assumed Shock'] : []), ...(attribution.suppliesMusterType ? ['Muster type'] : [])]
+export const attributionTags = (attribution: MinionAttribution) => [...(attribution.enablesShock ? ['Enables assumed Shock'] : []), ...(attribution.enablesIceArmour ? ['Enables Ice Armour'] : []), ...(attribution.suppliesMusterType ? ['Muster type'] : [])]
 export const attributionLine = (row: AttributedRow, index: number, metric: DamageMetric) => [attributionSummary(row, index, metric), ...attributionTags(row.unitBreakdowns[index])].join(' · ')
 
 const fitNumber = (value: number) => String(Math.round(value * 10) / 10)
@@ -187,7 +189,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   if (typeof selectedCase !== 'string' || !Object.hasOwn(comparisonCaseLabels, selectedCase)) throw new Error(`Case must be ${Object.keys(comparisonCaseLabels).join(', ')}`)
   const suppliedDamage = options.damageOverrides === undefined ? {} : options.damageOverrides
   if (!suppliedDamage || typeof suppliedDamage !== 'object' || Array.isArray(suppliedDamage)) throw new Error('Damage overrides must be an object')
-  const fields = ['uptime_basis', 'added_attack_cold', 'spectre_effective_level', 'warrior_effective_level', 'arsonist_effective_level', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'freeze_window', 'enemy_cold_resistance', 'enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_chaos_resistance', 'enemy_armour', 'enemy_level', 'enemy_life']
+  const fields = ['uptime_basis', 'added_attack_cold', 'spectre_effective_level', 'warrior_effective_level', 'arsonist_effective_level', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'freeze_window', 'enemy_cold_resistance', 'enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_chaos_resistance', 'enemy_armour', 'enemy_level', 'enemy_life']
   for (const [key, value] of Object.entries(suppliedDamage)) {
     if (!fields.includes(key)) throw new Error(`Unsupported damage override: ${key}`)
     if (value !== undefined && key.endsWith('_effective_level') && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)) throw new Error(`Damage override ${key} must be a positive integer`)

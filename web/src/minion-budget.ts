@@ -88,6 +88,7 @@ export interface DamageAssumptions {
   ranged_firing_uptime?: number
   lightning_firing_uptime?: number
   shock_uptime: number
+  ice_armour_uptime?: number
   pack_targets: number
   pack_formation?: 'ideal' | 'compact' | 'spread'
   pack_radius_metres?: number
@@ -421,6 +422,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
   for (const uptime of [assumptions.warrior_attack_uptime, assumptions.shock_uptime, lightningUptime, rangedUptime]) {
     if (!Number.isFinite(uptime) || uptime < 0 || uptime > 1) throw new Error('Uptime must be between 0 and 1')
   }
+  validateIceArmourUptime(assumptions.ice_armour_uptime ?? 0)
   if (assumptions.uptime_basis !== undefined && !['conditional', 'encounter'].includes(assumptions.uptime_basis)) throw new Error('Firing uptime basis must be conditional or encounter')
   validateFreezeCalibration(assumptions)
   if (assumptions.pack_formation !== undefined && (typeof assumptions.pack_formation !== 'string' || !Object.hasOwn(packFormationLabels, assumptions.pack_formation))) throw new Error('Invalid pack formation')
@@ -679,6 +681,50 @@ export function unitEnablesShock(unit: MinionUnit, assumptions: DamageAssumption
   return assumptions.shock_uptime > 0 && firesNativeLightning(unit, assumptions)
 }
 
+// Opt-in Skeletal Frost Mage Command: Ice Armour (REFERENCES.md#skeletal-frost-mage-command-ice-armour-poe2-hj86-checked-2026-12-12).
+// Pinned 1.0.0 dcfa74d1 minion.lua#L590-L624: rime_damage_taken_+%_final = -40 (40% less Hit damage taken),
+// 4 s base duration, 6 s base cooldown (4/6 = 66.7% base recast ceiling), 4.0 m radius, 1 s cast time.
+export const iceArmourHitDamageTakenMultiplier = 0.6
+export const iceArmourHitDamageReduction = 1 - iceArmourHitDamageTakenMultiplier
+export const iceArmourDurationSeconds = 4
+export const iceArmourCooldownSeconds = 6
+export const iceArmourBaseMaxUptime = iceArmourDurationSeconds / iceArmourCooldownSeconds
+export function validateIceArmourUptime(uptime: number) {
+  if (typeof uptime !== 'number' || !Number.isFinite(uptime) || uptime < 0 || uptime > 1) {
+    throw new Error('Ice Armour uptime must be between 0 and 1')
+  }
+  return uptime
+}
+export function iceArmourDamageTakenFactor(uptime: number) {
+  validateIceArmourUptime(uptime)
+  return 1 - iceArmourHitDamageReduction * uptime
+}
+export function iceArmourCapacityMultiplier(uptime: number) {
+  return 1 / iceArmourDamageTakenFactor(uptime)
+}
+export function isFrostMageProfile(profile: string) {
+  return profile === 'mage_current' || profile === 'mage_boss' || profile === 'mage_clear'
+}
+function isActiveFrostMage(unit: MinionUnit) {
+  const profile = unit.damage_profile ?? ''
+  return unit.count > 0 && isFrostMageProfile(profile) && normalizeMinionPresence(unit.presence).acting > 0
+}
+export function armyHasActiveFrostMage(units: readonly MinionUnit[], assumptions?: Pick<DamageAssumptions, 'ice_armour_uptime'>) {
+  if (assumptions?.ice_armour_uptime !== undefined) validateIceArmourUptime(assumptions.ice_armour_uptime)
+  return units.some(isActiveFrostMage)
+}
+export function armyIceArmourDamageTakenFactor(units: readonly MinionUnit[], assumptions: Pick<DamageAssumptions, 'ice_armour_uptime'>) {
+  const uptime = validateIceArmourUptime(assumptions.ice_armour_uptime ?? 0)
+  return uptime > 0 && armyHasActiveFrostMage(units) ? iceArmourDamageTakenFactor(uptime) : 1
+}
+export function armyIceArmourMultiplier(units: readonly MinionUnit[], assumptions: Pick<DamageAssumptions, 'ice_armour_uptime'>) {
+  return 1 / armyIceArmourDamageTakenFactor(units, assumptions)
+}
+export function unitEnablesIceArmour(unit: MinionUnit, assumptions: Pick<DamageAssumptions, 'ice_armour_uptime'>) {
+  const uptime = validateIceArmourUptime(assumptions.ice_armour_uptime ?? 0)
+  return uptime > 0 && isActiveFrostMage(unit)
+}
+
 // Pinned 1.0.0 Stoic Sceptre Discipline Total Energy Shield table (dcfa74d1 act_int.lua#L5771-L5790).
 // Reserves 0 Spirit natively; + Minion skill levels does not scale Discipline (no SkillType.Minion).
 export const disciplineLevelRange = [1, 20] as const
@@ -690,13 +736,13 @@ export function disciplineExtraShield(level: number) {
   return disciplineTotalEsTable[level - 1]
 }
 
-function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield: number, trace?: PoolTrace[]) {
+function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield: number, iceArmourFactor: number, trace?: PoolTrace[]) {
   if (!Number.isFinite(extraShield) || extraShield < 0) throw new Error('Extra shield must be a nonnegative finite number')
   const { present } = normalizeMinionPresence(unit.presence)
   const actors = minionActorCount(unit)
   if (unit.count === 0) return { raw: 0, available: 0 }
   const profile = unit.damage_profile ?? ''
-  const mage = ['mage_current', 'mage_boss', 'mage_clear'].includes(profile)
+  const mage = isFrostMageProfile(profile)
   const nativeEs = profile === 'storm_mage' || profile === 'cleric'
   const lifeMultiplier = mage || nativeEs ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, vaal_guard: 1, powered_zealot: 1.15, unearthed_runecaster: 1.3, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
   if (typeof lifeMultiplier !== 'number') throw new Error(`Missing durability profile for ${unit.name}`)
@@ -731,9 +777,11 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
     trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier: 0, basePool: 0, pool: 0, poolRule: 'Untargetable minion (0 defensive capacity)', extraShield: 0, damageTaken: 1, actors, raw: 0, present, available: 0 })
     return { raw: 0, available: 0 }
   }
-  const damageTaken = supports.includes('Meat Shield I') ? 0.65 : 1
+  const baseDamageTaken = supports.includes('Meat Shield I') ? 0.65 : 1
+  const damageTaken = baseDamageTaken * iceArmourFactor
   const appliedExtraShield = basePool > 0 ? extraShield : 0
-  const capacity = actors * (pool + appliedExtraShield) / damageTaken
+  const baseCapacity = actors * (pool + appliedExtraShield) / baseDamageTaken
+  const capacity = iceArmourFactor === 1 ? baseCapacity : baseCapacity / iceArmourFactor
   const available = capacity * present
   trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, extraShield: appliedExtraShield, damageTaken, actors, raw: capacity, present, available })
   return { raw: capacity, available }
@@ -742,7 +790,8 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
 // Aligned with units. Each entry sums to calculateArmyCapacity in the same order.
 export function calculateArmyCapacityByUnit(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0, trace?: PoolTrace[]) {
   if (!Number.isFinite(extraShield) || extraShield < 0) throw new Error('Extra shield must be a nonnegative finite number')
-  return units.map(unit => unitCapacity(unit, mageLevel, assumptions, supportProfiles, extraShield, trace))
+  const iceArmourFactor = armyIceArmourDamageTakenFactor(units, assumptions)
+  return units.map(unit => unitCapacity(unit, mageLevel, assumptions, supportProfiles, extraShield, iceArmourFactor, trace))
 }
 
 export function calculateArmyCapacity(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0, trace?: PoolTrace[]) {

@@ -468,10 +468,12 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .skill-inventory-select:focus-visible { outline: 2px solid #ead099; outline-offset: 2px; }
 .advanced-options { margin-bottom: 1rem; }
 .advanced-options > .eyebrow { margin-bottom: 0.85rem; }
-.planning-fields label { display: grid; align-content: start; min-width: 0; gap: 0.4rem; color: #c7b58d; font-size: 0.78rem; }
+.planning-fields label, .planning-fields .planning-field { display: grid; align-content: start; min-width: 0; gap: 0.4rem; color: #c7b58d; font-size: 0.78rem; }
 .field-label { display: inline-flex; align-items: center; gap: 0.38rem; min-width: 0; }
 .input-icon { flex: none; opacity: 0.85; }
-.planning-fields label > small { display: block; color: #989d96; font-size: 0.74rem; line-height: 1.4; }
+.planning-fields label > small, .planning-fields .planning-field > small { display: block; color: #989d96; font-size: 0.74rem; line-height: 1.4; }
+.ice-armour-presets { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.journal-button.ice-armour-preset { padding: 0.2rem 0.5rem; font-size: 0.72rem; line-height: 1.3; }
 .planning-fields label > small.spirit-high-hint { padding-left: 0.55rem; border-left: 2px solid #65553c; color: #b9ad92; overflow-wrap: anywhere; }
 .planning-fields label > small.support-limit-warning, .planning-toggle small.support-limit-warning { color: #e0a96d; }
 .planning-fields input, .planning-fields select { min-width: 0; width: 100%; padding: 0.55rem 0.65rem; border: 1px solid #65553c; border-radius: var(--radius-sm); background: #111416; color: #f3e6c8; font: inherit; }
@@ -825,7 +827,7 @@ footer a:hover, footer a:focus-visible { color: #ead099; }
 .sceptre-discipline-level > label { display: inline-flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.8rem; font-weight: 600; color: #e2d5b7; }
 .sceptre-discipline-level input[type="number"] { width: 4.5rem; }
 .sceptre-discipline-readout { font-size: 0.78rem; color: #d8c295; }
-.discipline-detail { margin: 0.35rem 0 0; font-size: 0.8rem; color: #d9c497; }
+.discipline-detail, .ice-armour-detail { margin: 0.35rem 0 0; font-size: 0.8rem; color: #d9c497; }
 .sceptre-custom-count { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; margin-top: 0.7rem; padding: 0.5rem 0.7rem; border: 1px solid #65553c; border-radius: var(--radius-sm); background: #181611; color: #e1c894; font-size: 0.78rem; }
 .sceptre-custom-count .journal-button { padding: 0.25rem 0.65rem; font-size: 0.74rem; }
 @media (max-width: 640px) {

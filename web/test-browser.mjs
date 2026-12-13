@@ -1621,7 +1621,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.match(shell.assumptions.text, /Honest assumptions & model limits/)
   assert.equal(shell.assumptions.summaryItems.length, 3, 'Assumptions panel shows the 3-line player summary by default')
   assert.ok(shell.assumptions.summaryItems.every(item => item.visible && item.overflow === 0 && !item.text.includes(';')), 'All 3 player summary bullets are visible without overflow or semicolons')
-  assert.match(shell.assumptions.summaryItems[0].text, /^Automatic attacks only — triggered command skills \(Gas Arrow, Explosive Demise, Ice Armour, Death Storm, Enrage, Shattering Roar, Instability\) are not scored\.$/)
+  assert.match(shell.assumptions.summaryItems[0].text, /^Automatic attacks only — triggered command skills \(Gas Arrow, Explosive Demise, Death Storm, Enrage, Shattering Roar, Instability\) are not scored, and Skeletal Frost Mage's Ice Armour is off by default \(opt-in Durability only in Advanced assumptions\)\.$/)
   assert.match(shell.assumptions.summaryItems[1].text, /^Spectre estimates — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification, and default Spectre Spirit costs still use PoB2's pre-1\.0 formula\.$/)
   assert.match(shell.assumptions.summaryItems[2].text, /^Partial profiles — Brute stun payoff, Cleric healing and revival, Reaver intrinsic Rage speed, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\.$/)
   assert.equal(shell.assumptions.fullDetails.exists, true, 'Full model limits live inside details.assumptions-full')
@@ -2250,7 +2250,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   for (const [id, expectedNote] of Object.entries({
     sniper: 'Gas Arrow command not scored',
     arsonist: 'Explosive Demise command not scored',
-    'frost-mage': 'Ice Armour command not scored',
+    'frost-mage': 'Ice Armour command off by default (opt-in Durability in Advanced)',
     'storm-mage': 'Death Storm command not scored',
     reaver: 'Enrage command and intrinsic Rage speed not scored',
     brute: 'Basic attacks only · Shattering Roar command and stun payoff not scored',
@@ -4044,6 +4044,31 @@ if (!hasSmokeUrlFlag) {
         assert.equal(afterClear.lv2AfterClear, '', `${viewport.width}px: Clear clears finite counts`)
         assert.equal(afterClear.maxSupDisabledAfterClear, false, `${viewport.width}px: Clear re-enables Support gem limit`)
         assert.equal(afterClear.pageOverflow, 0, `${viewport.width}px: zero overflow after Clear`)
+
+        // Open Advanced assumptions -> Target defenses & combat uptime, enable Ice Armour 66.7% preset, and verify zero horizontal overflow.
+        const iceLayout = await cdp.evaluate(page.sessionId, `(async () => {
+          const step2 = document.getElementById('step-options')
+          if (step2) step2.open = true
+          const adv = document.querySelector('details.advanced-options')
+          if (adv) adv.open = true
+          const calib = [...document.querySelectorAll('details.calibration-inputs')].find(el => /Target defenses & combat uptime/.test(el.querySelector('summary')?.textContent ?? ''))
+          if (calib) calib.open = true
+          document.querySelector('button[name="ice-armour-recast"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const input = document.querySelector('input[name="ice-armour-uptime"]')
+          const offBtn = document.querySelector('button[name="ice-armour-off"]')
+          const field = input?.closest('.planning-field')
+          return {
+            value: input?.value ?? '',
+            hasOff: Boolean(offBtn),
+            fieldOverflow: field ? Math.max(0, Math.ceil(field.scrollWidth - field.clientWidth)) : -1,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(iceLayout.value, '66.7', `${viewport.width}px: Ice Armour recast button sets 66.7%`)
+        assert.equal(iceLayout.hasOff, true, `${viewport.width}px: Ice Armour Off button renders`)
+        assert.equal(iceLayout.fieldOverflow, 0, `${viewport.width}px: Ice Armour field has zero horizontal overflow`)
+        assert.equal(iceLayout.pageOverflow, 0, `${viewport.width}px: zero page overflow with Ice Armour controls open`)
       } finally {
         await page.close()
       }

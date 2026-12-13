@@ -13,6 +13,7 @@ damage_assumptions:
   ranged_firing_uptime: 1
   lightning_firing_uptime: 1
   shock_uptime: 0.5
+  ice_armour_uptime: 0
   pack_targets: 3
   pack_formation: ideal
   pierce_followthrough: false
@@ -49,6 +50,11 @@ assumption_evidence:
     patch: '1.0.0'
     confidence: low
     note: Assumed 50% uptime of a 20% Shock when a Lightning Wraith, Powered Zealot or Storm Mage can fire native Lightning hits. No measured ailment trace supports this uptime. Positive firing downtime does not scale it automatically. No capable firing source grants no Shock. In 1.0.0, Brutality I halves elemental damage rather than preventing Lightning hits or Shock. Storm Mage and Powered Zealot chance modifiers do not establish reliability. Attunement-created Lightning on other profiles remains outside this source gate.
+  ice_armour_uptime:
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/minion.lua#L590-L624
+    patch: '1.0.0'
+    confidence: low
+    note: 'Opt-in Skeletal Frost Mage Command: Ice Armour uptime (0% default / off). Pinned 1.0.0 stats give 40% less Hit damage taken (×0.60, stacking multiplicatively with Meat Shield I), 4 s duration, 6 s cooldown (4/6 = 66.7% max base recast without cooldown or duration scaling), 4.0 m radius and 1 s cast time. Requires at least one active Skeletal Frost Mage able to act. Applies to Durability only on targetable minions assumed inside the 4 m area (never untargetable Ravenous Swarm). 4 m area coverage, 1 s cast-time displacement (DPS and Freeze unchanged), Damage over Time, Cold retaliation damage and counts-as-Frozen interactions remain unscored.'
   pack_targets:
     source: data/minions.yml
     patch: '1.0.0'

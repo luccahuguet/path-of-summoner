@@ -1,6 +1,6 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
-import { minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, freezeThresholdSummary, packCoverageSummary, packFormationLabels, rankingObjectives, type DamageMetric, type MinionUnit, type RankingObjective } from './minion-budget'
+import { armyIceArmourMultiplier, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, freezeThresholdSummary, iceArmourBaseMaxUptime, packCoverageSummary, packFormationLabels, rankingObjectives, type DamageMetric, type MinionUnit, type RankingObjective } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
@@ -145,7 +145,7 @@ const planningLabels: Record<string, string> = {
   bones_of_ullr_efficiency_percent: 'Bones of Ullr efficiency',
   'target.level': 'Enemy level', 'target.armour': 'Enemy armour', 'target.life': 'Target Life',
   cold_resistance: 'Effective Cold resistance', fire_resistance: 'Effective Fire resistance', lightning_resistance: 'Effective Lightning resistance',
-  warrior_attack_uptime: 'Melee uptime', ranged_firing_uptime: 'Ranged uptime', lightning_firing_uptime: 'Lightning Wraith firing uptime', shock_uptime: 'Assumed Shock uptime',
+  warrior_attack_uptime: 'Melee uptime', ranged_firing_uptime: 'Ranged uptime', lightning_firing_uptime: 'Lightning Wraith firing uptime', shock_uptime: 'Assumed Shock uptime', ice_armour_uptime: 'Ice Armour uptime (opt-in)',
   uptime_basis: 'Firing basis', pack_targets: 'Pack targets', freeze_threshold: 'Target Freeze threshold', pack_freeze_threshold: 'Pack Freeze threshold', freeze_window: 'Freeze usefulness window',
   pack_formation: 'Pack formation', pack_radius_metres: 'Pack radius (m)', unknown_pack_coverage: 'Unknown Wraith coverage', pierce_followthrough: 'Aligned Pierce follow-up',
   enemy_cold_resistance: 'Effective Cold resistance', base_spirit: 'Base Spirit reservation', summoned: 'Available', present: 'Present', acting: 'Able to act',
@@ -383,7 +383,7 @@ const catalogBaseSpirit = (skill: PlanningSnapshot['groups'][number]['skill'], l
 const poolCommandNotes: Record<string, string> = {
   sniper: 'Gas Arrow command not scored',
   arsonist: 'Explosive Demise command not scored',
-  'frost-mage': 'Ice Armour command not scored',
+  'frost-mage': 'Ice Armour command off by default (opt-in Durability in Advanced)',
   'storm-mage': 'Death Storm command not scored',
   reaver: 'Enrage command and intrinsic Rage speed not scored',
   brute: 'Basic attacks only · Shattering Roar command and stun payoff not scored',
@@ -848,7 +848,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
   const supportAttribute = (name: string | undefined) => result().snapshot.catalog.supports.find(s => s.name === name)?.attribute
   const damageExplanation = () => `${encounterLabels[result().metric]}: Estimated damage per second ${result().metric === 'averageDps' ? `averaged between one boss and a pack of ${result().assumptions.pack_targets} enemies` : result().metric === 'singleTarget' ? 'against one boss' : `combined across ${result().assumptions.pack_targets} pack enemies`}. Includes target defenses, assumed Shock and declared minion activity.`
   const targetSummary = () => `${result().target.name} · enemy level ${result().target.level ?? 'unknown'} (${result().target.levelSource}) · armour ${result().assumptions.enemy_armour ?? 'unknown'} · Cold / Fire / Lightning ${result().assumptions.enemy_cold_resistance}% / ${result().assumptions.enemy_fire_resistance}% / ${result().assumptions.enemy_lightning_resistance}% · Life ${result().assumptions.enemy_life ?? 'unknown'}`
-  const combatSummary = () => `${percent(result().assumptions.warrior_attack_uptime)}% melee · ${percent(result().assumptions.ranged_firing_uptime ?? 1)}% ranged · ${percent(result().assumptions.lightning_firing_uptime ?? 1)}% Lightning Wraith firing · ${percent(result().assumptions.shock_uptime)}% assumed Shock · ${result().assumptions.pack_targets} pack targets · firing basis: ${result().assumptions.uptime_basis === 'encounter' ? 'whole encounter' : 'conditional on ability to act'}`
+  const combatSummary = () => `${percent(result().assumptions.warrior_attack_uptime)}% melee · ${percent(result().assumptions.ranged_firing_uptime ?? 1)}% ranged · ${percent(result().assumptions.lightning_firing_uptime ?? 1)}% Lightning Wraith firing · ${percent(result().assumptions.shock_uptime)}% assumed Shock${(result().assumptions.ice_armour_uptime ?? 0) > 0 ? ` · ${percent(result().assumptions.ice_armour_uptime!)}% opt-in Ice Armour (Durability only)` : ''} · ${result().assumptions.pack_targets} pack targets · firing basis: ${result().assumptions.uptime_basis === 'encounter' ? 'whole encounter' : 'conditional on ability to act'}`
   const controlSummary = () => `${result().assumptions.freeze_window ?? defaultFreezeWindow}s declared window · ${freezeThresholdSummary(result().assumptions)} · ${result().assumptions.enemy_life === undefined ? 'Life unknown. Kill-before-Freeze unmodeled' : 'Life limits the window to estimated kill time'} · full credit in the first half, zero at the end`
   const sockets = () => supportSocketSummary(result().snapshot)
   const socketRulesNote = () => {
@@ -992,6 +992,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         const spiritUsageText = `${range(candidate.resources.spirit.min, spiritUsed)} / ${number.format(totalSpirit)} Spirit`
         const spiritRemainingText = candidate.resources.spirit.min < spiritUsed ? `at least ${number.format(spiritRemaining)} remaining` : `${number.format(spiritRemaining)} remaining`
         const spectreIncluded = hasBindSpectre(candidate, result().snapshot)
+        const iceArmourMultiplier = armyIceArmourMultiplier(candidate.units, result().assumptions)
         const breakpoints = formatSpiritBreakpoints(nextSpiritBreakpoints(result().snapshot, candidate.allocations, spiritRemaining))
         const [copyStatus, setCopyStatus] = createSignal('')
         const [pobCopyStatus, setPobCopyStatus] = createSignal('')
@@ -1064,6 +1065,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               `PoE2 minion combination #${index() + 1} (${armyCode(candidate.units)}) · ${result().case}`,
               `Spirit: ${range(candidate.resources.spirit.min, candidate.resources.spirit.max)} / ${result().snapshot.resources.spirit.value} (${number.format(candidate.resources.spirit.remaining)} spare)`,
               ...(disciplineLevel !== null ? [`Sceptre aura: Discipline Lv ${disciplineLevel} (+${number.format(result().snapshot.resources.extraShield)} ES, 0 Spirit)`] : []),
+              ...(iceArmourMultiplier > 1 ? [`Ice Armour (opt-in command): ×${decimal.format(iceArmourMultiplier)} Durability (${percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime, 40% less Hit damage taken, 4 m area assumed, retaliation and cast time unscored)`] : []),
               ...reservationSummary(result().snapshot),
               `Gems: ${skillPart} · ${supportPart}`,
               ...(attributeUsage ? [`Support attributes: ${formatAttributeUsage(attributeUsage)}`] : []),
@@ -1116,6 +1118,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
             <div class="generated-detail">
               <p class="fit-breakdown" title={`Priority: ${rankingObjectiveLabel(result().objective)}. Weights are your ranking preference, not measured survival.`}>{fitBreakdownLine(row, result().objective)}</p>
               <Show when={result().snapshot.resources.disciplineLevel !== null}><p class="discipline-detail"><strong>Sceptre aura:</strong> Discipline Lv {result().snapshot.resources.disciplineLevel} (+{number.format(result().snapshot.resources.extraShield)} ES) · Total ES to minions in Presence · 0 Spirit natively</p></Show>
+              <Show when={iceArmourMultiplier > 1}><p class="ice-armour-detail"><strong>Ice Armour (opt-in command):</strong> ×{decimal.format(iceArmourMultiplier)} Durability ({percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime · 40% less Hit damage taken) · 4 m area assumed · DPS, Freeze, retaliation and DoT unscored</p></Show>
               <Show when={skillInventoryUsage}>{usage => <p class="skill-inventory-detail"><strong>Skill gems used:</strong> {formatSkillInventoryUsage(usage())} ({usage().totalUsed} of {usage().totalOwned} owned){usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</p>}</Show>
               <Show when={inventoryUsage}>{usage => <p class="support-inventory-detail"><strong>Support gems used:</strong> {formatSupportInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`})</p>}</Show>
               <Show when={attributeUsage}>{usage => <p class="support-attribute-detail"><strong>Support attributes used:</strong> {formatAttributeUsageDetail(usage())}</p>}</Show>
@@ -2958,6 +2961,16 @@ export default function GeneratedMinions(props: {
                   <label>Melee uptime %<NumberInput name="melee-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.warrior_attack_uptime)} fallback={percent(minions.damage_assumptions.warrior_attack_uptime)} onValue={value => setCombat({ warrior_attack_uptime: value === undefined ? undefined : value / 100 })} /><small>Warriors, Reavers, Brutes, Hound, Wolf Pack, Rhoa, Ravenous Swarm and melee Spectres</small></label>
                   <label>Ranged uptime %<NumberInput name="ranged-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.ranged_firing_uptime)} fallback={percent(minions.damage_assumptions.ranged_firing_uptime ?? 1)} onValue={value => setCombat({ ranged_firing_uptime: value === undefined ? undefined : value / 100, lightning_firing_uptime: value === undefined ? undefined : value / 100 })} /><small>Editing sets every ranged minion</small></label>
                   <label>Shock uptime %<NumberInput name="shock-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.shock_uptime)} fallback={percent(minions.damage_assumptions.shock_uptime)} onValue={value => setCombat({ shock_uptime: value === undefined ? undefined : value / 100 })} /><small>Requires a firing Lightning Wraith, Powered Zealot or Storm Mage</small></label>
+                  <div class="planning-field">
+                    <label>Ice Armour uptime % (opt-in)<NumberInput name="ice-armour-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.ice_armour_uptime)} fallback={percent(minions.damage_assumptions.ice_armour_uptime ?? 0)} onValue={value => setCombat({ ice_armour_uptime: value === undefined ? undefined : value / 100 })} /></label>
+                    <div class="ice-armour-presets">
+                      <button type="button" name="ice-armour-recast" class="journal-button ice-armour-preset" onClick={() => setCombat({ ice_armour_uptime: Number(iceArmourBaseMaxUptime.toFixed(3)) })}>66.7% (4/6 recast)</button>
+                      <Show when={(draft().combat?.ice_armour_uptime ?? 0) > 0}>
+                        <button type="button" name="ice-armour-off" class="journal-button ice-armour-preset" onClick={() => setCombat({ ice_armour_uptime: undefined })}>Off</button>
+                      </Show>
+                    </div>
+                    <small>Requires an active Skeletal Frost Mage. 40% less Hit damage taken (4 s / 6 s = 66.7% max base recast). Durability only, 4 m area assumed, retaliation and cast time unscored.</small>
+                  </div>
                   <label>Freeze usefulness window · seconds<NumberInput name="freeze-window" min="0" step="any" placeholder={String(minions.damage_assumptions.freeze_window ?? defaultFreezeWindow)} value={draft().combat?.freeze_window ?? ''} onValue={value => setCombat({ freeze_window: value })} /><small>Full credit in the first half. Zero at the end.</small></label>
                 </div>
                 <div class="planning-fields" style={{ 'margin-top': '0.8rem' }}>

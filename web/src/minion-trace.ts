@@ -1,4 +1,4 @@
-import { armyShockMultiplier, calculateArmyMetrics, calculateFreezeControl, campaignTarget, freezeDamageScale, rankingObjectiveWeights, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, calculateArmyMetrics, calculateFreezeControl, campaignTarget, freezeDamageScale, iceArmourHitDamageReduction, rankingObjectiveWeights, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
@@ -37,11 +37,12 @@ export function traceLineup(context: TraceContext, candidate: TraceCandidate) {
   })
   const contributions = units.map(u => u.contribution), counts = candidate.units.map(u => u.count)
   const shock = armyShockMultiplier(candidate.units, assumptions)
-  const beforeShock = metricsFor(contributions, counts, 1)
-  const metrics = metricsFor(contributions, counts, shock)
+  const iceArmour = armyIceArmourMultiplier(candidate.units, assumptions)
+  const beforeShock = metricsFor(contributions, counts, 1, 1)
+  const metrics = metricsFor(contributions, counts, shock, iceArmour)
   const freeze = calculateFreezeControl(metrics, assumptions)
   const scores = scoreArmyMetrics(metrics, context.reference, context.metric, assumptions, context.objective)
-  return { units, shock, beforeShock, metrics, freeze, scores }
+  return { units, shock, iceArmour, beforeShock, metrics, freeze, scores }
 }
 export type LineupTrace = ReturnType<typeof traceLineup>
 
@@ -186,12 +187,37 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
   ] }
   const disciplineLevel = context.snapshot.resources?.disciplineLevel ?? null
   const disciplineSource = src.scope('Discipline', disciplineLevel !== null ? `Discipline Lv ${disciplineLevel}` : 'Discipline')
+  const iceArmourUptime = assumptions.ice_armour_uptime ?? 0
+  const iceArmourMechanicSource: TraceSource = {
+    kind: 'Imported',
+    title: 'Ice Armour (Skeletal Frost Mage command)',
+    source: context.snapshot.catalog.source.files.minion_skills ? `${context.snapshot.catalog.source.files.minion_skills}#L590-L624` : src.model.source,
+    patch: context.snapshot.catalog.source.game_patch,
+    confidence: 'high',
+    note: 'Pinned 1.0.0 IceArmourSkeletonMageMinion: 40% less Hit damage taken (×0.60, stacking multiplicatively with Meat Shield I), 4 s duration, 6 s cooldown (66.7% base recast ceiling), 4.0 m radius, 1 s cast time. Retaliation Cold damage, Damage over Time, counts-as-Frozen and cast-time displacement remain unscored.',
+  }
   const poolLines: TraceLine[] = trace.units.flatMap(({ unit, group, pool, scaled }) => pool ? [{
     label: unit.name,
     value: `Ally Life ${traceNumber(pool.allyLife)} at gem level ${pool.gemLevel} × ${tiny.format(pool.lifeMultiplier)} = ${traceNumber(pool.basePool)}${pool.poolRule ? ` → ${traceNumber(pool.pool)} (${pool.poolRule})` : ''}${pool.extraShield ? ` + ${traceNumber(pool.extraShield)} ES${disciplineLevel !== null ? ` (Discipline Lv ${disciplineLevel})` : ''}` : ''}${pool.damageTaken !== 1 ? ` ÷ ${tiny.format(pool.damageTaken)} damage taken (Meat Shield I)` : ''}${pool.actors > 1 ? ` × ${pool.actors} actors` : ''} × ${pct(pool.present)} present = ${traceNumber(pool.available)} per summon × ${unit.count} = ${traceNumber(scaled.durability)}`,
     sources: known([src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.extraShield > 0 && disciplineSource ? [disciplineSource] : []), ...(pool.damageTaken !== 1 ? [src.support('Meat Shield I')] : [])]),
   }] : [])
-  const durability: TraceSection = { title: 'Durability', summary: `Available minion HP pool ${traceNumber(metrics.durability)}`, lines: [...poolLines, { label: 'Available minion HP pool', value: traceNumber(metrics.durability) }] }
+  const iceArmourLines: TraceLine[] = iceArmourUptime > 0 ? [
+    { label: 'Pool before Ice Armour', value: traceNumber(beforeShock.durability) },
+    {
+      label: 'Ice Armour (opt-in command)',
+      value: trace.iceArmour > 1
+        ? `${factor(trace.iceArmour)} = 1 ÷ (1 − ${pct(iceArmourHitDamageReduction)} × ${pct(iceArmourUptime)} uptime) · 40% less Hit damage taken (active Skeletal Frost Mage)`
+        : '×1 (no active Skeletal Frost Mage able to cast)',
+      sources: known([src.scope('ice_armour_uptime', 'Ice Armour uptime'), iceArmourMechanicSource]),
+    },
+    {
+      label: 'Unscored Ice Armour assumptions',
+      value: '4 m area coverage assumed across targetable minions · 1 s Frost Mage cast-time displacement (DPS and Freeze unchanged) · Hit damage only (DoT, Cold retaliation and counts-as-Frozen unscored)',
+      sources: [iceArmourMechanicSource],
+    },
+    { label: 'Available minion HP pool', value: `${traceNumber(beforeShock.durability)} ${factor(trace.iceArmour)} = ${traceNumber(metrics.durability)}` },
+  ] : [{ label: 'Available minion HP pool', value: traceNumber(metrics.durability) }]
+  const durability: TraceSection = { title: 'Durability', summary: `Available minion HP pool ${traceNumber(metrics.durability)}`, lines: [...poolLines, ...iceArmourLines] }
   const weights = rankingObjectiveWeights(context.objective)
   const fit: TraceSection = { title: 'Score', summary: `Score ${fine.format(scores.fitScore)}`, lines: [
     { label: 'DPS score', value: `100 × ${traceNumber(metrics.damage[metric])} / best ${traceNumber(context.reference.damage)} (capped at 100) = ${traceNumber(scores.dpsScore)}` },
@@ -255,18 +281,21 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
 
 // Short plain-text trace for issue reports. Key lines first, so trimming from the end keeps the most useful lines.
 export function compactTraceLines(context: TraceContext, candidate: TraceCandidate, rank: number, code: string, trace: LineupTrace = traceLineup(context, candidate)) {
-  const { metrics, freeze, scores, shock } = trace
+  const { metrics, freeze, scores, shock, iceArmour } = trace
   const seconds = (value: number | null | undefined) => value == null ? 'none' : `${traceNumber(value)}s`
   const weights = rankingObjectiveWeights(context.objective)
   const disciplineNote = context.snapshot.resources?.disciplineLevel != null && (context.snapshot.resources?.extraShield ?? 0) > 0
     ? ` · Discipline Lv ${context.snapshot.resources.disciplineLevel} (+${traceNumber(context.snapshot.resources.extraShield!)} ES, 0 Spirit)`
+    : ''
+  const iceArmourNote = iceArmour > 1
+    ? ` · Ice Armour ${factor(iceArmour)} (${pct(context.assumptions.ice_armour_uptime ?? 0)} uptime, 40% less Hit damage, Durability only)`
     : ''
   return [
     `Lineup #${rank} (${code}) · ranked for ${metricLabels[context.metric]} · Priority ${weights.label}`,
     `Boss DPS ${traceNumber(metrics.damage.singleTarget)} · Pack DPS ${traceNumber(metrics.damage.multipleMobs)} · Average ${traceNumber(metrics.damage.averageDps)} · Shock ${factor(shock)}`,
     `Score ${fine.format(scores.fitScore)} = DPS ${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + Durability ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + Control ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)}`,
     `First Freeze boss ${seconds(freeze.singleTarget.firstFreeze?.seconds)} vs threshold ${freeze.singleTarget.threshold === null ? 'unknown' : traceNumber(freeze.singleTarget.threshold)} · pack ${seconds(freeze.multipleMobs.firstFreeze?.seconds)} vs ${freeze.multipleMobs.threshold === null ? 'unknown' : traceNumber(freeze.multipleMobs.threshold)}`,
-    `Available minion HP pool ${traceNumber(metrics.durability)}${disciplineNote}`,
+    `Available minion HP pool ${traceNumber(metrics.durability)}${disciplineNote}${iceArmourNote}`,
     ...trace.units.map(({ unit, contribution }) => {
       const muster = unit.supports?.includes('Muster') && unit.damage_multiplier !== undefined && unit.damage_multiplier !== 1 ? ` · Muster ${factor(unit.damage_multiplier)}` : ''
       return `${unit.count} × ${unit.name} · level ${unit.effective_level ?? 'unknown'}${muster} · per summon boss ${traceNumber(contribution.damage.singleTarget)}, pack ${traceNumber(contribution.damage.multipleMobs)}, Freeze ${traceNumber(contribution.freezePressure.singleTarget)} · supports ${unit.supports?.length ? unit.supports.join(', ') : 'none'}`

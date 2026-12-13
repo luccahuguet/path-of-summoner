@@ -5162,7 +5162,7 @@ test('automatic-attacks-only scope, command labels in MinionPool, and collapsed 
   const scopeMatches = (page.split(encodedScope).length - 1) + (page.split(expectedScope).length - 1)
   assert.equal(scopeMatches, 1, 'Automatic-attacks-only scope sentence appears exactly once on the page')
   assert.match(page, /<ul class="assumptions-summary">/)
-  assert.match(page, /<strong>Automatic attacks only<\/strong> — triggered command skills \(Gas Arrow, Explosive Demise, Ice Armour, Death Storm, Enrage, Shattering Roar, Instability\) are not scored\./)
+  assert.match(page, /<strong>Automatic attacks only<\/strong> — triggered command skills \(Gas Arrow, Explosive Demise, Death Storm, Enrage, Shattering Roar, Instability\) are not scored, and Skeletal Frost Mage&#39;s Ice Armour is off by default \(opt-in Durability only in Advanced assumptions\)\.|<strong>Automatic attacks only<\/strong> — triggered command skills \(Gas Arrow, Explosive Demise, Death Storm, Enrage, Shattering Roar, Instability\) are not scored, and Skeletal Frost Mage's Ice Armour is off by default \(opt-in Durability only in Advanced assumptions\)\./)
   assert.match(page, /<strong>Spectre estimates<\/strong> — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification, and default Spectre Spirit costs still use PoB2's pre-1\.0 formula\./)
   assert.match(page, /<strong>Partial profiles<\/strong> — Brute stun payoff, Cleric healing and revival, Reaver intrinsic Rage speed, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\./)
   assert.match(page, new RegExp(`<details class="assumptions-full"><summary>All ${research.planning_catalog.limits.length} model limits and data notes</summary><ul class="assumptions-list">`), 'Full catalog limits sit inside a collapsed-by-default disclosure')
@@ -5184,7 +5184,7 @@ test('automatic-attacks-only scope, command labels in MinionPool, and collapsed 
   const expectedCommands = {
     sniper: 'Gas Arrow command not scored',
     arsonist: 'Explosive Demise command not scored',
-    'frost-mage': 'Ice Armour command not scored',
+    'frost-mage': 'Ice Armour command off by default (opt-in Durability in Advanced)',
     'storm-mage': 'Death Storm command not scored',
     reaver: 'Enrage command and intrinsic Rage speed not scored',
     brute: 'Basic attacks only · Shattering Roar command and stun payoff not scored',
@@ -6994,5 +6994,89 @@ test('Skill gems by level compact UI, sidebar jump, lineup cards, Copy text, sha
   assert.match(faqSource, /Uncut Spirit Gems/)
 
   assert.ok(Array.isArray(address.replaced))
+  view.dispose()
+})
+
+test('opt-in Ice Armour uptime UI edits, presets, card detail, Copy, trace, save/reset, and share URL round-trip', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t)
+  const workers = []
+  class ControlledWorker {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request }
+    terminate() { this.terminated = true }
+  }
+
+  const view = await clientView(t, ControlledWorker)
+  const iceInput = view.control('ice-armour-uptime')
+  assert.ok(iceInput, 'Ice Armour uptime input renders in Advanced assumptions')
+  assert.equal(iceInput.props.placeholder, '0', 'Ice Armour defaults to 0% (off)')
+  assertAbsent(view.control('ice-armour-off'), 'Off preset button hidden while uptime is 0')
+
+  // Clicking 66.7% (4/6 recast) sets draft combat.ice_armour_uptime to 0.667 and reveals Off button.
+  view.control('ice-armour-recast').props.onClick()
+  assert.equal(valueOf(view.control('ice-armour-uptime')), 66.7)
+  assert.ok(view.control('ice-armour-off'), 'Off preset button appears when Ice Armour uptime > 0')
+
+  // Save inputs stores combat.ice_armour_uptime and persists cleanly.
+  view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: 'save-inputs' } })
+  assert.equal(JSON.parse(items.get(savedInputsKey)).combat.ice_armour_uptime, 0.667)
+
+  // Worker receives combat.ice_armour_uptime and URL encodes it.
+  const req = workers.at(-1).request
+  assert.equal(req.options.overrides.combat.ice_armour_uptime, 0.667)
+  assert.match(address.location.search, /combat=ice_armour_uptime:0\.667/)
+
+  // Run worker response with Frost Mage + Warrior so Frost Mage lineups show Ice Armour card detail, Copy, and trace.
+  const scopedResult = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    objective: 'defensive',
+    overrides: {
+      ...req.options.overrides,
+      spirit: 120,
+      free_warriors_from_sceptre: 2,
+      support_sockets: 2,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'frost-mage' || s.id === 'warrior' }])),
+    },
+  })
+  workers.at(-1).onmessage({ data: { result: scopedResult, requestId: req.requestId } })
+
+  const iceDetails = view.nodes().filter(n => n.props?.class === 'ice-armour-detail')
+  assert.ok(iceDetails.length > 0, 'Ranked Frost Mage card renders Ice Armour detail')
+  assert.match(text(iceDetails[0]), /Ice Armour \(opt-in command\): ×[\d.]+ Durability \(66\.7% uptime · 40% less Hit damage taken\)/)
+  assert.doesNotMatch(text(iceDetails[0]), /;/)
+
+  // Copy text includes Ice Armour detail, Enables Ice Armour tag, and zero semicolons.
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  const copied = address.copied.at(-1)
+  assert.match(copied, /Ice Armour \(opt-in command\): ×[\d.]+ Durability \(66\.7% uptime, 40% less Hit damage taken, 4 m area assumed, retaliation and cast time unscored\)/)
+  assert.match(copied, /66\.7% opt-in Ice Armour \(Durability only\)/)
+  assert.match(copied, /Enables Ice Armour/)
+  assert.doesNotMatch(copied, /;/)
+
+  // Calculation trace renders Ice Armour lines cleanly when opened.
+  const traceDetails = view.nodes().find(n => n.type === 'details' && n.props?.class === 'calculation-trace')
+  assert.ok(traceDetails, 'Calculation trace toggle exists')
+  traceDetails.props.onToggle({ currentTarget: { open: true } })
+  const traceText = text(traceDetails)
+  assert.match(traceText, /Ice Armour \(opt-in command\)/)
+  assert.match(traceText, /Unscored Ice Armour assumptions/)
+  assert.doesNotMatch(traceText, /;/)
+
+  // Typing a custom value (e.g. 50%) updates cleanly, and Off clears it back to default.
+  view.control('ice-armour-uptime').props.onInput(inputEvent('50'))
+  assert.equal(valueOf(view.control('ice-armour-uptime')), 50)
+  view.control('ice-armour-off').props.onClick()
+  assertAbsent(view.control('ice-armour-off'), 'Off clears uptime and hides Off button')
+
+  // Reset clears saved Ice Armour override.
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(items.get(savedInputsKey), undefined)
+
+  // Shared URL with combat=ice_armour_uptime:0.667 restores the uptime cleanly.
+  const shared = decodeShareUrl('?v=1&combat=ice_armour_uptime:0.667', research)
+  assert.equal(shared.error, undefined)
+  assert.equal(shared.state.overrides.combat.ice_armour_uptime, 0.667)
+
   view.dispose()
 })
