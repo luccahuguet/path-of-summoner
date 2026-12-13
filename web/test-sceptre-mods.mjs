@@ -362,8 +362,11 @@ test('exact search matches brute-force oracle, fixed evaluation, custom army, ca
   assert.deepEqual(ranked.snapshot.resources.sceptreMods, sceptreMods)
   assert.deepEqual(ranked.assumptions.sceptre_mods, sceptreMods)
 
-  // Brute-force exhaustive regular search matches exact reference maxima.
-  const exhaustive = searchRegularMinions(ranked.snapshot, ranked.assumptions, { allowedSupports: ranked.snapshot.resources.allowedSupports })
+  // Brute-force exhaustive regular search matches exact reference maxima over the active scored support pool.
+  const scoredSupports = research.planning_catalog.supports
+    .filter(s => s.name !== 'Muster' && Object.values(s.coverage).includes('scored'))
+    .map(s => s.name)
+  const exhaustive = searchRegularMinions(ranked.snapshot, ranked.assumptions, { allowedSupports: scoredSupports })
   const maxDamage = Math.max(...exhaustive.candidates.map(c => c.metrics.damage.averageDps))
   const maxDurability = Math.max(...exhaustive.candidates.map(c => c.metrics.durability))
   const maxFreeze = Math.max(...exhaustive.candidates.map(c => c.metrics.freezePressure.averageDps))

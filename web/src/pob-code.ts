@@ -81,6 +81,8 @@ export const pobSupportMappings: readonly PobSupportMapping[] = [
   { name: 'Loyalty', skillId: 'SupportLoyaltyPlayer', gemId: 'Metadata/Items/Gem/SupportGemLoyalty', variantId: 'LoyaltySupport' },
   { name: 'Rage I', skillId: 'SupportRagePlayer', gemId: 'Metadata/Items/Gems/SupportGemRage', variantId: 'RageSupport' },
   { name: 'Rapid Attacks I', skillId: 'SupportRapidAttacksPlayer', gemId: 'Metadata/Items/Gems/SupportGemMartialTempo', variantId: 'RapidAttacksSupport' },
+  { name: 'Corrosion', skillId: 'SupportCorrosionPlayer', gemId: 'Metadata/Items/Gems/SupportGemCorrosion', variantId: 'Corrosion' },
+  { name: 'Armour Demolisher I', skillId: 'SupportArmourDemolisherPlayer', gemId: 'Metadata/Items/Gems/SupportGemDemolisher', variantId: 'ArmourDemolisherSupport' },
 ]
 
 const skillByGroupId = new Map(pobSkillMappings.map(m => [m.groupId, m]))

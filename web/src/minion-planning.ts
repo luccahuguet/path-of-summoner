@@ -107,7 +107,7 @@ export interface PlanningOverrides {
   quality?: number
   bones_of_ullr_efficiency_percent?: number
   reservation_efficiency?: { passives?: number[]; custom?: CustomReservationModifier[] }
-  combat?: Partial<Pick<DamageAssumptions, 'uptime_basis' | 'warrior_attack_uptime' | 'ranged_firing_uptime' | 'lightning_firing_uptime' | 'shock_uptime' | 'ice_armour_uptime' | 'pack_targets' | 'pack_formation' | 'pack_radius_metres' | 'unknown_pack_coverage' | 'pierce_followthrough' | 'freeze_threshold' | 'enemy_cold_resistance' | 'freeze_window'>>
+  combat?: Partial<Pick<DamageAssumptions, 'uptime_basis' | 'warrior_attack_uptime' | 'ranged_firing_uptime' | 'lightning_firing_uptime' | 'shock_uptime' | 'ice_armour_uptime' | 'armour_break_uptime' | 'pack_targets' | 'pack_formation' | 'pack_radius_metres' | 'unknown_pack_coverage' | 'pierce_followthrough' | 'freeze_threshold' | 'enemy_cold_resistance' | 'freeze_window'>>
   target?: { level?: number; armour?: number; cold_resistance?: number; fire_resistance?: number; lightning_resistance?: number; freeze_threshold?: number; life?: number }
   attributes?: AttributeLimits // Optional cumulative support attribute limits (Str/Dex/Int), blank by default.
   groups?: Record<string, {
@@ -740,7 +740,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     if (value === undefined) continue
     ensure(typeof value === 'number' && Number.isFinite(value) && (key === 'level' ? integer(value, 1) && value <= 85 : key === 'armour' ? value >= 0 : ['freeze_threshold', 'life'].includes(key) ? value > 0 : value >= -100 && value <= 100), `Invalid target override: ${key}`)
   }
-  keys(overrides.combat, ['uptime_basis', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'enemy_cold_resistance', 'freeze_window'], 'combat override')
+  keys(overrides.combat, ['uptime_basis', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'armour_break_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'enemy_cold_resistance', 'freeze_window'], 'combat override')
   for (const [key, value] of Object.entries(overrides.combat ?? {})) {
     if (value === undefined) continue
     ensure(key === 'pack_formation' ? typeof value === 'string' && ['ideal', 'compact', 'spread'].includes(value) : key === 'unknown_pack_coverage' ? typeof value === 'string' && ['primary', 'all'].includes(value) : key === 'pierce_followthrough' ? typeof value === 'boolean' : key === 'uptime_basis' ? ['conditional', 'encounter'].includes(value as string) : typeof value === 'number' && Number.isFinite(value) && (key.endsWith('_uptime') ? value >= 0 && value <= 1 : key === 'pack_targets' ? integer(value, 1) : ['freeze_threshold', 'freeze_window', 'pack_radius_metres'].includes(key) ? value > 0 : value >= -100 && value <= 100), `Invalid combat override: ${key}`)

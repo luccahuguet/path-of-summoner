@@ -66,6 +66,8 @@ const expectedLegalSupports = [
   'Muster',
   'Rage I',
   'Rapid Attacks I',
+  'Corrosion',
+  'Armour Demolisher I',
 ]
 
 test('Faridun Impaler hand-computed Basic Attack fixtures across gem levels 7, 10 and 20', () => {
@@ -164,7 +166,7 @@ test('Faridun Impaler catalog metadata, opt-in behavior, legal supports, custom 
   assert.equal(skill.delivery.values.base_interval_seconds.source, 'spectres#L2875-L2930')
   assert.equal(skill.delivery.values.actor_range_units.value, 21)
 
-  // Legal supports match gargantuan-wasp and plague-harvester identically (15 supports).
+  // Legal supports match gargantuan-wasp and plague-harvester identically (17 supports).
   const impalerSupports = research.planning_catalog.supports
     .filter(s => s.compatible_groups.includes('faridun-impaler'))
     .map(s => s.name)
@@ -175,7 +177,7 @@ test('Faridun Impaler catalog metadata, opt-in behavior, legal supports, custom 
     .sort()
   assert.deepEqual(impalerSupports, waspSupports)
   assert.deepEqual(impalerSupports, [...expectedLegalSupports].sort())
-  assert.equal(impalerSupports.length, 15)
+  assert.equal(impalerSupports.length, 17)
 
   // Opt-in default off, unlock level 7, Bones of Ullr Undead scope, and Custom base Spirit override.
   assert.equal(prepareMinionComparison(journal, research, { overrides: { effective_level: 20 } }).snapshot.groups.find(g => g.id === 'faridun-impaler').inputs.summoned.value, false)

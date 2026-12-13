@@ -64,6 +64,8 @@ const expectedLegalSupports = [
   'Muster',
   'Rage I',
   'Rapid Attacks I',
+  'Corrosion',
+  'Armour Demolisher I',
 ]
 
 test('Plague Harvester matches Gargantuan Wasp across gem levels 7, 10 and 20 for damage, DPS, life, freeze, poison and supports', () => {

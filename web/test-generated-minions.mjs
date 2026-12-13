@@ -2338,7 +2338,7 @@ test('opt-in Ravenous Swarm proposals agree across worker, browser, Copy and CLI
   const view = await clientView(t, class { constructor() { workers.push(this) } postMessage(request) { this.request = request } terminate() {} })
   assert.equal(view.control('ravenous-swarm-presence').props.checked, true)
   assert.equal(view.control('ravenous-swarm-presence').props.disabled, false)
-  assert.ok(view.nodes().some(n => n.type === 'small' && text(n) === '4 swarms per cast · Opt-in · hits + Poison · Armour Break unscored · 0 HP pool'))
+  assert.ok(view.nodes().some(n => n.type === 'small' && text(n) === '4 swarms per cast · Opt-in · hits + Poison + Armour Break · 0 HP pool'))
   assert.equal(text(view.nodes().find(n => n.props?.class === 'minion-cost-badge' && n.parent === view.control('ravenous-swarm-presence').parent.children.find(c => c.type === 'span'))), '30 Spirit · max 1')
   const request = workers.at(-1).request
   const response = await runWorker(request)
@@ -3721,28 +3721,32 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
   assert.match(step2(), /· 2 pinned/)
   // Support pool: grouped checkboxes, Exclude utility and Select all.
   const pool = view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))
-  assert.match(text(pool), /All 22 supports/)
+  assert.match(text(pool), /All 24 supports/)
   assert.match(text(pool), /Scored[\s\S]*Utility/)
   assert.match(text(pool), /Multishot ITier 1 · \+5 Dex[\s\S]*Multishot IITier 2 · \+5 Dex/)
+  assert.match(text(pool), /CorrosionTier 1 · \+5 Dex/)
+  assert.match(text(pool), /Armour Demolisher ITier 1 · \+5 Str/)
   assert.equal(view.control('support-multishot-i').props.checked, true)
   assert.equal(view.control('support-multishot-ii').props.checked, true)
+  assert.equal(view.control('support-corrosion').props.checked, true)
+  assert.equal(view.control('support-armour-demolisher-i').props.checked, true)
   assert.equal(view.control('support-elemental-army').props.checked, true)
   view.control('exclude-utility-supports').props.onClick()
-  for (const name of ['elemental-army', 'last-gasp', 'maim', 'deep-freeze']) assert.equal(view.control(`support-${name}`).props.checked, false)
-  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /18 of 22 supports · 4 excluded/)
-  assert.match(step2(), /· 4 supports off/)
+  for (const name of ['armour-demolisher-i', 'corrosion', 'elemental-army', 'last-gasp', 'maim', 'deep-freeze']) assert.equal(view.control(`support-${name}`).props.checked, false)
+  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /18 of 24 supports · 6 excluded/)
+  assert.match(step2(), /· 6 supports off/)
   view.control('support-pool-select-all').props.onClick()
   assert.equal(view.control('support-maim').props.checked, true)
   view.control('exclude-utility-supports').props.onClick()
   view.control('support-muster').props.onChange({ currentTarget: { checked: false } })
-  assert.match(step2(), /· 5 supports off/)
+  assert.match(step2(), /· 7 supports off/)
   const overridesPanel = () => text(view.nodes().find(n => n.type === 'details' && n.props['aria-label'] === 'Current overrides'))
   assert.match(overridesPanel(), /Pinned minionsSkeletal Brute, Infernal Hound/)
-  assert.match(overridesPanel(), /Excluded supportsDeep Freeze, Elemental Army, Last Gasp, Maim, Muster/)
+  assert.match(overridesPanel(), /Excluded supportsArmour Demolisher I, Corrosion, Deep Freeze, Elemental Army, Last Gasp, Maim, Muster/)
   view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: '' } })
   const request = workers.at(-1).request
   assert.deepEqual(request.options.overrides.required_groups, ['brute', 'hound'])
-  assert.deepEqual(request.options.overrides.excluded_supports, ['Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Muster'])
+  assert.deepEqual(request.options.overrides.excluded_supports, ['Armour Demolisher I', 'Corrosion', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Muster'])
   const response = await runWorker(request)
   assert.ok(response.result, response.error)
   assert.deepEqual(stable(response.result), stable(compareMinionOptions(defaultPublicJournal, research, request.options)))
@@ -3753,7 +3757,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
     assert.equal(row.candidate.scenario.id, 'regular')
   }
   workers.at(-1).onmessage({ data: { ...response, requestId: request.requestId } })
-  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 22): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
+  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (7 of 24): Armour Demolisher I, Corrosion, Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n) === `${constraintLine}.`))
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n).includes('Muster is excluded from the support pool')))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
@@ -6726,7 +6730,7 @@ test('Support attribute limits UI pairs with Support gems by level, shows unmet 
   assert.equal(warnings.length, 1)
   assert.match(text(warnings[0]), /Strength 4 blocks .*Rage I.*needs \+5 Str each/)
   const unmetTags = view.nodes().filter(n => n.props?.class === 'support-unmet-tag')
-  assert.equal(unmetTags.length, 7, 'All 7 modeled Strength supports are tagged as needing 5 Str in SupportPool')
+  assert.equal(unmetTags.length, 8, 'All 8 modeled Strength supports are tagged as needing 5 Str in SupportPool')
   assert.ok(unmetTags.every(tag => text(tag) === 'needs 5 Str' && typeof tag.props.id === 'string'))
   const rageCheckbox = view.control('support-rage-i')
   assert.equal(rageCheckbox.props['aria-describedby'], 'support-rage-i-unmet', 'Blocked support checkbox references its unmet-attribute tag for screen readers')
@@ -7175,5 +7179,82 @@ test('Sceptre ally mods (optional) drawer updates badge, Step 1 summary, worker 
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(valueOf(view.control('sceptre-ally-damage')), '')
   assert.equal(requests.at(-1).options.overrides.sceptre_mods, undefined)
+  view.dispose()
+})
+
+test('Armour Break uptime input, ranked card detail, Copy text, trace, and URL round-trip work with zero semicolons', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t)
+  const workers = []
+  class ControlledWorker {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request }
+    terminate() { this.terminated = true }
+  }
+  const view = await clientView(t, ControlledWorker)
+
+  const input = view.control('armour-break-uptime')
+  assert.ok(input, 'Armour Break uptime input renders under Target defenses & combat uptime')
+  assert.equal(input.props.placeholder, '100', 'Armour Break defaults to 100%')
+  assert.equal(valueOf(input), 100)
+
+  // Setting 50% updates draft, saved storage, worker request, and share URL.
+  input.props.onInput(inputEvent('50'))
+  assert.equal(valueOf(view.control('armour-break-uptime')), 50)
+  view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: 'save-inputs' } })
+  assert.equal(JSON.parse(items.get(savedInputsKey)).combat.armour_break_uptime, 0.5)
+  const req = workers.at(-1).request
+  assert.equal(req.options.overrides.combat.armour_break_uptime, 0.5)
+  assert.match(address.location.search, /combat=armour_break_uptime:0\.5/)
+
+  // Run worker response with Ravenous Swarm + Sniper so ranked cards show Armour Break detail, Copy, and trace.
+  const scopedResult = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    objective: 'dps',
+    overrides: {
+      ...req.options.overrides,
+      spirit: 100,
+      effective_level: 9,
+      free_warriors_from_sceptre: 0,
+      support_sockets: 2,
+      target: { armour: 364 },
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'ravenous-swarm' || s.id === 'sniper' }])),
+    },
+  })
+  workers.at(-1).onmessage({ data: { result: scopedResult, requestId: req.requestId } })
+
+  const breakDetails = view.nodes().filter(n => n.props?.class === 'armour-break-detail')
+  assert.ok(breakDetails.length > 0, 'Ranked Ravenous Swarm card renders Armour Break detail')
+  assert.match(text(breakDetails[0]), /Armour Break: [\d.]+\/s \(breaks 364 Armour in [\d.]+ s\) · Rare\/Unique 1x rate · 0 Armour \+ 25% Physical hit damage taken \(50% uptime\)/)
+  assert.doesNotMatch(text(breakDetails[0]), /;/)
+
+  // Copy text includes Armour Break detail, Enables Armour Break tag, and zero semicolons.
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  const copied = address.copied.at(-1)
+  assert.match(copied, /Armour Break: [\d.]+\/s \(breaks 364 Armour in [\d.]+ s/)
+  assert.match(copied, /50% Armour Break uptime/)
+  assert.match(copied, /Enables Armour Break/)
+  assert.doesNotMatch(copied, /;/)
+
+  // Calculation trace renders Armour Break lines cleanly when opened.
+  const traceDetails = view.nodes().find(n => n.type === 'details' && n.props?.class === 'calculation-trace')
+  assert.ok(traceDetails, 'Calculation trace toggle exists')
+  traceDetails.props.onToggle({ currentTarget: { open: true } })
+  const traceText = text(traceDetails)
+  assert.match(traceText, /Armour Break rate/)
+  assert.match(traceText, /Fully Broken Armour/)
+  assert.doesNotMatch(traceText, /;/)
+
+  // Setting 100% clears override back to default (omitted from share URL).
+  view.control('armour-break-uptime').props.onInput(inputEvent('100'))
+  view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: 'save-inputs' } })
+  assert.equal(workers.at(-1).request.options.overrides.combat?.armour_break_uptime, undefined)
+  assert.doesNotMatch(address.location.search, /armour_break_uptime/)
+
+  // Shared URL with combat=armour_break_uptime:0.5 restores the uptime cleanly.
+  const shared = decodeShareUrl('?v=1&combat=armour_break_uptime:0.5', research)
+  assert.equal(shared.error, undefined)
+  assert.equal(shared.state.overrides.combat.armour_break_uptime, 0.5)
+
   view.dispose()
 })

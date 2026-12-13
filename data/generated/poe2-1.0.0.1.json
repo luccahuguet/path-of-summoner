@@ -10114,6 +10114,112 @@
     "schema_sha256": "d01ae5ec57be65d3358132a2af4d8fb8e2c2ae6cf67e4d6706a7f069aa7533a0"
   },
   "supports": {
+    "Armour Demolisher I": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 1044,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemDemolisher",
+        "base_item_name": "Armour Demolisher I",
+        "base_item_row": 4115,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 539,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 539,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 539,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 539,
+          "table": "SkillGems",
+          "value": 1
+        },
+        "skill_gem_row": 539,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 539,
+          "table": "SkillGems",
+          "value": 1
+        }
+      },
+      "granted_effect_id": "SupportArmourDemolisherPlayer",
+      "granted_effect_row": 1044,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Armour Demolisher I",
+      "pob_skill_file": "src/Data/Skills/sup_str.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1269,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "support_increased_armour_break_armour_break_amount_+%_final": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1269,
+              "table": "GrantedEffectStatSets",
+              "value": 50
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1269,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1269,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39694,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportArmourDemolisherPlayer",
+          "stat_set_row": 1269
+        }
+      ]
+    },
     "Brutality I": {
       "active_skill_id": null,
       "cast_time": {
@@ -10458,6 +10564,127 @@
           },
           "stat_set_id": "SupportControlledDestructionPlayer",
           "stat_set_row": 1148
+        }
+      ]
+    },
+    "Corrosion": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 1005,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemCorrosion",
+        "base_item_name": "Corrosion",
+        "base_item_row": 4190,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 402,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 402,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 402,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 402,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "skill_gem_row": 402,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 402,
+          "table": "SkillGems",
+          "value": 1
+        }
+      },
+      "granted_effect_id": "SupportCorrosionPlayer",
+      "granted_effect_row": 1005,
+      "is_support": true,
+      "levels": {
+        "1": {
+          "cost_multiplier": {
+            "column": "CostMultiplier",
+            "patch": "1.0.0.1",
+            "row": 31814,
+            "table": "GrantedEffectsPerLevel",
+            "value": 110
+          },
+          "mana_multiplier": {
+            "column": "CostMultiplier",
+            "patch": "1.0.0.1",
+            "row": 31814,
+            "table": "GrantedEffectsPerLevel",
+            "value": 10
+          }
+        }
+      },
+      "name": "Corrosion",
+      "pob_skill_file": "src/Data/Skills/sup_dex.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1237,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "armour_break_for_%_of_poison_damage_over_poison_duration": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1237,
+              "table": "GrantedEffectStatSets",
+              "value": 30
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1237,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1237,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39623,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportCorrosionPlayer",
+          "stat_set_row": 1237
         }
       ]
     },

@@ -216,6 +216,16 @@
       "page": "https://poe2db.tw/us/Ravenous_Swarm",
       "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/4k/witchravenousswarm.webp",
       "art": "Art/2DArt/SkillIcons/WitchRavenousSwarm.dds"
+    },
+    "Corrosion": {
+      "file": "corrosion.webp",
+      "page": "https://poe2db.tw/us/Corrosion",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/corrosionsupport.webp"
+    },
+    "Armour Demolisher I": {
+      "file": "armour-demolisher-i.webp",
+      "page": "https://poe2db.tw/us/Armour_Demolisher_I",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/increasedarmourbreaksupport.webp"
     }
   }
 }

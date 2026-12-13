@@ -382,7 +382,7 @@ test('load-catalog rejects unsafe generated_data paths', t => {
   }
 })
 
-test('real data/minions.yml resolves all 20 modeled skills and 22 supports cleanly with full overlay coverage and zero leakage', () => {
+test('real data/minions.yml resolves all 20 modeled skills and 24 supports cleanly with full overlay coverage and zero leakage', () => {
   const rawYamlText = readFileSync(join(repoRoot, 'data', 'minions.yml'), 'utf8')
   assert.equal(rawYamlText.includes(';'), false, 'Raw data/minions.yml must contain zero semicolons')
 
@@ -396,7 +396,7 @@ test('real data/minions.yml resolves all 20 modeled skills and 22 supports clean
   const resolvedSkills = resolved.planning_catalog.skills
   const resolvedSupports = resolved.planning_catalog.supports
   assert.equal(resolvedSkills.length, 20, 'Expected 20 modeled minion, companion, and Spectre groups')
-  assert.equal(resolvedSupports.length, 22, 'Expected 22 modeled support gems')
+  assert.equal(resolvedSupports.length, 24, 'Expected 24 modeled support gems')
 
   const isRefDirective = node => Boolean(node && typeof node === 'object' && !Array.isArray(node) && Object.hasOwn(node, '$ref'))
   const isRefLevelsDirective = node => Boolean(node && typeof node === 'object' && !Array.isArray(node) && Object.hasOwn(node, '$ref_levels'))
@@ -449,8 +449,8 @@ test('real data/minions.yml resolves all 20 modeled skills and 22 supports clean
     for (const value of Object.values(node)) countDirectives(value)
   }
   countDirectives(rawCatalog)
-  assert.equal(refCount, 117, 'Expected 117 $ref bindings across data/minions.yml')
-  assert.equal(refLevelsCount, 10, 'Expected 10 $ref_levels bindings across data/minions.yml')
+  assert.equal(refCount, 121, 'Expected 121 $ref bindings across data/minions.yml')
+  assert.equal(refLevelsCount, 11, 'Expected 11 $ref_levels bindings across data/minions.yml')
   assert.equal(overrideCount, 8, 'Expected 8 explicit Bind Spectre min_cut_level overrides')
 
   const skillById = new Map(resolvedSkills.map(skill => [skill.id, skill]))
@@ -522,6 +522,8 @@ test('real data/minions.yml resolves all 20 modeled skills and 22 supports clean
   assert.equal(supportByName.get('Multishot I').tier, 1)
   assert.equal(supportByName.get('Multishot II').tier, 2)
   assert.equal(supportByName.get('Rapid Attacks I').tier, 1)
+  assert.equal(supportByName.get('Corrosion').tier, 1)
+  assert.equal(supportByName.get('Armour Demolisher I').tier, 1)
 
   assert.equal(resolved.model_assumptions.magnified_area.value.increased_area_percent, 35)
   assert.equal(resolved.model_assumptions.physical_supports.value.heavy_swing_physical_more_percent, 35)
@@ -531,6 +533,9 @@ test('real data/minions.yml resolves all 20 modeled skills and 22 supports clean
   assert.equal(resolved.model_assumptions.rapid_attacks_support.value.attack_speed_increased_percent, 15)
   assert.equal(resolved.model_assumptions.rapid_attacks_support.value.vaal_guard_attack_time_seconds, 1.5)
   assert.equal(resolved.model_assumptions.rapid_attacks_support.value.vaal_guard_cooldown_seconds, 2)
+  assert.equal(resolved.model_assumptions.armour_break_supports.value.corrosion_poison_break_percent, 30)
+  assert.equal(resolved.model_assumptions.armour_break_supports.value.armour_demolisher_i_more_percent, 50)
+  assert.deepEqual(resolved.model_assumptions.armour_break_supports.value.ravenous_swarm_armour_break_on_hit, [1, 2, 2, 3, 4, 5, 8, 11, 16, 23, 33, 45, 54, 65, 82, 98, 105, 112, 119, 127])
 
   // Walk entire resolved catalog to guarantee zero provenance leaves or unresolved directives remain
   const visit = (node, path = '$') => {
@@ -572,6 +577,8 @@ test('committed data/generated/poe2-1.0.0.1.json matches data/upstream.lock.json
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'RavenousSwarmAttack'))
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'MPSMercurialCasterEnrage'))
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'MeleeAtAnimationSpeedComboTEMP'))
-  assert.equal(Object.keys(snapshot.supports).length, 22)
+  assert.equal(Object.keys(snapshot.supports).length, 24)
   assert.ok(Object.hasOwn(snapshot.supports, 'Multishot I'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Corrosion'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Armour Demolisher I'))
 })

@@ -1,4 +1,4 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, calculateArmyMetrics, calculateFreezeControl, campaignTarget, formatSceptreMods, freezeDamageScale, iceArmourHitDamageReduction, rankingObjectiveWeights, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, armourDemolisherIMore, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, defaultArmourBreakUptime, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, rankingObjectiveWeights, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
@@ -25,10 +25,11 @@ export function traceLineup(context: TraceContext, candidate: TraceCandidate) {
   const sceptreMods = context.assumptions.sceptre_mods ?? context.snapshot.resources?.sceptreMods ?? undefined
   const assumptions = sceptreMods && context.assumptions.sceptre_mods === undefined ? { ...context.assumptions, sceptre_mods: sceptreMods } : context.assumptions
   const extraShield = context.snapshot.resources?.extraShield ?? 0
+  const armourBreak = calculateArmyArmourBreak(candidate.units, 1, assumptions, {})
   const units = candidate.units.map((unit, index) => {
     const sink: ArmyTrace = { hits: [], pools: [] }
     // Same arguments the search caches per summon (count 1, Shock applied later at army level).
-    const contribution: Metrics = calculateArmyMetrics(...contributionInputs(unit, assumptions, extraShield), sink)
+    const contribution: Metrics = calculateArmyMetrics(...contributionInputs(unit, assumptions, extraShield, armourBreak.active), sink, armourBreak.active)
     return {
       unit, group: candidate.allocations[index]?.group ?? '', contribution,
       scaled: metricsFor([contribution], [unit.count], 1),
@@ -43,7 +44,7 @@ export function traceLineup(context: TraceContext, candidate: TraceCandidate) {
   const metrics = metricsFor(contributions, counts, shock, iceArmour)
   const freeze = calculateFreezeControl(metrics, assumptions)
   const scores = scoreArmyMetrics(metrics, context.reference, context.metric, assumptions, context.objective)
-  return { units, shock, iceArmour, beforeShock, metrics, freeze, scores }
+  return { units, shock, iceArmour, armourBreak, beforeShock, metrics, freeze, scores }
 }
 export type LineupTrace = ReturnType<typeof traceLineup>
 
@@ -105,6 +106,12 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
       const rapid = scope('rapid_attacks_support', 'Rapid Attacks I (15% increased Attack Speed)')
       return { kind: 'Assumption', title: 'Rapid Attacks I (15% increased Attack Speed)', source: rapid?.source ?? catalog.source.files.sup_dex ?? model.source, patch: rapid?.patch ?? patch, confidence: rapid?.confidence ?? 'high', note: rapid?.note ?? 'Rapid Attacks I grants 15% increased Attack Speed (×1.15 with zero unmodeled minion attack speed, stacking multiplicatively with Heavy Swing and Multishot I or II). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage by about 13% without changing the 30-Rage steady state.' }
     }
+    if (name === 'Corrosion') {
+      return { kind: 'Imported', title: 'Corrosion (30% of Poison as Armour Break)', source: catalog.source.files.sup_dex ? `${catalog.source.files.sup_dex}#L1571-L1599` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportCorrosionPlayer (Tier 1, +5 Dex): Poison inflicted by the supported skill breaks Armour equal to 30% of Poison damage dealt over Poison duration. Adds no invented flat DPS multiplier, instead reports exact Armour Break rate and time to break.' }
+    }
+    if (name === 'Armour Demolisher I') {
+      return { kind: 'Imported', title: 'Armour Demolisher I (+50% more Armour Break)', source: catalog.source.files.sup_str ? `${catalog.source.files.sup_str}#L289-L323` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportArmourDemolisherPlayer (Tier 1, +5 Str): 50% more Armour Break effect (×1.50) on Armour Break inflicted by the supported skill. Adds no invented flat DPS multiplier, instead speeds up reported Armour Break rate and time to break.' }
+    }
     const attribute = catalog.supports.find(s => s.name === name)?.attribute ?? ''
     return { kind: 'Imported', title: name, source: catalog.source.files[supportFiles[attribute] ?? 'gems'] ?? model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 support stats from PoB2.' }
   }
@@ -119,7 +126,7 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     : spectreProfiles.includes(profile)
       ? { kind: 'Assumption', title: '1.0 Spectre estimate', source: patchNotes, patch, confidence: 'medium', note: "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio (L851–L853, act_int.lua). Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling." }
       : profile === 'brute' ? { kind: '1.0 note', title: 'Skeletal Brute damage', source: patchNotes, patch, confidence: 'high', note: '1.0.0 L956: Skeletal Brute deals 20% more damage (base 2.0 becomes 2.4).' }
-      : profile === 'ravenous_swarm' ? { kind: 'Imported', title: 'Ravenous Swarm (1.0.0 steady-state estimate)', source: catalog.source.files.minions ? `${catalog.source.files.minions}#L747-L779` : model.source, patch, confidence: 'medium', note: 'Pinned 1.0.0 RavenousSwarm actor (0.84 damage, ±30% spread, 0.7 s attack time, 5% crit, 3–5 Swarms by gem level, no duration) and RavenousSwarmAttack (100% Poison on hit). Scored at steady-state cap with melee uptime. Armour Break on hit (1–127), 0.5 s spawn ramp-up, slow movement (24), unexported attack AoE radius and untargetable 0 HP pool remain unscored.' }
+      : profile === 'ravenous_swarm' ? { kind: 'Imported', title: 'Ravenous Swarm (1.0.0 steady-state estimate)', source: catalog.source.files.minions ? `${catalog.source.files.minions}#L747-L779` : model.source, patch, confidence: 'medium', note: 'Pinned 1.0.0 RavenousSwarm actor (0.84 damage, ±30% spread, 0.7 s attack time, 5% crit, 3–5 Swarms by gem level, no duration) and RavenousSwarmAttack (100% Poison on hit, 1–127 Armour Break on hit across Lv 1–20). Scored at steady-state cap with melee uptime, including army-wide Fully Broken Armour at Armour Break uptime when target Armour > 0. Break ramp-up time, 0.5 s spawn ramp-up, slow movement (24), unexported attack AoE radius and untargetable 0 HP pool remain unscored.' }
       : model
   // Pack size comes from pinned data, except Infernal Hounds, where Loyal Pack is a planning override.
   const actors = (profile: string) => profile === 'hound' ? scope('Loyal Pack', 'Loyal Pack') ?? model : model
@@ -167,8 +174,44 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     ]
     return { title: `${unit.count} × ${unit.name}`, summary: `Boss ${traceNumber(scaled.damage.singleTarget)} · Pack ${traceNumber(scaled.damage.multipleMobs)} before Shock`, lines, sections: [...components, { title: 'Summon totals', lines: totals }] }
   })
-  const { metrics, freeze, scores, shock, beforeShock } = trace
+  const { metrics, freeze, scores, shock, armourBreak, beforeShock } = trace
+  const armourBreakMechanicSource: TraceSource = {
+    kind: 'Imported',
+    title: 'Fully Broken Armour (1.0.0)',
+    source: `https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/${context.snapshot.catalog.source.commit}/src/Modules/CalcPerform.lua#L799-L804`,
+    patch: context.snapshot.catalog.source.game_patch,
+    confidence: 'high',
+    note: `Pinned 1.0.0 dcfa74d1 (CalcPerform.lua#L799-L804, ConfigOptions.lua#L1719-L1722, Misc.lua#L170/#L199/#L359-L360): Fully Broken Armour overrides enemy Armour to 0 and applies +${Math.round(fullyBrokenArmourPhysicalDamageTakenIncrease * 100)}% increased Physical Damage taken from Hits for ${fullyBrokenArmourDurationSeconds} s on monsters. Elemental hits, Cold Freeze buildup and Poison Chaos DoT are unchanged. Break speed is reported at Rare/Unique 1x rate (Normal 3x and Magic 2x faster). Steady-state uptime and uniform Boss/Pack coverage are explicit modeling assumptions.`,
+  }
+  const armourBreakLines: TraceLine[] = armourBreak.armourBreakPerSecond > 0 ? (() => {
+    const breakParts = armourBreak.byUnit.filter(u => u.armourBreakPerSecond > 0).map(u => {
+      const pieces = [
+        ...(u.nativeBreakPerSecond > 0 ? [`native ${traceNumber(u.nativeBreakPerSecond)}/s`] : []),
+        ...(u.corrosionBreakPerSecond > 0 ? [`Corrosion ${traceNumber(u.corrosionBreakPerSecond)}/s (${pct(corrosionArmourBreakPercent)} of Poison)`] : []),
+      ]
+      const base = pieces.join(' + ')
+      return `${u.unit}: ${u.hasArmourDemolisher ? `(${base}) × ${armourDemolisherIMore} Armour Demolisher I = ` : ''}${traceNumber(u.armourBreakPerSecond)}/s`
+    })
+    const breakSources = known([
+      armourBreakMechanicSource,
+      ...(armourBreak.byUnit.some(u => u.hasCorrosion) ? [src.support('Corrosion')] : []),
+      ...(armourBreak.byUnit.some(u => u.hasArmourDemolisher) ? [src.support('Armour Demolisher I')] : []),
+    ])
+    const timePart = armourBreak.timeToFullBreakSeconds !== null
+      ? `breaks ${traceNumber(armourBreak.enemyArmour)} Armour in ${traceNumber(armourBreak.timeToFullBreakSeconds)}s`
+      : 'target Armour is 0 (no Armour to break)'
+    const effectValue = armourBreak.active
+      ? `0 Armour + ${pct(fullyBrokenArmourPhysicalDamageTakenIncrease)} Physical hit damage taken · ${pct(armourBreak.uptime)} steady-state uptime (${fullyBrokenArmourDurationSeconds}s monster duration, Elemental hits, Freeze and Poison unchanged)`
+      : armourBreak.enemyArmour <= 0
+        ? 'Inactive (target Armour is 0)'
+        : 'Inactive (0% Armour Break uptime)'
+    return [
+      { label: 'Armour Break rate', value: `${traceNumber(armourBreak.armourBreakPerSecond)}/s (${timePart} at Rare/Unique 1x rate · Normal 3x / Magic 2x faster) · ${breakParts.join(' · ')}`, sources: breakSources },
+      { label: 'Fully Broken Armour', value: effectValue, sources: known([src.scope('armour_break_uptime', 'Armour Break uptime'), armourBreakMechanicSource]) },
+    ]
+  })() : []
   const army: TraceSection = { title: 'Army damage', summary: `Boss ${traceNumber(metrics.damage.singleTarget)} · Pack ${traceNumber(metrics.damage.multipleMobs)}`, lines: [
+    ...armourBreakLines,
     { label: 'Sum before Shock', value: `Boss ${traceNumber(beforeShock.damage.singleTarget)} · Pack ${traceNumber(beforeShock.damage.multipleMobs)}` },
     { label: 'Assumed Shock', value: shock > 1 ? `${factor(shock)} = 1 + ${pct(shockDamageTaken)} × ${pct(assumptions.shock_uptime)} uptime` : '×1 (no firing native Lightning hit or zero uptime)', sources: one(src.scope('shock_uptime', 'Assumed Shock uptime')) },
     { label: 'Boss DPS', value: `${traceNumber(beforeShock.damage.singleTarget)} ${factor(shock)} = ${traceNumber(metrics.damage.singleTarget)}` },
@@ -276,7 +319,13 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
     ...t.factors.map(f => ({ label: f.label, value: f.label === 'Rage I' ? `${factor(f.value)} (30 Rage steady state · 10 melee hits to cap)` : factor(f.value), sources: known([factorSource(f.label)]) })),
     { label: 'Hit before defenses', value: `${hitText(raw)} · average ${traceNumber(average(raw))}` },
     { label: 'Critical strikes', value: t.baseCritChance === t.critChance ? `${pct(t.critChance)} chance · ${factor(t.critMultiplier)} damage` : `${pct(t.baseCritChance)} base chance → ${pct(t.critChance)} with Controlled Destruction · ${factor(t.critMultiplier)} damage`, sources: t.baseCritChance === t.critChance ? [src.model] : [src.model, src.support('Controlled Destruction')] },
-    ...(types.includes('physical') ? [{ label: 'Enemy armour', value: `${traceNumber(assumptions.enemy_armour ?? 0)} → ${pct(t.mitigation.nonCritical.physicalReduction)} less Physical · ${pct(t.mitigation.critical.physicalReduction)} on crits`, sources: known([src.scope('enemy_armour', 'Enemy armour')]) }] : []),
+    ...(types.includes('physical') ? [{
+      label: 'Enemy armour',
+      value: t.mitigation.nonCritical.armourBreakApplied
+        ? `${traceNumber(assumptions.enemy_armour ?? 0)} → Fully Broken Armour (0 Armour + ${pct(fullyBrokenArmourPhysicalDamageTakenIncrease)} Physical hit damage taken at ${pct(t.mitigation.nonCritical.armourBreakUptime ?? defaultArmourBreakUptime)} uptime → ${factor(t.mitigation.nonCritical.factor.physical)} · ${factor(t.mitigation.critical.factor.physical)} on crits, unbroken ${pct(t.mitigation.nonCritical.physicalReduction)} less · ${pct(t.mitigation.critical.physicalReduction)} on crits)`
+        : `${traceNumber(assumptions.enemy_armour ?? 0)} → ${pct(t.mitigation.nonCritical.physicalReduction)} less Physical · ${pct(t.mitigation.critical.physicalReduction)} on crits`,
+      sources: known([src.scope('enemy_armour', 'Enemy armour'), ...(t.mitigation.nonCritical.armourBreakApplied ? [src.scope('armour_break_uptime', 'Armour Break uptime')] : [])]),
+    }] : []),
     ...types.filter(type => type !== 'physical').map(type => ({ label: `Enemy ${typeLabels[type]} resistance`, value: `${fine.format(resistance(type))}% → ${factor(t.mitigation.nonCritical.factor[type])}`, sources: known([src.scope(`enemy_${type}_resistance`, `Enemy ${typeLabels[type]} resistance`)]) })),
     { label: 'Average hit after defenses', value: `${traceNumber(average(hit.nonCritical.mitigated))} · crit ${traceNumber(average(hit.critical.mitigated))}` },
     // Freeze reads only the mitigated Cold part, so mixed hits show it on its own.
@@ -334,7 +383,7 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
 
 // Short plain-text trace for issue reports. Key lines first, so trimming from the end keeps the most useful lines.
 export function compactTraceLines(context: TraceContext, candidate: TraceCandidate, rank: number, code: string, trace: LineupTrace = traceLineup(context, candidate)) {
-  const { metrics, freeze, scores, shock, iceArmour } = trace
+  const { metrics, freeze, scores, shock, iceArmour, armourBreak } = trace
   const seconds = (value: number | null | undefined) => value == null ? 'none' : `${traceNumber(value)}s`
   const weights = rankingObjectiveWeights(context.objective)
   const disciplineNote = context.snapshot.resources?.disciplineLevel != null && (context.snapshot.resources?.extraShield ?? 0) > 0
@@ -344,10 +393,13 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
     ? ` · Ice Armour ${factor(iceArmour)} (${pct(context.assumptions.ice_armour_uptime ?? 0)} uptime, 40% less Hit damage, Durability only)`
     : ''
   const sceptreModsText = formatSceptreMods(context.assumptions.sceptre_mods ?? context.snapshot.resources?.sceptreMods)
+  const armourBreakNote = armourBreak.armourBreakPerSecond > 0
+    ? ` · Armour Break ${traceNumber(armourBreak.armourBreakPerSecond)}/s (${armourBreak.timeToFullBreakSeconds === null ? '0 target Armour' : `breaks ${traceNumber(armourBreak.enemyArmour)} Armour in ${traceNumber(armourBreak.timeToFullBreakSeconds)}s`}${armourBreak.active ? `, 0 Armour + 25% Physical hit damage taken at ${pct(armourBreak.uptime)} uptime` : ', inactive'})`
+    : ''
   return [
     `Lineup #${rank} (${code}) · ranked for ${metricLabels[context.metric]} · Priority ${weights.label}`,
     ...(sceptreModsText ? [`Sceptre ally mods: ${sceptreModsText}`] : []),
-    `Boss DPS ${traceNumber(metrics.damage.singleTarget)} · Pack DPS ${traceNumber(metrics.damage.multipleMobs)} · Average ${traceNumber(metrics.damage.averageDps)} · Shock ${factor(shock)}`,
+    `Boss DPS ${traceNumber(metrics.damage.singleTarget)} · Pack DPS ${traceNumber(metrics.damage.multipleMobs)} · Average ${traceNumber(metrics.damage.averageDps)} · Shock ${factor(shock)}${armourBreakNote}`,
     `Score ${fine.format(scores.fitScore)} = DPS ${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + Durability ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + Control ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)}`,
     `First Freeze boss ${seconds(freeze.singleTarget.firstFreeze?.seconds)} vs threshold ${freeze.singleTarget.threshold === null ? 'unknown' : traceNumber(freeze.singleTarget.threshold)} · pack ${seconds(freeze.multipleMobs.firstFreeze?.seconds)} vs ${freeze.multipleMobs.threshold === null ? 'unknown' : traceNumber(freeze.multipleMobs.threshold)}`,
     `Available minion HP pool ${traceNumber(metrics.durability)}${disciplineNote}${iceArmourNote}`,

@@ -128,6 +128,8 @@ export const MODELED_SUPPORTS = [
   { name: 'Loyalty', grantedEffectId: 'SupportLoyaltyPlayer', gemId: 'Metadata/Items/Gem/SupportGemLoyalty', pobSkillFile: 'src/Data/Skills/sup_int.lua' },
   { name: 'Rage I', grantedEffectId: 'SupportRagePlayer', gemId: 'Metadata/Items/Gems/SupportGemRage', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
   { name: 'Rapid Attacks I', grantedEffectId: 'SupportRapidAttacksPlayer', gemId: 'Metadata/Items/Gems/SupportGemMartialTempo', pobSkillFile: 'src/Data/Skills/sup_dex.lua' },
+  { name: 'Corrosion', grantedEffectId: 'SupportCorrosionPlayer', gemId: 'Metadata/Items/Gems/SupportGemCorrosion', pobSkillFile: 'src/Data/Skills/sup_dex.lua' },
+  { name: 'Armour Demolisher I', grantedEffectId: 'SupportArmourDemolisherPlayer', gemId: 'Metadata/Items/Gems/SupportGemDemolisher', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
 ]
 
 // ---------------------------------------------------------------------------

@@ -54,7 +54,7 @@ test('Cleric reservation follows the pinned table with Undead and general minion
 
 test('Cleric accepts exactly its six legal supports and fills 2 to 5 sockets in full-support mode', () => {
   assert.deepEqual(research.planning_catalog.supports.filter(s => s.compatible_groups.includes('cleric')).map(s => s.name).sort(), legal)
-  for (const support of ['Heft', 'Heavy Swing', 'Brutality I', 'Controlled Destruction', 'Loyalty', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Deep Freeze', 'Multishot II', 'Pierce I', 'Maim', 'Elemental Armament II']) {
+  for (const support of ['Heft', 'Heavy Swing', 'Brutality I', 'Controlled Destruction', 'Loyalty', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Deep Freeze', 'Multishot II', 'Pierce I', 'Maim', 'Elemental Armament II', 'Corrosion', 'Armour Demolisher I']) {
     assert.throws(() => calculateArmyMetrics([unit(13, 0, [support])], NaN, assumptions, {}), /not legal on Skeletal Cleric|requires a (melee attack|companion) profile/)
     const { snapshot, assumptions: a } = prepareMinionComparison(journal, research, { overrides: { effective_level: 13, spirit: 100 } })
     assert.ok(evaluateMusterCandidate(snapshot, a, [{ group: 'cleric', count: 1, supports: [support] }]).reasons.includes('Incompatible support: cleric'))

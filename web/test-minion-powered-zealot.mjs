@@ -47,9 +47,11 @@ const nearRange = (actual, expected, label) => actual.forEach((value, i) => near
 const onlyGroups = ids => Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ids.includes(s.id) }]))
 
 const legalSupports = [
+  'Armour Demolisher I',
   'Brutality I',
   'Cold Attunement',
   'Controlled Destruction',
+  'Corrosion',
   'Deep Freeze',
   'Elemental Army',
   'Fire Attunement',

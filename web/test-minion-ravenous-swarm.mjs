@@ -103,9 +103,9 @@ test('Ravenous Swarm catalog metadata, opt-in default, swarm count breakpoints, 
   assert.equal(lockedGroup.eligible, false)
   assert.ok(lockedGroup.missing.some(m => m.includes('common gem level 4')))
 
-  // Verify exact 15 legal supports and 6 excluded supports.
+  // Verify exact 17 legal supports and 7 excluded supports.
   const expectedLegal = [
-    'Brutality I', 'Cold Attunement', 'Deep Freeze', 'Elemental Armament II', 'Elemental Army',
+    'Armour Demolisher I', 'Brutality I', 'Cold Attunement', 'Corrosion', 'Deep Freeze', 'Elemental Armament II', 'Elemental Army',
     'Fire Attunement', 'Heavy Swing', 'Heft', 'Last Gasp', 'Lightning Attunement',
     'Magnified Area I', 'Maim', 'Meat Shield I', 'Rage I', 'Rapid Attacks I',
   ]
@@ -165,11 +165,14 @@ test('Hand-computed L4/L9/L17/L20 direct melee Physical hits, 100% Poison Chaos 
     assert.equal(minionActorCount(unit), swarms)
   }
 
-  // Armour mitigates Physical hits only, never Poison; Chaos resistance mitigates Poison only.
+  // Armour mitigates Physical hits when Armour Break uptime is 0; at default 100% Armour Break uptime, Fully Broken Armour sets Armour to 0 and adds +25% Physical hit damage taken while Poison stays strictly unchanged.
   const lv20 = swarmUnit(20)
-  const armoured = calculateArmyMetrics([lv20], NaN, { ...unmitigated, enemy_armour: 1000 }, {})
-  assert.ok(armoured.poison.direct.singleTarget < 639.375)
-  near(armoured.damage.singleTarget - armoured.poison.direct.singleTarget, 35.805, 'Poison ignores Armour')
+  const armouredNoBreak = calculateArmyMetrics([lv20], NaN, { ...unmitigated, enemy_armour: 1000, armour_break_uptime: 0 }, {})
+  assert.ok(armouredNoBreak.poison.direct.singleTarget < 639.375)
+  near(armouredNoBreak.damage.singleTarget - armouredNoBreak.poison.direct.singleTarget, 35.805, 'Poison ignores Armour')
+  const armouredBroken = calculateArmyMetrics([lv20], NaN, { ...unmitigated, enemy_armour: 1000 }, {})
+  near(armouredBroken.poison.direct.singleTarget, 639.375 * 1.25, 'Fully Broken Armour gives 0 Armour + 25% Physical hit damage taken')
+  near(armouredBroken.damage.singleTarget - armouredBroken.poison.direct.singleTarget, 35.805, 'Poison is strictly unchanged by Fully Broken Armour')
   const chaosRes = calculateArmyMetrics([lv20], NaN, { ...unmitigated, enemy_chaos_resistance: 25 }, {})
   near(chaosRes.poison.direct.singleTarget, 639.375)
   near(chaosRes.damage.singleTarget - chaosRes.poison.direct.singleTarget, 35.805 * 0.75, 'Chaos res mitigates Poison')

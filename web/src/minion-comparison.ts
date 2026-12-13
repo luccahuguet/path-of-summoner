@@ -1,5 +1,5 @@
-import { calculateArmy, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesIceArmour, unitEnablesShock, validateFreezeCalibration, validateSceptreMods } from './minion-budget.ts'
-import type { ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
+import { calculateArmy, calculateArmyArmourBreak, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesArmourBreak, unitEnablesIceArmour, unitEnablesShock, validateFreezeCalibration, validateSceptreMods } from './minion-budget.ts'
+import type { ArmyArmourBreak, ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
 import { attributeCostsForSupports, attributeLimitExcess, defaultGemLevel, defaultGemQuality, formatAttributeLimits, formatSkillInventory, formatSupportInventory, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, normalizeMinionPlanning, reservationEfficiency } from './minion-planning.ts'
@@ -113,6 +113,7 @@ export interface MinionAttribution {
   capacityShare: number
   enablesShock: boolean
   enablesIceArmour: boolean
+  enablesArmourBreak: boolean
   suppliesMusterType: boolean
   // Present only for a minion with positive Poison DPS. Already included in damage.
   poison?: MetricValues
@@ -141,6 +142,7 @@ export function attributeMinions(snapshot: Pick<PlanningSnapshot, 'groups'> & { 
       capacityShare: available > 0 ? capacity[i].available / available : raw > 0 ? capacity[i].raw / raw : 0,
       enablesShock: unitEnablesShock(candidate.units[i], assumptions),
       enablesIceArmour: unitEnablesIceArmour(candidate.units[i], assumptions),
+      enablesArmourBreak: unitEnablesArmourBreak(candidate.units[i], assumptions),
       suppliesMusterType: muster && isUndeadMinion(group.skill) && candidate.scenario.revivingTypes.includes(group.revivingType),
       ...(poison && (poison.singleTarget > 0 || poison.multipleMobs > 0) ? { poison } : {}),
     }
@@ -161,7 +163,7 @@ export function attributionSummary(row: AttributedRow, index: number, metric: Da
     `${capacityKey === 'available' ? 'Available' : 'Raw'} capacity ${wholeNumber.format(attribution.capacity[capacityKey])} (${sharePercent(attribution.capacityShare)})`,
   ].join(' · ')
 }
-export const attributionTags = (attribution: MinionAttribution) => [...(attribution.enablesShock ? ['Enables assumed Shock'] : []), ...(attribution.enablesIceArmour ? ['Enables Ice Armour'] : []), ...(attribution.suppliesMusterType ? ['Muster type'] : [])]
+export const attributionTags = (attribution: MinionAttribution) => [...(attribution.enablesShock ? ['Enables assumed Shock'] : []), ...(attribution.enablesIceArmour ? ['Enables Ice Armour'] : []), ...(attribution.enablesArmourBreak ? ['Enables Armour Break'] : []), ...(attribution.suppliesMusterType ? ['Muster type'] : [])]
 export const attributionLine = (row: AttributedRow, index: number, metric: DamageMetric) => [attributionSummary(row, index, metric), ...attributionTags(row.unitBreakdowns[index])].join(' · ')
 
 const fitNumber = (value: number) => String(Math.round(value * 10) / 10)
@@ -190,7 +192,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   if (typeof selectedCase !== 'string' || !Object.hasOwn(comparisonCaseLabels, selectedCase)) throw new Error(`Case must be ${Object.keys(comparisonCaseLabels).join(', ')}`)
   const suppliedDamage = options.damageOverrides === undefined ? {} : options.damageOverrides
   if (!suppliedDamage || typeof suppliedDamage !== 'object' || Array.isArray(suppliedDamage)) throw new Error('Damage overrides must be an object')
-  const fields = ['uptime_basis', 'added_attack_cold', 'sceptre_mods', 'spectre_effective_level', 'warrior_effective_level', 'arsonist_effective_level', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'freeze_window', 'enemy_cold_resistance', 'enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_chaos_resistance', 'enemy_armour', 'enemy_level', 'enemy_life']
+  const fields = ['uptime_basis', 'added_attack_cold', 'sceptre_mods', 'spectre_effective_level', 'warrior_effective_level', 'arsonist_effective_level', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'armour_break_uptime', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'freeze_window', 'enemy_cold_resistance', 'enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_chaos_resistance', 'enemy_armour', 'enemy_level', 'enemy_life']
   for (const [key, value] of Object.entries(suppliedDamage)) {
     if (!fields.includes(key)) throw new Error(`Unsupported damage override: ${key}`)
     if (value !== undefined && key.endsWith('_effective_level') && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)) throw new Error(`Damage override ${key} must be a positive integer`)
@@ -387,13 +389,26 @@ export function compareMinionOptions(journal: PlanningJournal, research: MinionC
     const choices = candidate.allocations.flatMap((a, index) => {
       const slots = snapshot.groups.find(g => g.id === a.group)!.inputs.supportSockets.value!
       if (a.supports.length >= slots) return []
-      const freezePressure = calculateArmyMetrics([candidate.units[index]], 1, assumptions, {}, snapshot.resources.extraShield).freezePressure.singleTarget
-      return utility.filter(s => s.compatible_groups.includes(a.group) && (s.name !== 'Deep Freeze' || freezePressure > 0)).map(support => ({ group: a.group, support }))
+      const unit = candidate.units[index]
+      const freezePressure = calculateArmyMetrics([unit], 1, assumptions, {}, snapshot.resources.extraShield).freezePressure.singleTarget
+      const hasPoison = Boolean(unit.poison?.chance)
+      const canBreakArmour = unit.damage_profile === 'ravenous_swarm' || hasPoison
+      return utility.filter(s =>
+        s.compatible_groups.includes(a.group)
+        && (s.name !== 'Deep Freeze' || freezePressure > 0)
+        && (s.name !== 'Corrosion' || hasPoison)
+        && (s.name !== 'Armour Demolisher I' || canBreakArmour),
+      ).map(support => ({ group: a.group, support }))
     }).sort((a, b) => a.group.localeCompare(b.group) || a.support.name.localeCompare(b.support.name))
     // ponytail: deterministic utility fill; model utility benefits before optimizing their allocation.
     for (const { group, support } of choices) {
+      const currentAlloc = candidate.allocations.find(a => a.group === group)!
       const slots = snapshot.groups.find(g => g.id === group)!.inputs.supportSockets.value!
-      if (candidate.allocations.find(a => a.group === group)!.supports.length >= slots) continue
+      if (currentAlloc.supports.length >= slots) continue
+      if (support.name === 'Armour Demolisher I') {
+        const currentUnit = candidate.units[candidate.allocations.findIndex(a => a.group === group)]
+        if (currentUnit.damage_profile !== 'ravenous_swarm' && !currentAlloc.supports.includes('Corrosion')) continue
+      }
       const proposal = evaluateMusterCandidate(snapshot, assumptions, candidate.allocations.map(a => a.group === group ? { ...a, supports: [...a.supports, support.name] } : a), objective)
       if (proposal.candidate && JSON.stringify(proposal.candidate.metrics) === numericMetrics) {
         candidate = proposal.candidate
@@ -419,6 +434,7 @@ export interface CustomArmyPreview {
   spirit: { min: number; max: number; budget: number | null; remaining: number | null }
   damage: MetricValues
   capacity: { raw: number; available: number }
+  armourBreak: ArmyArmourBreak
   fitScore: null
 }
 export interface CustomArmyVsTop {
@@ -499,9 +515,10 @@ function previewArmy(snapshot: PlanningSnapshot, assumptions: DamageAssumptions,
     })
     const extraShield = snapshot.resources.extraShield ?? 0
     const metrics = calculateArmyMetrics(units, 1, assumptions, {}, extraShield), capacity = calculateArmyCapacity(units, 1, assumptions, {}, extraShield)
+    const armourBreak = calculateArmyArmourBreak(units, 1, assumptions, {})
     if (![...Object.values(metrics.damage), capacity.raw, capacity.available, spirit.min, spirit.max].every(Number.isFinite)) return null
     const budget = snapshot.resources.spirit.value
-    return { spirit: { ...spirit, budget, remaining: budget === null ? null : budget - spirit.max }, damage: { ...metrics.damage }, capacity, fitScore: null }
+    return { spirit: { ...spirit, budget, remaining: budget === null ? null : budget - spirit.max }, damage: { ...metrics.damage }, capacity, armourBreak, fitScore: null }
   } catch { return null }
 }
 
@@ -528,6 +545,7 @@ export function compareCustomArmy(result: Pick<Comparison, 'snapshot' | 'assumpt
   const scores = scoreArmyMetrics(candidate.metrics, result.reference, result.metric, assumptions, result.objective)
   const hitComponents = calculateArmyHits(candidate.units, 1, assumptions, {})
   const freezeControl = calculateFreezeControl(candidate.metrics, assumptions)
+  const armourBreak = calculateArmyArmourBreak(candidate.units, 1, assumptions, {})
   const capacity = calculateArmyCapacity(candidate.units, 1, assumptions, {}, snapshot.resources.extraShield ?? 0)
   const firstFreeze = freezeControl.singleTarget.firstFreeze
   const key = allocationKey(candidate.allocations)
@@ -544,7 +562,7 @@ export function compareCustomArmy(result: Pick<Comparison, 'snapshot' | 'assumpt
   } : null
   return {
     status: 'feasible' as const, candidate, reasons: [] as string[], messages: [] as string[], preview: null, ...scores,
-    hitComponents, rawDamage: summarizeArmyHits(hitComponents, 'raw'), capacity, freezeControl, firstFreeze,
+    hitComponents, rawDamage: summarizeArmyHits(hitComponents, 'raw'), capacity, freezeControl, firstFreeze, armourBreak,
     unitBreakdowns: attributeMinions(snapshot, candidate, assumptions, hitComponents),
     breakpoints: nextSpiritBreakpoints(snapshot, candidate.allocations, candidate.resources.spirit.remaining),
     matchedRank: matched < 0 ? null : matched + 1, vsTop,

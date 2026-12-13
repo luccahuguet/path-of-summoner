@@ -1,5 +1,5 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
-import { defaultRankingObjective, isRankingObjective, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type RankingObjective, type SceptreMods } from './minion-budget.ts'
+import { defaultArmourBreakUptime, defaultRankingObjective, isRankingObjective, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
 import { attributeLabels, canonicalAttributeLimits, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
 
@@ -44,7 +44,7 @@ const attributeNameByParam: Record<string, Attribute> = { str: 'strength', dex: 
 const attributeParamKeys = ['str', 'dex', 'int'] as const
 const targetKeys = ['armour', 'cold_resistance', 'fire_resistance', 'freeze_threshold', 'level', 'life', 'lightning_resistance'] as const
 const combatEnums: Record<string, readonly string[]> = { uptime_basis: ['conditional', 'encounter'], pack_formation: ['ideal', 'compact', 'spread'], unknown_pack_coverage: ['primary', 'all'] }
-const combatNumbers = ['enemy_cold_resistance', 'freeze_threshold', 'freeze_window', 'ice_armour_uptime', 'lightning_firing_uptime', 'pack_radius_metres', 'pack_targets', 'ranged_firing_uptime', 'shock_uptime', 'warrior_attack_uptime']
+const combatNumbers = ['armour_break_uptime', 'enemy_cold_resistance', 'freeze_threshold', 'freeze_window', 'ice_armour_uptime', 'lightning_firing_uptime', 'pack_radius_metres', 'pack_targets', 'ranged_firing_uptime', 'shock_uptime', 'warrior_attack_uptime']
 const combatKeys = [...Object.keys(combatEnums), ...combatNumbers, 'pierce_followthrough'].sort()
 const customKeys = ['id', 'name', 'percent', 'scope', 'group', 'node_id']
 const groupKeys = ['effective_level', 'support_sockets', 'base_spirit', 'presence']
@@ -96,6 +96,7 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
   const custom = (overrides.reservation_efficiency?.custom ?? []).map(row => defined(row) as CustomReservationModifier)
   if (passives.length || custom.length) result.reservation_efficiency = { ...passives.length ? { passives } : {}, ...custom.length ? { custom } : {} }
   const target = defined(overrides.target), combat = defined(overrides.combat)
+  if (combat.armour_break_uptime === defaultArmourBreakUptime) delete combat.armour_break_uptime
   if (Object.keys(target).length) result.target = target
   if (Object.keys(combat).length) result.combat = combat
   const groups: NonNullable<PlanningOverrides['groups']> = {}

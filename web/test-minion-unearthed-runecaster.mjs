@@ -48,9 +48,11 @@ const nearRange = (actual, expected, label) => actual.forEach((value, i) => near
 const onlyGroups = ids => Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ids.includes(s.id) }]))
 
 const legalSupports = [
+  'Armour Demolisher I',
   'Brutality I',
   'Cold Attunement',
   'Controlled Destruction',
+  'Corrosion',
   'Deep Freeze',
   'Elemental Army',
   'Fire Attunement',
@@ -196,7 +198,7 @@ test('Unearthed Runecaster catalog metadata, opt-in default, reservation, Muster
 
   const catalogLegal = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('unearthed-runecaster')).map(s => s.name).sort()
   assert.deepEqual(catalogLegal, legalSupports)
-  assert.equal(catalogLegal.length, 15)
+  assert.equal(catalogLegal.length, 17)
 
   // Coverage warning covers all required disclosures and contains zero semicolons.
   assert.equal(spectreCoverageWarnings['unearthed-runecaster'], unearthedRunecasterCoverageWarning)
