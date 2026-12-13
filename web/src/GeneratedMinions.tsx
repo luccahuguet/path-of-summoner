@@ -14,6 +14,9 @@ import { exportLineupToPobCode, importPobCode, type PobImportSuccess } from './p
 import type { ComparisonRequest, ComparisonResponse } from './minion-comparison.worker'
 import { CalculationTrace, type LineupIssueUrl } from './CalculationTrace'
 import { AreaPowerDrawer } from './AreaPowerDrawer'
+import { formatAreaSeconds } from './area-power'
+import { estimateAreaCadence, type DiscreteKillTimeResult } from './cadence-kill-time'
+import { monsterTableLevelRange } from './monster-tables'
 
 type Comparison = ReturnType<typeof compareMinionOptions>
 type GroupOverride = NonNullable<PlanningOverrides['groups']>[string]
@@ -887,6 +890,37 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
   // Local sandbox state only. It never touches draft inputs, storage, share URLs or the worker.
   const [sandboxRows, setSandboxRows] = createSignal<SandboxRow[]>([])
   const [sandboxOpen, setSandboxOpen] = createSignal(false)
+  const [resultsOrder, setResultsOrder] = createSignal<'score' | 'discreteNormal' | 'discreteRare'>('score')
+  const activeAreaLevel = createMemo(() => {
+    const raw = result().target.level ?? result().assumptions.enemy_level ?? 12
+    return Number.isSafeInteger(raw) && raw >= monsterTableLevelRange[0] && raw <= monsterTableLevelRange[1] ? raw : 12
+  })
+  const scoreIndexById = createMemo(() => new Map(result().rows.map((row, i) => [row.candidate.id, i])))
+  const cadenceById = createMemo(() => {
+    const order = resultsOrder()
+    if (order === 'score') return new Map<string, DiscreteKillTimeResult>()
+    const rarity = order === 'discreteNormal' ? 'normal' : 'rare'
+    const level = activeAreaLevel()
+    return new Map(result().rows.map(row => [
+      row.candidate.id,
+      estimateAreaCadence(
+        { units: row.candidate.units, assumptions: result().assumptions, extraShield: result().snapshot.resources.extraShield },
+        level,
+      ).byRarity[rarity],
+    ]))
+  })
+  const orderedRows = createMemo(() => {
+    const rows = result().rows
+    if (resultsOrder() === 'score') return rows
+    const byId = cadenceById()
+    const indexMap = scoreIndexById()
+    return [...rows].sort((a, b) => {
+      const ta = byId.get(a.candidate.id)?.discreteSeconds ?? Infinity
+      const tb = byId.get(b.candidate.id)?.discreteSeconds ?? Infinity
+      if (ta !== tb) return ta - tb
+      return (indexMap.get(a.candidate.id) ?? 0) - (indexMap.get(b.candidate.id) ?? 0)
+    })
+  })
   let sandbox: HTMLDetailsElement | undefined
   const loadSandbox = (allocations: readonly MinionAllocation[], scroll = true) => {
     const active = allocations.filter(a => a.count > 0)
@@ -987,9 +1021,34 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
     <Show when={result().completion === 'complete'}>
       <CustomArmySandbox result={result()} rows={sandboxRows()} open={sandboxOpen()} onRows={setSandboxRows} onOpen={setSandboxOpen} onLoad={loadSandbox} ref={element => { sandbox = element }} />
     </Show>
+    <Show when={result().rows.length > 0}>
+      <div class="results-order-bar">
+        <label class="results-order-control" for="results-order">Results order
+          <select
+            id="results-order"
+            name="results-order"
+            aria-label="Results order"
+            value={resultsOrder()}
+            onChange={event => setResultsOrder(event.currentTarget.value as 'score' | 'discreteNormal' | 'discreteRare')}
+          >
+            <option value="score">Score (default, average DPS)</option>
+            <option value="discreteNormal">Fastest Normal kill (discrete)</option>
+            <option value="discreteRare">Fastest Rare kill (discrete)</option>
+          </select>
+        </label>
+        <Show when={resultsOrder() !== 'score'}>
+          <p class="results-order-note">
+            Re-orders these top {result().rows.length} lineups by modeled discrete-hit {resultsOrder() === 'discreteNormal' ? 'Normal (1×)' : 'Rare (8×)'} kill time at area level {activeAreaLevel()} while preserving each card's Score rank (rate-weighted periodic hit mixture, half-interval first-hit wait, uniform hit rolls, continuous Poison DoT starting at the first hit). Average DPS remains the default ranking basis.
+          </p>
+        </Show>
+      </div>
+    </Show>
     <div class="army-list" id="generated-minion-options">
-      <For each={result().rows}>{(row, index) => {
+      <For each={orderedRows()}>{(row, index) => {
         const candidate = row.candidate
+        const scoreIndex = () => scoreIndexById().get(candidate.id) ?? index()
+        const scoreRank = () => scoreIndex() + 1
+        const cadence = () => cadenceById().get(candidate.id) ?? null
         const fitScore = Math.round(row.fitScore * 10) / 10
         const durabilityScore = Math.round(row.durabilityScore * 10) / 10
         const controlScore = Math.round(row.controlScore)
@@ -1033,7 +1092,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               },
               {
                 snapshot: result().snapshot,
-                rank: index() + 1,
+                rank: scoreRank(),
                 commonLevel: result().commonGemLevel,
                 shareUrl: props.shareUrl?.(),
               },
@@ -1062,7 +1121,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               snapshot: result().snapshot,
               commonLevel: result().commonGemLevel,
               quality: result().snapshot.groups[0]?.inputs.quality.value ?? defaultGemQuality,
-              label: `#${index() + 1} (${armyCode(candidate.units)})`,
+              label: `#${scoreRank()} (${armyCode(candidate.units)})`,
             })
             await navigator.clipboard.writeText(code)
             setPobCopyStatus('PoB2 code copied.')
@@ -1082,7 +1141,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
             const disciplineLevel = result().snapshot.resources.disciplineLevel
             const activeSceptreMods = result().snapshot.resources.sceptreMods
             const contents = [
-              `PoE2 minion combination #${index() + 1} (${armyCode(candidate.units)}) · ${result().case}`,
+              `PoE2 minion combination #${scoreRank()} (${armyCode(candidate.units)}) · ${result().case}`,
               `Spirit: ${range(candidate.resources.spirit.min, candidate.resources.spirit.max)} / ${result().snapshot.resources.spirit.value} (${number.format(candidate.resources.spirit.remaining)} spare)`,
               ...(disciplineLevel !== null ? [`Sceptre aura: Discipline Lv ${disciplineLevel} (+${number.format(result().snapshot.resources.extraShield)} ES, 0 Spirit)`] : []),
               ...(iceArmourMultiplier > 1 ? [`Ice Armour (opt-in command): ×${decimal.format(iceArmourMultiplier)} Durability (${percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime, 40% less Hit damage taken, 4 m area assumed, retaliation and cast time unscored)`] : []),
@@ -1125,12 +1184,20 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
             setCopyStatus('Copied to clipboard.')
           } catch { setCopyStatus('Copy failed. Please try again.') }
         }
-        return <article class="army-card generated-card" classList={{ 'top-scored': index() === 0 }} data-candidate-id={candidate.id} data-score={row.fitScore}>
+        return <article class="army-card generated-card" classList={{ 'top-scored': scoreIndex() === 0 }} data-candidate-id={candidate.id} data-score={row.fitScore}>
           <details>
             <summary class="list-heading army-heading">
-              <div class="army-position"><span class="army-rank">#{String(index() + 1).padStart(2, '0')}<span class="sr-only"> generated option</span></span><div class="army-score" aria-label={`Score ${fitScore} out of 100`}><span class="army-score-label">Score</span><strong>{fitScore}</strong></div></div>
+              <div class="army-position"><span class="army-rank">#{String(scoreRank()).padStart(2, '0')}<span class="sr-only"> generated option</span></span><div class="army-score" aria-label={`Score ${fitScore} out of 100`}><span class="army-score-label">Score</span><strong>{fitScore}</strong></div></div>
               <div class="army-overview">
-                <div class="army-identity"><span class="generated-mechanic">{candidate.scenario.supportedGroups.length ? `Muster +${Math.round((candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</span></div>
+                <div class="army-identity">
+                  <span class="generated-mechanic">{candidate.scenario.supportedGroups.length ? `Muster +${Math.round((candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</span>
+                  <Show when={cadence()}>{c => (
+                    <span class="cadence-order-chip">
+                      {resultsOrder() === 'discreteNormal' ? 'Discrete Normal' : 'Discrete Rare'} #{index() + 1}: {formatAreaSeconds(c().discreteSeconds)}
+                      {c().discreteSeconds === null ? '' : ` · ${number.format(Math.round(c().effectiveDpsAfterOverkill))} eff DPS`}
+                    </span>
+                  )}</Show>
+                </div>
                 <h4 class="army-mix"><For each={lineup}>{entry => {
                   const unit = candidate.units[entry.index]
                   return <span class="minion-type" data-minion={unit.name}><GameIcon name={unit.name} tint /><strong>{unit.count}</strong><span>{unit.name}{actorCountNote(unit)}<span class="minion-type-level"> · Lv {unit.effective_level}</span></span></span>
@@ -1188,7 +1255,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                       return <li><strong>{skill.name} action timing:</strong> {minionActionSummary(skill, a.supports)}</li>
                     }}</For>
                   </ul>
-                  <CalculationTrace context={result()} candidate={candidate} rank={index() + 1} code={armyCode(candidate.units)} issueUrl={props.lineupIssueUrl} />
+                  <CalculationTrace context={result()} candidate={candidate} rank={scoreRank()} code={armyCode(candidate.units)} issueUrl={props.lineupIssueUrl} />
                 </div>
               </details>
             </div>
@@ -1234,10 +1301,10 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               <span role="status" aria-live="polite" classList={{ 'sr-only': copyStatus() !== 'Copy failed. Please try again.' }}>{copyStatus()}</span>
               <span role="status" aria-live="polite" classList={{ 'sr-only': pobCopyStatus() !== 'PoB2 copy failed. Please try again.' }}>{pobCopyStatus()}</span>
               <Show when={spectreIncluded}><button type="button" name="spectre-estimate" class="spectre-estimate-chip" title={spectreEstimateDetail} aria-expanded={spectreNoteOpen()} aria-controls={spectreNoteId} onClick={() => setSpectreNoteOpen(open => !open)}>{spectreEstimateChipLabel}</button></Show>
-              <button type="button" name="copy-combination" class="journal-button" aria-label={`Copy combination ${index() + 1}`} title="Copy combination summary" disabled={copyStatus() === 'Copying…'} onClick={copy}><StatIcon path={copyStatus() === 'Copied to clipboard.' ? 'M5 12l4 4L19 6' : 'M9 9h12v12H9V9ZM5 15H3V3h12v2'} /><span class="copy-label">{copyStatus() === 'Copied to clipboard.' ? 'Copied' : 'Copy'}</span></button>
-              <button type="button" name="copy-pob-code" class="journal-button" aria-label={`Copy PoB2 code for combination ${index() + 1}`} title="Copy minimal Path of Building PoE2 code for this lineup" disabled={pobCopyStatus() === 'Copying…'} onClick={copyPob}><StatIcon path={pobCopyStatus() === 'PoB2 code copied.' ? 'M5 12l4 4L19 6' : 'M16 18l6-6-6-6M8 6l-6 6 6 6'} /><span class="copy-label">{pobCopyStatus() === 'PoB2 code copied.' ? 'PoB copied' : 'Copy PoB'}</span></button>
-              <button type="button" name="download-ggg-build" class="journal-button" aria-label={`Download .build for combination ${index() + 1}`} title="Download .build for PoE2 in-game Build Planner (place in Documents/My Games/Path of Exile 2/BuildPlanner or upload at pathofexile2.com/my-account/builds)" onClick={downloadGggBuild}><StatIcon path="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6ZM14 2v6h6M12 18v-6M9.5 15.5 12 18l2.5-2.5" /><span class="copy-label">Download .build</span></button>
-              <button type="button" name="load-into-sandbox" class="journal-button" aria-label={`Load combination ${index() + 1} into sandbox`} title="Load into Check my current army to tweak counts or supports" onClick={() => loadSandbox(candidate.allocations)}><StatIcon path="M12 3v12M7 10l5 5 5-5M5 21h14" /><span class="copy-label">Load into sandbox</span></button>
+              <button type="button" name="copy-combination" class="journal-button" aria-label={`Copy combination ${scoreRank()}`} title="Copy combination summary" disabled={copyStatus() === 'Copying…'} onClick={copy}><StatIcon path={copyStatus() === 'Copied to clipboard.' ? 'M5 12l4 4L19 6' : 'M9 9h12v12H9V9ZM5 15H3V3h12v2'} /><span class="copy-label">{copyStatus() === 'Copied to clipboard.' ? 'Copied' : 'Copy'}</span></button>
+              <button type="button" name="copy-pob-code" class="journal-button" aria-label={`Copy PoB2 code for combination ${scoreRank()}`} title="Copy minimal Path of Building PoE2 code for this lineup" disabled={pobCopyStatus() === 'Copying…'} onClick={copyPob}><StatIcon path={pobCopyStatus() === 'PoB2 code copied.' ? 'M5 12l4 4L19 6' : 'M16 18l6-6-6-6M8 6l-6 6 6 6'} /><span class="copy-label">{pobCopyStatus() === 'PoB2 code copied.' ? 'PoB copied' : 'Copy PoB'}</span></button>
+              <button type="button" name="download-ggg-build" class="journal-button" aria-label={`Download .build for combination ${scoreRank()}`} title="Download .build for PoE2 in-game Build Planner (place in Documents/My Games/Path of Exile 2/BuildPlanner or upload at pathofexile2.com/my-account/builds)" onClick={downloadGggBuild}><StatIcon path="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6ZM14 2v6h6M12 18v-6M9.5 15.5 12 18l2.5-2.5" /><span class="copy-label">Download .build</span></button>
+              <button type="button" name="load-into-sandbox" class="journal-button" aria-label={`Load combination ${scoreRank()} into sandbox`} title="Load into Check my current army to tweak counts or supports" onClick={() => loadSandbox(candidate.allocations)}><StatIcon path="M12 3v12M7 10l5 5 5-5M5 21h14" /><span class="copy-label">Load into sandbox</span></button>
             </div>
             <p class="build-export-status" classList={{ 'sr-only': !buildExportStatus(), 'is-error': buildExportError() }} role="status" aria-live="polite">{buildExportStatus()}</p>
             <Show when={spectreIncluded}><p id={spectreNoteId} class="spectre-estimate-note" hidden={!spectreNoteOpen()}>{spectreEstimateDetail}</p></Show>

@@ -890,10 +890,28 @@ footer a:hover, footer a:focus-visible { color: #ead099; }
 .area-power-table tbody tr.is-inspected-level { background: rgb(203 167 109 / 16%); }
 .area-power-table tbody tr.is-max-level td:nth-child(4) { color: #a7d0b6; font-weight: 600; }
 .area-power-footnote { margin: 0.5rem 0 0; color: #989d96; font-size: 0.72rem; line-height: 1.45; }
+.area-power-cadence { margin-top: 0.65rem; padding-top: 0.55rem; border-top: 1px solid #26292b; }
+.area-power-cadence-meta { margin: 0 0 0.45rem; color: #c7b58d; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.area-power-cadence-meta strong { color: #ead099; }
+.area-power-cadence-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.45rem; margin: 0; }
+.area-power-cadence-grid > div { min-width: 0; padding: 0.4rem 0.5rem; border: 1px solid #282a2b; border-radius: var(--radius-sm); background: #14171a; }
+.area-power-cadence-grid dt { margin: 0; color: #9c9b92; font-size: 0.68rem; line-height: 1.25; }
+.area-power-cadence-grid dd { margin: 0.18rem 0 0; font-variant-numeric: tabular-nums; }
+.area-power-cadence-grid dd strong { display: block; color: #f3e6c8; font-size: 0.82rem; line-height: 1.25; overflow-wrap: anywhere; }
+.area-power-cadence-grid dd small { display: block; margin-top: 0.1rem; color: #989d96; font-size: 0.67rem; line-height: 1.25; overflow-wrap: anywhere; }
+.area-power-cadence-note { margin: 0.45rem 0 0; color: #989d96; font-size: 0.7rem; line-height: 1.42; }
+.results-order-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; margin: 0.6rem 0 0.7rem; min-width: 0; max-width: 100%; }
+.results-order-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin: 0; color: #c7b58d; font-size: 0.78rem; font-weight: 500; max-width: 100%; }
+.results-order-control select { min-width: 0; max-width: 100%; padding: 0.3rem 0.5rem; border: 1px solid #454138; border-radius: var(--radius-sm); background: #0e1012; color: #f3ead4; font-size: 0.78rem; }
+.results-order-note { margin: 0; flex: 1 1 16rem; min-width: 0; color: #989d96; font-size: 0.74rem; line-height: 1.4; }
+.cadence-order-chip { display: inline-flex; align-items: center; max-width: 100%; padding: 0.12rem 0.48rem; border: 1px solid #4b4333; border-radius: 999px; background: #171a1c; color: #dec590; font-size: 0.72rem; font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .area-power-controls { grid-template-columns: minmax(0, 1fr); }
   .area-power-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .area-power-cadence-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .area-power-table { font-size: 0.7rem; }
   .area-power-table th, .area-power-table td { padding: 0.28rem 0.16rem; }
   .area-power-table th:first-child, .area-power-table td:first-child { width: 2.2rem; }
+  .results-order-control { width: 100%; }
+  .results-order-control select { flex: 1 1 auto; }
 }

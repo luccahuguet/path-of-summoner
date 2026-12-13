@@ -4193,6 +4193,32 @@ if (!hasSmokeUrlFlag) {
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           const table = drawer?.querySelector('.area-power-table')
           const tableWrap = drawer?.querySelector('.area-power-table-wrap')
+          const cadenceBox = drawer?.querySelector('.area-power-cadence')
+          const orderSelect = document.querySelector('#results-order')
+          const defaultOrderValue = orderSelect?.value ?? ''
+          const defaultOrderIds = [...document.querySelectorAll('#generated-minion-options .generated-card')].map(el => el.getAttribute('data-candidate-id'))
+          if (orderSelect) {
+            orderSelect.value = 'discreteNormal'
+            orderSelect.dispatchEvent(new Event('change', { bubbles: true }))
+          }
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const normalChipText = document.querySelector('.cadence-order-chip')?.innerText?.trim() ?? ''
+          const orderBarText = document.querySelector('.results-order-bar')?.innerText?.trim() ?? ''
+          const orderBar = document.querySelector('.results-order-bar')
+          const normalPageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+          const normalOrderBarOverflow = orderBar ? orderBar.scrollWidth - orderBar.clientWidth : -1
+          if (orderSelect) {
+            orderSelect.value = 'discreteRare'
+            orderSelect.dispatchEvent(new Event('change', { bubbles: true }))
+          }
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const rareChipText = document.querySelector('.cadence-order-chip')?.innerText?.trim() ?? ''
+          if (orderSelect) {
+            orderSelect.value = 'score'
+            orderSelect.dispatchEvent(new Event('change', { bubbles: true }))
+          }
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const restoredOrderIds = [...document.querySelectorAll('#generated-minion-options .generated-card')].map(el => el.getAttribute('data-candidate-id'))
           return {
             initiallyClosed,
             badgeBefore,
@@ -4200,9 +4226,19 @@ if (!hasSmokeUrlFlag) {
             textInitial,
             badgeAfter: drawer?.querySelector('.area-power-badge')?.innerText?.trim() ?? '',
             textAfter: drawer?.innerText ?? '',
+            cadenceText: cadenceBox?.innerText ?? '',
+            defaultOrderValue,
+            defaultOrderIds,
+            restoredOrderIds,
+            normalChipText,
+            rareChipText,
+            orderBarText,
+            normalPageOverflow,
+            normalOrderBarOverflow,
             rowCount: drawer?.querySelectorAll('.area-power-table tbody tr').length ?? 0,
             pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             drawerOverflow: drawer ? drawer.scrollWidth - drawer.clientWidth : -1,
+            cadenceOverflow: cadenceBox ? cadenceBox.scrollWidth - cadenceBox.clientWidth : -1,
             tableWrapOverflow: tableWrap ? tableWrap.scrollWidth - tableWrap.clientWidth : -1,
             tableOverflow: table ? table.scrollWidth - table.clientWidth : -1,
           }
@@ -4215,10 +4251,22 @@ if (!hasSmokeUrlFlag) {
         assert.match(state.badgeAfter, /Rare ≤ 12s up to L\d+ · offence and minion pool only/)
         assert.match(state.textAfter, /Kills a Rare in under 12 s up to area level \d+/)
         assert.match(state.textAfter, /Area level 35/)
+        assert.match(state.cadenceText, /Discrete-hit cadence and overkill/)
+        assert.match(state.cadenceText, /eff DPS/)
+        assert.match(state.cadenceText, /overkill/)
+        assert.equal(state.defaultOrderValue, 'score', `${viewport.width}px: Results order defaults to score`)
+        assert.match(state.normalChipText, /Discrete Normal #1: .* eff DPS/)
+        assert.match(state.rareChipText, /Discrete Rare #1: .* eff DPS/)
+        assert.match(state.orderBarText, /Average DPS remains the default ranking basis/)
+        assert.deepEqual(state.restoredOrderIds, state.defaultOrderIds, `${viewport.width}px: returning Results order to score restores exact default order`)
         assert.ok(state.rowCount >= 6, `${viewport.width}px: compact area-level table renders surrounding levels`)
         assert.doesNotMatch(state.textAfter, /;|can handle/i, `${viewport.width}px: zero semicolons and no survivability claims`)
+        assert.doesNotMatch(state.orderBarText, /;|can handle/i, `${viewport.width}px: zero semicolons in results order bar`)
+        assert.equal(state.normalPageOverflow, 0, `${viewport.width}px: zero page overflow with discreteNormal order active`)
+        assert.equal(state.normalOrderBarOverflow, 0, `${viewport.width}px: zero overflow inside results-order-bar`)
         assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal page overflow with area-power drawer open`)
         assert.equal(state.drawerOverflow, 0, `${viewport.width}px: zero internal overflow inside area-power drawer`)
+        assert.equal(state.cadenceOverflow, 0, `${viewport.width}px: zero overflow inside discrete-hit cadence block`)
         assert.equal(state.tableWrapOverflow, 0, `${viewport.width}px: zero overflow inside area-power table wrapper`)
         assert.equal(state.tableOverflow, 0, `${viewport.width}px: zero overflow inside area-power table`)
       } finally {

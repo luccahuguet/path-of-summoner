@@ -6,6 +6,7 @@ import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
 import { armyIceArmourMultiplier, calculateArmyArmourBreak, defaultArmourBreakUptime, defaultFreezeWindow, formatSceptreMods, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
 import { defaultRareKillThresholdSeconds, estimateAreaPower, formatAreaSeconds, formatRareKillSummaryLine, selectCompactAreaLevels, validateRareKillThreshold } from './src/area-power.ts'
+import { estimateAreaCadence, formatOverkillPercent } from './src/cadence-kill-time.ts'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, createDefaultPlanningJournal, formatAttributeUsage, formatSkillGemAssignments, formatSkillInventoryUsage, formatSupportInventoryUsage, reservationGroupSummary, reservationSummary, searchConstraintSummary, skillGemBudgetSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
@@ -117,17 +118,34 @@ for (const [index, row] of generated.rows.entries()) {
       rareKillThresholdSeconds: rareKillThreshold,
     })
     console.log(`#${index + 1} Area-level kill and hold estimate (offence and minion pool only; active resistances Cold ${areaPower.resistances.cold}% / Fire ${areaPower.resistances.fire}% / Lightning ${areaPower.resistances.lightning}% / Chaos ${areaPower.resistances.chaos}%): ${formatRareKillSummaryLine(areaPower.rareKillSummary)}.`)
+    const baseCadence = estimateAreaCadence({
+      units: candidate.units,
+      assumptions: generated.assumptions,
+      extraShield: generated.snapshot.resources.extraShield,
+    }, areaPower.baseLevel)
+    const normalCad = baseCadence.byRarity.normal
+    const rareCad = baseCadence.byRarity.rare
+    console.log(`#${index + 1} Discrete-hit cadence at L${baseCadence.level} (steady-state staggered arrival, uniform hit rolls, continuous Poison DoT): Normal ${formatAreaSeconds(normalCad.discreteSeconds)} (${Math.round(normalCad.effectiveDpsAfterOverkill)} eff DPS, ${formatOverkillPercent(normalCad.overkillWastePercent)} overkill) | Rare ${formatAreaSeconds(rareCad.discreteSeconds)} (${Math.round(rareCad.effectiveDpsAfterOverkill)} eff DPS, ${formatOverkillPercent(rareCad.overkillWastePercent)} overkill).`)
     const compactLevels = selectCompactAreaLevels(areaPower.minLevel, areaPower.maxLevel, [areaPower.baseLevel, areaPower.rareKillSummary.maxAreaLevel])
     const byLevel = new Map(areaPower.rows.map(r => [r.level, r]))
     console.table(compactLevels.map(level => {
       const r = byLevel.get(level)
+      const cad = estimateAreaCadence({
+        units: candidate.units,
+        assumptions: generated.assumptions,
+        extraShield: generated.snapshot.resources.extraShield,
+      }, level)
       return {
         Level: `L${r.level}`,
         Armour: r.enemyArmour,
         'Boss DPS': Math.round(r.singleTargetDps),
         'Normal (1x)': formatAreaSeconds(r.killSeconds.normal),
+        'Normal discrete': formatAreaSeconds(cad.byRarity.normal.discreteSeconds),
+        'Normal eff DPS': Math.round(cad.byRarity.normal.effectiveDpsAfterOverkill),
         'Magic (2.48x)': formatAreaSeconds(r.killSeconds.magic),
         'Rare (8x)': formatAreaSeconds(r.killSeconds.rare),
+        'Rare discrete': formatAreaSeconds(cad.byRarity.rare.discreteSeconds),
+        'Rare eff DPS': Math.round(cad.byRarity.rare.effectiveDpsAfterOverkill),
         'Generic Unique (29x)': formatAreaSeconds(r.killSeconds.unique),
         'Baseline hold (1x attacker)': r.availableCapacity > 0 ? formatAreaSeconds(r.baselineHoldSeconds) : '0s',
       }

@@ -16,6 +16,7 @@ import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { yamlJsonPlugin } from './vite.config.ts'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, compareMinionOptions, fitBreakdownLine, prepareMinionComparison } from './src/minion-comparison.ts'
 import { rankingObjectives } from './src/minion-budget.ts'
+import { estimateAreaCadence } from './src/cadence-kill-time.ts'
 import { defaultPublicJournal, formatSpiritBreakpoints, nextSpiritBreakpoints, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
 import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, ravenousSwarmCoverageWarning, rhoaCoverageWarning } from './src/minion-delivery.ts'
 import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
@@ -95,7 +96,7 @@ function getSharedRenderer() {
       export const { render, createElement, createTextNode, insertNode, setProp, insert, spread, mergeProps, effect, memo, createComponent, use } = createRenderer({
         createElement: type => { const node = { type, children: [], props: {}, validity: { badInput: false } }; nodes.push(node); return node },
         createTextNode: text => ({ text }), isTextNode: node => 'text' in node, replaceText: (node, text) => node.text = text,
-        insertNode(parent, node, anchor) { if (node.parent) detach(node.parent, node); parent.children.splice(anchor ? parent.children.indexOf(anchor) : parent.children.length, 0, node); node.parent = parent },
+        insertNode(parent, node, anchor) { if (node === anchor) return; if (node.parent) detach(node.parent, node); parent.children.splice(anchor ? parent.children.indexOf(anchor) : parent.children.length, 0, node); node.parent = parent },
         removeNode: detach, setProperty: (node, name, value) => node.props[name] = value,
         getParentNode: node => node.parent, getFirstChild: node => node.children[0], getNextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1]
       });
@@ -7326,5 +7327,103 @@ test('Area-level kill and hold drawer opens cleanly, updates Rare threshold and 
   // Loading #1 into Custom Army Sandbox also renders an Area-level kill and hold drawer.
   view.nodes().find(n => n.type === 'button' && n.props?.name === 'load-into-sandbox').props.onClick()
   assert.equal(drawers().length, result.rows.length + 1, 'Feasible Custom Army Sandbox includes an Area-level kill and hold drawer')
+  view.dispose()
+})
+
+test('Discrete-hit cadence readout inside AreaPowerDrawer and opt-in Step 3 Results order selector work live with zero worker round-trips and zero semicolons', async t => {
+  browserStorage(t)
+  browserAddress(t, '')
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request; requests.push(request) } terminate() {} }
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const req = workers.at(-1).request
+  const result = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    includeSupportVariants: true,
+    overrides: {
+      ...req.options.overrides,
+      spirit: 100,
+      effective_level: 7,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' || s.id === 'frost-mage' || s.id === 'sniper' }])),
+    },
+  })
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+  const requestCountBefore = requests.length
+
+  // Default Results order starts on Score (default, average DPS) with exact default card order and zero cadence chips.
+  const orderSelect = view.control('results-order')
+  assert.ok(orderSelect, 'Opt-in Results order selector renders above ranked cards')
+  assert.equal(orderSelect.props.value, 'score')
+  const armyList = () => view.nodes().find(n => n.props?.id === 'generated-minion-options')
+  const cards = () => (armyList()?.children ?? []).filter(n => n.type === 'article' && n.props?.['data-candidate-id'])
+  const cardIds = () => cards().map(n => n.props['data-candidate-id'])
+  const defaultIds = result.rows.map(r => r.candidate.id)
+  const initialCardById = new Map(cards().map(c => [c.props['data-candidate-id'], c]))
+  assert.deepEqual(cardIds(), defaultIds, 'Default order matches average-DPS Score ranking identically')
+  assert.equal(view.nodes().filter(n => n.props?.class === 'cadence-order-chip').length, 0, 'No cadence chip shown in default Score order')
+
+  // Opening the first AreaPowerDrawer reveals discrete-hit cadence & overkill metrics alongside continuous kill times.
+  const firstDrawer = view.nodes().find(n => n.type === 'details' && n.props?.class === 'area-power-drawer')
+  firstDrawer.props.onToggle({ currentTarget: { open: true } })
+  const drawerText = text(firstDrawer)
+  assert.match(drawerText, /Discrete-hit cadence and overkill/)
+  assert.match(drawerText, /Expected first-hit wait/)
+  assert.match(drawerText, /discrete/)
+  assert.match(drawerText, /continuous/)
+  assert.match(drawerText, /eff DPS/)
+  assert.match(drawerText, /overkill/)
+  assert.match(drawerText, /Average DPS remains the default ranking basis/)
+  assert.doesNotMatch(drawerText, /;|can handle/i)
+
+  // Switching Results order to Fastest Normal kill (discrete) re-sorts cards strictly ascending by discreteSeconds
+  // without any worker round-trip or card remount, while preserving each card's original Score rank badge, top-scored class, and action labels.
+  const scoreIndexById = new Map(result.rows.map((r, i) => [r.candidate.id, i]))
+  orderSelect.props.onChange({ currentTarget: { value: 'discreteNormal' } })
+  assert.equal(requests.length, requestCountBefore, 'Switching Results order never reruns the worker')
+  assert.equal(orderSelect.props.value, 'discreteNormal')
+  const normalChips = view.nodes().filter(n => n.props?.class === 'cadence-order-chip')
+  assert.equal(normalChips.length, result.rows.length, 'Every card shows a Discrete Normal cadence chip when selected')
+  const normalCards = cards()
+  const activeLvl = result.target.level ?? result.assumptions.enemy_level ?? 12
+  const normalTimes = normalCards.map(card => {
+    const row = result.rows.find(r => r.candidate.id === card.props['data-candidate-id'])
+    return estimateAreaCadence({ units: row.candidate.units, assumptions: result.assumptions, extraShield: result.snapshot.resources.extraShield }, activeLvl).byRarity.normal.discreteSeconds ?? Infinity
+  })
+  for (let i = 1; i < normalTimes.length; i++) {
+    assert.ok(normalTimes[i] >= normalTimes[i - 1] - 1e-12, `Discrete Normal cards sorted ascending at position ${i}`)
+  }
+  assert.match(text(normalCards[0]), /Discrete Normal #1: .* eff DPS/)
+  assert.doesNotMatch(text(normalCards[0]), /;/)
+  assert.notDeepEqual(cardIds(), defaultIds, 'Discrete Normal order genuinely re-orders lineups when faster cadence beats Score order')
+  for (const card of normalCards) {
+    const id = card.props['data-candidate-id']
+    assertSameNode(card, initialCardById.get(id), 'Re-ordering moves existing card DOM nodes without remounting')
+    const scoreIdx = scoreIndexById.get(id)
+    const expectedBadge = `#${String(scoreIdx + 1).padStart(2, '0')}`
+    assert.equal(Boolean(card.props.classList?.['top-scored']), scoreIdx === 0, 'Only original Score #1 keeps top-scored highlight')
+    assert.ok(text(card).includes(expectedBadge), `Card keeps preserved Score rank badge ${expectedBadge}`)
+    const copyBtn = view.nodes().find(n => n.props?.name === 'copy-combination' && n.props?.['aria-label'] === `Copy combination ${scoreIdx + 1}`)
+    assert.ok(copyBtn, `Copy button preserves Score rank ${scoreIdx + 1}`)
+  }
+  const orderBar = view.nodes().find(n => n.props?.class === 'results-order-bar')
+  assert.match(text(orderBar), /Re-orders these top \d+ lineups by modeled discrete-hit Normal \(1×\) kill time/)
+  assert.match(text(orderBar), /preserving each card's Score rank/)
+  assert.match(text(orderBar), /Average DPS remains the default ranking basis/)
+  assert.doesNotMatch(text(orderBar), /;/)
+
+  // Switching to Fastest Rare kill (discrete) updates chips and explanatory note with zero worker round-trips.
+  orderSelect.props.onChange({ currentTarget: { value: 'discreteRare' } })
+  assert.equal(requests.length, requestCountBefore)
+  const rareCards = cards()
+  assert.match(text(rareCards[0]), /Discrete Rare #1: .* eff DPS/)
+  assert.match(text(orderBar), /Rare \(8×\) kill time/)
+  assert.doesNotMatch(text(orderBar), /;/)
+
+  // Switching back to Score (default, average DPS) restores exact default order and removes cadence chips.
+  orderSelect.props.onChange({ currentTarget: { value: 'score' } })
+  assert.equal(requests.length, requestCountBefore)
+  assert.deepEqual(cardIds(), defaultIds)
+  assert.equal(view.nodes().filter(n => n.props?.class === 'cadence-order-chip').length, 0)
+
   view.dispose()
 })

@@ -12,6 +12,7 @@ import {
   summarizeRareKillHorizon,
 } from './area-power'
 import { monsterTableLevelRange } from './monster-tables'
+import { estimateAreaCadence, formatExpectedHits, formatOverkillPercent } from './cadence-kill-time'
 
 const wholeNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 const oneDecimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
@@ -68,6 +69,14 @@ export function AreaPowerDrawer(props: {
         level,
         est.availableCapacity,
       )
+  })
+
+  const inspectedCadence = createMemo(() => {
+    if (!open()) return null
+    return estimateAreaCadence(
+      { units: props.units, assumptions: props.assumptions, extraShield: props.extraShield },
+      inspectedLevel(),
+    )
   })
 
   const tableRows = createMemo(() => {
@@ -127,7 +136,7 @@ export function AreaPowerDrawer(props: {
       <Show when={open() && estimate()}>{est => (
         <div class="area-power-body">
           <p class="area-power-scope">
-            <strong>Offence and minion-pool estimate only</strong> — not a survival verdict. Uses continuous average DPS (no first-hit delay or overkill), updating monster Life, Armour and single-attacker baseline DPS by area level while keeping your active enemy resistances (Cold {est().resistances.cold}% · Fire {est().resistances.fire}% · Lightning {est().resistances.lightning}% · Chaos {est().resistances.chaos}%). Generic Unique uses the 29× rarity Life multiplier while real bosses and bespoke boss skills vary widely. Excludes player defences, minion resistances, monster variety multipliers, multi-attacker packs and AoE, Cleric heals and revives, aggro, body-blocking, map mods and player damage.
+            <strong>Offence and minion-pool estimate only</strong> — not a survival verdict. The level table uses continuous average DPS while the inspected level also compares discrete-hit cadence and overkill, updating monster Life, Armour and single-attacker baseline DPS by area level while keeping your active enemy resistances (Cold {est().resistances.cold}% · Fire {est().resistances.fire}% · Lightning {est().resistances.lightning}% · Chaos {est().resistances.chaos}%). Generic Unique uses the 29× rarity Life multiplier while real bosses and bespoke boss skills vary widely. Excludes player defences, minion resistances, monster variety multipliers, multi-attacker packs and AoE, Cleric heals and revives, aggro, body-blocking, map mods and player damage.
           </p>
           <p class="area-power-summary-line">
             <strong>{formatRareKillSummaryLine(est().rareKillSummary)}</strong>
@@ -209,6 +218,58 @@ export function AreaPowerDrawer(props: {
                   <dd><strong>{row().availableCapacity > 0 ? formatAreaSeconds(row().baselineHoldSeconds) : '0s'}</strong><small>{row().availableCapacity > 0 ? `vs 1× attacker (${oneDecimal.format(row().baselineMonsterDps)} DPS)` : 'Untargetable minions only'}</small></dd>
                 </div>
               </dl>
+              <Show when={inspectedCadence()}>{cadence => {
+                const normal = () => cadence().byRarity.normal
+                const magic = () => cadence().byRarity.magic
+                const rare = () => cadence().byRarity.rare
+                const unique = () => cadence().byRarity.unique
+                const firstHitText = () => {
+                  const delay = normal().firstHitDelaySeconds
+                  if (delay === null) return 'No modeled damage'
+                  if (cadence().totalHitRate <= 0) return 'Continuous Poison DoT only'
+                  return `Expected first-hit wait ${formatAreaSeconds(delay)}`
+                }
+                const cadenceCards = () => [
+                  { label: 'Normal (1×)', data: normal() },
+                  { label: 'Magic (2.48×)', data: magic() },
+                  { label: 'Rare (8×)', data: rare() },
+                  { label: 'Generic Unique (29×)', data: unique() },
+                ]
+                return (
+                  <div class="area-power-cadence">
+                    <p class="area-power-cadence-meta">
+                      <strong>Discrete-hit cadence and overkill</strong> · {firstHitText()}
+                      <Show when={cadence().poisonDps > 0}>
+                        <span> · Poison {oneDecimal.format(cadence().poisonDps)} DPS</span>
+                      </Show>
+                    </p>
+                    <dl class="area-power-cadence-grid">
+                      <For each={cadenceCards()}>{item => (
+                        <div>
+                          <dt>{item.label}</dt>
+                          <dd>
+                            <strong>{formatAreaSeconds(item.data.discreteSeconds)} discrete</strong>
+                            <small>{formatAreaSeconds(item.data.continuousSeconds)} continuous</small>
+                            <small>
+                              {item.data.discreteSeconds === null
+                                ? '0 eff DPS'
+                                : `${wholeNumber.format(Math.round(item.data.effectiveDpsAfterOverkill))} eff DPS · ${formatOverkillPercent(item.data.overkillWastePercent)} overkill`}
+                            </small>
+                            <small>
+                              {item.data.expectedHits === null
+                                ? 'No hits'
+                                : `${formatExpectedHits(item.data.expectedHits)}${item.data.cadenceEfficiency === null ? '' : ` · ${Math.round(item.data.cadenceEfficiency * 100)}% cadence efficiency`}`}
+                            </small>
+                          </dd>
+                        </div>
+                      )}</For>
+                    </dl>
+                    <p class="area-power-cadence-note">
+                      Modeling assumption: merges multi-minion hits into one rate-weighted periodic stream (which can differ from independent per-minion timelines when mixing slow heavy hits with fast small hits), uses a half-interval first-hit wait (optimistic vs N/(N+1) for N independent random-phase streams), rolls uniformly across each mitigated hit range, starts continuous Poison DoT at the first hit without discrete overkill, and models single-target focus (pack AI focus-splitting across multiple monsters is unmodeled). Average DPS remains the default ranking basis.
+                    </p>
+                  </div>
+                )
+              }}</Show>
             </div>
           )}</Show>
           <div class="area-power-table-wrap">
