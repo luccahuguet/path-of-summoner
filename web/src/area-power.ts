@@ -7,12 +7,15 @@ export const rareKillThresholdRange = [0.5, 120] as const
 export const defaultAreaWindowBelow = 5
 export const defaultAreaWindowAbove = 15
 
+export type AreaArmourSource = 'table' | 'override'
+
 export interface AreaLevelEvalOptions {
   units: readonly MinionUnit[]
   assumptions: DamageAssumptions
   extraShield?: number
   mageLevel?: number
   supportProfiles?: SupportProfiles
+  overrideArmour?: number
 }
 
 export interface AreaPowerOptions extends AreaLevelEvalOptions {
@@ -32,6 +35,7 @@ export interface AreaLevelKillTimes {
 export interface AreaPowerRow {
   level: number
   enemyArmour: number
+  armourSource: AreaArmourSource
   singleTargetDps: number
   monsterLife: {
     normal: number
@@ -76,6 +80,13 @@ export function validateRareKillThreshold(value: number): number {
   return value
 }
 
+export function validateOverrideArmour(value: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new Error('Override armour must be a non-negative finite number')
+  }
+  return value
+}
+
 export function evaluateAreaLevel(
   options: AreaLevelEvalOptions,
   level: number,
@@ -86,7 +97,11 @@ export function evaluateAreaLevel(
   const mageLevel = options.mageLevel ?? 1
   const supportProfiles = options.supportProfiles ?? {}
   const extraShield = options.extraShield ?? 0
-  const enemyArmour = campaignTarget(checkedLevel).enemy_armour
+  const hasOverrideArmour = options.overrideArmour !== undefined
+  const enemyArmour = hasOverrideArmour
+    ? validateOverrideArmour(options.overrideArmour!)
+    : campaignTarget(checkedLevel).enemy_armour
+  const armourSource: AreaArmourSource = hasOverrideArmour ? 'override' : 'table'
   const levelAssumptions: DamageAssumptions = {
     ...options.assumptions,
     enemy_level: checkedLevel,
@@ -108,6 +123,7 @@ export function evaluateAreaLevel(
   return {
     level: checkedLevel,
     enemyArmour,
+    armourSource,
     singleTargetDps,
     monsterLife,
     killSeconds: {
@@ -123,8 +139,8 @@ export function evaluateAreaLevel(
 }
 
 // Scans area levels 1–85 for the highest level whose Rare kill time stays within the user threshold.
-// Damage depends on area level solely through enemy_armour (which is strictly increasing across L1–85),
-// so single-target DPS is non-increasing and monsterLifeTable is strictly increasing across L1–85;
+// Damage depends on area level solely through table enemy_armour (which is strictly increasing across L1–85),
+// so single-target DPS is non-increasing and monsterLifeTable is strictly increasing across L1–85.
 // Rare kill time is therefore strictly increasing with level and binary search matches a linear scan exactly.
 export function summarizeRareKillHorizon(
   options: AreaLevelEvalOptions,
@@ -132,15 +148,16 @@ export function summarizeRareKillHorizon(
   precomputedAvailableCapacity?: number,
 ): RareKillSummary {
   const threshold = validateRareKillThreshold(thresholdSeconds)
-  const units = [...options.units]
-  const mageLevel = options.mageLevel ?? 1
-  const supportProfiles = options.supportProfiles ?? {}
-  const extraShield = options.extraShield ?? 0
+  const tableOptions: AreaLevelEvalOptions = options.overrideArmour === undefined ? options : { ...options, overrideArmour: undefined }
+  const units = [...tableOptions.units]
+  const mageLevel = tableOptions.mageLevel ?? 1
+  const supportProfiles = tableOptions.supportProfiles ?? {}
+  const extraShield = tableOptions.extraShield ?? 0
   const availableCapacity = precomputedAvailableCapacity === undefined
-    ? calculateArmyCapacity(units, mageLevel, options.assumptions, supportProfiles, extraShield).available
+    ? calculateArmyCapacity(units, mageLevel, tableOptions.assumptions, supportProfiles, extraShield).available
     : precomputedAvailableCapacity
   const [minCap, maxCap] = monsterTableLevelRange
-  const first = evaluateAreaLevel(options, minCap, availableCapacity)
+  const first = evaluateAreaLevel(tableOptions, minCap, availableCapacity)
   if (first.killSeconds.rare === null) {
     return {
       thresholdSeconds: threshold,
@@ -166,7 +183,7 @@ export function summarizeRareKillHorizon(
   let high = maxCap
   while (low <= high) {
     const mid = Math.floor((low + high) / 2)
-    const row = evaluateAreaLevel(options, mid, availableCapacity)
+    const row = evaluateAreaLevel(tableOptions, mid, availableCapacity)
     if (row.killSeconds.rare !== null && row.killSeconds.rare <= threshold) {
       best = row
       low = mid + 1
@@ -193,6 +210,8 @@ export function estimateAreaPower(options: AreaPowerOptions): AreaPowerEstimate 
     throw new Error('Minimum area level cannot exceed maximum area level')
   }
   const threshold = validateRareKillThreshold(options.rareKillThresholdSeconds ?? defaultRareKillThresholdSeconds)
+  const overrideArmour = options.overrideArmour === undefined ? undefined : validateOverrideArmour(options.overrideArmour)
+  const tableOptions: AreaLevelEvalOptions = { ...options, overrideArmour: undefined }
   const units = [...options.units]
   const mageLevel = options.mageLevel ?? 1
   const supportProfiles = options.supportProfiles ?? {}
@@ -200,9 +219,9 @@ export function estimateAreaPower(options: AreaPowerOptions): AreaPowerEstimate 
   const availableCapacity = calculateArmyCapacity(units, mageLevel, options.assumptions, supportProfiles, extraShield).available
   const rows: AreaPowerRow[] = []
   for (let level = minLevel; level <= maxLevel; level++) {
-    rows.push(evaluateAreaLevel(options, level, availableCapacity))
+    rows.push(evaluateAreaLevel(level === baseLevel && overrideArmour !== undefined ? { ...options, overrideArmour } : tableOptions, level, availableCapacity))
   }
-  const rareKillSummary = summarizeRareKillHorizon(options, threshold, availableCapacity)
+  const rareKillSummary = summarizeRareKillHorizon(tableOptions, threshold, availableCapacity)
   return {
     baseLevel,
     minLevel,

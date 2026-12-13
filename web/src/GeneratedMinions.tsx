@@ -846,7 +846,7 @@ function CustomArmySandbox(props: { result: Comparison; rows: SandboxRow[]; open
           </dl>
           <p class="army-score-note">Feasible under current inputs. Score uses the ranked list's reference and the {rankingObjectives[props.result.objective ?? defaultRankingObjective].label} priority, so it compares directly with the cards below.</p>
           <p class="army-score-note fit-breakdown">{fitBreakdownLine(c(), props.result.objective)}</p>
-          <AreaPowerDrawer units={c().candidate.units} assumptions={props.result.assumptions} extraShield={props.result.snapshot.resources.extraShield} baseLevel={props.result.target.level} />
+          <AreaPowerDrawer units={c().candidate.units} assumptions={props.result.assumptions} extraShield={props.result.snapshot.resources.extraShield} baseLevel={props.result.target.level} customTargetArmour={props.result.target.armourSource === 'supplied' ? props.result.assumptions.enemy_armour : undefined} />
         </>}</Show>
         <Show when={infeasible()}>{c => <div class="sandbox-infeasible">
           <p><strong>Not feasible under current inputs</strong></p>
@@ -913,16 +913,25 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
     const raw = result().target.level ?? result().assumptions.enemy_level ?? 12
     return Number.isSafeInteger(raw) && raw >= monsterTableLevelRange[0] && raw <= monsterTableLevelRange[1] ? raw : 12
   })
+  const customTargetArmour = createMemo(() =>
+    result().target.armourSource === 'supplied' ? result().assumptions.enemy_armour : undefined
+  )
   const scoreIndexById = createMemo(() => new Map(result().rows.map((row, i) => [row.candidate.id, i])))
   const cadenceById = createMemo(() => {
     const order = resultsOrder()
     if (order === 'score') return new Map<string, DiscreteKillTimeResult>()
     const rarity = order === 'discreteNormal' ? 'normal' : 'rare'
     const level = activeAreaLevel()
+    const overrideArmour = customTargetArmour()
     return new Map(result().rows.map(row => [
       row.candidate.id,
       estimateAreaCadence(
-        { units: row.candidate.units, assumptions: result().assumptions, extraShield: result().snapshot.resources.extraShield },
+        {
+          units: row.candidate.units,
+          assumptions: result().assumptions,
+          extraShield: result().snapshot.resources.extraShield,
+          overrideArmour,
+        },
         level,
       ).byRarity[rarity],
     ]))
@@ -1056,7 +1065,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         </label>
         <Show when={resultsOrder() !== 'score'}>
           <p class="results-order-note">
-            Re-orders these top {result().rows.length} lineups by modeled discrete-hit {resultsOrder() === 'discreteNormal' ? 'Normal (1×)' : 'Rare (8×)'} kill time at area level {activeAreaLevel()} while preserving each card's Score rank (rate-weighted periodic hit mixture, half-interval first-hit wait, uniform hit rolls, continuous Poison DoT starting at the first hit). Average DPS remains the default ranking basis.
+            Re-orders these top {result().rows.length} lineups by modeled discrete-hit {resultsOrder() === 'discreteNormal' ? 'Normal (1×)' : 'Rare (8×)'} kill time at area level {activeAreaLevel()}{customTargetArmour() !== undefined ? ` with custom Target armour ${decimal.format(customTargetArmour()!)}` : ''} while preserving each card's Score rank (rate-weighted periodic hit mixture, half-interval first-hit wait, uniform hit rolls, continuous Poison DoT starting at the first hit). Average DPS remains the default ranking basis.
           </p>
         </Show>
       </div>
@@ -1261,7 +1270,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               </div></Show>
               <Show when={row.utilitySupports.length}><p><strong>Utility suggestions (unscored):</strong> {row.utilitySupports.map(s => `${groupName(s.group)}: ${s.name} (${s.effects.join(', ')})`).join(' · ')}.</p></Show>
               <Show when={candidate.allocations.some(a => a.group === 'ravenous-swarm')}><p class="generated-limit">{ravenousSwarmCoverageWarning}</p></Show>
-              <AreaPowerDrawer units={candidate.units} assumptions={result().assumptions} extraShield={result().snapshot.resources.extraShield} baseLevel={result().target.level} />
+              <AreaPowerDrawer units={candidate.units} assumptions={result().assumptions} extraShield={result().snapshot.resources.extraShield} baseLevel={result().target.level} customTargetArmour={customTargetArmour()} />
               <details class="theorycrafter-details"><summary>Details for theorycrafters</summary>
                 <div class="theorycrafter-body">
                   <ul class="generated-inputs"><For each={lineup}>{entry => {

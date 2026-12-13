@@ -29,7 +29,7 @@ import {
   summarizeRareKillHorizon,
   validateRareKillThreshold,
 } from './src/area-power.ts'
-import { calculateArmyMetrics, campaignTarget, disciplineExtraShield } from './src/minion-budget.ts'
+import { calculateArmyArmourBreak, calculateArmyMetrics, campaignTarget, disciplineExtraShield } from './src/minion-budget.ts'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { compareMinionOptions } from './src/minion-comparison.ts'
 import { createDefaultPlanningJournal } from './src/minion-planning.ts'
@@ -355,4 +355,164 @@ test('estimateAreaPower default window, compact level selection, and CLI --area-
   assert.match(out, /Generic Unique \(29x\)/)
   assert.match(out, /Baseline hold \(1x attacker\)/)
   assert.doesNotMatch(out, /can handle/i)
+  assert.doesNotMatch(out, /uses custom Target armour/)
+})
+
+test('explicit target.armour override applies on active area level only, matches ranked card Boss DPS identically, and preserves monotonic L1–85 table scan', t => {
+  const research = loadResolvedMinionCatalog()
+  const journal = createDefaultPlanningJournal()
+  const sniperOnlyGroups = Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'sniper' }]))
+  const sniperComparison = compareMinionOptions(journal, research, {
+    overrides: {
+      spirit: 100,
+      effective_level: 10,
+      target: { level: 38, armour: 5000 },
+      groups: sniperOnlyGroups,
+    },
+  })
+  assert.equal(sniperComparison.target.level, 38)
+  assert.equal(sniperComparison.target.armourSource, 'supplied')
+  const topSniper = sniperComparison.rows[0]
+  assert.ok(topSniper)
+
+  const activeEval = evaluateAreaLevel(
+    {
+      units: topSniper.candidate.units,
+      assumptions: sniperComparison.assumptions,
+      extraShield: sniperComparison.snapshot.resources.extraShield,
+      overrideArmour: 5000,
+    },
+    38,
+  )
+  assert.equal(activeEval.level, 38)
+  assert.equal(activeEval.enemyArmour, 5000)
+  assert.equal(activeEval.armourSource, 'override')
+  assert.equal(activeEval.singleTargetDps, topSniper.candidate.metrics.damage.singleTarget, 'Active L38 evaluateAreaLevel matches ranked card Boss DPS to exact floating-point equality')
+
+  const tableL38 = evaluateAreaLevel(
+    {
+      units: topSniper.candidate.units,
+      assumptions: sniperComparison.assumptions,
+      extraShield: sniperComparison.snapshot.resources.extraShield,
+    },
+    38,
+  )
+  assert.equal(tableL38.enemyArmour, campaignTarget(38).enemy_armour)
+  assert.equal(tableL38.armourSource, 'table')
+  assert.ok(activeEval.singleTargetDps < tableL38.singleTargetDps, 'Custom 5,000 Armour lowers Physical Sniper DPS vs L38 table Armour')
+
+  const areaEstimate = estimateAreaPower({
+    units: topSniper.candidate.units,
+    assumptions: sniperComparison.assumptions,
+    extraShield: sniperComparison.snapshot.resources.extraShield,
+    baseLevel: sniperComparison.target.level,
+    overrideArmour: 5000,
+  })
+  const row38 = areaEstimate.rows.find(r => r.level === 38)
+  const row39 = areaEstimate.rows.find(r => r.level === 39)
+  const row40 = areaEstimate.rows.find(r => r.level === 40)
+  assert.ok(row38 && row39 && row40)
+  assert.equal(row38.enemyArmour, 5000)
+  assert.equal(row38.armourSource, 'override')
+  assert.equal(row38.singleTargetDps, topSniper.candidate.metrics.damage.singleTarget)
+  assert.equal(row39.enemyArmour, campaignTarget(39).enemy_armour)
+  assert.equal(row39.armourSource, 'table')
+  assert.equal(row40.enemyArmour, campaignTarget(40).enemy_armour)
+  assert.equal(row40.armourSource, 'table')
+
+  // summarizeRareKillHorizon ignores overrideArmour and matches a full L1-85 table-Armour linear scan identically.
+  const directHorizon = summarizeRareKillHorizon(
+    {
+      units: topSniper.candidate.units,
+      assumptions: sniperComparison.assumptions,
+      extraShield: sniperComparison.snapshot.resources.extraShield,
+      overrideArmour: 5000,
+    },
+    defaultRareKillThresholdSeconds,
+  )
+  let linearTableMax = null
+  for (let lvl = 1; lvl <= 85; lvl++) {
+    const row = evaluateAreaLevel({ units: topSniper.candidate.units, assumptions: sniperComparison.assumptions }, lvl)
+    if (row.killSeconds.rare !== null && row.killSeconds.rare <= defaultRareKillThresholdSeconds) linearTableMax = lvl
+  }
+  assert.equal(areaEstimate.rareKillSummary.maxAreaLevel, linearTableMax)
+  assert.equal(directHorizon.maxAreaLevel, linearTableMax)
+
+  // Armour-Breaking Swarm + Physical Sniper: derived Armour Break uptime uses 5,000 Armour on L38 and matches card Boss DPS identically.
+  const swarmSniperComparison = compareMinionOptions(journal, research, {
+    overrides: {
+      spirit: 130,
+      effective_level: 10,
+      target: { level: 38, armour: 5000 },
+      required_groups: ['sniper', 'ravenous-swarm'],
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'sniper' || s.id === 'ravenous-swarm' }])),
+    },
+  })
+  const topSwarmSniper = swarmSniperComparison.rows[0]
+  assert.ok(topSwarmSniper)
+  const swarmActiveEval = evaluateAreaLevel(
+    {
+      units: topSwarmSniper.candidate.units,
+      assumptions: swarmSniperComparison.assumptions,
+      extraShield: swarmSniperComparison.snapshot.resources.extraShield,
+      overrideArmour: 5000,
+    },
+    38,
+  )
+  assert.equal(swarmActiveEval.enemyArmour, 5000)
+  assert.equal(swarmActiveEval.armourSource, 'override')
+  assert.equal(swarmActiveEval.singleTargetDps, topSwarmSniper.candidate.metrics.damage.singleTarget, 'Armour-Breaking Swarm + Sniper L38 matches ranked card Boss DPS identically')
+
+  // Partial derived Armour Break uptime case (Armour 1,000 gives ~0.503 uptime) matches ranked card Boss DPS within floating-point precision.
+  const swarmPartialComparison = compareMinionOptions(journal, research, {
+    overrides: {
+      spirit: 130,
+      effective_level: 10,
+      target: { level: 38, armour: 1000 },
+      required_groups: ['sniper', 'ravenous-swarm'],
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'sniper' || s.id === 'ravenous-swarm' }])),
+    },
+  })
+  const topSwarmPartial = swarmPartialComparison.rows[0]
+  assert.ok(topSwarmPartial)
+  const partialBreak = calculateArmyArmourBreak(topSwarmPartial.candidate.units, 1, swarmPartialComparison.assumptions, {})
+  assert.ok(partialBreak.uptime > 0 && partialBreak.uptime < 1, 'Armour 1,000 produces partial derived Armour Break uptime')
+  const swarmPartialEval = evaluateAreaLevel(
+    {
+      units: topSwarmPartial.candidate.units,
+      assumptions: swarmPartialComparison.assumptions,
+      extraShield: swarmPartialComparison.snapshot.resources.extraShield,
+      overrideArmour: 1000,
+    },
+    38,
+  )
+  assert.equal(swarmPartialEval.enemyArmour, 1000)
+  assert.equal(swarmPartialEval.armourSource, 'override')
+  assert.ok(Math.abs(swarmPartialEval.singleTargetDps - topSwarmPartial.candidate.metrics.damage.singleTarget) <= 1e-9, 'Partial derived Armour Break uptime at Armour 1,000 matches ranked card Boss DPS')
+
+  // Zero armour override is honoured (not treated as falsy/omitted); invalid overrideArmour throws.
+  const zeroEval = evaluateAreaLevel({ units: topSniper.candidate.units, assumptions: sniperComparison.assumptions, overrideArmour: 0 }, 38)
+  assert.equal(zeroEval.enemyArmour, 0)
+  assert.equal(zeroEval.armourSource, 'override')
+  assert.ok(zeroEval.singleTargetDps > tableL38.singleTargetDps)
+  for (const bad of [-1, NaN, Infinity]) {
+    assert.throws(() => evaluateAreaLevel({ units: topSniper.candidate.units, assumptions: sniperComparison.assumptions, overrideArmour: bad }, 38))
+    assert.throws(() => estimateAreaPower({ units: topSniper.candidate.units, assumptions: sniperComparison.assumptions, baseLevel: 38, overrideArmour: bad }))
+  }
+
+  // CLI --area-levels honours explicit target.armour on active level L38 and labels it cleanly.
+  const dir = mkdtempSync(join(tmpdir(), 'pos-area-armour-cli-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const planPath = join(dir, 'plan.yml')
+  writeFileSync(planPath, stringify({
+    spirit: 100,
+    effective_level: 10,
+    target: { level: 38, armour: 5000 },
+    groups: sniperOnlyGroups,
+  }))
+  const cli = fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url))
+  const out = execFileSync(process.execPath, [cli, '--planning', planPath, '--area-levels'], { encoding: 'utf8' })
+  assert.match(out, /#1 Active area level L38 uses custom Target armour 5000 to match Boss DPS\. Other area levels and the L1-85 Rare summary use table Armour\./)
+  assert.match(out, /#1 Discrete-hit cadence at L38 \(custom Target armour 5000\)/)
+  assert.match(out, /5000 \(custom\)/)
 })

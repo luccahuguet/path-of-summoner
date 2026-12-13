@@ -16,12 +16,14 @@ import { estimateAreaCadence, formatExpectedHits, formatOverkillPercent } from '
 
 const wholeNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 const oneDecimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
+const armourFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 
 export function AreaPowerDrawer(props: {
   units: readonly MinionUnit[]
   assumptions: DamageAssumptions
   extraShield: number
   baseLevel?: number | null
+  customTargetArmour?: number | null
 }) {
   const [open, setOpen] = createSignal(false)
   const [threshold, setThreshold] = createSignal(defaultRareKillThresholdSeconds)
@@ -31,6 +33,11 @@ export function AreaPowerDrawer(props: {
     const raw = props.baseLevel ?? props.assumptions.enemy_level ?? 12
     return Number.isSafeInteger(raw) && raw >= monsterTableLevelRange[0] && raw <= monsterTableLevelRange[1] ? raw : 12
   })
+  const customArmour = createMemo(() => (
+    typeof props.customTargetArmour === 'number'
+    && Number.isFinite(props.customTargetArmour)
+    && props.customTargetArmour >= 0
+  ) ? props.customTargetArmour : undefined)
   const [inspectedLevel, setInspectedLevel] = createSignal(untrack(resolvedBaseLevel))
   const [levelText, setLevelText] = createSignal(String(untrack(resolvedBaseLevel)))
   createEffect(() => {
@@ -51,6 +58,7 @@ export function AreaPowerDrawer(props: {
       extraShield: props.extraShield,
       baseLevel: resolvedBaseLevel(),
       rareKillThresholdSeconds: threshold(),
+      overrideArmour: customArmour(),
     })
   })
 
@@ -65,7 +73,12 @@ export function AreaPowerDrawer(props: {
     const level = inspectedLevel()
     return est.rows.find(row => row.level === level)
       ?? evaluateAreaLevel(
-        { units: props.units, assumptions: props.assumptions, extraShield: props.extraShield },
+        {
+          units: props.units,
+          assumptions: props.assumptions,
+          extraShield: props.extraShield,
+          overrideArmour: level === est.baseLevel ? customArmour() : undefined,
+        },
         level,
         est.availableCapacity,
       )
@@ -73,9 +86,15 @@ export function AreaPowerDrawer(props: {
 
   const inspectedCadence = createMemo(() => {
     if (!open()) return null
+    const level = inspectedLevel()
     return estimateAreaCadence(
-      { units: props.units, assumptions: props.assumptions, extraShield: props.extraShield },
-      inspectedLevel(),
+      {
+        units: props.units,
+        assumptions: props.assumptions,
+        extraShield: props.extraShield,
+        overrideArmour: level === resolvedBaseLevel() ? customArmour() : undefined,
+      },
+      level,
     )
   })
 
@@ -194,8 +213,22 @@ export function AreaPowerDrawer(props: {
           <Show when={inspectedRow()}>{row => (
             <div class="area-power-inspected">
               <p class="area-power-inspected-meta">
-                <strong>Area level {row().level}</strong> · Armour {wholeNumber.format(row().enemyArmour)} · Single-target DPS at this level {wholeNumber.format(row().singleTargetDps)} · Pool {wholeNumber.format(row().availableCapacity)} vs {oneDecimal.format(row().baselineMonsterDps)}/s baseline attacker
+                <strong>Area level {row().level}</strong>
+                {' · '}
+                {row().armourSource === 'override'
+                  ? `Custom Target armour ${armourFormat.format(row().enemyArmour)} (active level)`
+                  : customArmour() !== undefined
+                    ? `Armour ${armourFormat.format(row().enemyArmour)} (table Armour for this area level)`
+                    : `Armour ${armourFormat.format(row().enemyArmour)}`}
+                {' · '}Single-target DPS at this level {wholeNumber.format(row().singleTargetDps)} · Pool {wholeNumber.format(row().availableCapacity)} vs {oneDecimal.format(row().baselineMonsterDps)}/s baseline attacker
               </p>
+              <Show when={customArmour() !== undefined}>
+                <p class="area-power-armour-note">
+                  {row().armourSource === 'override'
+                    ? `Using your custom Target armour (${armourFormat.format(customArmour()!)}) on active level L${est().baseLevel} to match Boss DPS. Other area levels and the L1–85 Rare summary use table Armour.`
+                    : `Using table Armour for this area level. Your custom Target armour (${armourFormat.format(customArmour()!)}) applies only to active level L${est().baseLevel}.`}
+                </p>
+              </Show>
               <dl class="area-power-metrics">
                 <div>
                   <dt>Normal (1×)</dt>
@@ -312,6 +345,9 @@ export function AreaPowerDrawer(props: {
           </div>
           <p class="area-power-footnote">
             * Generic Unique uses 29× Normal monster Life before per-boss variety multipliers. Baseline hold divides targetable Available minion pool by 1× single Normal attacker DPS. Click any row to inspect that level.
+            <Show when={customArmour() !== undefined}>
+              {' '}Active row L{est().baseLevel} uses custom Target armour ({armourFormat.format(customArmour()!)}) while other rows use table Armour.
+            </Show>
           </p>
         </div>
       )}</Show>

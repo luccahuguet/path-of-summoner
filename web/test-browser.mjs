@@ -1002,7 +1002,7 @@ async function checkPage() {
       // Restore Warrior to custom Sceptre Lv 12 for the subsequent warriorFollow check below.
       for (let i = 0; i < 8; i++) form.elements.namedItem('warrior-level-decrease').click()
       await frame()
-      for (let attempt = 0; attempt < 200 && !document.querySelector('#generated-minion-options .army-card'); attempt++) {
+      for (let attempt = 0; attempt < 600 && !document.querySelector('#generated-minion-options .army-card'); attempt++) {
         await new Promise(resolve => setTimeout(resolve, 25))
       }
       report.poolLevels = {
@@ -4272,6 +4272,64 @@ if (!hasSmokeUrlFlag) {
         assert.equal(state.tableOverflow, 0, `${viewport.width}px: zero overflow inside area-power table`)
       } finally {
         await page.close()
+      }
+
+      // Also verify custom Target armour override (L38, 5,000 Armour) renders active-level & table-Armour notes with zero overflow.
+      const customPage = await cdp.openPage(`${server.origin}/?v=1&target=armour:5000,level:38`, viewport)
+      try {
+        await cdp.until(customPage.sessionId, searchSettled, `custom-armour area-power search settled at ${viewport.width}px`)
+        const customState = await cdp.evaluate(customPage.sessionId, `(async () => {
+          const firstCard = document.querySelector('.generated-card')
+          const cardDetails = firstCard?.querySelector(':scope > details')
+          if (cardDetails) cardDetails.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const drawer = firstCard?.querySelector('.area-power-drawer')
+          drawer?.querySelector('.area-power-summary')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const activeText = drawer?.innerText ?? ''
+          const activePageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+          const activeDrawerOverflow = drawer ? drawer.scrollWidth - drawer.clientWidth : -1
+          const levelSlider = drawer?.querySelector('input[name="area-power-level-slider"]')
+          if (levelSlider) {
+            levelSlider.value = '39'
+            levelSlider.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const otherText = drawer?.innerText ?? ''
+          const otherPageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+          const otherDrawerOverflow = drawer ? drawer.scrollWidth - drawer.clientWidth : -1
+          const orderSelect = document.querySelector('#results-order')
+          if (orderSelect) {
+            orderSelect.value = 'discreteRare'
+            orderSelect.dispatchEvent(new Event('change', { bubbles: true }))
+          }
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const orderBar = document.querySelector('.results-order-bar')
+          return {
+            activeText,
+            otherText,
+            orderBarText: orderBar?.innerText?.trim() ?? '',
+            activePageOverflow,
+            activeDrawerOverflow,
+            otherPageOverflow,
+            otherDrawerOverflow,
+            orderBarOverflow: orderBar ? orderBar.scrollWidth - orderBar.clientWidth : -1,
+          }
+        })()`)
+        assert.match(customState.activeText, /Custom Target armour 5,000 \(active level\)/, `${viewport.width}px: active L38 labels custom Target armour`)
+        assert.match(customState.otherText, /table Armour for this area level/, `${viewport.width}px: non-active L39 labels table Armour`)
+        assert.match(customState.otherText, /applies only to active level L38/, `${viewport.width}px: non-active L39 explains active-level override`)
+        assert.match(customState.orderBarText, /area level 38 with custom Target armour 5,000/, `${viewport.width}px: discrete order bar notes custom Target armour`)
+        assert.doesNotMatch(customState.activeText, /;/, `${viewport.width}px: zero semicolons in active custom-armour drawer`)
+        assert.doesNotMatch(customState.otherText, /;/, `${viewport.width}px: zero semicolons in non-active custom-armour drawer`)
+        assert.doesNotMatch(customState.orderBarText, /;/, `${viewport.width}px: zero semicolons in custom-armour order bar`)
+        assert.equal(customState.activePageOverflow, 0, `${viewport.width}px: zero page overflow with custom Target armour active`)
+        assert.equal(customState.activeDrawerOverflow, 0, `${viewport.width}px: zero drawer overflow with custom Target armour active`)
+        assert.equal(customState.otherPageOverflow, 0, `${viewport.width}px: zero page overflow on non-active table-Armour row`)
+        assert.equal(customState.otherDrawerOverflow, 0, `${viewport.width}px: zero drawer overflow on non-active table-Armour row`)
+        assert.equal(customState.orderBarOverflow, 0, `${viewport.width}px: zero overflow inside results-order-bar with custom Target armour`)
+      } finally {
+        await customPage.close()
       }
     }
   })

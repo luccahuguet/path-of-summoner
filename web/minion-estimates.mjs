@@ -120,22 +120,28 @@ for (const [index, row] of generated.rows.entries()) {
   }
   if (candidate.scenario.supportedGroups.length) console.log(`Muster: ${candidate.scenario.revivingTypes.join(', ')}; ×${candidate.scenario.multiplier} on ${candidate.scenario.supportedGroups.join(', ')}.`)
   if (values['area-levels']) {
+    const customTargetArmour = generated.target.armourSource === 'supplied' ? generated.assumptions.enemy_armour : undefined
     const areaPower = estimateAreaPower({
       units: candidate.units,
       assumptions: generated.assumptions,
       extraShield: generated.snapshot.resources.extraShield,
       baseLevel: generated.target.level ?? undefined,
       rareKillThresholdSeconds: rareKillThreshold,
+      overrideArmour: customTargetArmour,
     })
     console.log(`#${index + 1} Area-level kill and hold estimate (offence and minion pool only; active resistances Cold ${areaPower.resistances.cold}% / Fire ${areaPower.resistances.fire}% / Lightning ${areaPower.resistances.lightning}% / Chaos ${areaPower.resistances.chaos}%): ${formatRareKillSummaryLine(areaPower.rareKillSummary)}.`)
+    if (customTargetArmour !== undefined) {
+      console.log(`#${index + 1} Active area level L${areaPower.baseLevel} uses custom Target armour ${customTargetArmour} to match Boss DPS. Other area levels and the L1-85 Rare summary use table Armour.`)
+    }
     const baseCadence = estimateAreaCadence({
       units: candidate.units,
       assumptions: generated.assumptions,
       extraShield: generated.snapshot.resources.extraShield,
+      overrideArmour: customTargetArmour,
     }, areaPower.baseLevel)
     const normalCad = baseCadence.byRarity.normal
     const rareCad = baseCadence.byRarity.rare
-    console.log(`#${index + 1} Discrete-hit cadence at L${baseCadence.level} (steady-state staggered arrival, uniform hit rolls, continuous Poison DoT): Normal ${formatAreaSeconds(normalCad.discreteSeconds)} (${Math.round(normalCad.effectiveDpsAfterOverkill)} eff DPS, ${formatOverkillPercent(normalCad.overkillWastePercent)} overkill) | Rare ${formatAreaSeconds(rareCad.discreteSeconds)} (${Math.round(rareCad.effectiveDpsAfterOverkill)} eff DPS, ${formatOverkillPercent(rareCad.overkillWastePercent)} overkill).`)
+    console.log(`#${index + 1} Discrete-hit cadence at L${baseCadence.level}${baseCadence.armourSource === 'override' ? ` (custom Target armour ${baseCadence.enemyArmour})` : ''} (steady-state staggered arrival, uniform hit rolls, continuous Poison DoT): Normal ${formatAreaSeconds(normalCad.discreteSeconds)} (${Math.round(normalCad.effectiveDpsAfterOverkill)} eff DPS, ${formatOverkillPercent(normalCad.overkillWastePercent)} overkill) | Rare ${formatAreaSeconds(rareCad.discreteSeconds)} (${Math.round(rareCad.effectiveDpsAfterOverkill)} eff DPS, ${formatOverkillPercent(rareCad.overkillWastePercent)} overkill).`)
     const compactLevels = selectCompactAreaLevels(areaPower.minLevel, areaPower.maxLevel, [areaPower.baseLevel, areaPower.rareKillSummary.maxAreaLevel])
     const byLevel = new Map(areaPower.rows.map(r => [r.level, r]))
     console.table(compactLevels.map(level => {
@@ -144,10 +150,11 @@ for (const [index, row] of generated.rows.entries()) {
         units: candidate.units,
         assumptions: generated.assumptions,
         extraShield: generated.snapshot.resources.extraShield,
+        overrideArmour: level === areaPower.baseLevel ? customTargetArmour : undefined,
       }, level)
       return {
         Level: `L${r.level}`,
-        Armour: r.enemyArmour,
+        Armour: r.armourSource === 'override' ? `${r.enemyArmour} (custom)` : r.enemyArmour,
         'Boss DPS': Math.round(r.singleTargetDps),
         'Normal (1x)': formatAreaSeconds(r.killSeconds.normal),
         'Normal discrete': formatAreaSeconds(cad.byRarity.normal.discreteSeconds),

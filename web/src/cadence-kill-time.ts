@@ -2,7 +2,8 @@ import { calculateArmyHits, campaignTarget, poisonDps as computePoisonDps, summa
 import type { DamageAssumptions, HitComponent, HitRange, TypedHit } from './minion-budget.ts'
 import { assertMonsterLevel, monsterLifeAtLevel, monsterRarities } from './monster-tables.ts'
 import type { MonsterRarity } from './monster-tables.ts'
-import type { AreaLevelEvalOptions } from './area-power.ts'
+import { validateOverrideArmour } from './area-power.ts'
+import type { AreaArmourSource, AreaLevelEvalOptions } from './area-power.ts'
 
 // Pure deterministic discrete-hit kill time and overkill cadence engine (pos-kz6z).
 // Reuses verified PoE2 1.0.0.1 monster Life tables from monster-tables.ts and mitigated
@@ -34,6 +35,7 @@ export interface DiscreteKillTimeResult {
 export interface AreaCadenceEstimate {
   level: number
   enemyArmour: number
+  armourSource: AreaArmourSource
   continuousDps: number
   poisonDps: number
   totalHitRate: number
@@ -385,16 +387,38 @@ export function estimateDiscreteKillTimeFromHits(hits: readonly HitComponent[], 
   return solveFromHitModel(extractHitModel(hits), targetLife)
 }
 
-function levelAdjustedAssumptions(assumptions: DamageAssumptions, level?: number): { assumptions: DamageAssumptions; level: number | null; enemyArmour: number } {
+function levelAdjustedAssumptions(
+  assumptions: DamageAssumptions,
+  level?: number,
+  overrideArmour?: number,
+): { assumptions: DamageAssumptions; level: number | null; enemyArmour: number; armourSource: AreaArmourSource } {
   if (level === undefined) {
-    return { assumptions, level: assumptions.enemy_level ?? null, enemyArmour: assumptions.enemy_armour ?? 0 }
+    if (overrideArmour !== undefined) {
+      const enemyArmour = validateOverrideArmour(overrideArmour)
+      return {
+        assumptions: { ...assumptions, enemy_armour: enemyArmour },
+        level: assumptions.enemy_level ?? null,
+        enemyArmour,
+        armourSource: 'override',
+      }
+    }
+    return {
+      assumptions,
+      level: assumptions.enemy_level ?? null,
+      enemyArmour: assumptions.enemy_armour ?? 0,
+      armourSource: 'table',
+    }
   }
   const checkedLevel = assertMonsterLevel(level)
-  const enemyArmour = campaignTarget(checkedLevel).enemy_armour
+  const hasOverrideArmour = overrideArmour !== undefined
+  const enemyArmour = hasOverrideArmour
+    ? validateOverrideArmour(overrideArmour)
+    : campaignTarget(checkedLevel).enemy_armour
   return {
     assumptions: { ...assumptions, enemy_level: checkedLevel, enemy_armour: enemyArmour },
     level: checkedLevel,
     enemyArmour,
+    armourSource: hasOverrideArmour ? 'override' : 'table',
   }
 }
 
@@ -403,14 +427,14 @@ export function estimateDiscreteKillTime(
   targetLife: number,
   level?: number,
 ): DiscreteKillTimeResult {
-  const { assumptions } = levelAdjustedAssumptions(options.assumptions, level)
+  const { assumptions } = levelAdjustedAssumptions(options.assumptions, level, options.overrideArmour)
   const hits = calculateArmyHits([...options.units], options.mageLevel ?? 1, assumptions, options.supportProfiles ?? {})
   return estimateDiscreteKillTimeFromHits(hits, targetLife)
 }
 
 export function estimateAreaCadence(options: AreaLevelEvalOptions, level: number): AreaCadenceEstimate {
   const checkedLevel = assertMonsterLevel(level)
-  const { assumptions, enemyArmour } = levelAdjustedAssumptions(options.assumptions, checkedLevel)
+  const { assumptions, enemyArmour, armourSource } = levelAdjustedAssumptions(options.assumptions, checkedLevel, options.overrideArmour)
   const hits = calculateArmyHits([...options.units], options.mageLevel ?? 1, assumptions, options.supportProfiles ?? {})
   const model = extractHitModel(hits)
   const byRarity = {} as Record<MonsterRarity, DiscreteKillTimeResult>
@@ -420,6 +444,7 @@ export function estimateAreaCadence(options: AreaLevelEvalOptions, level: number
   return {
     level: checkedLevel,
     enemyArmour,
+    armourSource,
     continuousDps: model.continuousDps,
     poisonDps: model.poisonDps,
     totalHitRate: model.totalHitRate,

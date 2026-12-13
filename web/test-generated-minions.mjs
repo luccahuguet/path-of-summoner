@@ -15,7 +15,7 @@ import { parse } from 'yaml'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { yamlJsonPlugin } from './vite.config.ts'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, compareMinionOptions, fitBreakdownLine, prepareMinionComparison } from './src/minion-comparison.ts'
-import { rankingObjectives } from './src/minion-budget.ts'
+import { campaignTarget, rankingObjectives } from './src/minion-budget.ts'
 import { estimateAreaCadence } from './src/cadence-kill-time.ts'
 import { defaultPublicJournal, formatSpiritBreakpoints, nextSpiritBreakpoints, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
 import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, ravenousSwarmCoverageWarning, rhoaCoverageWarning } from './src/minion-delivery.ts'
@@ -7692,5 +7692,128 @@ test('Skill gems by level Unlimited toggle, compact rows, display copy, localSto
   assert.equal(valueOf(restored.control('skill-level-10')), 1)
   assert.ok(Array.isArray(address.replaced) && Array.isArray(restoreAddress.replaced))
   restored.dispose()
+  view.dispose()
+})
+
+test('Custom Target armour override honours 5,000 Armour on active level in AreaPowerDrawer and discrete Results order while labelling table Armour on other levels with zero semicolons', async t => {
+  browserStorage(t)
+  browserAddress(t, '')
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request; requests.push(request) } terminate() {} }
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+
+  // Enter Target level 38 and custom Target armour 5000 via the planning inputs and submit Compare.
+  view.control('enemy-level').props.onInput(inputEvent('38'))
+  view.control('enemy-armour').props.onInput(inputEvent('5000'))
+  view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning').props.onSubmit({ preventDefault() {}, submitter: { name: 'compare-inputs' } })
+
+  const req = workers.at(-1).request
+  assert.equal(req.options.overrides.target.level, 38)
+  assert.equal(req.options.overrides.target.armour, 5000)
+
+  const result = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    overrides: {
+      ...req.options.overrides,
+      spirit: 100,
+      effective_level: 10,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'sniper' || s.id === 'frost-mage' }])),
+    },
+  })
+  assert.equal(result.target.level, 38)
+  assert.equal(result.target.armourSource, 'supplied')
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+  const requestCountBefore = requests.length
+
+  // Open AreaPowerDrawer on a Physical Sniper lineup (or first card) and verify active L38 displays custom 5,000 Armour matching card Boss DPS.
+  const sniperRowIndex = result.rows.findIndex(r => r.candidate.allocations.some(a => a.group === 'sniper'))
+  assert.ok(sniperRowIndex >= 0, 'At least one ranked lineup includes Physical Sniper')
+  const sniperRow = result.rows[sniperRowIndex]
+  const drawers = () => view.nodes().filter(n => n.type === 'details' && n.props?.class === 'area-power-drawer')
+  const sniperDrawer = drawers()[sniperRowIndex]
+  sniperDrawer.props.onToggle({ currentTarget: { open: true } })
+
+  const fmtWhole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+  const expectedBossDps = fmtWhole.format(sniperRow.candidate.metrics.damage.singleTarget)
+  const activeText = text(sniperDrawer)
+  assert.match(activeText, /Area level 38/)
+  assert.match(activeText, /Custom Target armour 5,000 \(active level\)/)
+  assert.match(activeText, new RegExp(`Single-target DPS at this level ${expectedBossDps.replace(/,/g, ',')}`))
+  assert.match(activeText, /Using your custom Target armour \(5,000\) on active level L38 to match Boss DPS\. Other area levels and the L1–85 Rare summary use table Armour\./)
+  assert.doesNotMatch(activeText, /;/)
+
+  // Stepping AreaPowerDrawer to L39 uses table Armour and displays the active-level override note.
+  const levelSlider = view.control('area-power-level-slider')
+  levelSlider.props.onInput(inputEvent('39'))
+  assert.equal(requests.length, requestCountBefore, 'Stepping AreaPowerDrawer level never reruns the worker')
+  const l39Text = text(sniperDrawer)
+  const expectedL39Armour = fmtWhole.format(campaignTarget(39).enemy_armour)
+  assert.match(l39Text, /Area level 39/)
+  assert.match(l39Text, new RegExp(`Armour ${expectedL39Armour} \\(table Armour for this area level\\)`))
+  assert.match(l39Text, /Using table Armour for this area level\. Your custom Target armour \(5,000\) applies only to active level L38\./)
+  assert.doesNotMatch(l39Text, /;/)
+
+  // Step 3 opt-in discrete Results order evaluates at L38 with custom 5,000 Armour.
+  const orderSelect = view.control('results-order')
+  for (const [mode, rarity] of [['discreteNormal', 'normal'], ['discreteRare', 'rare']]) {
+    orderSelect.props.onChange({ currentTarget: { value: mode } })
+    assert.equal(requests.length, requestCountBefore)
+    const orderBar = view.nodes().find(n => n.props?.class === 'results-order-bar')
+    assert.match(text(orderBar), /area level 38 with custom Target armour 5,000/)
+    assert.doesNotMatch(text(orderBar), /;/)
+
+    const armyList = view.nodes().find(n => n.props?.id === 'generated-minion-options')
+    const cards = (armyList?.children ?? []).filter(n => n.type === 'article' && n.props?.['data-candidate-id'])
+    const expectedIds = [...result.rows]
+      .map((row, idx) => ({
+        id: row.candidate.id,
+        idx,
+        t: estimateAreaCadence(
+          { units: row.candidate.units, assumptions: result.assumptions, extraShield: result.snapshot.resources.extraShield, overrideArmour: 5000 },
+          38,
+        ).byRarity[rarity].discreteSeconds ?? Infinity,
+      }))
+      .sort((a, b) => (a.t !== b.t ? a.t - b.t : a.idx - b.idx))
+      .map(entry => entry.id)
+    assert.deepEqual(cards.map(c => c.props['data-candidate-id']), expectedIds, `${mode} order matches L38 cadence with 5,000 override Armour`)
+
+    // Confirm the sniper card chip shows the exact 5,000-Armour effective DPS (not table-Armour effective DPS).
+    const sniperCard = cards.find(c => c.props['data-candidate-id'] === sniperRow.candidate.id)
+    const overrideEffDps = Math.round(estimateAreaCadence(
+      { units: sniperRow.candidate.units, assumptions: result.assumptions, extraShield: result.snapshot.resources.extraShield, overrideArmour: 5000 },
+      38,
+    ).byRarity[rarity].effectiveDpsAfterOverkill)
+    const tableEffDps = Math.round(estimateAreaCadence(
+      { units: sniperRow.candidate.units, assumptions: result.assumptions, extraShield: result.snapshot.resources.extraShield },
+      38,
+    ).byRarity[rarity].effectiveDpsAfterOverkill)
+    assert.notEqual(overrideEffDps, tableEffDps, 'Custom 5,000 Armour materially changes Sniper discrete eff DPS vs L38 table Armour')
+    assert.match(text(sniperCard), new RegExp(`${fmtWhole.format(overrideEffDps)} eff DPS`))
+    assert.doesNotMatch(text(sniperCard), /;/)
+  }
+
+  // Clearing custom Target armour submits a fresh search without target.armour and restores clean table-Armour labels with no override note.
+  view.control('enemy-armour').props.onInput(inputEvent(''))
+  view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning').props.onSubmit({ preventDefault() {}, submitter: { name: 'compare-inputs' } })
+  const cleanReq = workers.at(-1).request
+  assert.equal(cleanReq.options.overrides.target?.armour, undefined)
+  const cleanResult = compareMinionOptions(cleanReq.journal, cleanReq.research, {
+    ...cleanReq.options,
+    overrides: {
+      ...cleanReq.options.overrides,
+      spirit: 100,
+      effective_level: 10,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'sniper' || s.id === 'frost-mage' }])),
+    },
+  })
+  assert.equal(cleanResult.target.armourSource, 'table')
+  workers.at(-1).onmessage({ data: { result: cleanResult, requestId: cleanReq.requestId } })
+  const cleanDrawer = drawers()[0]
+  cleanDrawer.props.onToggle({ currentTarget: { open: true } })
+  const cleanText = text(cleanDrawer)
+  assert.doesNotMatch(cleanText, /Custom Target armour/)
+  assert.doesNotMatch(cleanText, /table Armour for this area level/)
+  assert.doesNotMatch(cleanText, /;/)
+
   view.dispose()
 })

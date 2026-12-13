@@ -311,7 +311,13 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   })
   if (assumptions.freeze_threshold === undefined) diagnostics.push({ scope: 'control', code: 'unknown-freeze-threshold', message: 'Freeze threshold is unknown. Timely control earns zero credit until calibrated.' })
   snapshot = { ...snapshot, assumptionEvidence, diagnostics }
-  const target = { name: legacyTarget ? 'Legacy target assumptions' : 'Generic campaign boss (assumption)', level: legacyTarget ? null : level, levelSource: legacyTarget ? 'unknown' : suppliedLevel !== undefined ? 'supplied' : usingHeldDefault ? 'inferred default' : assumedLevel ? 'assumed default' : 'inferred from common gem level' }
+  const suppliedArmour = overrides.target?.armour !== undefined || damage.enemy_armour !== undefined || Object.hasOwn(inputs?.damage_overrides ?? {}, 'enemy_armour')
+  const target = {
+    name: legacyTarget ? 'Legacy target assumptions' : 'Generic campaign boss (assumption)',
+    level: legacyTarget ? null : level,
+    levelSource: legacyTarget ? 'unknown' : suppliedLevel !== undefined ? 'supplied' : usingHeldDefault ? 'inferred default' : assumedLevel ? 'assumed default' : 'inferred from common gem level',
+    armourSource: suppliedArmour ? ('supplied' as const) : legacyTarget ? ('legacy default' as const) : ('table' as const),
+  }
   return { snapshot, assumptions, target, commonGemLevel: gem, gemLevelBonus: overrides.gem_level_bonus ?? 0, metric, objective, case: selectedCase, includeSupportVariants }
 }
 

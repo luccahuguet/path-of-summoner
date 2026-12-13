@@ -16,6 +16,8 @@ import {
 import { calculateArmyHits, campaignTarget, summarizeArmyHits } from './src/minion-budget.ts'
 import { monsterLifeAtLevel } from './src/monster-tables.ts'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
+import { compareMinionOptions } from './src/minion-comparison.ts'
+import { createDefaultPlanningJournal } from './src/minion-planning.ts'
 
 const zero = [0, 0]
 
@@ -383,4 +385,89 @@ test('multi-unit army plumbing (Armour, Resistances, Sceptre mods, Shock, Armour
   assert.match(areaOut, /eff DPS/)
   assert.match(areaOut, /Normal discrete/)
   assert.match(areaOut, /Rare discrete/)
+})
+
+test('estimateAreaCadence and estimateDiscreteKillTime honour optional overrideArmour on active level while keeping table Armour by default', () => {
+  const research = loadResolvedMinionCatalog()
+  const journal = createDefaultPlanningJournal()
+  const sniperComparison = compareMinionOptions(journal, research, {
+    overrides: {
+      spirit: 100,
+      effective_level: 10,
+      target: { level: 38, armour: 5000 },
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'sniper' }])),
+    },
+  })
+  const topSniper = sniperComparison.rows[0]
+  assert.ok(topSniper)
+
+  const overrideCad = estimateAreaCadence(
+    {
+      units: topSniper.candidate.units,
+      assumptions: sniperComparison.assumptions,
+      extraShield: sniperComparison.snapshot.resources.extraShield,
+      overrideArmour: 5000,
+    },
+    38,
+  )
+  assert.equal(overrideCad.level, 38)
+  assert.equal(overrideCad.enemyArmour, 5000)
+  assert.equal(overrideCad.armourSource, 'override')
+  assert.ok(Math.abs(overrideCad.continuousDps - topSniper.candidate.metrics.damage.singleTarget) <= 1e-12, 'Override cadence continuousDps matches ranked card Boss DPS')
+
+  const tableL38Cad = estimateAreaCadence(
+    { units: topSniper.candidate.units, assumptions: sniperComparison.assumptions },
+    38,
+  )
+  assert.equal(tableL38Cad.enemyArmour, campaignTarget(38).enemy_armour)
+  assert.equal(tableL38Cad.armourSource, 'table')
+  assert.ok(overrideCad.byRarity.rare.discreteSeconds > tableL38Cad.byRarity.rare.discreteSeconds, '5,000 override Armour slows Physical Sniper discrete Rare kill vs L38 table Armour')
+
+  const l39Cad = estimateAreaCadence({ units: topSniper.candidate.units, assumptions: sniperComparison.assumptions }, 39)
+  const l40Cad = estimateAreaCadence({ units: topSniper.candidate.units, assumptions: sniperComparison.assumptions }, 40)
+  assert.equal(l39Cad.enemyArmour, campaignTarget(39).enemy_armour)
+  assert.equal(l39Cad.armourSource, 'table')
+  assert.equal(l40Cad.enemyArmour, campaignTarget(40).enemy_armour)
+  assert.equal(l40Cad.armourSource, 'table')
+
+  const directKill = estimateDiscreteKillTime(
+    { units: topSniper.candidate.units, assumptions: sniperComparison.assumptions, overrideArmour: 5000 },
+    monsterLifeAtLevel(38, 'rare'),
+    38,
+  )
+  assert.deepEqual(directKill, overrideCad.byRarity.rare)
+
+  // Armour-Breaking Ravenous Swarm + Physical Sniper honours overrideArmour: 5000 identically to ranked card Boss DPS.
+  const swarmSniperComparison = compareMinionOptions(journal, research, {
+    overrides: {
+      spirit: 130,
+      effective_level: 10,
+      target: { level: 38, armour: 5000 },
+      required_groups: ['sniper', 'ravenous-swarm'],
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'sniper' || s.id === 'ravenous-swarm' }])),
+    },
+  })
+  const topSwarmSniper = swarmSniperComparison.rows[0]
+  assert.ok(topSwarmSniper)
+  const swarmOverrideCad = estimateAreaCadence(
+    {
+      units: topSwarmSniper.candidate.units,
+      assumptions: swarmSniperComparison.assumptions,
+      extraShield: swarmSniperComparison.snapshot.resources.extraShield,
+      overrideArmour: 5000,
+    },
+    38,
+  )
+  assert.equal(swarmOverrideCad.enemyArmour, 5000)
+  assert.equal(swarmOverrideCad.armourSource, 'override')
+  assert.ok(Math.abs(swarmOverrideCad.continuousDps - topSwarmSniper.candidate.metrics.damage.singleTarget) <= 1e-12)
+
+  // overrideArmour: 0 works and invalid overrideArmour throws.
+  const zeroCad = estimateAreaCadence({ units: topSniper.candidate.units, assumptions: sniperComparison.assumptions, overrideArmour: 0 }, 38)
+  assert.equal(zeroCad.enemyArmour, 0)
+  assert.equal(zeroCad.armourSource, 'override')
+  assert.ok(zeroCad.byRarity.rare.discreteSeconds < tableL38Cad.byRarity.rare.discreteSeconds)
+  for (const bad of [-5, NaN, Infinity]) {
+    assert.throws(() => estimateAreaCadence({ units: topSniper.candidate.units, assumptions: sniperComparison.assumptions, overrideArmour: bad }, 38))
+  }
 })
