@@ -565,3 +565,33 @@ test('Rapid Attacks I PoB2 export, alias import, and unmodeled Rapid Attacks II 
   assert.deepEqual(imported.sandboxRows, [{ group: 'warrior', count: 2, supports: ['Rapid Attacks I'] }])
   assert.ok(imported.ignored.some(item => item.includes('Rapid Attacks II')))
 })
+
+test('PoB2 export uses Summoner of Exile notes while legacy Path of Summoner exports still import cleanly', async () => {
+  const exportedXml = buildLineupPobXml({
+    spirit: 180,
+    commonLevel: 10,
+    quality: 10,
+    label: 'Rank #1',
+    allocations: [{ group: 'frost-mage', count: 2, level: 10, quality: 10, supports: ['Cold Attunement', 'Muster'] }],
+  })
+  assert.ok(exportedXml.includes('Exported from Summoner of Exile: Rank #1'))
+  assert.doesNotMatch(exportedXml, /Path of Summoner/i)
+
+  const unlabeledXml = buildLineupPobXml({
+    spirit: 100,
+    allocations: [{ group: 'sniper', count: 2, level: 7, quality: 0, supports: [] }],
+  })
+  assert.ok(unlabeledXml.includes('Exported from Summoner of Exile\n'))
+
+  // Legacy export generated under the previous "Path of Summoner" brand name must still import identically.
+  const legacyXml = exportedXml.replace('Exported from Summoner of Exile: Rank #1', 'Exported from Path of Summoner: Rank #1')
+  const legacyCode = await encodeXmlToPobCode(legacyXml)
+  const imported = await importPobCode(legacyCode, research)
+  assert.equal(imported.ok, true)
+  assert.equal(imported.spirit, 180)
+  assert.equal(imported.commonLevel, 10)
+  assert.equal(imported.commonQuality, 10)
+  assert.deepEqual(imported.sandboxRows, [
+    { group: 'frost-mage', count: 2, supports: ['Cold Attunement', 'Muster'] },
+  ])
+})

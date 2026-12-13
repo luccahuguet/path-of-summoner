@@ -110,10 +110,26 @@ test('encoding is deterministic regardless of key or ID order', () => {
   assert.equal(encodeShareUrl(state(a)), encodeShareUrl(state(b)))
 })
 
-test('links without Path of Summoner parameters are ignored without an error', () => {
+test('links without Summoner of Exile parameters are ignored without an error', () => {
   for (const search of ['', '?', '?utm_source=reddit', '?utm_source=reddit&utm_medium=social', '?fbclid=abc']) assert.deepEqual(decodeShareUrl(search, research), { hasParams: false }, search)
   const tracked = decodeShareUrl('?utm_source=reddit&v=1&spirit=150', research)
   assert.equal(tracked.state.overrides.spirit, 150, 'Unrelated tracking parameters do not block a valid link')
+})
+
+test('existing Path of Summoner era share URLs continue decoding and normalizing cleanly', () => {
+  const legacyUrl = new URL('https://path-of-summoner.vercel.app/?v=1&spirit=250&fw=0&lvl=12&bonus=2&qual=20&sock=3&maxsup=9&full=1&loyal=1&ullr=22&on=hound&metric=singleTarget&case=conservative&variants=1')
+  const decoded = decodeShareUrl(legacyUrl.search, research)
+  assert.equal(decoded.error, undefined)
+  assert.equal(decoded.hasParams, true)
+  assert.equal(decoded.state.overrides.spirit, 250)
+  assert.equal(decoded.state.overrides.effective_level, 12)
+  assert.equal(decoded.state.overrides.gem_level_bonus, 2)
+  assert.equal(decoded.state.overrides.loyal_pack, true)
+  assert.equal(decoded.state.metric, 'singleTarget')
+  assert.equal(decoded.state.case, 'conservative')
+  assert.equal(decoded.state.includeSupportVariants, true)
+  const snapshot = normalizeMinionPlanning(defaultPublicJournal, research, decoded.state.overrides)
+  assert.equal(snapshot.resources.spirit.value, 250)
 })
 
 test('malformed, truncated, out-of-range and unknown-version links fail with a plain notice', () => {

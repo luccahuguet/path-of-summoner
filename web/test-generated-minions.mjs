@@ -2521,7 +2521,7 @@ test('planning controls, public shell copy, patch badge, assumptions panel, and 
   assert.match(page, /3\.<\/span> Your best lineups/)
   assert.match(page, /Calculate Spirit from gear and campaign/)
   assert.match(page, /1\.0\.0 preview rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
-  assert.match(page, /Path of Summoner finds the best minion and companion lineups for your Spirit budget using level-scaled, sourced costs/)
+  assert.match(page, /Summoner of Exile finds the best minion and companion lineups for your Spirit budget using level-scaled, sourced costs/)
   assert.ok(page.includes(`Patch ${research.planning_catalog.source.game_patch}`))
   assert.ok(page.includes(`Checked ${research.checked_on}`))
   assert.match(page, /Honest assumptions &(?:amp;)? model limits/)
@@ -2534,9 +2534,11 @@ test('planning controls, public shell copy, patch badge, assumptions panel, and 
   assert.doesNotMatch(page, /Historical baseline|Gem coverage|Gem cuts|Changes from|Available uncut gems|Base level for a planned cut/)
   assert.doesNotMatch(page, /Every build/)
   const appHtml = render(() => view.App())
-  assert.match(appHtml, /Path of <strong>Summoner<\/strong>/)
-  assert.match(appHtml, /Minion setup optimizer for Path of Exile 2/)
-  assert.match(appHtml, /Data source <code>data\/minions\.yml<\/code>/)
+  assert.match(appHtml, /<strong>Summoner<\/strong> of Exile/)
+  assert.match(appHtml, /PoE2 Minion Calculator/)
+  assert.match(appHtml, /Summoner of Exile <span aria-hidden="true">·<\/span> Data source <code>data\/minions\.yml<\/code>/)
+  assert.match(appHtml, /formerly Path of Summoner/)
+  assert.doesNotMatch(appHtml.replace(/formerly Path of Summoner/gi, ''), /Path of Summoner/i)
   assert.doesNotMatch(appHtml, /#leveling|#minions|Leveling plan|Hardcore|Character observations|data\/build\.yml|data\/progression\.yml/)
   const bad = await runWorker({ journal, research, options: { overrides: { groups: { 'frost-mage': { support_sockets: 6 } } } } })
   assert.match(bad.error, /Support sockets for frost-mage must be a whole number from 2 to 5/)
@@ -6854,14 +6856,14 @@ test('Download .build on ranked cards downloads valid GGG .build JSON, notes omi
 
   // Click Download .build on #1 lineup (includes 2 free sceptre Skeletal Warriors).
   downloadButtons[0].props.onClick()
-  assert.deepEqual(clicked, [['blob:ggg-build-1', 'path-of-summoner-rank-1.build']])
+  assert.deepEqual(clicked, [['blob:ggg-build-1', 'summoner-of-exile-rank-1.build']])
   assert.deepEqual(revoked, [], 'Blob URL is not revoked synchronously during the click')
 
   const rawJson = await blobs[0].text()
   assert.ok(!rawJson.includes(';'), 'Downloaded .build JSON contains zero semicolons')
   const parsed = JSON.parse(rawJson)
   assert.equal('version' in parsed, false)
-  assert.equal(parsed.author, 'Path of Summoner')
+  assert.equal(parsed.author, 'Summoner of Exile')
   assert.match(parsed.link, /^https?:\/\//)
   assert.ok(parsed.skills.every(skill => skill.id !== 'Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill'), 'Sceptre-granted Skeletal Warrior is omitted from skills[]')
   assert.match(parsed.description, /Skeletal Warrior \(sceptre-granted\)/)
@@ -6869,7 +6871,7 @@ test('Download .build on ranked cards downloads valid GGG .build JSON, notes omi
   // Accessible status announcement is visible and notes Skeletal Warrior when omitted from skills[].
   const statusNodes = view.nodes().filter(n => typeof n.props?.class === 'string' && n.props.class.includes('build-export-status'))
   assert.equal(statusNodes[0].props.role, 'status')
-  assert.match(text(statusNodes[0]), /Downloaded path-of-summoner-rank-1\.build for PoE2 Build Planner \(Skeletal Warrior noted in description\)/)
+  assert.match(text(statusNodes[0]), /Downloaded summoner-of-exile-rank-1\.build for PoE2 Build Planner \(Skeletal Warrior noted in description\)/)
   assert.ok(!statusNodes[0].props.class.includes('sr-only'), 'Status announcement becomes visible after download')
 
   // Delayed revocation after downloadRevokeDelayMs.

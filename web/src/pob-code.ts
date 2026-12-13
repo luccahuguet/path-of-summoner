@@ -1034,7 +1034,7 @@ export function buildLineupPobXml(options: ExportLineupOptions): string {
     : `\t<Build${buildAttrs}/>`
 
   const noteLines = [
-    options.label ? `Exported from Path of Summoner: ${options.label}` : 'Exported from Path of Summoner',
+    options.label ? `Exported from Summoner of Exile: ${options.label}` : 'Exported from Summoner of Exile',
     summaryParts.length ? `Lineup: ${summaryParts.join(' + ')}` : 'Lineup: empty',
     ...(spirit !== null ? [`Spirit budget: ${Math.round(spirit)}`] : []),
     'Skills and counts only. Add your passive tree and equipment in Path of Building.',

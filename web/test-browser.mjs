@@ -1583,7 +1583,7 @@ if (!hasSmokeUrlFlag) test('the native browser checker reports missing forms or 
   }
 })
 
-if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the public root page renders Path of Summoner and reveals invalid planning inputs in a native Chrome ${width}px viewport`, { timeout: 60000 }, async t => {
+if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the public root page renders Summoner of Exile and reveals invalid planning inputs in a native Chrome ${width}px viewport`, { timeout: 60000 }, async t => {
   if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
   const directory = mkdtempSync(join(tmpdir(), 'poe2-browser-'))
   const rendered = Promise.withResolvers()
@@ -1602,9 +1602,11 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   const { html, shell, steps, inputSections, step2Grid, stepCollapse, hintsText, toggleLineBreaks, disclosures, spiritHelper, spiritHighHint, spectreTags, budgetBars, attribution, calculationTrace, priority, sandbox, duplicateSummary, validation, level20, spectreBaseSpirit, poolLevels, constraints, minionPoolBulk, impossibleFullSupports, reservation, numeric, badNumber, externalNumber, typedSave, resetNumber, missingLevel, warriorFollow, warriorDefault, warriorReset, stickyHeaders, floatingBarFlow, stoicDisciplineFlow, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(apiBuildRequests, 0, 'Static public shell never polls /api/build')
-  assert.equal(shell.title, 'Path of Summoner — Minion setup optimizer for Path of Exile 2')
-  assert.match(shell.brand, /PATH OF SUMMONER/i)
-  assert.match(shell.brand, /Minion setup optimizer for Path of Exile 2/)
+  assert.equal(shell.title, 'Summoner of Exile · PoE2 Minion Calculator')
+  assert.match(shell.brand, /SUMMONER OF EXILE/i)
+  assert.match(shell.brand, /PoE2 Minion Calculator/)
+  assert.doesNotMatch(html.replace(/formerly Path of Summoner/gi, ''), /Path of Summoner/i, 'Rendered page HTML must not contain user-facing "Path of Summoner" outside the intentional FAQ note')
+  assert.doesNotMatch(html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').replace(/formerly Path of Summoner/gi, ''), /Path of Summoner/i, 'Rendered page text must not contain user-facing "Path of Summoner" outside the intentional FAQ note')
   assert.equal(shell.hasNav, false, 'Public root renders the calculator directly without personal nav tabs')
   assert.equal(shell.hasJournalError, false, 'Public shell never renders a missing-journal error')
   assert.equal(shell.patchBadge.visible, true, 'Patch provenance badge is visible on first load')

@@ -90,7 +90,7 @@ function validHttpUrl(raw: string | undefined): string | undefined {
 
 function sanitizeFilename(options: Pick<GggBuildExportOptions, 'rank' | 'label'>): string {
   if (options.rank !== undefined && Number.isInteger(options.rank) && options.rank >= 1) {
-    return `path-of-summoner-rank-${options.rank}.build`
+    return `summoner-of-exile-rank-${options.rank}.build`
   }
   if (options.label?.trim()) {
     const slug = options.label
@@ -99,9 +99,9 @@ function sanitizeFilename(options: Pick<GggBuildExportOptions, 'rank' | 'label'>
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 48)
-    return `path-of-summoner-${slug || 'lineup'}.build`
+    return `summoner-of-exile-${slug || 'lineup'}.build`
   }
-  return 'path-of-summoner-lineup.build'
+  return 'summoner-of-exile-lineup.build'
 }
 
 function resolveSupportMapping(
@@ -224,15 +224,15 @@ export function exportGggBuild(
   let name: string
   if (options.label?.trim()) {
     const cleanLabel = sanitizeSingleLine(options.label)
-    name = cleanLabel.startsWith('Path of Summoner') ? cleanLabel : `Path of Summoner · ${cleanLabel}`
+    name = cleanLabel.startsWith('Summoner of Exile') ? cleanLabel : `Summoner of Exile · ${cleanLabel}`
   } else if (options.rank !== undefined && Number.isInteger(options.rank) && options.rank >= 1) {
-    name = rawComposition ? `Path of Summoner #${options.rank} · ${rawComposition}` : `Path of Summoner #${options.rank}`
+    name = rawComposition ? `Summoner of Exile #${options.rank} · ${rawComposition}` : `Summoner of Exile #${options.rank}`
   } else {
-    name = rawComposition ? `Path of Summoner · ${rawComposition}` : 'Path of Summoner lineup'
+    name = rawComposition ? `Summoner of Exile · ${rawComposition}` : 'Summoner of Exile lineup'
   }
   if (name.length > maxBuildNameChars) name = `${name.slice(0, maxBuildNameChars - 1)}…`
 
-  const headerParts = [`PoE2 ${patch} lineup from Path of Summoner`]
+  const headerParts = [`PoE2 ${patch} lineup from Summoner of Exile`]
   if (lineup.spiritUsed && spiritBudget !== null && Number.isFinite(spiritBudget)) {
     const usedText = lineup.spiritUsed.min === lineup.spiritUsed.max
       ? String(lineup.spiritUsed.max)
@@ -271,7 +271,7 @@ export function exportGggBuild(
   )
 
   const link = validHttpUrl(options.shareUrl)
-  const author = sanitizeSingleLine(options.author ?? 'Path of Summoner') || 'Path of Summoner'
+  const author = sanitizeSingleLine(options.author ?? 'Summoner of Exile') || 'Summoner of Exile'
   const build: GggBuildFile = {
     name,
     author,

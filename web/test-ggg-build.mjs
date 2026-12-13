@@ -31,7 +31,7 @@ function assertValidGggBuildSchema(exported) {
 
   assert.equal(typeof build.name, 'string')
   assert.ok(build.name.length > 0)
-  assert.equal(build.author, 'Path of Summoner')
+  assert.equal(build.author, 'Summoner of Exile')
   assert.equal(typeof build.description, 'string')
   assert.ok(Array.isArray(build.skills))
 
@@ -98,7 +98,8 @@ test('exportGggBuild maps all 18 non-granted minion profiles and all 32 supports
   )
 
   assertValidGggBuildSchema(exported)
-  assert.equal(exported.filename, 'path-of-summoner-rank-1.build')
+  assert.equal(exported.filename, 'summoner-of-exile-rank-1.build')
+  assert.match(exported.build.name, /^Summoner of Exile #1 · /)
   assert.deepEqual(exported.omittedGrantedSkills, [])
   assert.equal(exported.build.link, 'https://pathofsummoner.example/?spirit=500&lvl=14')
   assert.equal(exported.build.skills.length, uncutSkills.length)
@@ -108,7 +109,7 @@ test('exportGggBuild maps all 18 non-granted minion profiles and all 32 supports
   for (const mapping of pobSupportMappings) {
     assert.ok(emittedSupportIds.has(mapping.gemId), `Expected support ID ${mapping.gemId} (${mapping.name})`)
   }
-  assert.match(exported.build.description, /PoE2 1\.0\.0 lineup from Path of Summoner · Spirit: 420 \/ 500 \(80 spare\)/)
+  assert.match(exported.build.description, /PoE2 1\.0\.0 lineup from Summoner of Exile · Spirit: 420 \/ 500 \(80 spare\)/)
 })
 
 test('Bind Spectre allocations emit SkillGemSummonSpectre with species, count and effective level in additional_text', () => {
@@ -178,7 +179,7 @@ test('granted skills (warrior and hound) are omitted from skills[], reported in 
   )
 
   assertValidGggBuildSchema(exported)
-  assert.equal(exported.filename, 'path-of-summoner-rank-2.build')
+  assert.equal(exported.filename, 'summoner-of-exile-rank-2.build')
   assert.equal(exported.build.skills.length, 1, 'Only Uncut Gem skills appear in skills[]')
   assert.equal(exported.build.skills[0].id, 'Metadata/Items/Gems/SkillGemSkeletalFrostMage')
   assert.deepEqual(exported.omittedGrantedSkills, ['Skeletal Warrior', 'Infernal Hound'])
@@ -236,9 +237,62 @@ test('exportGggBuild sanitizes filenames, rejects invalid share URLs, strips sem
     { label: 'Boss Setup; Act 3 / Test!', shareUrl: 'https://example.com/a?x=1;y=2' },
   )
   assertValidGggBuildSchema(labeled)
-  assert.equal(labeled.filename, 'path-of-summoner-boss-setup-act-3-test.build')
+  assert.equal(labeled.filename, 'summoner-of-exile-boss-setup-act-3-test.build')
+  assert.equal(labeled.build.name, 'Summoner of Exile · Boss Setup, Act 3 / Test!')
   assert.equal('link' in labeled.build, false, 'URLs containing semicolons are omitted')
   assert.ok(!labeled.build.name.includes(';'))
+
+  const emptyLineup = exportGggBuild({ allocations: [] })
+  assertValidGggBuildSchema(emptyLineup)
+  assert.equal(emptyLineup.build.name, 'Summoner of Exile lineup')
+  assert.equal(emptyLineup.filename, 'summoner-of-exile-lineup.build')
+})
+
+test('legacy .build files exported under Path of Summoner remain valid JSON schema and compatible with current gem IDs', () => {
+  const legacyBuildJson = JSON.stringify({
+    name: 'Path of Summoner #1 · 2x Skeletal Frost Mage + 2x Skeletal Warrior',
+    author: 'Path of Summoner',
+    link: 'https://path-of-summoner.vercel.app/?v=1&spirit=120',
+    description: [
+      'PoE2 1.0.0 lineup from Path of Summoner · Spirit: 86 / 120 (34 spare)',
+      'Lineup: 2x Skeletal Frost Mage (Lv 10) + 2x Skeletal Warrior (Lv 10)',
+      '',
+      'Granted skills omitted from skills[] (not Uncut Skill or Spirit Gems):',
+      '- Skeletal Warrior (sceptre-granted): 2x, Gem level 10, Supports: Heavy Swing, Brutality I',
+      '',
+      'Skills and supports only. Passive tree and equipment are not included.',
+    ].join('\n'),
+    skills: [
+      {
+        id: 'Metadata/Items/Gems/SkillGemSkeletalFrostMage',
+        additional_text: '2x · Gem level 10',
+        support_skills: [
+          'Metadata/Items/Gems/SupportGemColdInfusion',
+          'Metadata/Items/Gem/SupportGemMuster',
+        ],
+      },
+    ],
+  }, null, 2)
+
+  const parsed = JSON.parse(legacyBuildJson)
+  for (const key of Object.keys(parsed)) {
+    assert.ok(allowedRootKeys.has(key), `Legacy root key remains allowed: ${key}`)
+  }
+  assert.equal(parsed.author, 'Path of Summoner')
+  assert.equal(parsed.skills.length, 1)
+  assert.ok(validUncutSkillGemIds.has(parsed.skills[0].id), 'Legacy .build skill ID stays valid')
+  for (const supportId of parsed.skills[0].support_skills) {
+    assert.ok(validSupportGemIds.has(supportId), `Legacy .build support ID stays valid: ${supportId}`)
+  }
+
+  // Explicit author override (for example legacy caller passing 'Path of Summoner') still succeeds cleanly.
+  const customAuthor = exportGggBuild(
+    { allocations: [{ group: 'frost-mage', count: 2, supports: ['Cold Attunement', 'Muster'] }] },
+    { author: 'Path of Summoner', shareUrl: 'https://path-of-summoner.vercel.app/?v=1&spirit=120' },
+  )
+  assert.equal(customAuthor.build.author, 'Path of Summoner')
+  assert.equal(customAuthor.build.link, 'https://path-of-summoner.vercel.app/?v=1&spirit=120')
+  assert.deepEqual(customAuthor.build.skills[0].id, parsed.skills[0].id)
 })
 
 test('exportGggBuild throws loudly on unknown skill, unknown support or invalid count', () => {

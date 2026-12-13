@@ -3,7 +3,7 @@
 // Reads only the required PoE2 game tables via pathofexile-dat + pinned poe-tool-dev/dat-schema,
 // caches downloaded CDN bundles under the OS temp directory (never inside the repository),
 // and emits compact derived numbers with per-number provenance { value, patch, table, row, column }
-// strictly for Path of Summoner's modeled minions, Spectres, and support gems.
+// strictly for Summoner of Exile's modeled minions, Spectres, and support gems.
 // Never imported in web/src/* and never run during npm test, npm run build, or CI.
 
 import { createHash } from 'node:crypto'
@@ -47,7 +47,7 @@ export const REQUIRED_TABLES = [
   'Stats',
 ]
 
-// Curated registry of Path of Summoner's modeled entities only.
+// Curated registry of Summoner of Exile's modeled entities only.
 export const MODELED_ACTIVE_SKILLS = [
   { id: 'sniper', name: 'Skeletal Sniper', grantedEffectId: 'SummonSkeletalSnipersPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalSniper', pobSkillFile: 'src/Data/Skills/act_int.lua' },
   { id: 'warrior', name: 'Skeletal Warrior', grantedEffectId: 'SummonSkeletalWarriorsPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill', pobSkillFile: 'src/Data/Skills/act_int.lua', grantedBy: 'sceptre' },
@@ -1466,7 +1466,7 @@ export function formatVerificationReport(result, { patch, pobCommit } = {}) {
 
 export const USAGE = `Usage: node extract-game-data.mjs [options]
 
-Local, on-demand PoE2 .datc64 extractor for Path of Summoner's modeled minions,
+Local, on-demand PoE2 .datc64 extractor for Summoner of Exile's modeled minions,
 Spectres, and support gems. Caches raw CDN bundles in the OS temp directory and
 never commits raw tables or art into the repository.
 

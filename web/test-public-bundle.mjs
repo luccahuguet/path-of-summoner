@@ -11,8 +11,9 @@ import { resolvePublicSiteUrl, rewriteShareMetaHtml, yamlJsonPlugin } from './vi
 const webDir = fileURLToPath(new URL('.', import.meta.url))
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-const BRAND = 'Path of Summoner'
-const SUBTITLE = 'Minion setup optimizer for Path of Exile 2'
+const BRAND = 'Summoner of Exile'
+const SUBTITLE = 'PoE2 Minion Calculator'
+const FULL_TITLE = `${BRAND} · ${SUBTITLE}`
 
 function walkFiles(dir) {
   const results = []
@@ -73,9 +74,11 @@ function assertShareMetadata(html, label, expectedSiteUrl = null) {
     ['twitter:title', byName.get('twitter:title')],
     ['twitter:image:alt', byName.get('twitter:image:alt')],
   ]) {
-    assert.ok(value?.includes(BRAND), `${label}: ${key} must include "${BRAND}"`)
-    assert.ok(value?.includes(SUBTITLE), `${label}: ${key} must include "${SUBTITLE}"`)
+    assert.equal(value, FULL_TITLE, `${label}: ${key} must equal "${FULL_TITLE}"`)
   }
+  assert.ok(byName.get('description')?.includes(BRAND), `${label}: description must include "${BRAND}"`)
+  assert.ok(byName.get('description')?.includes(SUBTITLE), `${label}: description must include "${SUBTITLE}"`)
+  assert.doesNotMatch(html, /Path of Summoner/i, `${label} must not contain old "Path of Summoner" metadata`)
 
   for (const [key, value] of [
     ['og:description', byProperty.get('og:description')],
@@ -112,7 +115,7 @@ test('vercel.json configures static Vite deployment and cache/security headers',
 test('web/index.html defines OpenGraph and Twitter share preview metadata and 1200x630 PNG exists', () => {
   const indexHtml = readFileSync(join(webDir, 'index.html'), 'utf8')
   assertShareMetadata(indexHtml, 'web/index.html')
-  assert.ok(indexHtml.includes(`<title>${BRAND} — ${SUBTITLE}</title>`), 'web/index.html <title> must match brand and subtitle')
+  assert.ok(indexHtml.includes(`<title>${FULL_TITLE}</title>`), 'web/index.html <title> must match brand and subtitle')
   assertValidPng1200x630(join(webDir, 'public', 'og-image.png'))
 })
 
@@ -195,7 +198,6 @@ test('built web/dist ships og-image.png and contains zero personal journal or pr
     .filter(Boolean)
 
   const forbiddenTerms = [
-    'Summoner of Exile',
     'data/build.yml',
     'data/progression.yml',
     'build-journal',
@@ -244,6 +246,27 @@ test('built web/dist ships og-image.png and contains zero personal journal or pr
     for (const { label, pattern } of forbiddenExactPatterns) {
       assert.ok(!pattern.test(content), `${rel} contains forbidden leak "${label}"`)
     }
+    const withoutFormerBrandNote = content.replace(/formerly path of summoner/gi, '')
+    assert.ok(
+      !/path of summoner/i.test(withoutFormerBrandNote),
+      `${rel} must not contain user-facing "Path of Summoner" outside the intentional "formerly Path of Summoner" note`,
+    )
+  }
+})
+
+test('README.md and issue templates use Summoner of Exile branding cleanly', () => {
+  const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8')
+  assert.ok(readme.startsWith(`# ${BRAND}\n\n${SUBTITLE}\n`), 'README.md must open with Summoner of Exile heading and subtitle')
+  assert.match(readme, /formerly Path of Summoner/, 'README.md must keep the concise formerly Path of Summoner note')
+  assert.doesNotMatch(
+    readme.replace(/formerly Path of Summoner/gi, ''),
+    /Path of Summoner/i,
+    'README.md must not contain user-facing "Path of Summoner" outside the intentional "formerly Path of Summoner" note',
+  )
+  for (const name of ['bug.yml', 'wrong-number.yml']) {
+    const raw = readFileSync(join(repoRoot, '.github', 'ISSUE_TEMPLATE', name), 'utf8')
+    assert.ok(raw.includes(BRAND), `${name} must reference ${BRAND}`)
+    assert.doesNotMatch(raw, /Path of Summoner/i, `${name} must not reference old Path of Summoner brand`)
   }
 })
 

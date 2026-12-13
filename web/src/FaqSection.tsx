@@ -13,10 +13,10 @@ interface FaqItem {
 const faqItems: readonly FaqItem[] = [
   {
     id: 'faq-about',
-    question: 'What is Path of Summoner?',
+    question: 'What is Summoner of Exile?',
     answer: () => (
       <p>
-        A free, open-source (MIT) minion setup calculator for Path of Exile 2. Enter your Spirit, gem levels and available skills to rank the strongest lineups for your budget.
+        A free, open-source (MIT) PoE2 Minion Calculator, formerly Path of Summoner. Enter your Spirit, gem levels and available skills to rank the strongest lineups for your budget.
       </p>
     ),
   },
@@ -127,7 +127,7 @@ const faqItems: readonly FaqItem[] = [
     question: 'Is this affiliated with GGG?',
     answer: () => (
       <p>
-        No. Path of Exile, its game data, skill and monster names and icons belong to Grinding Gear Games. Path of Summoner is a free fan project and is not affiliated with or endorsed by Grinding Gear Games.
+        No. Path of Exile, its game data, skill and monster names and icons belong to Grinding Gear Games. Summoner of Exile is a free fan project and is not affiliated with or endorsed by Grinding Gear Games.
       </p>
     ),
   },

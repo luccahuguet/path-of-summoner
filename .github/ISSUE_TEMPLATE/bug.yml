@@ -1,12 +1,12 @@
 name: Something is broken
-description: Report a crash, layout issue, or broken control in Path of Summoner
+description: Report a crash, layout issue, or broken control in Summoner of Exile
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Use this form when something in Path of Summoner crashes, fails to load, or does not work as expected.
+        Use this form when something in Summoner of Exile crashes, fails to load, or does not work as expected.
   - type: textarea
     id: what-happened
     attributes:

@@ -21,7 +21,7 @@ export default function MinionOptions(props: { compareFeedbackMinMs?: number; is
             Updated for 1.0.0 game data. Spectre scaling is an estimate and Spectre Spirit is pre-1.0.
           </p>
           <h1>Minion setup optimizer</h1>
-          <p class="lede">Path of Summoner finds the best minion and companion lineups for your Spirit budget using level-scaled, sourced costs.</p>
+          <p class="lede">Summoner of Exile finds the best minion and companion lineups for your Spirit budget using level-scaled, sourced costs.</p>
         </div>
       </div>
 

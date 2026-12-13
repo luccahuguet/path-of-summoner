@@ -1,8 +1,8 @@
-# Path of Summoner
+# Summoner of Exile
 
-Minion setup optimizer for Path of Exile 2
+PoE2 Minion Calculator
 
-Path of Summoner runs an exact Spirit-budget search across modeled minions, companions, Spectres, and support gems to rank the strongest automatic setups for your Spirit pool, gem levels, gem quality, unlocked pool, and reservation modifiers.
+Summoner of Exile (formerly Path of Summoner) runs an exact Spirit-budget search across modeled minions, companions, Spectres, and support gems to rank the strongest automatic setups for your Spirit pool, gem levels, gem quality, unlocked pool, and reservation modifiers.
 
 ## What it does
 
@@ -125,4 +125,4 @@ Diagnostic scripts in `web/` include `node benchmark-minions.mjs --help` for opt
 
 The code is released under the [MIT License](LICENSE).
 
-Path of Exile, its game data, skill and monster names and icons belong to Grinding Gear Games. Path of Summoner is a free fan project and is not affiliated with or endorsed by Grinding Gear Games.
+Path of Exile, its game data, skill and monster names and icons belong to Grinding Gear Games. Summoner of Exile is a free fan project and is not affiliated with or endorsed by Grinding Gear Games.
