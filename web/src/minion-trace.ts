@@ -1,4 +1,5 @@
 import { armyShockMultiplier, calculateArmyMetrics, calculateFreezeControl, campaignTarget, freezeDamageScale, rankingObjectiveWeights, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
+import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
 
@@ -115,6 +116,7 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     : spectreProfiles.includes(profile)
       ? { kind: 'Assumption', title: '1.0 Spectre estimate', source: patchNotes, patch, confidence: 'medium', note: "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio (L851–L853, act_int.lua). Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling." }
       : profile === 'brute' ? { kind: '1.0 note', title: 'Skeletal Brute damage', source: patchNotes, patch, confidence: 'high', note: '1.0.0 L956: Skeletal Brute deals 20% more damage (base 2.0 becomes 2.4).' }
+      : profile === 'ravenous_swarm' ? { kind: 'Imported', title: 'Ravenous Swarm (1.0.0 steady-state estimate)', source: catalog.source.files.minions ? `${catalog.source.files.minions}#L747-L779` : model.source, patch, confidence: 'medium', note: 'Pinned 1.0.0 RavenousSwarm actor (0.84 damage, ±30% spread, 0.7 s attack time, 5% crit, 3–5 Swarms by gem level, no duration) and RavenousSwarmAttack (100% Poison on hit). Scored at steady-state cap with melee uptime. Armour Break on hit (1–127), 0.5 s spawn ramp-up, slow movement (24), unexported attack AoE radius and untargetable 0 HP pool remain unscored.' }
       : model
   // Pack size comes from pinned data, except Infernal Hounds, where Loyal Pack is a planning override.
   const actors = (profile: string) => profile === 'hound' ? scope('Loyal Pack', 'Loyal Pack') ?? model : model
@@ -144,6 +146,7 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
       { label: 'Quality', value: `${unit.quality ?? 0}%`, sources: [src.group(group, 'quality', `${name} quality`)] },
       { label: 'Present · able to act', value: `${pct(unit.presence?.present ?? 1)} · ${pct(unit.presence?.acting ?? unit.presence?.present ?? 1)}`, sources: [src.group(group, 'presence', `${name} presence`)] },
       ...(unit.supports?.length ? [{ label: 'Supports', value: unit.supports.join(', ') }] : []),
+      ...(unit.damage_profile === 'ravenous_swarm' ? [{ label: 'Coverage limit', value: ravenousSwarmCoverageWarning, sources: [src.base('ravenous_swarm')] }] : []),
       ...(entry.hits.length ? [] : [{ label: 'Damage', value: 'No modeled hits' }]),
     ]
     const totals: TraceLine[] = [
@@ -217,7 +220,7 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
     { label: 'Average hit after defenses', value: `${traceNumber(average(hit.nonCritical.mitigated))} · crit ${traceNumber(average(hit.critical.mitigated))}` },
     // Freeze reads only the mitigated Cold part, so mixed hits show it on its own.
     ...(mixedCold ? [{ label: 'Cold hit after defenses', value: `${traceNumber(mean(hit.nonCritical.mitigated.cold))} · crit ${traceNumber(mean(hit.critical.mitigated.cold))}` }] : []),
-    { label: 'Base action time', value: t.timing.cooldown !== undefined && t.timing.attackTime !== undefined ? `1 action every ${traceNumber(t.timing.baseInterval)}s (${traceNumber(t.timing.attackTime)}s attack time, ${traceNumber(t.timing.cooldown)}s cooldown)` : `1 action every ${traceNumber(t.timing.baseInterval)}s`, sources: ['powered_zealot', 'plague_harvester', 'unearthed_runecaster', 'faridun_impaler'].includes(t.profile) ? [src.model, src.base(t.profile)] : [src.model] },
+    { label: 'Base action time', value: t.timing.cooldown !== undefined && t.timing.attackTime !== undefined ? `1 action every ${traceNumber(t.timing.baseInterval)}s (${traceNumber(t.timing.attackTime)}s attack time, ${traceNumber(t.timing.cooldown)}s cooldown)` : `1 action every ${traceNumber(t.timing.baseInterval)}s`, sources: ['powered_zealot', 'plague_harvester', 'unearthed_runecaster', 'faridun_impaler', 'ravenous_swarm'].includes(t.profile) ? [src.model, src.base(t.profile)] : [src.model] },
     ...t.timing.speedFactors.map(f => {
       let value = factor(f.value)
       const cooldownBound = t.timing.cooldown !== undefined && t.timing.attackTime !== undefined && t.timing.cadence === t.timing.cooldown

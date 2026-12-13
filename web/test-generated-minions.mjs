@@ -17,7 +17,7 @@ import { yamlJsonPlugin } from './vite.config.ts'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, compareMinionOptions, fitBreakdownLine, prepareMinionComparison } from './src/minion-comparison.ts'
 import { rankingObjectives } from './src/minion-budget.ts'
 import { defaultPublicJournal, formatSpiritBreakpoints, nextSpiritBreakpoints, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
-import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, rhoaCoverageWarning } from './src/minion-delivery.ts'
+import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, ravenousSwarmCoverageWarning, rhoaCoverageWarning } from './src/minion-delivery.ts'
 import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
 import { buildWrongNumberIssueUrl, formatBrowserContext, resolveIssuesUrl, WRONG_NUMBER_ISSUE_TEMPLATE } from './src/issue-link.ts'
 import { encodeXmlToPobCode, importPobCode } from './src/pob-code.ts'
@@ -2325,6 +2325,45 @@ test('opt-in Wolf Pack proposals agree across worker, browser, Copy and CLI with
   assert.match(emptyCli, /Wolf Pack estimates cover basic attacks only/, 'CLI retains the limitation even when no Pack fits')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)), saved)
   assert.equal(readFileSync(researchPath, 'utf8'), source.research)
+})
+
+test('opt-in Ravenous Swarm proposals agree across worker, browser, Copy and CLI with visible omissions', async t => {
+  const saved = { spirit: 30, effective_level: 9, quality: 20, bones_of_ullr_efficiency_percent: 0, free_warriors_from_sceptre: 0, groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'ravenous-swarm' }])) }
+  const { items } = browserStorage(t, { [savedInputsKey]: JSON.stringify(saved) })
+  const workers = []
+  const view = await clientView(t, class { constructor() { workers.push(this) } postMessage(request) { this.request = request } terminate() {} })
+  assert.equal(view.control('ravenous-swarm-presence').props.checked, true)
+  assert.equal(view.control('ravenous-swarm-presence').props.disabled, false)
+  assert.ok(view.nodes().some(n => n.type === 'small' && text(n) === '4 swarms per cast · Opt-in · hits + Poison · Armour Break unscored · 0 HP pool'))
+  assert.equal(text(view.nodes().find(n => n.props?.class === 'minion-cost-badge' && n.parent === view.control('ravenous-swarm-presence').parent.children.find(c => c.type === 'span'))), '30 Spirit · max 1')
+  const request = workers.at(-1).request
+  const response = await runWorker(request)
+  assert.ok(response.result, response.error)
+  const result = response.result
+  assert.deepEqual(stable(result), stable(compareMinionOptions(defaultPublicJournal, research, request.options)))
+  assert.ok(result.rows.length)
+  assert.deepEqual(result.rows[0].candidate.allocations.map(a => [a.group, a.count]), [['ravenous-swarm', 1]])
+  assert.equal(result.rows[0].capacity.raw, 0)
+  assert.equal(result.rows[0].capacity.available, 0)
+  workers.at(-1).onmessage({ data: response })
+  const warnings = view.nodes().filter(n => n.type === 'p' && n.props.class === 'generated-limit' && text(n) === ravenousSwarmCoverageWarning)
+  assert.ok(warnings.length >= 2, 'Ravenous Swarm coverage warning renders in Inputs and model coverage AND inside the lineup card')
+  assert.ok(view.nodes().some(n => n.type === 'img' && n.props.src === '/icons/ravenous-swarm.webp'))
+  const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
+  await view.control('copy-combination').props.onClick()
+  assert.match(writes[0], /Ravenous Swarm \(4 swarms\) · level 9 · quality 20%/)
+  assert.ok(writes[0].split('\n').includes(ravenousSwarmCoverageWarning), 'Copy preserves the complete visible coverage warning')
+  assert.doesNotMatch(writes[0], /;/)
+  const directory = mkdtempSync(join(tmpdir(), 'poe2-ravenous-planning-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const path = join(directory, 'planning.json')
+  writeFileSync(path, JSON.stringify(saved))
+  const cli = execFileSync(process.execPath, [fileURLToPath(new URL('./minion-estimates.mjs', import.meta.url)), '--planning', path], { encoding: 'utf8' })
+  assert.match(cli, /ravenous-swarm\.effectiveLevel=9/)
+  assert.ok(cli.split('\n').includes(ravenousSwarmCoverageWarning), 'CLI preserves the complete visible coverage warning')
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)), saved)
 })
 
 test('ordinary Sniper proposals agree across the worker, rendered cards and CLI', async t => {
@@ -5741,9 +5780,9 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   const baseSpiritFieldCaption = id => text(view.control(`${id}-base-spirit`).parent.children.find(n => n.type === 'small'))
   const group = id => normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === id)
 
-  // Every modeled skill (all 19 minions, companions, and Spectres) appears in catalog order with level-scaled placeholders.
+  // Every modeled skill (all 20 minions, companions, and Spectres) appears in catalog order with level-scaled placeholders.
   const allSkills = research.planning_catalog.skills
-  assert.equal(allSkills.length, 19)
+  assert.equal(allSkills.length, 20)
   assert.equal(panel().props.open, undefined, 'Custom base Spirit disclosure starts collapsed')
   assert.equal(summary(), 'Custom base Spirit on your gems')
   assert.equal(resetCosts().props.disabled, true)
@@ -5754,6 +5793,7 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   assert.equal(view.control('hound-base-spirit').props.placeholder, '0', 'Infernal Hound placeholder shows constant 0')
   assert.equal(view.control('wolf-pack-base-spirit').props.placeholder, '60', 'Wolf Pack placeholder shows constant 60')
   assert.equal(view.control('rhoa-companion-base-spirit').props.placeholder, '100', 'Rhoa Companion placeholder shows constant 100')
+  assert.equal(view.control('ravenous-swarm-base-spirit').props.placeholder, '30', 'Ravenous Swarm placeholder shows constant 30')
   for (const skill of allSkills) {
     const expectedCaption = skill.species !== null
       ? 'Blank uses Spectre catalog cost'

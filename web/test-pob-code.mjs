@@ -325,6 +325,7 @@ test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every m
         { group: 'faridun-impaler', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Rage I', 'Rapid Attacks I', 'Muster'] },
         { group: 'wolf-pack', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Meat Shield I'] },
         { group: 'rhoa-companion', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Meat Shield I'] },
+        { group: 'ravenous-swarm', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Rage I'] },
       ],
     },
   ]

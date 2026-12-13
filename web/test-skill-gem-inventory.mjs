@@ -101,10 +101,10 @@ function bruteForceSkillGemOracle(b, r, overrides, activeIds, supportNames, metr
   }
 }
 
-test('usesUncutSkillGem classifies all 19 modeled 1.0.0 skills accurately and normalization validates 1..20 counts', () => {
+test('usesUncutSkillGem classifies all 20 modeled 1.0.0 skills accurately and normalization validates 1..20 counts', () => {
   const uncutIds = research.planning_catalog.skills.filter(usesUncutSkillGem).map(s => s.id).sort()
   const nonUncutIds = research.planning_catalog.skills.filter(s => !usesUncutSkillGem(s)).map(s => s.id).sort()
-  assert.deepEqual(nonUncutIds, ['hound', 'rhoa-companion', 'warrior', 'wolf-pack'], 'Wolf Pack, Rhoa Companion (Spirit gems), Warrior (sceptre), and Hound (Ascendancy) stay outside Uncut Skill Gem matching')
+  assert.deepEqual(nonUncutIds, ['hound', 'ravenous-swarm', 'rhoa-companion', 'warrior', 'wolf-pack'], 'Ravenous Swarm, Wolf Pack, Rhoa Companion (Spirit gems), Warrior (sceptre), and Hound (Ascendancy) stay outside Uncut Skill Gem matching')
   assert.deepEqual(uncutIds, [
     'arsonist', 'brute', 'cleric', 'faridun-impaler', 'frost-mage', 'frost-wraith', 'gargantuan-wasp',
     'lightning-wraith', 'plague-harvester', 'powered-zealot', 'reaver', 'sniper',

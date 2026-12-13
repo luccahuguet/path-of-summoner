@@ -2687,6 +2687,658 @@
         }
       ]
     },
+    "ravenous-swarm": {
+      "active_skill_id": "ravenous_swarm",
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 450,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gem/SkillGemRavenousSwarm",
+        "base_item_name": "Ravenous Swarm",
+        "base_item_row": 4605,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 763,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 763,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 763,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 763,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "skill_gem_row": 763,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 763,
+          "table": "SkillGems",
+          "value": 4
+        }
+      },
+      "granted_effect_id": "RavenousSwarmPlayer",
+      "granted_effect_row": 450,
+      "is_support": false,
+      "levels": {
+        "1": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15476,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "2": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15477,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "3": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15478,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "4": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15479,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "5": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15480,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "6": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15481,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "7": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15482,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "8": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15483,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "9": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15484,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "10": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15485,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "11": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15486,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "12": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15487,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "13": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15488,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "14": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15489,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "15": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15490,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "16": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15491,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "17": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15492,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "18": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15493,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "19": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15494,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        },
+        "20": {
+          "spirit_reservation_flat": {
+            "column": "Reservation",
+            "patch": "1.0.0.1",
+            "row": 15495,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        }
+      },
+      "name": "Ravenous Swarm",
+      "pob_skill_file": "src/Data/Skills/act_int.lua",
+      "quality_stats": {
+        "active_skill_base_area_of_effect_radius": {
+          "column": "StatsValuesPermille[0]",
+          "patch": "1.0.0.1",
+          "row": 316,
+          "table": "GrantedEffectQualityStats",
+          "value": 0.5
+        }
+      },
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 564,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "active_skill_base_area_of_effect_radius": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 564,
+              "table": "GrantedEffectStatSets",
+              "value": 40
+            },
+            "base_cooldown_modifiable_repeat_interval_ms": {
+              "column": "ConstantStatsValues[1]",
+              "patch": "1.0.0.1",
+              "row": 564,
+              "table": "GrantedEffectStatSets",
+              "value": 500
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 564,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 564,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19569,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19569,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 3
+                }
+              }
+            },
+            "2": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19570,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 3.4519999027252197
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19570,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 3
+                }
+              }
+            },
+            "3": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19571,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 6.767000198364258
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19571,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 3
+                }
+              }
+            },
+            "4": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19572,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 10.307999610900879
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19572,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 3
+                }
+              }
+            },
+            "5": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19573,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 14.074999809265137
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19573,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 3
+                }
+              }
+            },
+            "6": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19574,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 18.06800079345703
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19574,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 3
+                }
+              }
+            },
+            "7": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19575,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 22.28700065612793
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19575,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 3
+                }
+              }
+            },
+            "8": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19576,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 26.73200035095215
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19576,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 3
+                }
+              }
+            },
+            "9": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19577,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 31.402999877929688
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19577,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 4
+                }
+              }
+            },
+            "10": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19578,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 36.29999923706055
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19578,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 4
+                }
+              }
+            },
+            "11": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19579,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 41.42300033569336
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19579,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 4
+                }
+              }
+            },
+            "12": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19580,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 46.77199935913086
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19580,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 4
+                }
+              }
+            },
+            "13": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19581,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 52.34700012207031
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19581,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 4
+                }
+              }
+            },
+            "14": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19582,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 58.14799880981445
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19582,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 4
+                }
+              }
+            },
+            "15": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19583,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 64.17500305175781
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19583,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 4
+                }
+              }
+            },
+            "16": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19584,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 70.4280014038086
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19584,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 4
+                }
+              }
+            },
+            "17": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19585,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 76.90699768066406
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19585,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 5
+                }
+              }
+            },
+            "18": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19586,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 83.61199951171875
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19586,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 5
+                }
+              }
+            },
+            "19": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19587,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 90.54299926757812
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19587,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 5
+                }
+              }
+            },
+            "20": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 19588,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 97.69999694824219
+              },
+              "additional_stats": {
+                "ravenous_swarm_maximum_swarm_count": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 19588,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 5
+                }
+              }
+            }
+          },
+          "stat_set_id": "RavenousSwarmPlayer",
+          "stat_set_row": 564
+        }
+      ]
+    },
     "reaver": {
       "active_skill_id": "summon_skeleton_reaver",
       "cast_time": {
@@ -6425,6 +7077,59 @@
         "value": 55
       }
     },
+    "ravenous-swarm": {
+      "attack_range": {
+        "column": "MaximumAttackDistance",
+        "patch": "1.0.0.1",
+        "row": 2536,
+        "table": "MonsterVarieties",
+        "value": 1
+      },
+      "attack_time": {
+        "column": "AttackSpeed",
+        "patch": "1.0.0.1",
+        "row": 2536,
+        "table": "MonsterVarieties",
+        "value": 0.7
+      },
+      "crit_chance": {
+        "column": "AttackCrit",
+        "patch": "1.0.0.1",
+        "row": 2536,
+        "table": "MonsterVarieties",
+        "value": 5
+      },
+      "damage": {
+        "column": "DamageMultiplier",
+        "patch": "1.0.0.1",
+        "row": 2536,
+        "table": "MonsterVarieties",
+        "value": 0.84
+      },
+      "damage_spread": {
+        "column": "DamageSpread",
+        "patch": "1.0.0.1",
+        "row": 1584,
+        "table": "MonsterTypes",
+        "value": 0.3
+      },
+      "game_name": "Ravenous Swarm",
+      "kind": "minion",
+      "life": {
+        "column": "LifeMultiplier",
+        "patch": "1.0.0.1",
+        "row": 2536,
+        "table": "MonsterVarieties",
+        "value": 0.7
+      },
+      "monster_type_id": "RavenousSwarmPlayerSummoned",
+      "monster_type_row": 1584,
+      "monster_variety_id": "Metadata/Monsters/Daemon/RavenousSwarmPlayer/RavenousSwarmPlayerSummoned",
+      "monster_variety_row": 2536,
+      "name": "Ravenous Swarm",
+      "pob_file": "src/Data/Minions.lua",
+      "pob_key": "RavenousSwarm"
+    },
     "reaver": {
       "attack_range": {
         "column": "MaximumAttackDistance",
@@ -8672,6 +9377,414 @@
           },
           "stat_set_id": "MinionMeleeStep",
           "stat_set_row": 2221
+        }
+      ]
+    },
+    "RavenousSwarmAttack": {
+      "active_skill_id": "ravenous_swarm_attack",
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 528,
+        "table": "GrantedEffects",
+        "value": 1
+      },
+      "granted_effect_id": "RavenousSwarmAttack",
+      "granted_effect_row": 528,
+      "is_support": false,
+      "levels": {
+        "1": {}
+      },
+      "owner": "ravenous-swarm",
+      "pob_skill_file": "src/Data/Skills/minion.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 673,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {},
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 673,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 673,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23815,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23815,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 1
+                }
+              }
+            },
+            "2": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23816,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 3.4519999027252197
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23816,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 2
+                }
+              }
+            },
+            "3": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23817,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 6.767000198364258
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23817,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 2
+                }
+              }
+            },
+            "4": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23818,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 10.307999610900879
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23818,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 3
+                }
+              }
+            },
+            "5": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23819,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 14.074999809265137
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23819,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 4
+                }
+              }
+            },
+            "6": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23820,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 18.06800079345703
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23820,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 5
+                }
+              }
+            },
+            "7": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23821,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 22.28700065612793
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23821,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 8
+                }
+              }
+            },
+            "8": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23822,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 26.73200035095215
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23822,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 11
+                }
+              }
+            },
+            "9": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23823,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 31.402999877929688
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23823,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 16
+                }
+              }
+            },
+            "10": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23824,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 36.29999923706055
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23824,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 23
+                }
+              }
+            },
+            "11": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23825,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 41.42300033569336
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23825,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 33
+                }
+              }
+            },
+            "12": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23826,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 46.77199935913086
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23826,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 45
+                }
+              }
+            },
+            "13": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23827,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 52.34700012207031
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23827,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 54
+                }
+              }
+            },
+            "14": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23828,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 58.14799880981445
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23828,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 65
+                }
+              }
+            },
+            "15": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23829,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 64.17500305175781
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23829,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 82
+                }
+              }
+            },
+            "16": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23830,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 70.4280014038086
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23830,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 98
+                }
+              }
+            },
+            "17": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23831,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 76.90699768066406
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23831,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 105
+                }
+              }
+            },
+            "18": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23832,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 83.61199951171875
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23832,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 112
+                }
+              }
+            },
+            "19": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23833,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 90.54299926757812
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23833,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 119
+                }
+              }
+            },
+            "20": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 23834,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 97.69999694824219
+              },
+              "additional_stats": {
+                "apply_X_armour_break_on_hit": {
+                  "column": "AdditionalStatsValues[0]",
+                  "patch": "1.0.0.1",
+                  "row": 23834,
+                  "table": "GrantedEffectStatSetsPerLevel",
+                  "value": 127
+                }
+              }
+            }
+          },
+          "stat_set_id": "RavenousSwarmAttack",
+          "stat_set_row": 673
         }
       ]
     },

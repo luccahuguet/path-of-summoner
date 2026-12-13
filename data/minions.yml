@@ -41,7 +41,7 @@ assumption_evidence:
     source: https://www.reddit.com/r/pathofexile2builds/comments/1i2uj0z/minion_types_deep_dive_all_minions_compared/
     patch: 'assumed to carry to 1.0.0. January 2025 reports, patch unspecified'
     confidence: low
-    note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound, Wolf Pack, the opt-in unmounted Rhoa Companion, the opt-in Gargantuan Wasp, the opt-in Plague Harvester and the opt-in Faridun Impaler. No riding fraction is subtracted from it. Ranged uptime by Mages, Frost Wraiths, the opt-in Vaal Guard, the opt-in Powered Zealot, the opt-in Unearthed Runecaster, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
+    note: Firsthand reports support sensitivity to pathfinding and range, not these numerical percentages. Melee uptime is shared by Warriors, Reavers, Brutes, Hound, Wolf Pack, the opt-in unmounted Rhoa Companion, the opt-in Ravenous Swarm, the opt-in Gargantuan Wasp, the opt-in Plague Harvester and the opt-in Faridun Impaler. No riding fraction is subtracted from it. Ranged uptime by Mages, Frost Wraiths, the opt-in Vaal Guard, the opt-in Powered Zealot, the opt-in Unearthed Runecaster, Arsonists and Snipers. Lightning Wraith has its own firing input. No survival or Shock correlation is assumed.
   ranged_firing_uptime: *uptime_evidence
   lightning_firing_uptime: *uptime_evidence
   shock_uptime:
@@ -114,19 +114,19 @@ model_assumptions:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/dcfa74d121b8c4763270b2524bf000428176a774/src
     patch: '1.0.0'
     confidence: medium
-    note: Pinned 1.0.0 skill, support, minion, Spectre and ally tables drive the shared calculator. No unrecorded passive scaling, Brute Bonebreaker/Stun/quality/command, Cleric healing/resurrection/quality, Reaver Enrage and intrinsic Rage speed, Hound aura/command, Wolf Leap Slam/Pounce/alternate quality, Rhoa riding/mounted benefits/alternate quality, player damage redirection or measured aggro/survival is modeled. Check game behavior before treating base DPS as final damage.
+    note: Pinned 1.0.0 skill, support, minion, Spectre and ally tables drive the shared calculator. No unrecorded passive scaling, Brute Bonebreaker/Stun/quality/command, Cleric healing/resurrection/quality, Reaver Enrage and intrinsic Rage speed, Hound aura/command, Wolf Leap Slam/Pounce/alternate quality, Rhoa riding/mounted benefits/alternate quality, Ravenous Swarm Armour Break/spawn ramp-up/slow movement, player damage redirection or measured aggro/survival is modeled. Check game behavior before treating base DPS as final damage.
   hit_coverage:
     value: expected distinct targets per component. No repeated explosion overlap
     source: data/minions.yml
     patch: '1.0.0'
     confidence: low
-    note: Pack output is combined across encounter targets. Extra projectiles and grenades cover at most three distinct primary enemies without single-target overlap (including Vaal Guard Explosive Grenade with Multishot II). Known-radius area coverage is primary + (targets - primary) × min(1, radius² / pack radius²), without repeated hits. Unknown Frost Wraith area and Lightning chain distance use explicit primary-only or all-target sensitivity bounds. Default ideal uses all. Limited formations default to primary-only. Lightning Wraith caps at eleven. Storm Mage caps at three distinct targets, using sourced 3.5m chain reach for pack diameters within reach and declared primary/all bounds for wider layouts. No AI, travel or engagement multiplier is inferred from raw actor range. Existing firing/presence inputs handle engagement.
+    note: Pack output is combined across encounter targets. Extra projectiles and grenades cover at most three distinct primary enemies without single-target overlap (including Vaal Guard Explosive Grenade with Multishot II). Known-radius area coverage is primary + (targets - primary) × min(1, radius² / pack radius²), without repeated hits. Unknown Frost Wraith and Ravenous Swarm area radii and Lightning chain distance use explicit primary-only or all-target sensitivity bounds. Default ideal uses all. Limited formations default to primary-only. Lightning Wraith caps at eleven. Storm Mage caps at three distinct targets, using sourced 3.5m chain reach for pack diameters within reach and declared primary/all bounds for wider layouts. No AI, travel or engagement multiplier is inferred from raw actor range. Existing firing/presence inputs handle engagement.
   magnified_area:
     value: { increased_area_percent: { $ref: 'supports.Magnified Area I.stat_sets.0.constant_stats.base_skill_area_of_effect_+%' }, radius_rounding: floor after integer percent square-root conversion }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcOffence.lua#L241-L250
     patch: '1.0.0'
     confidence: high
-    note: Magnified Area I grants 35% increased area, not radius. Pinned radius calculation changes Mage radius from 8 to 9 units, Arsonist from 16 to 18 and Vaal Guard's grenade from 18 to 20. PoB2's 1.0.0 calcRadius also supports a final radiusMod multiplier, which does not affect our modeled supports. Unknown Frost Wraith radius remains unknown. No single-target damage bonus or repeated explosion overlap.
+    note: Magnified Area I grants 35% increased area, not radius. Pinned radius calculation changes Mage radius from 8 to 9 units, Arsonist from 16 to 18 and Vaal Guard's grenade from 18 to 20. PoB2's 1.0.0 calcRadius also supports a final radiusMod multiplier, which does not affect our modeled supports. Unknown Frost Wraith and Ravenous Swarm attack radii remain unknown. No single-target damage bonus or repeated explosion overlap.
   pierce_delivery:
     value: { additional_direct_targets_per_projectile: 1, subsequent_projectile_damage_multiplier: 0.8 }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/SkillStatMap.lua#L1939-L1960
@@ -150,7 +150,7 @@ model_assumptions:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_dex.lua#L4600-L4630
     patch: '1.0.0'
     confidence: high
-    note: Rapid Attacks I (Tier 1, Dexterity) grants 15% increased Attack Speed with no damage penalty across all 12 modeled Attack minion groups. With zero other modeled increased minion attack speed it multiplies action rate by ×1.15, stacking multiplicatively with Heavy Swing (×0.9) and Multishot II (×0.8). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage by about 13% without changing the 30-Rage steady state.
+    note: Rapid Attacks I (Tier 1, Dexterity) grants 15% increased Attack Speed with no damage penalty across all 13 modeled Attack minion groups. With zero other modeled increased minion attack speed it multiplies action rate by ×1.15, stacking multiplicatively with Heavy Swing (×0.9) and Multishot II (×0.8). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage by about 13% without changing the 30-Rage steady state.
   target_mitigation:
     value: { elemental_resistance_percent: 30, armour_ratio: 10, enemy_physical_reduction_cap_percent: 75, unique_poise_multiplier: 6 }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/ConfigOptions.lua
@@ -174,7 +174,7 @@ model_assumptions:
     source: https://poe2db.tw/us/Perfect_Jewellers_Orb
     patch: '1.0.0'
     confidence: medium
-    note: Configurable 2 to 5 support sockets per active skill, defaulting to 4. Uncut gems start at 2 and upgrade to 3, 4 or 5 via Jeweller's Orbs. Granted-skill socket upgrade rules are unverified and not inferred. Utility joins full sets before ranking in full mode and fills spare slots after ranking in partial mode. Optional Skill gems by level constrains Uncut Skill Gem minions and Bind Spectre species (one Level 7+ gem per Spectre species) to owned gems, while Wolf Pack, Rhoa Companion (Spirit gems), sceptre Warriors and Infernal Hound do not use them. Optional Support gems by level constrains support tiers to owned uncut gems (Level N cuts Tier N or lower), and optional Support attribute limits enforce cumulative +5 Strength, Dexterity or Intelligence per socketed support across the lineup. Active skill and equipment attribute requirements, and supports on non-minion skills are ignored.
+    note: Configurable 2 to 5 support sockets per active skill, defaulting to 4. Uncut gems start at 2 and upgrade to 3, 4 or 5 via Jeweller's Orbs. Granted-skill socket upgrade rules are unverified and not inferred. Utility joins full sets before ranking in full mode and fills spare slots after ranking in partial mode. Optional Skill gems by level constrains Uncut Skill Gem minions and Bind Spectre species (one Level 7+ gem per Spectre species) to owned gems, while Ravenous Swarm, Wolf Pack, Rhoa Companion (Spirit gems), sceptre Warriors and Infernal Hound do not use them. Optional Support gems by level constrains support tiers to owned uncut gems (Level N cuts Tier N or lower), and optional Support attribute limits enforce cumulative +5 Strength, Dexterity or Intelligence per socketed support across the lineup. Active skill and equipment attribute requirements, and supports on non-minion skills are ignored.
 damage_note: The modeled pool contains 21 supports, including Heavy Swing, Heft, Brutality I, Rage I and Rapid Attacks I. Estimated base hit DPS uses each generated proposal's supports, after target resistance and hit-size armour, before unrecorded passives, with the selected melee and ranged uptime inputs. Meat Shield applies its 35% damage penalty when selected. Rage I is scored at sustained-combat steady state (30 Rage, 30% more Attack Damage after 10 melee hits to cap). Rapid Attacks I grants 15% increased Attack Speed (×1.15 with zero unmodeled minion attack speed, 0% on Vaal Guard's cooldown-bound Explosive Grenade). Utility supports do not add direct hit DPS. Single target counts one hit per damage component on one enemy. Multiple mobs is combined damage across the configured nearby targets, counting each component once per enemy and excluding repeated explosion overlap. Every combat assumption and model simplification has source, patch and confidence metadata. Sensitivity presets rerun the full exact search. They override saved uptime inputs for that preset. See docs/minion-options.md and run npm run estimate in web/.
 sources:
   - label: Official PoE2 Content Update 1.0.0 patch notes announcement (2026-12-07, Stacey_GGG)
@@ -324,17 +324,18 @@ planning_catalog:
         scored. Gear and tree remain fixed for each run.",
       "Reaver Enrage/Rage and its quality bonus, Hound burning/ignite aura and
         Fire-explosion command skill, and player damage redirection are unscored. Warriors, Reavers, Brutes, Hound,
-        Wolf Pack, the unmounted Rhoa Companion and Gargantuan Wasp share the assumed melee attack uptime. Vaal Guard and Powered Zealot use the ranged uptime.",
+        Wolf Pack, the unmounted Rhoa Companion, Ravenous Swarm and Gargantuan Wasp share the assumed melee attack uptime. Vaal Guard and Powered Zealot use the ranged uptime.",
       "Optional Strength, Dexterity and Intelligence limits constrain supports cumulatively (+5 of the matching attribute per socketed support across the lineup). Blank leaves attributes unconstrained. Active skill gem and equipment attribute requirements, supports on non-minion skills, and special attribute-requirement modifiers remain unmodeled.",
       "255 per species is the declared bounded search ceiling. In 1.0.0, Infernal Hound is no longer a Companion and can coexist with Wolf Pack or Rhoa Companion, while opt-in Loyal Pack summons 3 Infernal Hounds sharing one skill at 0 Spirit. The default limit of one Companion covers Wolf Pack and Rhoa Companion together, so a lineup holds one pack or one Rhoa, never both. Wolf Pack is opt-in, reserves 60 Spirit per pack and counts wolves separately. Its basic attacks are modeled, while Leap Slam and Pounce-generated wolves remain unmodeled. This does not claim coverage of the whole game.",
       "Rhoa Companion is opt-in and reserves 100 Spirit. It scores unmounted automatic beak attacks and its native Life pool with standard quality, Loyalty and Meat Shield. Riding, the Bow or Spear requirement, mounted movement and Heavy Stun buildup are unmodeled, and a mounted Rhoa makes no beak attacks. It is a Beast, so it cannot use Muster or add a Muster reviving type.",
+      "Ravenous Swarm is an opt-in Tier 4 Uncut Spirit Gem reserving 30 flat Spirit (max 1). In 1.0.0, Swarms have no duration and cap at 3 (Lv 1–8), 4 (Lv 9–16) or 5 (Lv 17–20), while quality adds generator aura radius only (no extra swarms). Scored at steady-state cap with melee uptime for Physical melee hits plus 100% Poison Chaos DoT (20%/s pre-mitigation Phys+Chaos, 4 s base, shared 1-stack cap per target). Armour Break on hit (1–127), 0.5 s spawn ramp-up (1.5–2.5 s to reach cap), slow movement (24) and unexported attack AoE radius (follows unknown pack coverage) remain unscored. Swarms are untargetable Beasts (0 defensive capacity even with Meat Shield I, 0 Muster credit, no Bones of Ullr or Easy Going, receives Lord of Horrors, does not use the Companion slot).",
       The limited evaluator permits one Attunement per group. This model
         restriction is separate from each gem family.,
       "Spectre reservation uses the species constant, not the Bind Spectre
         summon placeholder. Quality is common to every minion. Level inputs
         can differ per skill group.",
       "Common gem level before bonuses determines skill availability unless Skill gems by level is filled:
-        Sniper 1, Arsonist 3, Frost Mage 5, Bind Spectre 7, Wolf Pack 8, Reaver 9, Storm Mage 11, Brute 13, Cleric 13 and Rhoa Companion 14. When Skill gems by level is set, each distinct Uncut Skill Gem minion or Bind Spectre species uses one owned gem at or above its unlock level, while Wolf Pack, Rhoa Companion (Uncut Spirit Gems), sceptre Warriors and Infernal Hound keep their normal rules. Effective-level
+        Sniper 1, Arsonist 3, Ravenous Swarm 4, Frost Mage 5, Bind Spectre 7, Wolf Pack 8, Reaver 9, Storm Mage 11, Brute 13, Cleric 13 and Rhoa Companion 14. When Skill gems by level is set, each distinct Uncut Skill Gem minion or Bind Spectre species uses one owned gem at or above its unlock level, while Ravenous Swarm, Wolf Pack, Rhoa Companion (Uncut Spirit Gems), sceptre Warriors and Infernal Hound keep their normal rules. Effective-level
         overrides and the shared gem level bonus do not unlock skills. Active skill or equipment attribute requirements are not constraints. Support tiers are unconstrained unless Support gems by level is filled, and support attribute totals are unconstrained unless Support attribute limits are filled."
     ]
   skills:
@@ -1052,6 +1053,52 @@ planning_catalog:
           chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
           detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L45-L78", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
       source: dexterity_skills
+    - id: ravenous-swarm
+      name: Ravenous Swarm
+      gem: Ravenous Swarm
+      species: null
+      reviving_type: ravenous-swarm
+      profiles: [ ravenous_swarm ]
+      tags: [ minion, persistent, buff, attack, melee, area, physical, chaos ]
+      grant: null
+      default_included: false
+      pack:
+        sizes: { $ref_levels: active_skills.ravenous-swarm.stat_sets.0.levels.*.additional_stats.ravenous_swarm_maximum_swarm_count, levels: [ 1, 20 ] }
+        quality_per_actor: null
+      min_cut_level: { $ref: active_skills.ravenous-swarm.gem.tier }
+      max_count: 1
+      model_levels: [ 1, 20 ]
+      reservation:
+        scope: none
+        levels: null
+        costs: null
+        constant: [ { $ref: active_skills.ravenous-swarm.levels.1.spirit_reservation_flat }, { $ref: active_skills.ravenous-swarm.levels.20.spirit_reservation_flat } ]
+        source: skills
+      coverage: { damage: scored, freeze: scored, durability: none }
+      quality_coverage: { damage: none, freeze: none, durability: none }
+      poison:
+        chance: 1
+        source: minion_skills#L1263-L1374
+        confidence: high
+        note: RavenousSwarmAttack exports global_poison_on_hit (100% Poison chance on hit). Scored via the 1.0.0 Poison model (20%/s of pre-mitigation Physical and Chaos hit damage, 4 s base duration, shared 1-stack cap per target). Armour Break on hit (1–127) remains unscored.
+      delivery:
+        version: 1
+        actor: "RavenousSwarm"
+        skill: "RavenousSwarmAttack"
+        action: "attack"
+        components: ["Automatic attack"]
+        values:
+          base_interval_seconds: {"value": {"$ref": "actors.ravenous-swarm.attack_time"}, "kind": "sourced", "source": "minions#L747-L779", "confidence": "high", "note": "Native 1.0.0 attackTime 0.7 s (40% faster in 1.0.0). Scored at steady-state 3–5 Swarm cap with melee uptime. 0.5 s spawn ramp-up (1.5–2.5 s to reach cap), slow movement (24) and Armour Break on hit (1–127) are unscored."}
+          actor_range_units: {"value": {"$ref": "actors.ravenous-swarm.attack_range"}, "kind": "sourced", "source": "minions#L747-L779", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified engagement or acquisition distance."}
+          melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1660-L1681", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range."}
+          firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L1263-L1374", "confidence": "low", "note": "This attack is melee. A firing distance is not applicable."}
+          acquisition_distance_metres: {"value": null, "kind": "unknown", "source": "minions#L747-L779", "confidence": "low", "note": "AI pursuit and acquisition distance has not been sourced or measured. The 40-unit radius on RavenousSwarmPlayer is the generator aura, not swarm attack reach."}
+          projectile_speed_metres_per_second: {"value": null, "kind": "unknown", "source": "minion_skills#L1263-L1374", "confidence": "low", "note": "This melee attack has no projectile."}
+          projectile_lifetime_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L1263-L1374", "confidence": "low", "note": "This melee attack has no projectile."}
+          impact_radius_units: {"value": null, "kind": "unknown", "source": "minion_skills#L1263-L1374", "confidence": "low", "note": "RavenousSwarmAttack has Area and is_area_damage tags, but no attack AoE radius is exported (the 40-unit radius belongs to RavenousSwarmPlayer). Pack coverage follows the declared unknown pack coverage bound."}
+          chain_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L1263-L1374", "confidence": "low", "note": "No chain jump distance is established for this modeled action."}
+          detonation_time_ms: {"value": null, "kind": "unknown", "source": "minion_skills#L1263-L1374", "confidence": "low", "note": "No detonation-time value is established for this modeled action."}
+      source: skills
   supports:
     - name: Heavy Swing
       aliases: []
@@ -1059,7 +1106,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: HeavySwing
-      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack, rhoa-companion, gargantuan-wasp, plague-harvester, faridun-impaler ]
+      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack, rhoa-companion, ravenous-swarm, gargantuan-wasp, plague-harvester, faridun-impaler ]
       requires: [ Melee ]
       excludes: []
       model_exclusion_group: null
@@ -1073,7 +1120,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Heft
-      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler ]
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler ]
       requires: [ Hit ]
       excludes: []
       model_exclusion_group: null
@@ -1087,7 +1134,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Brutality
-      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler ]
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler ]
       requires: [ Hit, DamageOverTime ]
       excludes: []
       model_exclusion_group: null
@@ -1112,7 +1159,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
+          hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ Hit ]
       excludes: []
@@ -1138,7 +1185,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
+          hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ Hit ]
       excludes: []
@@ -1164,7 +1211,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
+          hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ Hit ]
       excludes: []
@@ -1221,7 +1268,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Elemental Armament
-      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, faridun-impaler ]
+      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, faridun-impaler ]
       requires: [ Attack, Hit, AND ]
       excludes: []
       model_exclusion_group: null
@@ -1247,7 +1294,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
+          hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ CreatesMinion ]
       excludes: [ MinionsAreUndamagable ]
@@ -1273,7 +1320,7 @@ planning_catalog:
           arsonist,
           reaver,
           brute,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
+          hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ Hit ]
       excludes: []
@@ -1314,7 +1361,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
+          hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ CreatesMinion ]
       excludes: [ MinionsAreUndamagable ]
@@ -1341,7 +1388,7 @@ planning_catalog:
           reaver,
           brute,
           cleric,
-          hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
+          hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
         ]
       requires: [ CreatesMinion, Persistent, AND ]
       excludes: [ MinionsAreUndamagable ]
@@ -1356,7 +1403,7 @@ planning_catalog:
       attribute: dexterity
       attribute_cost: 5
       family: Maim
-      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, faridun-impaler ]
+      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, faridun-impaler ]
       requires: [ Attack, Hit, AND ]
       excludes: []
       model_exclusion_group: null
@@ -1370,12 +1417,12 @@ planning_catalog:
       attribute: intelligence
       attribute_cost: 5
       family: Increased Area of Effect
-      compatible_groups: [ frost-mage, frost-wraith, arsonist, cleric, vaal-guard ]
+      compatible_groups: [ frost-mage, frost-wraith, arsonist, cleric, ravenous-swarm, vaal-guard ]
       requires: [ Area, MinionsCanExplode ]
       excludes: []
       model_exclusion_group: null
       coverage: { damage: scored, freeze: scored, durability: none }
-      unscored_effects: [ Frost Wraith radius is unknown ]
+      unscored_effects: [ Frost Wraith radius is unknown, Ravenous Swarm attack radius is unknown ]
       context: null
       source: sup_int
     - name: Muster
@@ -1424,7 +1471,7 @@ planning_catalog:
       attribute: strength
       attribute_cost: 5
       family: Rage
-      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack, rhoa-companion, gargantuan-wasp, plague-harvester, faridun-impaler ]
+      compatible_groups: [ warrior, reaver, brute, hound, wolf-pack, rhoa-companion, ravenous-swarm, gargantuan-wasp, plague-harvester, faridun-impaler ]
       requires: [ Melee, Hit, AND ]
       excludes: []
       model_exclusion_group: null
@@ -1438,7 +1485,7 @@ planning_catalog:
       attribute: dexterity
       attribute_cost: 5
       family: Rapid Attacks
-      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, vaal-guard, gargantuan-wasp, plague-harvester, faridun-impaler ]
+      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, faridun-impaler ]
       requires: [ Attack ]
       excludes: [ Herald, NoAttackOrCastTime ]
       model_exclusion_group: null

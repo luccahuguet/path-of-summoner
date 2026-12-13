@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
 import { defaultFreezeWindow, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
-import { bruteCoverageWarning, clericCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
+import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, createDefaultPlanningJournal, formatAttributeUsage, formatSkillGemAssignments, formatSkillInventoryUsage, formatSupportInventoryUsage, reservationGroupSummary, reservationSummary, searchConstraintSummary, skillGemBudgetSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
 const build = createDefaultPlanningJournal()
@@ -39,6 +39,7 @@ console.log(`Modeled support pool (${generated.snapshot.catalog.supports.length}
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'brute' && g.inputs.summoned.value !== false)) console.log(bruteCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'wolf-pack' && g.inputs.summoned.value === true)) console.log(wolfCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'rhoa-companion' && g.inputs.summoned.value === true)) console.log(rhoaCoverageWarning)
+if (generated.snapshot.eligibleGroups.some(g => g.id === 'ravenous-swarm' && g.inputs.summoned.value === true)) console.log(ravenousSwarmCoverageWarning)
 for (const [id, warning] of Object.entries(spectreCoverageWarnings)) if (generated.snapshot.eligibleGroups.some(g => g.id === id && g.inputs.summoned.value === true)) console.log(warning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'storm-mage' && g.inputs.summoned.value !== false)) console.log(stormCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'cleric' && g.inputs.summoned.value !== false)) console.log(clericCoverageWarning)
@@ -61,7 +62,7 @@ if (!generated.rows.length) {
   console.log(reason ? `No feasible lineups: ${reason.message}` : 'No feasible generated proposals; supply the missing inputs/resources shown above.')
 } else {
   console.table(generated.rows.map(({ candidate, fitScore, safetyScore, controlScore, firstFreeze, freezeControl, rawDamage, capacity }, index) => ({
-    Rank: index + 1, Army: candidate.units.map(u => `${u.count} ${u.name}${u.actors_per_count ? ` (${minionActorCount(u)} ${u.damage_profile === 'wolf_pack' ? 'wolves' : u.damage_profile === 'hound' ? 'hounds' : 'minions'})` : ''}`).join(' + ') || 'No minions',
+    Rank: index + 1, Army: candidate.units.map(u => `${u.count} ${u.name}${u.actors_per_count ? ` (${minionActorCount(u)} ${u.damage_profile === 'wolf_pack' ? 'wolves' : u.damage_profile === 'hound' ? 'hounds' : u.damage_profile === 'ravenous_swarm' ? 'swarms' : 'minions'})` : ''}`).join(' + ') || 'No minions',
     Spirit: candidate.resources.spirit.max, Spare: candidate.resources.spirit.remaining,
     'Before defenses / Shock': Math.round(rawDamage.singleTarget),
     'Boss DPS': Math.round(candidate.metrics.damage.singleTarget), 'Pack DPS': Math.round(candidate.metrics.damage.multipleMobs),

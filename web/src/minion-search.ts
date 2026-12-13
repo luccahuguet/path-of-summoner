@@ -124,7 +124,7 @@ export function unitFor(g: Group, allocation: MinionAllocation, policy: MinionSe
     : baseSpiritForSkillGem(g, allocation.skillGemLevel, gemLevelBonus)!
   const quality = g.inputs.quality.value ?? 0
   const actorsPerCount = g.skill.pack && g.skill.model_levels && effectiveLevel >= g.skill.model_levels[0] && effectiveLevel <= g.skill.model_levels[1]
-    ? g.skill.pack.sizes[effectiveLevel - g.skill.model_levels[0]] + Math.floor(quality / g.skill.pack.quality_per_actor)
+    ? g.skill.pack.sizes[effectiveLevel - g.skill.model_levels[0]] + (g.skill.pack.quality_per_actor ? Math.floor(quality / g.skill.pack.quality_per_actor) : 0)
     : g.actorsPerCount
   return {
     name: g.skill.name, count: allocation.count, free_count: g.freeCount,

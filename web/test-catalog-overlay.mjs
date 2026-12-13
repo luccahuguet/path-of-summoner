@@ -382,7 +382,7 @@ test('load-catalog rejects unsafe generated_data paths', t => {
   }
 })
 
-test('real data/minions.yml resolves all 19 modeled skills and 21 supports cleanly with full overlay coverage and zero leakage', () => {
+test('real data/minions.yml resolves all 20 modeled skills and 21 supports cleanly with full overlay coverage and zero leakage', () => {
   const rawYamlText = readFileSync(join(repoRoot, 'data', 'minions.yml'), 'utf8')
   assert.equal(rawYamlText.includes(';'), false, 'Raw data/minions.yml must contain zero semicolons')
 
@@ -395,7 +395,7 @@ test('real data/minions.yml resolves all 19 modeled skills and 21 supports clean
   const rawSupports = rawCatalog.planning_catalog.supports
   const resolvedSkills = resolved.planning_catalog.skills
   const resolvedSupports = resolved.planning_catalog.supports
-  assert.equal(resolvedSkills.length, 19, 'Expected 19 modeled minion, companion, and Spectre groups')
+  assert.equal(resolvedSkills.length, 20, 'Expected 20 modeled minion, companion, and Spectre groups')
   assert.equal(resolvedSupports.length, 21, 'Expected 21 modeled support gems')
 
   const isRefDirective = node => Boolean(node && typeof node === 'object' && !Array.isArray(node) && Object.hasOwn(node, '$ref'))
@@ -418,6 +418,8 @@ test('real data/minions.yml resolves all 19 modeled skills and 21 supports clean
   }
   const rawWolfPack = rawSkills.find(skill => skill.id === 'wolf-pack')
   assert.ok(isRefLevelsDirective(rawWolfPack.pack.sizes), 'wolf-pack pack.sizes must use $ref_levels')
+  const rawRavenousSwarm = rawSkills.find(skill => skill.id === 'ravenous-swarm')
+  assert.ok(isRefLevelsDirective(rawRavenousSwarm.pack.sizes), 'ravenous-swarm pack.sizes must use $ref_levels')
 
   // Every support must bind its gem tier via $ref
   for (const rawSupport of rawSupports) {
@@ -447,8 +449,8 @@ test('real data/minions.yml resolves all 19 modeled skills and 21 supports clean
     for (const value of Object.values(node)) countDirectives(value)
   }
   countDirectives(rawCatalog)
-  assert.equal(refCount, 111, 'Expected 111 $ref bindings across data/minions.yml')
-  assert.equal(refLevelsCount, 9, 'Expected 9 $ref_levels bindings across data/minions.yml')
+  assert.equal(refCount, 116, 'Expected 116 $ref bindings across data/minions.yml')
+  assert.equal(refLevelsCount, 10, 'Expected 10 $ref_levels bindings across data/minions.yml')
   assert.equal(overrideCount, 8, 'Expected 8 explicit Bind Spectre min_cut_level overrides')
 
   const skillById = new Map(resolvedSkills.map(skill => [skill.id, skill]))
@@ -484,6 +486,14 @@ test('real data/minions.yml resolves all 19 modeled skills and 21 supports clean
   assert.equal(rhoa.min_cut_level, 14)
   assert.deepEqual(rhoa.reservation.constant, [100, 100])
   assert.equal(rhoa.delivery.values.base_interval_seconds.value, 1.23)
+
+  const swarm = skillById.get('ravenous-swarm')
+  assert.equal(swarm.min_cut_level, 4)
+  assert.deepEqual(swarm.reservation.constant, [30, 30])
+  assert.deepEqual(swarm.pack.sizes, [3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5])
+  assert.equal(swarm.pack.quality_per_actor, null)
+  assert.equal(swarm.delivery.values.base_interval_seconds.value, 0.7)
+  assert.equal(swarm.delivery.values.actor_range_units.value, 1)
 
   for (const [id, expectedSpirit] of [
     ['frost-wraith', 59],
@@ -550,12 +560,15 @@ test('committed data/generated/poe2-1.0.0.1.json matches data/upstream.lock.json
   assert.equal(snapshot.sources.extractor_package, lock.extractor.package)
   assert.equal(snapshot.sources.extractor_version, lock.extractor.version)
 
-  assert.equal(Object.keys(snapshot.active_skills).length, 12)
-  assert.equal(Object.keys(snapshot.actors).length, 19)
+  assert.equal(Object.keys(snapshot.active_skills).length, 13)
+  assert.ok(Object.hasOwn(snapshot.active_skills, 'ravenous-swarm'))
+  assert.equal(Object.keys(snapshot.actors).length, 20)
+  assert.ok(Object.hasOwn(snapshot.actors, 'ravenous-swarm'))
   assert.ok(Object.hasOwn(snapshot.actors, 'plague-harvester'))
   assert.ok(Object.hasOwn(snapshot.actors, 'unearthed-runecaster'))
   assert.ok(Object.hasOwn(snapshot.actors, 'faridun-impaler'))
-  assert.equal(Object.keys(snapshot.minion_skills).length, 14)
+  assert.equal(Object.keys(snapshot.minion_skills).length, 15)
+  assert.ok(Object.hasOwn(snapshot.minion_skills, 'RavenousSwarmAttack'))
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'MPSMercurialCasterEnrage'))
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'MeleeAtAnimationSpeedComboTEMP'))
   assert.equal(Object.keys(snapshot.supports).length, 21)

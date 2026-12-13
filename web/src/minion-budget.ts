@@ -283,6 +283,8 @@ const meleeProfiles: Record<string, { damage: number; attackTime: number; life: 
   wolf_pack: { damage: .7, attackTime: .8, life: 1.1, spread: .2 },
   // Rhoa Companion (REFERENCES.md, poe2-qdq.9): unmounted MinionMelee beak attacks only. Riding is unmodeled.
   rhoa_companion: { damage: 2, attackTime: 1.23, life: 2, spread: .2 },
+  // Ravenous Swarm (REFERENCES.md, poe2-qdq.11): untargetable Beast (0 defensive capacity), 0.7 s melee Area attack with 100% Poison on hit.
+  ravenous_swarm: { damage: 0.84, attackTime: 0.7, life: 0, spread: .3 },
   // Gargantuan Wasp and Plague Harvester Spectres (REFERENCES.md, pos-t206 & pos-t206.5): the unexported combo attack counts as one full hit per attackTime.
   gargantuan_wasp: plagueBringerMeleeStats,
   plague_harvester: plagueBringerMeleeStats,
@@ -292,7 +294,7 @@ const meleeProfiles: Record<string, { damage: number; attackTime: number; life: 
 // Companion profiles accept Loyalty. Infernal Hound lost Companion status in 1.0.0 (L736).
 const companionProfiles = ['wolf_pack', 'rhoa_companion']
 // Non-Undead profiles cannot take Muster in 1.0.0 (L1256).
-const nonUndeadProfiles = ['hound', 'wolf_pack', 'rhoa_companion']
+const nonUndeadProfiles = ['hound', 'wolf_pack', 'rhoa_companion', 'ravenous_swarm']
 
 // Skeletal Cleric (REFERENCES.md, poe2-4tr): no damaging skill. Healing and resurrection are unmodeled, so it
 // contributes native capacity and Undead Muster type credit only. Its six legal modeled supports are listed here.
@@ -563,10 +565,10 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const base = Math.floor(allyDamage[actor]) * (melee?.damage ?? .7)
       const spread = melee?.spread ?? .3
       const physical: HitRange = [Math.floor(base * (1 - spread)), Math.floor(base * (1 + spread))]
-      if (melee && supports.includes('Multishot II')) throw new Error('Projectile support on a melee profile')
+      if (melee && (supports.includes('Multishot II') || profile === 'ravenous_swarm' && (supports.includes('Pierce') || supports.includes('Pierce I')))) throw new Error('Projectile support on a melee profile')
       // Neutral [0, 0] added attack Cold by default unless added_attack_cold is supplied.
       const attack = melee ? parts(physical, [...addedAttackCold]) : parts(physical.map(value => value * .3) as HitRange, [...addedAttackCold], physical.map(value => value * .7) as HitRange)
-      const coverage = melee ? { targets: 1, radius: undefined } : areaCoverage(profile, unit, supports, assumptions)
+      const coverage = melee && profile !== 'ravenous_swarm' ? { targets: 1, radius: undefined } : areaCoverage(profile, unit, supports, assumptions)
       add('Automatic attack', attack, .05, false, coverage.targets, 1, 1, { radius: coverage.radius })
     } else throw new Error(`Missing damage profile for ${unit.name}`)
   }
@@ -707,6 +709,10 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
     const more = (1 + (unit.quality ?? 0) / 100) * (supports.includes('Loyalty') ? 1 + -30 / 100 : 1)
     poolRule = [...(unit.quality ? [`${unit.quality}% quality adds Life`] : []), ...(supports.includes('Loyalty') ? ['Loyalty 30% less Life'] : [])].join(', ') || null
     pool = Math.max(1, Math.round(basePool * (Math.floor(more * 100 + .5) / 100)))
+  }
+  if (lifeMultiplier === 0) {
+    trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier: 0, basePool: 0, pool: 0, poolRule: 'Untargetable minion (0 defensive capacity)', extraShield: 0, damageTaken: 1, actors, raw: 0, present, available: 0 })
+    return { raw: 0, available: 0 }
   }
   const damageTaken = supports.includes('Meat Shield I') ? 0.65 : 1
   const capacity = actors * (pool + extraShield) / damageTaken

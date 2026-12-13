@@ -60,6 +60,7 @@ export const MODELED_ACTIVE_SKILLS = [
   { id: 'hound', name: 'Infernal Hound', grantedEffectId: 'SummonInfernalHoundPlayer', gemId: 'Metadata/Items/Gem/SkillGemAscendancySummonInfernalHound', pobSkillFile: 'src/Data/Skills/other.lua', grantedBy: 'ascendancy' },
   { id: 'wolf-pack', name: 'Wolf Pack', grantedEffectId: 'WolfPackPlayer', gemId: 'Metadata/Items/Gems/SkillGemWolfPack', pobSkillFile: 'src/Data/Skills/act_str.lua' },
   { id: 'rhoa-companion', name: 'Rhoa Companion', grantedEffectId: 'RhoaMountPlayer', gemId: 'Metadata/Items/Gems/SkillGemRhoaMount', pobSkillFile: 'src/Data/Skills/act_dex.lua' },
+  { id: 'ravenous-swarm', name: 'Ravenous Swarm', grantedEffectId: 'RavenousSwarmPlayer', gemId: 'Metadata/Items/Gem/SkillGemRavenousSwarm', pobSkillFile: 'src/Data/Skills/act_int.lua' },
   { id: 'bind-spectre', name: 'Bind Spectre', grantedEffectId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', pobSkillFile: 'src/Data/Skills/act_int.lua' },
 ]
 
@@ -75,6 +76,7 @@ export const MODELED_ACTORS = [
   { id: 'hound', name: 'Infernal Hound', kind: 'minion', monsterVarietyId: 'Metadata/Monsters/Hellhound/HellhoundPlayerSummoned', pobKey: 'SummonedHellhound', pobFile: 'src/Data/Minions.lua' },
   { id: 'wolf-pack', name: 'Wolf Pack', kind: 'minion', monsterVarietyId: 'Metadata/Monsters/Wolves/WolfCompanionPlayerSummoned', pobKey: 'WolfMinion', pobFile: 'src/Data/Minions.lua' },
   { id: 'rhoa-companion', name: 'Rhoa Companion', kind: 'minion', monsterVarietyId: 'Metadata/Monsters/RhoaPlayerSummoned/RhoaPlayerSummoned', pobKey: 'SummonedRhoa', pobFile: 'src/Data/Minions.lua' },
+  { id: 'ravenous-swarm', name: 'Ravenous Swarm', kind: 'minion', monsterVarietyId: 'Metadata/Monsters/Daemon/RavenousSwarmPlayer/RavenousSwarmPlayerSummoned', pobKey: 'RavenousSwarm', pobFile: 'src/Data/Minions.lua' },
   { id: 'frost-wraith', name: 'Frost Wraith', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/Wraith/WraithSpookyColdSpectre', pobKey: 'Metadata/Monsters/Wraith/WraithSpookyColdSpectre', pobFile: 'src/Data/Spectres.lua' },
   { id: 'lightning-wraith', name: 'Lightning Wraith', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/Wraith/WraithSpookyLightningSpectre', pobKey: 'Metadata/Monsters/Wraith/WraithSpookyLightningSpectre', pobFile: 'src/Data/Spectres.lua' },
   { id: 'vaal-guard', name: 'Vaal Guard', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving', pobKey: 'Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving', pobFile: 'src/Data/Spectres.lua' },
@@ -94,6 +96,7 @@ export const MODELED_MINION_SKILLS = [
   { id: 'FireBombSkeletonMinion', owner: 'arsonist', pobSkillFile: 'src/Data/Skills/minion.lua' },
   { id: 'HealSkeletonClericMinion', owner: 'cleric', pobSkillFile: 'src/Data/Skills/minion.lua' },
   { id: 'MeleeAtAnimationSpeedWolfCompanion', owner: 'wolf-pack', pobSkillFile: 'src/Data/Skills/minion.lua' },
+  { id: 'RavenousSwarmAttack', owner: 'ravenous-swarm', pobSkillFile: 'src/Data/Skills/minion.lua' },
   { id: 'SpookyWraithProjectileExplosionCold', owner: 'frost-wraith', pobSkillFile: 'src/Data/Skills/spectre.lua' },
   { id: 'SpookyGhostLightningBounce', owner: 'lightning-wraith', pobSkillFile: 'src/Data/Skills/spectre.lua' },
   { id: 'MMSVaalGuardGrenade', owner: 'vaal-guard', pobSkillFile: 'src/Data/Skills/spectre.lua' },

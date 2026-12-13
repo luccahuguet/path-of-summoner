@@ -55,6 +55,7 @@ export const pobSkillMappings: readonly PobSkillMapping[] = [
   { groupId: 'hound', skillId: 'SummonInfernalHoundPlayer', gemId: 'Metadata/Items/Gem/SkillGemAscendancySummonInfernalHound', variantId: 'AscendancySummonInfernalHound', nameSpec: 'Summon Infernal Hound', grantedBy: 'ascendancy' },
   { groupId: 'wolf-pack', skillId: 'WolfPackPlayer', gemId: 'Metadata/Items/Gems/SkillGemWolfPack', variantId: 'WolfPack', nameSpec: 'Wolf Pack' },
   { groupId: 'rhoa-companion', skillId: 'RhoaMountPlayer', gemId: 'Metadata/Items/Gems/SkillGemRhoaMount', variantId: 'RhoaMount', nameSpec: 'Rhoa Mount' },
+  { groupId: 'ravenous-swarm', skillId: 'RavenousSwarmPlayer', gemId: 'Metadata/Items/Gem/SkillGemRavenousSwarm', variantId: 'RavenousSwarm', nameSpec: 'Ravenous Swarm' },
 ]
 
 export const pobSupportMappings: readonly PobSupportMapping[] = [

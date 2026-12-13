@@ -60,9 +60,9 @@ test('data/upstream.lock.json is valid and aligned with pinned repo versions', (
   const budgetTs = readFileSync(join(webDir, 'src', 'minion-budget.ts'), 'utf8')
   assert.ok(budgetTs.includes(lock.pob2.commit), 'upstream.lock.json PoB2 commit must match minion-budget.ts')
 
-  assert.equal(MODELED_ACTIVE_SKILLS.length, 12)
-  assert.equal(MODELED_ACTORS.length, 19)
-  assert.equal(MODELED_MINION_SKILLS.length, 14)
+  assert.equal(MODELED_ACTIVE_SKILLS.length, 13)
+  assert.equal(MODELED_ACTORS.length, 20)
+  assert.equal(MODELED_MINION_SKILLS.length, 15)
   assert.equal(MODELED_SUPPORTS.length, 21)
   assert.ok(REQUIRED_TABLES.includes('GrantedEffects'))
   assert.ok(REQUIRED_TABLES.includes('MonsterVarieties'))

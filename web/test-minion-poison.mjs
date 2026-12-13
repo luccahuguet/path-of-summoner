@@ -266,12 +266,18 @@ test('Reference search keeps every Poison loadout when the per-loadout best lose
   assert.ok(flipped > 0, 'Some Cold input must flip the per-copy and army orderings')
 })
 
-test('Current 19-minion catalog has no Poison, so metrics, attribution and Copy lines carry no Poison output', () => {
-  assert.equal(research.planning_catalog.skills.length, 19)
-  assert.ok(research.planning_catalog.skills.every(s => s.poison === undefined), 'No modeled minion has a sourced Poison chance')
+test('Only opt-in Ravenous Swarm carries sourced Poison in the 20-minion catalog; default rankings stay Poison-free', () => {
+  assert.equal(research.planning_catalog.skills.length, 20)
+  assert.deepEqual(research.planning_catalog.skills.filter(s => s.poison !== undefined).map(s => s.id), ['ravenous-swarm'], 'Only Ravenous Swarm has a sourced Poison chance')
   const { snapshot, assumptions } = prepareMinionComparison(journal, research, { overrides: { effective_level: 20 } })
   for (const g of snapshot.groups) {
     const unit = unitFor(g, { group: g.id, count: 1, supports: [] })
+    if (g.id === 'ravenous-swarm') {
+      assert.deepEqual(unit.poison, { chance: 1 })
+      const metrics = calculateArmyMetrics([unit], 1, assumptions, {})
+      assert.ok(metrics.poison && metrics.poison.singleTarget.stacks > 0)
+      continue
+    }
     assert.equal(Object.hasOwn(unit, 'poison'), false, g.id)
     const metrics = calculateArmyMetrics([unit], 1, assumptions, {})
     assert.deepEqual(Object.keys(metrics), ['damage', 'freezePressure', 'durability'], g.id)

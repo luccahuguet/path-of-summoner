@@ -129,6 +129,7 @@ function formatActorNote(
   const total = count * actorsPerCount
   if (groupId === 'wolf-pack') return ` (${total} wolves)`
   if (groupId === 'hound') return ` (${total} hounds)`
+  if (groupId === 'ravenous-swarm') return ` (${total} swarms)`
   return ` (${total} minions)`
 }
 

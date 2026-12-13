@@ -22,7 +22,7 @@ export interface PlanningCatalog {
     profiles: string[]; tags: string[]; grant: 'sceptre' | 'ascendancy' | null
     min_cut_level: number | null; max_count: number; model_levels: [number, number] | null
     default_included?: boolean
-    pack?: { sizes: number[]; quality_per_actor: number }
+    pack?: { sizes: number[]; quality_per_actor?: number | null }
     reservation: { scope: 'undead' | 'none'; levels: [number, number] | null; costs: number[] | null; constant: [number, number] | null; source: string }
     coverage: Metrics; quality_coverage: Metrics; source: string; delivery: MinionDelivery
     // Sourced per-hit Poison for every modeled hit of this skill (REFERENCES.md#poison). Absent means no Poison.
@@ -138,9 +138,9 @@ export const reservationScopeLabel = (modifier: CustomReservationModifier) => mo
 export const reservationModifierText = (modifier: CustomReservationModifier) => `${modifier.name}: ${Number.isFinite(modifier.percent) ? `${modifier.percent}%` : 'Invalid percentage'} ${modifier.scope === 'undead' ? 'undead reservation efficiency' : `reservation efficiency · ${reservationScopeLabel(modifier)}`}`
 export const isUndeadMinion = (skill: Pick<PlanningCatalog['skills'][number], 'tags'>) => skill.tags.includes('undead')
 // Verified 1.0.0 Uncut Skill Gem skills (8 skill types, one Lv7+ gem per distinct Bind Spectre species).
-// Excludes Uncut Spirit Gem companions (Wolf Pack, Rhoa Companion) and granted skills (sceptre Warrior, Ascendancy Hound).
+// Excludes Uncut Spirit Gems (Wolf Pack, Rhoa Companion, Ravenous Swarm) and granted skills (sceptre Warrior, Ascendancy Hound).
 export const usesUncutSkillGem = (skill: Pick<PlanningCatalog['skills'][number], 'grant' | 'min_cut_level' | 'tags'>) =>
-  skill.grant === null && skill.min_cut_level !== null && !skill.tags.includes('companion')
+  skill.grant === null && skill.min_cut_level !== null && !skill.tags.includes('companion') && !skill.tags.includes('buff')
 const appliesReservation = (skill: Pick<PlanningCatalog['skills'][number], 'id' | 'tags' | 'reservation'>, modifier: CustomReservationModifier) =>
   modifier.scope === 'minion' ? skill.tags.includes('minion') : modifier.scope === 'undead' ? skill.reservation.scope === 'undead' : modifier.scope === 'companion' ? skill.tags.includes('companion') : modifier.scope === 'group' && modifier.group === skill.id
 
@@ -655,7 +655,7 @@ export function validatePlanningCatalog(catalog: PlanningCatalog) {
     ensure(integer(skill.max_count, 1) && (skill.min_cut_level === null || integer(skill.min_cut_level, 1)), 'Invalid skill bounds')
     ensure(skill.model_levels === null || range(skill.model_levels) && skill.model_levels[0] > 0, 'Invalid model level range')
     ensure(skill.default_included === undefined || typeof skill.default_included === 'boolean', 'Invalid default inclusion')
-    if (skill.pack !== undefined) ensure(object(skill.pack) && skill.model_levels && Array.isArray(skill.pack.sizes) && skill.pack.sizes.length === skill.model_levels[1] - skill.model_levels[0] + 1 && [...skill.pack.sizes].every(n => integer(n, 1)) && integer(skill.pack.quality_per_actor, 1), 'Invalid pack size table')
+    if (skill.pack !== undefined) ensure(object(skill.pack) && skill.model_levels && Array.isArray(skill.pack.sizes) && skill.pack.sizes.length === skill.model_levels[1] - skill.model_levels[0] + 1 && [...skill.pack.sizes].every(n => integer(n, 1)) && (skill.pack.quality_per_actor == null || integer(skill.pack.quality_per_actor, 1)), 'Invalid pack size table')
     const reservation = skill.reservation
     ensure(object(reservation) && ['undead', 'none'].includes(reservation.scope) && (reservation.levels === null || range(reservation.levels) && reservation.levels[0] > 0), 'Invalid reservation scope/range')
     ensure(reservation.constant === null || range(reservation.constant), 'Invalid constant reservation')
@@ -893,7 +893,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     return {
       id: skill.id, skill, gem: skill.gem, species: skill.species, revivingType: skill.reviving_type,
       usesSkillGem, hasCustomEffectiveLevel, hasCustomBaseSpirit,
-      actorsPerCount: skill.pack ? level !== null && skill.model_levels && level >= skill.model_levels[0] && level <= skill.model_levels[1] ? skill.pack.sizes[level - skill.model_levels[0]] + Math.floor(quality.value! / skill.pack.quality_per_actor) : null : skill.id === 'hound' && loyalPack ? 3 : 1,
+      actorsPerCount: skill.pack ? level !== null && skill.model_levels && level >= skill.model_levels[0] && level <= skill.model_levels[1] ? skill.pack.sizes[level - skill.model_levels[0]] + (skill.pack.quality_per_actor ? Math.floor(quality.value! / skill.pack.quality_per_actor) : 0) : null : skill.id === 'hound' && loyalPack ? 3 : 1,
       observed: { unlocked: observation.unlocked ?? null, summoned: input(observation.summoned, `journal: ${skill.id} summoned`) },
       inputs: { effectiveLevel, quality, summoned, baseSpirit, presence, supportSockets: groupSupportSockets },
       grantAvailable,

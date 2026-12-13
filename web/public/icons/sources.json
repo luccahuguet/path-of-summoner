@@ -205,6 +205,12 @@
       "page": "https://poe2db.tw/us/Rhoa_Mount",
       "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/4k/rhoamountskillicon.webp",
       "art": "Art/2DArt/SkillIcons/RhoaMountSkillIcon.dds"
+    },
+    "Ravenous Swarm": {
+      "file": "ravenous-swarm.webp",
+      "page": "https://poe2db.tw/us/Ravenous_Swarm",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/4k/witchravenousswarm.webp",
+      "art": "Art/2DArt/SkillIcons/WitchRavenousSwarm.dds"
     }
   }
 }
