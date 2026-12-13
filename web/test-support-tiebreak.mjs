@@ -209,9 +209,9 @@ test('audit reproducer 1: 5-socket pure-elemental casters drop dead Heft and fil
   const fm = top.candidate.allocations[0]
   assert.equal(fm.group, 'frost-mage')
   assert.ok(!fm.supports.includes('Heft'), 'Zero-delta Heft must be dropped on 5-socket Frost Mage')
-  assert.deepEqual(fm.supports, ['Cold Attunement', 'Controlled Destruction', 'Deep Freeze', 'Muster', 'Rapid Casting I'])
-  near(top.fitScore, 83, 'Frost Mage 5-socket Fit score preserved')
-  near(top.candidate.metrics.damage.averageDps, 524.04534, 'Frost Mage 5-socket Avg DPS preserved', 1e-4)
+  assert.deepEqual(fm.supports, ['Cold Attunement', 'Controlled Destruction', 'Deep Freeze', 'Muster', 'Rapid Casting II'])
+  near(top.fitScore, 82, 'Frost Mage 5-socket Fit score preserved')
+  near(top.candidate.metrics.damage.averageDps, 546.82992, 'Frost Mage 5-socket Avg DPS preserved', 1e-4)
   assert.deepEqual(top.utilitySupports.map(u => u.name), ['Deep Freeze'])
 
   for (const id of ['storm-mage', 'frost-wraith', 'lightning-wraith', 'powered-zealot']) {
@@ -230,7 +230,7 @@ test('audit reproducer 1: 5-socket pure-elemental casters drop dead Heft and fil
   }
 })
 
-test('audit reproducer 2: 4-socket Skeletal Cleric drops 3 dead supports, keeps Meat Shield I, and fills utility', () => {
+test('audit reproducer 2: 4-socket Skeletal Cleric drops dead supports, keeps Meat Shield II, and fills utility', () => {
   const res = compareMinionOptions(journal, research, {
     overrides: {
       spirit: 300,
@@ -242,11 +242,11 @@ test('audit reproducer 2: 4-socket Skeletal Cleric drops 3 dead supports, keeps 
   const top = res.rows[0]
   const cleric = top.candidate.allocations.find(a => a.group === 'cleric')
   assert.ok(cleric, 'Pinned Cleric must appear in top lineup')
-  for (const dead of ['Magnified Area I', 'Muster', 'Rapid Casting I']) {
+  for (const dead of ['Magnified Area I', 'Magnified Area II', 'Muster', 'Rapid Casting I', 'Rapid Casting II']) {
     assert.ok(!cleric.supports.includes(dead), `Cleric must drop zero-delta ${dead}`)
   }
-  assert.deepEqual(cleric.supports, ['Elemental Army', 'Last Gasp', 'Meat Shield I'])
-  near(top.fitScore, 64.5966, 'Pinned Cleric Fit score preserved', 1e-4)
+  assert.deepEqual(cleric.supports, ['Elemental Army', 'Last Gasp', 'Meat Shield II'])
+  near(top.fitScore, 64.3064, 'Pinned Cleric Fit score preserved', 1e-4)
   assert.deepEqual(
     top.utilitySupports.filter(u => u.group === 'cleric').map(u => u.name),
     ['Elemental Army', 'Last Gasp'],
@@ -267,7 +267,7 @@ test('audit reproducer 3: Lv1-only Skeletal Arsonist drops zero-delta Magnified 
   assert.ok(arsonist, 'Pinned Arsonist must appear in top lineup')
   assert.ok(!arsonist.supports.includes('Magnified Area I'), 'Arsonist must drop zero-delta Magnified Area I in ideal formation')
   assert.ok(!arsonist.supports.includes('Pierce I'), 'Arsonist must drop permanently zero-delta Pierce I')
-  assert.deepEqual(arsonist.supports, ['Elemental Army', 'Fire Attunement', 'Last Gasp', 'Rapid Attacks I'])
+  assert.deepEqual(arsonist.supports, ['Elemental Armament I', 'Elemental Army', 'Fire Attunement', 'Rapid Attacks I'])
 })
 
 test('audit reproducer 4: Lv1-only Vaal Guard drops zero-delta Rapid Attacks I (2 s cooldown)', () => {
@@ -283,7 +283,7 @@ test('audit reproducer 4: Lv1-only Vaal Guard drops zero-delta Rapid Attacks I (
   const vg = res.rows[0].candidate.allocations[0]
   assert.equal(vg.group, 'vaal-guard')
   assert.ok(!vg.supports.includes('Rapid Attacks I'), 'Vaal Guard must drop zero-delta Rapid Attacks I under 2 s cooldown')
-  assert.deepEqual(vg.supports, ['Brutality I', 'Elemental Army', 'Fire Attunement', 'Last Gasp'])
+  assert.deepEqual(vg.supports, ['Brutality I', 'Elemental Armament I', 'Elemental Army', 'Fire Attunement'])
 })
 
 test('rankMinionCandidates enforces unified tie-break (fit desc, protection desc, totalSupportGems asc, id asc)', () => {

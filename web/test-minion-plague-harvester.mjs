@@ -52,11 +52,14 @@ const expectedLegalSupports = [
   'Heavy Swing',
   'Heft',
   'Brutality I',
+  'Brutality II',
   'Cold Attunement',
   'Lightning Attunement',
   'Fire Attunement',
+  'Elemental Armament I',
   'Elemental Armament II',
   'Meat Shield I',
+  'Meat Shield II',
   'Deep Freeze',
   'Elemental Army',
   'Last Gasp',
@@ -64,8 +67,10 @@ const expectedLegalSupports = [
   'Muster',
   'Rage I',
   'Rapid Attacks I',
+  'Rapid Attacks II',
   'Corrosion',
   'Armour Demolisher I',
+  'Armour Demolisher II',
 ]
 
 test('Plague Harvester matches Gargantuan Wasp across gem levels 7, 10 and 20 for damage, DPS, life, freeze, poison and supports', () => {

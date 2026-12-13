@@ -13,7 +13,7 @@ const journal = defaultPublicJournal, research = read('minions')
 const assumptions = { ...research.damage_assumptions, shock_uptime: 1, warrior_attack_uptime: 1, ranged_firing_uptime: 1, lightning_firing_uptime: 1 }
 const unit = (level = 13, quality = 0, supports = [], extra = {}) => ({ name: 'Skeletal Cleric', count: 1, effective_level: level, quality, damage_profile: 'cleric', supports, base_spirit: [21, 21], ...extra })
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`)
-const legal = ['Elemental Army', 'Last Gasp', 'Magnified Area I', 'Meat Shield I', 'Muster', 'Rapid Casting I']
+const legal = ['Elemental Army', 'Last Gasp', 'Magnified Area I', 'Magnified Area II', 'Meat Shield I', 'Meat Shield II', 'Muster', 'Rapid Casting I', 'Rapid Casting II']
 const subsets = values => values.reduce((sets, value) => [...sets, ...sets.map(set => [...set, value])], [[]])
 
 test('Cleric native Life/ES capacity matches independent pinned fixtures with zero damage, Freeze and Shock', () => {
@@ -72,7 +72,7 @@ test('Cleric accepts exactly its six legal supports and fills 2 to 5 sockets in 
         }
         assert.equal(row.candidate.metrics.damage.averageDps, 0)
       }
-      assert.ok(result.rows[0].candidate.allocations[0].supports.includes('Meat Shield I'), 'Meat Shield is the only scored Cleric support')
+      assert.ok(result.rows[0].candidate.allocations[0].supports.includes('Meat Shield II'), 'Meat Shield II is the strongest scored Cleric support when unconstrained')
       assert.equal(result.rows[0].candidate.allocations[0].count, 2)
     }
   }

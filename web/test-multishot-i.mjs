@@ -241,7 +241,8 @@ test('Exact search matches brute-force enumeration with Multishot I across uncon
       freezePressure: Math.max(0, ...all.map(c => c.metrics.freezePressure[metric])),
     }
     const scored = all.map(c => ({ candidate: c, ...scoreArmyMetrics(c.metrics, reference, metric, assumptions, objective) }))
-    const cmp = (a, b) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || compareCodeUnits(a.candidate.id, b.candidate.id)
+    const totalSupports = c => c.allocations.reduce((n, a) => n + (a.count > 0 ? a.supports.length : 0), 0)
+    const cmp = (a, b) => b.fitScore - a.fitScore || b.protectionScore - a.protectionScore || totalSupports(a.candidate) - totalSupports(b.candidate) || compareCodeUnits(a.candidate.id, b.candidate.id)
     scored.sort(cmp)
     if (includeSupportVariants) return scored.slice(0, 10)
     const seen = new Set()

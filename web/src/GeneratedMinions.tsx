@@ -312,24 +312,32 @@ const icons: Record<string, string> = {
   'Lightning Attunement': 'lightning-attunement',
   'Fire Attunement': 'fire-attunement',
   'Rapid Casting I': 'rapid-casting-i',
+  'Rapid Casting II': 'rapid-casting-i',
   'Controlled Destruction': 'controlled-destruction',
   'Multishot I': 'multishot-ii',
   'Multishot II': 'multishot-ii',
+  'Elemental Armament I': 'elemental-armament-ii',
   'Elemental Armament II': 'elemental-armament-ii',
   'Meat Shield I': 'meat-shield-i',
+  'Meat Shield II': 'meat-shield-i',
   'Heavy Swing': 'heavy-swing',
   Heft: 'heft',
   'Brutality I': 'brutality-i',
+  'Brutality II': 'brutality-i',
   'Rage I': 'rage-i',
   'Rapid Attacks I': 'rapid-attacks-i',
+  'Rapid Attacks II': 'rapid-attacks-i',
   Corrosion: 'corrosion',
   'Armour Demolisher I': 'armour-demolisher-i',
+  'Armour Demolisher II': 'armour-demolisher-i',
   'Deep Freeze': 'deep-freeze',
   'Pierce I': 'pierce-i',
+  'Pierce II': 'pierce-i',
   'Elemental Army': 'elemental-army',
   'Last Gasp': 'last-gasp',
   Maim: 'maim',
   'Magnified Area I': 'magnified-area-i',
+  'Magnified Area II': 'magnified-area-i',
   Muster: 'muster',
   Loyalty: 'loyalty',
 }
@@ -1263,7 +1271,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                   <p class="army-score-note">Scores are rounded for display. Ranking uses full precision.</p>
                   <Show when={row.firstFreeze}><dl class="generated-raw"><div><dt>First Freeze · one target</dt><dd>{freezeTime(row.firstFreeze!.seconds)}</dd></div><div><dt>Average buildup / second · one target</dt><dd>{decimal.format(row.firstFreeze!.buildupPerSecond)}%</dd></div><div><dt>First Freeze · average pack target</dt><dd>{freezeTime(row.freezeControl.multipleMobs.firstFreeze!.seconds)}</dd></div><div><dt>Useful window · boss / pack</dt><dd>{decimal.format(row.freezeControl.singleTarget.window)}s / {decimal.format(row.freezeControl.multipleMobs.window)}s</dd></div></dl><p class="army-score-note">Provisional constant-rate projection and timing preference. Not sustained Freeze uptime.</p></Show>
                   <p>Action rates describe each minion while acting, before uptime. Hit components share one action. First-hit windup and travel remain unknown. Reach records are under Inputs and model coverage.</p>
-                  <p>Pierce I scores aligned Mage, Sniper or Unearthed Runecaster direct follow-ups at 20% less damage. No extra explosions or Arsonist pierce benefit are assumed. Magnified Area I increases area by 35%, with rounded radius. Unknown Frost Wraith and Ravenous Swarm attack radii grant no area-support benefit.</p>
+                  <p>Pierce I scores aligned Mage, Sniper or Unearthed Runecaster direct follow-ups at 20% less damage and Pierce II removes the post-pierce penalty (100% damage). No extra explosions or Arsonist pierce benefit are assumed. Magnified Area I increases area by 35% and Magnified Area II by 45%, with rounded radius. Unknown Frost Wraith and Ravenous Swarm attack radii grant no area-support benefit.</p>
                   <ul class="generated-inputs">
                     <For each={row.hitComponents}>{hit => <li><strong>{hit.unit} · {hit.component}:</strong> {decimal.format(hit.packTargets)} expected pack targets{hit.impactRadiusMetres === undefined ? '' : ` · ${hit.impactRadiusMetres} m impact radius`}{hit.packOnly ? ' · pack only, 20% less damage' : ''}{hit.poison ? ` · ${Math.round(hit.poison.chance * 100)}% Poison chance, ${hit.poison.duration} s Poison` : ''}.</li>}</For>
                     <For each={candidate.allocations}>{a => { const skill = groupFor(a.group)!.skill
@@ -2746,11 +2754,11 @@ export default function GeneratedMinions(props: {
                     </label>
                     <label>Allies increased Attack Speed %
                       <NumberInput name="sceptre-ally-attack-speed" waitOnClear min="0" max={String(sceptreModLimits.ally_attack_speed_percent)} step="1" inputmode="decimal" placeholder="0" value={sceptreModsDraft()?.ally_attack_speed_percent ?? ''} onValue={value => setSceptreScalar('ally_attack_speed_percent', value)} />
-                      <small>Attack minions only, additive with Rapid Attacks I.</small>
+                      <small>Attack minions only, additive with Rapid Attacks I and II.</small>
                     </label>
                     <label>Allies increased Cast Speed %
                       <NumberInput name="sceptre-ally-cast-speed" waitOnClear min="0" max={String(sceptreModLimits.ally_cast_speed_percent)} step="1" inputmode="decimal" placeholder="0" value={sceptreModsDraft()?.ally_cast_speed_percent ?? ''} onValue={value => setSceptreScalar('ally_cast_speed_percent', value)} />
-                      <small>Spell minions only, additive with Rapid Casting I.</small>
+                      <small>Spell minions only, additive with Rapid Casting I and II.</small>
                     </label>
                     <label>Minions increased max Life %
                       <NumberInput name="sceptre-minion-life" waitOnClear min="0" max={String(sceptreModLimits.minion_life_percent)} step="1" inputmode="decimal" placeholder="0" value={sceptreModsDraft()?.minion_life_percent ?? ''} onValue={value => setSceptreScalar('minion_life_percent', value)} />
@@ -3217,7 +3225,7 @@ export default function GeneratedMinions(props: {
                     </div>
                     <small>Requires an active Skeletal Frost Mage. 40% less Hit damage taken (4 s / 6 s = 66.7% max base recast). Durability only, 4 m area assumed, retaliation and cast time unscored.</small>
                   </div>
-                  <label>Armour Break fight horizon · seconds<NumberInput name="armour-break-horizon" min={armourBreakHorizonRange[0]} max={armourBreakHorizonRange[1]} step="any" placeholder={String(minions.damage_assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds)} value={draft().combat?.armour_break_horizon_seconds ?? ''} onValue={value => setCombat({ armour_break_horizon_seconds: value })} /><small>Derives Fully Broken Armour uptime as max(0, 1 − break time / horizon) at Rare/Unique 1x rate so faster breaking (Armour Demolisher I, Rapid Attacks I, Corrosion) earns score when breaking is the bottleneck. Default 15 s (matching monster duration). Under the 1-stack Poison cap, Corrosion adds a smaller boost than Armour Demolisher I, and Brutality I + Rage I stay strong on long fights.</small></label>
+                  <label>Armour Break fight horizon · seconds<NumberInput name="armour-break-horizon" min={armourBreakHorizonRange[0]} max={armourBreakHorizonRange[1]} step="any" placeholder={String(minions.damage_assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds)} value={draft().combat?.armour_break_horizon_seconds ?? ''} onValue={value => setCombat({ armour_break_horizon_seconds: value })} /><small>Derives Fully Broken Armour uptime as max(0, 1 − break time / horizon) at Rare/Unique 1x rate so faster breaking (Armour Demolisher I/II, Rapid Attacks I/II, Corrosion) earns score when breaking is the bottleneck. Default 15 s (matching monster duration). Under the 1-stack Poison cap, Corrosion adds a smaller boost than Armour Demolisher I/II, and Brutality I/II + Rage I stay strong on long fights.</small></label>
                   <label>Armour Break uptime % (override)<NumberInput name="armour-break-uptime" min="0" max="100" step="any" placeholder="Auto (derived)" value={optionalPercent(draft().combat?.armour_break_uptime)} onValue={value => setCombat({ armour_break_uptime: value === undefined ? undefined : value / 100 })} /><small>Optional. Leave blank for derived mode, or enter 0–100% to fix manual steady-state uptime. Requires positive target Armour and an active Armour Breaker (such as Ravenous Swarm). Applies 0 Armour and 25% Physical hit damage taken uniformly across Boss and Pack Physical hits.</small></label>
                   <label>Freeze usefulness window · seconds<NumberInput name="freeze-window" min="0" step="any" placeholder={String(minions.damage_assumptions.freeze_window ?? defaultFreezeWindow)} value={draft().combat?.freeze_window ?? ''} onValue={value => setCombat({ freeze_window: value })} /><small>Full credit in the first half. Zero at the end.</small></label>
                 </div>

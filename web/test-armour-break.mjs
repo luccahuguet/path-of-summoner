@@ -747,11 +747,22 @@ test('Concrete ranking shift proof: Armour Demolisher I genuinely wins on Raveno
   const lv15TopSwarm = lv15Derived.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm')
   assert.ok(lv15TopSwarm, 'Top lineup includes Ravenous Swarm')
   assert.ok(
-    lv15TopSwarm.supports.includes('Armour Demolisher I'),
-    `Default 15 s derived mode selects Armour Demolisher I on Ravenous Swarm (got [${lv15TopSwarm.supports.join(', ')}])`,
+    lv15TopSwarm.supports.includes('Armour Demolisher II'),
+    `Default 15 s derived mode selects Armour Demolisher II on Ravenous Swarm (got [${lv15TopSwarm.supports.join(', ')}])`,
+  )
+  // When restricted to Level 1 uncut support gems, selects Armour Demolisher I.
+  const lv15Lv1Only = compareMinionOptions(journal, research, {
+    objective: 'dps',
+    metric: 'singleTarget',
+    overrides: { ...lv15Overrides, support_gems_by_level: { 1: 'unlimited' } },
+  })
+  const lv15Lv1Swarm = lv15Lv1Only.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm')
+  assert.ok(
+    lv15Lv1Swarm.supports.includes('Armour Demolisher I'),
+    `Lv 1-only 15 s derived mode selects Armour Demolisher I on Ravenous Swarm (got [${lv15Lv1Swarm.supports.join(', ')}])`,
   )
 
-  // Default 4-socket Lv 15 / A65 (2023 Armour) at default 15 s horizon also puts Armour Demolisher I into #1 Ravenous Swarm.
+  // Default 4-socket Lv 15 / A65 (2023 Armour) at default 15 s horizon also puts Armour Demolisher II into #1 Ravenous Swarm.
   const lv15FourSock = compareMinionOptions(journal, research, {
     objective: 'dps',
     metric: 'singleTarget',
@@ -759,11 +770,11 @@ test('Concrete ranking shift proof: Armour Demolisher I genuinely wins on Raveno
   })
   const lv15FourSockSwarm = lv15FourSock.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm')
   assert.ok(
-    lv15FourSockSwarm.supports.includes('Armour Demolisher I'),
-    `Lv 15 / A65 default 4-socket 15 s derived mode selects Armour Demolisher I on Ravenous Swarm (got [${lv15FourSockSwarm.supports.join(', ')}])`,
+    lv15FourSockSwarm.supports.includes('Armour Demolisher II'),
+    `Lv 15 / A65 default 4-socket 15 s derived mode selects Armour Demolisher II on Ravenous Swarm (got [${lv15FourSockSwarm.supports.join(', ')}])`,
   )
 
-  // Verify the same Physical army with Lv 7 / A24 (126 Armour) at 10 s horizon selects Armour Demolisher I!
+  // Verify the same Physical army with Lv 7 / A24 (126 Armour) at 10 s horizon selects Armour Demolisher II!
   const lv7Overrides = {
     spirit: 160,
     effective_level: 7,
@@ -776,8 +787,8 @@ test('Concrete ranking shift proof: Armour Demolisher I genuinely wins on Raveno
   const lv7Derived = compareMinionOptions(journal, research, { objective: 'dps', metric: 'singleTarget', overrides: lv7Overrides })
   const lv7TopSwarm = lv7Derived.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm')
   assert.ok(
-    lv7TopSwarm.supports.includes('Armour Demolisher I'),
-    `Lv 7 / A24 10 s derived mode selects Armour Demolisher I on Ravenous Swarm (got [${lv7TopSwarm.supports.join(', ')}])`,
+    lv7TopSwarm.supports.includes('Armour Demolisher II'),
+    `Lv 7 / A24 10 s derived mode selects Armour Demolisher II on Ravenous Swarm (got [${lv7TopSwarm.supports.join(', ')}])`,
   )
 
   // Compare Brutality I + Rage I vs Armour Demolisher I + Rapid Attacks I on that exact Lv 15 composition.
@@ -791,14 +802,14 @@ test('Concrete ranking shift proof: Armour Demolisher I genuinely wins on Raveno
   assert.ok(withCorr.armourBreak.uptime > withBare.armourBreak.uptime, 'Corrosion strictly raises derived uptime')
   assert.ok(withCorr.candidate.metrics.damage.singleTarget > withBare.candidate.metrics.damage.singleTarget, 'Corrosion strictly raises army Boss DPS over bare Swarm')
 
-  // On a long boss fight (manual 100% steady-state or 300 s horizon), Brutality I + Rage I beat Armour Demolisher I + Rapid Attacks I.
+  // On a long boss fight (manual 100% steady-state or 300 s horizon), Brutality II + Rage I beat Armour Demolisher + Rapid Attacks.
   const lv15Manual = compareMinionOptions(journal, research, {
     objective: 'dps',
     metric: 'singleTarget',
     overrides: { ...lv15Overrides, combat: { shock_uptime: 0, armour_break_uptime: 1 } },
   })
   const manualTopSwarm = lv15Manual.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm')
-  assert.deepEqual(manualTopSwarm.supports, ['Brutality I', 'Rage I'], 'Manual 100% steady-state keeps Brutality I + Rage I on top')
+  assert.deepEqual(manualTopSwarm.supports, ['Brutality II', 'Rage I'], 'Manual 100% steady-state keeps Brutality II + Rage I on top')
 })
 
 test('area-power.ts binary search and cadence-kill-time.ts stay monotonic and 100% consistent in derived Armour Break mode', () => {

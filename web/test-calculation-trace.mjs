@@ -186,7 +186,7 @@ test('calculation trace documents Rapid Attacks I INC assumption, Rage I ramp-up
   assert.ok(wSpeed, 'Trace includes Rapid Attacks I action speed line')
   assert.equal(wSpeed.value, '×1.15 (15% increased Attack Speed · stacks additively with unmodeled minion attack speed)')
   assert.deepEqual([wSpeed.sources[0].kind, wSpeed.sources[0].title, wSpeed.sources[0].confidence], ['Assumption', 'Rapid Attacks I (15% increased Attack Speed)', 'high'])
-  assert.match(wSpeed.sources[0].source, /src\/Data\/Skills\/sup_dex\.lua#L4600-L4630$/)
+  assert.match(wSpeed.sources[0].source, /src\/Data\/Skills\/sup_dex\.lua#L4600-L4660$/)
 
   // Warrior with Rage I + Rapid Attacks I notes shorter Rage I ramp-up
   const withRage = compareCustomArmy(result, [{ group: 'warrior', count: 2, supports: ['Rage I', 'Rapid Attacks I'] }])

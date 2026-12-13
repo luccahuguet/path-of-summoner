@@ -250,11 +250,23 @@ export interface ArmyScenario {
 }
 
 const modeledSupports = new Set([
-  'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Rapid Casting I',
-  'Controlled Destruction', 'Multishot I', 'Multishot II', 'Elemental Armament II', 'Meat Shield I',
-  'Deep Freeze', 'Pierce', 'Pierce I', 'Elemental Army', 'Last Gasp', 'Maim', 'Magnified Area I', 'Muster', 'Loyalty',
-  'Heavy Swing', 'Heft', 'Brutality I', 'Rage', 'Rage I', 'Rapid Attacks', 'Rapid Attacks I',
-  'Corrosion', 'Armour Demolisher I',
+  'Cold Attunement', 'Lightning Attunement', 'Fire Attunement',
+  'Rapid Casting I', 'Rapid Casting II',
+  'Controlled Destruction',
+  'Multishot I', 'Multishot II',
+  'Elemental Armament I', 'Elemental Armament II',
+  'Meat Shield I', 'Meat Shield II',
+  'Deep Freeze',
+  'Pierce', 'Pierce I', 'Pierce II',
+  'Elemental Army', 'Last Gasp', 'Maim',
+  'Magnified Area I', 'Magnified Area II',
+  'Muster', 'Loyalty',
+  'Heavy Swing', 'Heft',
+  'Brutality I', 'Brutality II',
+  'Rage', 'Rage I',
+  'Rapid Attacks', 'Rapid Attacks I', 'Rapid Attacks II',
+  'Corrosion',
+  'Armour Demolisher I', 'Armour Demolisher II',
 ])
 
 export type HitRange = [number, number]
@@ -330,6 +342,7 @@ export interface PoolTrace {
   minionLifePercent?: number
   extraShield: number
   damageTaken: number
+  meatShieldSupport?: 'Meat Shield I' | 'Meat Shield II'
   actors: number
   raw: number
   present: number
@@ -338,15 +351,81 @@ export interface PoolTrace {
 export interface ArmyTrace { hits: HitComponent[]; pools: PoolTrace[] }
 
 // Support stat values. The scored hit and the calculation trace read the same constants.
-export const supportValues = Object.freeze({ attunementGain: 0.25, attunementOther: 0.5, brutalityGain: 0.25, brutalityElemental: 0.5, elementalArmament: 1.25, heftMaximum: 1.3, heavySwing: 1.35, multishotI: 0.65, multishotII: 0.75, multishotSpeed: 0.8, multishotProjectiles: 2, rage: 1.3, rapidAttacks: 1.15 })
+export const supportValues = Object.freeze({
+  attunementGain: 0.25,
+  attunementOther: 0.5,
+  brutalityGain: 0.25,
+  brutalityIIGain: 0.3,
+  brutalityElemental: 0.5,
+  elementalArmamentI: 1.2,
+  elementalArmament: 1.25,
+  heftMaximum: 1.3,
+  heavySwing: 1.35,
+  meatShieldIDamage: 0.65,
+  meatShieldIIDamage: 0.6,
+  meatShieldIDamageTaken: 0.65,
+  meatShieldIIDamageTaken: 0.6,
+  magnifiedAreaI: 1.35,
+  magnifiedAreaII: 1.45,
+  pierceIDamage: 0.8,
+  pierceIIDamage: 1,
+  multishotI: 0.65,
+  multishotII: 0.75,
+  multishotSpeed: 0.8,
+  multishotProjectiles: 2,
+  rage: 1.3,
+  rapidCastingI: 15,
+  rapidCastingII: 20,
+  rapidAttacks: 1.15,
+  rapidAttacksI: 15,
+  rapidAttacksII: 20,
+  armourDemolisherIMore: 1.5,
+  armourDemolisherIIMore: 1.7,
+})
 // MORE multipliers on the whole supported hit, and MORE speed modifiers on action speed, in calculator order.
-const hitMoreFactors = [['Controlled Destruction', 1.3], ['Multishot I', supportValues.multishotI], ['Multishot II', supportValues.multishotII], ['Meat Shield I', 0.65], ['Rage I', supportValues.rage]] as const
+const hitMoreFactors = [
+  ['Controlled Destruction', 1.3],
+  ['Multishot I', supportValues.multishotI],
+  ['Multishot II', supportValues.multishotII],
+  ['Meat Shield I', supportValues.meatShieldIDamage],
+  ['Meat Shield II', supportValues.meatShieldIIDamage],
+  ['Rage I', supportValues.rage],
+] as const
 const actionSpeedMoreFactors = [['Multishot I', supportValues.multishotSpeed], ['Multishot II', supportValues.multishotSpeed], ['Heavy Swing', 0.9]] as const
 const spellProfiles = new Set(['mage_current', 'mage_boss', 'mage_clear', 'storm_mage', 'frost_wraith', 'lightning_wraith', 'powered_zealot', 'unearthed_runecaster'])
 export const isSpellProfile = (profile: string) => spellProfiles.has(profile)
 const isMultishotSupport = (name: string) => name === 'Multishot I' || name === 'Multishot II'
+const isPierceSupport = (name: string) => name === 'Pierce' || name === 'Pierce I' || name === 'Pierce II'
+const isMagnifiedAreaSupport = (name: string) => name === 'Magnified Area I' || name === 'Magnified Area II'
 const hasMultishotSupport = (supports: readonly string[]) => supports.some(isMultishotSupport)
-const normalizeSupportName = (name: string) => name === 'Rage' ? 'Rage I' : name === 'Rapid Attacks' ? 'Rapid Attacks I' : name
+const pierceAfterDamage = (supports: readonly string[]) =>
+  supports.includes('Pierce II') ? supportValues.pierceIIDamage
+    : supports.includes('Pierce I') || supports.includes('Pierce') ? supportValues.pierceIDamage
+      : null
+const normalizeSupportName = (name: string) =>
+  name === 'Rage' ? 'Rage I'
+    : name === 'Rapid Attacks' ? 'Rapid Attacks I'
+      : name === 'Pierce' ? 'Pierce I'
+        : name
+const multiTierSupportFamilies: readonly (readonly [family: string, tiers: readonly string[]])[] = [
+  ['Brutality', ['Brutality I', 'Brutality II']],
+  ['Elemental Armament', ['Elemental Armament I', 'Elemental Armament II']],
+  ['Rapid Casting', ['Rapid Casting I', 'Rapid Casting II']],
+  ['Rapid Attacks', ['Rapid Attacks I', 'Rapid Attacks II']],
+  ['Meat Shield', ['Meat Shield I', 'Meat Shield II']],
+  ['Pierce', ['Pierce I', 'Pierce II']],
+  ['Magnified Area', ['Magnified Area I', 'Magnified Area II']],
+  ['Armour Demolisher', ['Armour Demolisher I', 'Armour Demolisher II']],
+  ['Multishot', ['Multishot I', 'Multishot II']],
+]
+function assertNoDuplicateSupportFamilies(normalized: readonly string[]) {
+  if (normalized.filter(name => name === 'Rage I').length > 1) throw new Error('Duplicate Rage support')
+  for (const [family, tiers] of multiTierSupportFamilies) {
+    if (normalized.filter(name => tiers.includes(name)).length > 1) {
+      throw new Error(`Duplicate ${family} support: ${tiers.join(' and ')} share a gem family and cannot be socketed together`)
+    }
+  }
+}
 const presentFactors = (table: readonly (readonly [string, number])[], supports: string[]): TraceFactor[] => table.filter(([name]) => supports.includes(name)).map(([label, value]) => ({ label, value }))
 const product = (factors: TraceFactor[]) => factors.reduce((total, factor) => total * factor.value, 1)
 export interface SupportStep { label: string; effect: string; hit: TypedHit }
@@ -355,14 +434,12 @@ export interface SupportStep { label: string; effect: string; hit: TypedHit }
 function supportedHit(parts: TypedHit, supports: string[], spell: boolean, record = false) {
   if (supports.some(name => !modeledSupports.has(name))) throw new Error('Unsupported gem in campaign damage snapshot')
   const normalized = supports.map(normalizeSupportName)
-  if (normalized.filter(name => name === 'Rage I').length > 1) throw new Error('Duplicate Rage support')
-  if (normalized.filter(name => name === 'Rapid Attacks I').length > 1) throw new Error('Duplicate Rapid Attacks support')
-  if (normalized.filter(isMultishotSupport).length > 1) throw new Error('Multishot I and Multishot II share a gem family and cannot be socketed together')
+  assertNoDuplicateSupportFamilies(normalized)
   const has = (name: string) => normalized.includes(name)
   const attunements = normalized.filter(name => name.endsWith('Attunement'))
   if (attunements.length > 1) throw new Error('This snapshot supports one Attunement per skill')
-  if (!spell && (has('Rapid Casting I') || has('Controlled Destruction'))) throw new Error('Spell support on an attack profile')
-  if (spell && (has('Elemental Armament II') || has('Maim') || has('Rage I') || has('Rapid Attacks I'))) throw new Error('Attack support on a spell profile')
+  if (!spell && (has('Rapid Casting I') || has('Rapid Casting II') || has('Controlled Destruction'))) throw new Error('Spell support on an attack profile')
+  if (spell && (has('Elemental Armament I') || has('Elemental Armament II') || has('Maim') || has('Rage I') || has('Rapid Attacks I') || has('Rapid Attacks II'))) throw new Error('Attack support on a spell profile')
   const hit = cloneHit(parts), v = supportValues
   // Gains use the pre-support total and precede type modifiers. Heft changes only Physical maximum.
   const totals: [number, number] = [
@@ -384,13 +461,21 @@ function supportedHit(parts: TypedHit, supports: string[], spell: boolean, recor
       }
     })
   }
-  if (has('Brutality I')) step('Brutality I', `Elemental damage ×${v.brutalityElemental}. Adds ${100 * v.brutalityGain}% of the pre-support hit as Physical`, endpoint => {
-    for (const type of elements) hit[type][endpoint] *= v.brutalityElemental
-    hit.physical[endpoint] += totals[endpoint] * v.brutalityGain
-  })
-  if (has('Elemental Armament II')) step('Elemental Armament II', `Elemental damage ×${v.elementalArmament}`, endpoint => {
-    for (const type of elements) hit[type][endpoint] *= v.elementalArmament
-  })
+  const brutalityTier = has('Brutality II') ? 'Brutality II' : has('Brutality I') ? 'Brutality I' : null
+  if (brutalityTier) {
+    const gain = brutalityTier === 'Brutality II' ? v.brutalityIIGain : v.brutalityGain
+    step(brutalityTier, `Elemental damage ×${v.brutalityElemental}. Adds ${100 * gain}% of the pre-support hit as Physical`, endpoint => {
+      for (const type of elements) hit[type][endpoint] *= v.brutalityElemental
+      hit.physical[endpoint] += totals[endpoint] * gain
+    })
+  }
+  const eaTier = has('Elemental Armament II') ? 'Elemental Armament II' : has('Elemental Armament I') ? 'Elemental Armament I' : null
+  if (eaTier) {
+    const mult = eaTier === 'Elemental Armament II' ? v.elementalArmament : v.elementalArmamentI
+    step(eaTier, `Elemental damage ×${mult}`, endpoint => {
+      for (const type of elements) hit[type][endpoint] *= mult
+    })
+  }
   if (has('Heft')) step('Heft', `Physical maximum ×${v.heftMaximum}`, endpoint => { if (endpoint === 1) hit.physical[endpoint] *= v.heftMaximum })
   if (has('Heavy Swing')) step('Heavy Swing', `Physical damage ×${v.heavySwing}`, endpoint => { hit.physical[endpoint] *= v.heavySwing })
   const factors = presentFactors(hitMoreFactors, normalized)
@@ -447,8 +532,16 @@ const companionProfiles = ['wolf_pack', 'rhoa_companion']
 const nonUndeadProfiles = ['hound', 'wolf_pack', 'rhoa_companion', 'ravenous_swarm']
 
 // Skeletal Cleric (REFERENCES.md, poe2-4tr): no damaging skill. Healing and resurrection are unmodeled, so it
-// contributes native capacity and Undead Muster type credit only. Its six legal modeled supports are listed here.
-const noHitProfiles: Record<string, Set<string>> = { cleric: new Set(['Meat Shield I', 'Elemental Army', 'Last Gasp', 'Rapid Casting I', 'Magnified Area I', 'Muster']) }
+// contributes native capacity and Undead Muster type credit only. Its legal modeled supports are listed here.
+const noHitProfiles: Record<string, Set<string>> = {
+  cleric: new Set([
+    'Meat Shield I', 'Meat Shield II',
+    'Elemental Army', 'Last Gasp',
+    'Rapid Casting I', 'Rapid Casting II',
+    'Magnified Area I', 'Magnified Area II',
+    'Muster',
+  ]),
+}
 export function hasNoModeledHits(profile: string) { return Object.hasOwn(noHitProfiles, profile) }
 
 // Vaal Guard: one Explosive Grenade per 2s cooldown (actor attackTime 1.5s, skill castTime 1.5s). Its basic attacks are unscored.
@@ -483,7 +576,10 @@ function areaCoverage(profile: string, unit: MinionUnit, supports: string[], ass
   // An impact radius cannot establish chain jump distance.
   const baseRadius = profile === 'lightning_wraith' ? null : unit.impact_radius_units === undefined ? minionImpactRadius(profile) : unit.impact_radius_units
   if (baseRadius !== null && (!Number.isFinite(baseRadius) || baseRadius <= 0)) throw new Error('Impact radius must be positive or unknown')
-  const radius = baseRadius === null ? undefined : Math.floor(baseRadius * Math.floor(100 * Math.sqrt(supports.includes('Magnified Area I') ? 1.35 : 1)) / 100) / 10
+  const areaMult = supports.includes('Magnified Area II') ? supportValues.magnifiedAreaII
+    : supports.includes('Magnified Area I') ? supportValues.magnifiedAreaI
+      : 1
+  const radius = baseRadius === null ? undefined : Math.floor(baseRadius * Math.floor(100 * Math.sqrt(areaMult)) / 100) / 10
   const { radius: packRadius, unknown } = packCoverageInputs(assumptions)
   const targets = assumptions.pack_targets
   const primary = Math.min(targets, hasMultishotSupport(supports) ? 1 + supportValues.multishotProjectiles : 1)
@@ -505,13 +601,16 @@ export function minionActionTiming(profile: string, supports: string[] = [], sce
   if (typeof baseInterval !== 'number') throw new Error(`Missing damage profile for ${profile}`)
   const sm = validateSceptreMods(sceptreMods)
   const normalized = supports.map(normalizeSupportName)
-  if (normalized.filter(name => name === 'Rapid Attacks I').length > 1) throw new Error('Duplicate Rapid Attacks support')
-  if (normalized.filter(isMultishotSupport).length > 1) throw new Error('Multishot I and Multishot II share a gem family and cannot be socketed together')
+  assertNoDuplicateSupportFamilies(normalized)
   const spell = isSpellProfile(profile)
   const supportLabel = spell
-    ? (normalized.includes('Rapid Casting I') ? 'Rapid Casting I' : undefined)
-    : (normalized.includes('Rapid Attacks I') ? 'Rapid Attacks I' : undefined)
-  const supportPercent = supportLabel ? 15 : 0
+    ? (normalized.includes('Rapid Casting II') ? 'Rapid Casting II' : normalized.includes('Rapid Casting I') ? 'Rapid Casting I' : undefined)
+    : (normalized.includes('Rapid Attacks II') ? 'Rapid Attacks II' : normalized.includes('Rapid Attacks I') ? 'Rapid Attacks I' : undefined)
+  const supportPercent = supportLabel === 'Rapid Casting II' ? supportValues.rapidCastingII
+    : supportLabel === 'Rapid Casting I' ? supportValues.rapidCastingI
+      : supportLabel === 'Rapid Attacks II' ? supportValues.rapidAttacksII
+        : supportLabel === 'Rapid Attacks I' ? supportValues.rapidAttacksI
+          : 0
   const allyPercent = spell ? (sm?.ally_cast_speed_percent ?? 0) : (sm?.ally_attack_speed_percent ?? 0)
   const moreFactors = presentFactors(actionSpeedMoreFactors, normalized)
   const speedFactors: TraceFactor[] = []
@@ -519,12 +618,12 @@ export function minionActionTiming(profile: string, supports: string[] = [], sce
   if (allyPercent > 0) {
     const totalPercent = supportPercent + allyPercent
     const label = supportLabel
-      ? (spell ? 'Increased Cast Speed (Rapid Casting I + sceptre)' : 'Increased Attack Speed (Rapid Attacks I + sceptre)')
+      ? (spell ? `Increased Cast Speed (${supportLabel} + sceptre)` : `Increased Attack Speed (${supportLabel} + sceptre)`)
       : (spell ? 'Sceptre increased Cast Speed' : 'Sceptre increased Attack Speed')
     speedFactors.push({ label, value: 1 + totalPercent / 100 })
     increasedSpeed = { kind: spell ? 'cast' : 'attack', ...(supportLabel ? { supportLabel } : {}), supportPercent, allyPercent, totalPercent }
   } else if (supportLabel) {
-    speedFactors.push({ label: supportLabel, value: 1.15 })
+    speedFactors.push({ label: supportLabel, value: 1 + supportPercent / 100 })
   }
   speedFactors.push(...moreFactors)
   const totalSpeed = product(speedFactors)
@@ -658,6 +757,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     const profile = unit.damage_profile ?? ''
     const supports = unit.supports ?? supportProfiles[profile]
     if (!Array.isArray(supports)) throw new Error(`Missing support profile for ${unit.name}`)
+    assertNoDuplicateSupportFamilies(supports.map(normalizeSupportName))
     if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
     if (supports.includes('Heavy Swing') && !Object.hasOwn(meleeProfiles, profile)) throw new Error('Heavy Swing requires a melee attack profile')
     if ((supports.includes('Rage I') || supports.includes('Rage')) && !Object.hasOwn(meleeProfiles, profile)) throw new Error('Rage I requires a melee attack profile')
@@ -711,14 +811,15 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const primary = hasMultishotSupport(supports) ? Math.min(1 + supportValues.multishotProjectiles, targets) : 1
       const projectile = parts(undefined, spellHit(actor, 1.05, 0.25, 0.0345))
       add('Ice Shard projectile', projectile, .11, true, primary, qualityMultiplier, 2)
-      if (assumptions.pierce_followthrough && (supports.includes('Pierce I') || supports.includes('Pierce')) && targets > primary) {
-        add('Ice Shard after Pierce', projectile, .11, true, Math.min(primary, targets - primary), qualityMultiplier, 2, { packOnly: true, damage: .8 })
+      const pierceDamage = pierceAfterDamage(supports)
+      if (assumptions.pierce_followthrough && pierceDamage !== null && targets > primary) {
+        add('Ice Shard after Pierce', projectile, .11, true, Math.min(primary, targets - primary), qualityMultiplier, 2, { packOnly: true, damage: pierceDamage })
       }
       const coverage = areaCoverage(profile, unit, supports, assumptions)
       add('Ice Shard explosion', parts(undefined, spellHit(actor, 0.85, 0.25, 0.0345)), .23, true, coverage.targets, qualityMultiplier, 2, { radius: coverage.radius })
     } else if (profile === 'storm_mage') {
       const actor = actorFor(unit.effective_level ?? NaN)
-      if (supports.some(s => ['Multishot I', 'Multishot II', 'Pierce', 'Pierce I', 'Magnified Area I'].includes(s))) throw new Error('Projectile/area support is outside the base Arc profile')
+      if (supports.some(s => isMultishotSupport(s) || isPierceSupport(s) || isMagnifiedAreaSupport(s))) throw new Error('Projectile/area support is outside the base Arc profile')
       const { radius, unknown } = packCoverageInputs(assumptions)
       // A disk diameter within chain reach guarantees eligible jumps; wider layouts use a declared bound.
       const chainTargets = radius !== undefined && radius * 2 <= 3.5 || unknown === 'all' ? Math.min(targets, 3) : 1
@@ -731,32 +832,33 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       add(lightning ? 'Lightning spell' : 'Frost explosion', lightning ? parts(undefined, undefined, undefined, hit) : parts(undefined, hit), lightning ? .06 : .07, true, lightning ? Math.min(coverage.targets, 11) : coverage.targets, 1, 1, { radius: lightning ? undefined : coverage.radius })
     } else if (profile === 'powered_zealot') {
       // Model convention (REFERENCES.md, pos-t206.1): wandering Spark projectile hits per target and AI rotation are unmodeled,
-      // so Multishot I, Multishot II and Pierce I stay excluded. Spark has no Area tag for Magnified Area I.
-      if (supports.some(s => ['Multishot I', 'Multishot II', 'Pierce', 'Pierce I', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Powered Zealot single-Spark profile')
+      // so Multishot I/II and Pierce I/II stay excluded. Spark has no Area tag for Magnified Area I/II.
+      if (supports.some(s => isMultishotSupport(s) || isPierceSupport(s) || isMagnifiedAreaSupport(s))) throw new Error('Projectile or area support is outside the Powered Zealot single-Spark profile')
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       const hit = spellHit(actor, 2.85, .1, .0175, .5, 1.5).map(value => value * spectreSpellMultiplier) as HitRange
       add('Spark (1 hit/cast estimate)', parts(undefined, undefined, undefined, hit), .07, true, 1)
     } else if (profile === 'unearthed_runecaster') {
       // Basic Spell (MPSMercurialCasterEnrage) is a straight-line Spell Projectile Hit with no Area tag.
       // Rune Blast (6 s cooldown Fire AoE + Ignite) and AI skill rotation are unsourced and unscored (REFERENCES.md, pos-t206.6).
-      if (supports.includes('Magnified Area I')) throw new Error('Area support is outside the Unearthed Runecaster Basic Spell profile')
+      if (supports.some(isMagnifiedAreaSupport)) throw new Error('Area support is outside the Unearthed Runecaster Basic Spell profile')
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       const half = spellHit(actor, 2.5, .1, .0175, .4, .6).map(value => value * spectreSpellMultiplier) as HitRange
       const spell = parts(undefined, [...half], [...half])
       const primary = hasMultishotSupport(supports) ? Math.min(1 + supportValues.multishotProjectiles, targets) : 1
       add('Basic Spell (Rune Blast unscored)', spell, .05, true, primary)
-      if (assumptions.pierce_followthrough && (supports.includes('Pierce I') || supports.includes('Pierce')) && targets > primary) {
-        add('Basic Spell after Pierce', spell, .05, true, Math.min(primary, targets - primary), 1, 1, { packOnly: true, damage: .8 })
+      const pierceDamage = pierceAfterDamage(supports)
+      if (assumptions.pierce_followthrough && pierceDamage !== null && targets > primary) {
+        add('Basic Spell after Pierce', spell, .05, true, Math.min(primary, targets - primary), 1, 1, { packOnly: true, damage: pierceDamage })
       }
     } else if (profile === 'vaal_guard' || plagueBringerProfiles.includes(profile) || profile === 'faridun_impaler') {
       // Spectre attacks: legacy added_attack_cold stays unapplied, while sceptre Allies in Presence added Attack damage
       // applies directly without multiplying by the pre-1.0 Spectre base-attack fixup ratio (REFERENCES.md, pos-mo8j).
       // Model convention (REFERENCES.md, pos-t206, pos-t206.2, pos-t206.4, pos-t206.5 & pos-ov8m): Vaal Guard allows Multishot I and II using its 2 s cooldown
-      // cadence and distinct pack targets only (single-target grenade overlap is unmodeled). Pierce I stays excluded by model convention
+      // cadence and distinct pack targets only (single-target grenade overlap is unmodeled). Pierce I and II stay excluded by model convention
       // because Explosive Grenade is a bouncing detonated area grenade with no modeled direct-hit projectile. Gargantuan Wasp,
-      // Plague Harvester and Faridun Impaler Basic Attack have no projectile or area hit for Multishot I, Multishot II, Pierce I or Magnified Area I.
+      // Plague Harvester and Faridun Impaler Basic Attack have no projectile or area hit for Multishot I/II, Pierce I/II or Magnified Area I/II.
       const isMeleeSpectre = plagueBringerProfiles.includes(profile) || profile === 'faridun_impaler'
-      if (supports.some(s => ['Pierce', 'Pierce I'].includes(s)) || isMeleeSpectre && supports.some(s => ['Multishot I', 'Multishot II', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Spectre attack profile')
+      if (supports.some(isPierceSupport) || isMeleeSpectre && supports.some(s => isMultishotSupport(s) || isMagnifiedAreaSupport(s))) throw new Error('Projectile or area support is outside the Spectre attack profile')
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       if (plagueBringerProfiles.includes(profile)) {
         const baseHit = spectreAttackHit(actor, 2, .2)
@@ -783,8 +885,9 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const attack = parts(smAddedMap ? sumRange(sniperPhys, smPhys) : sniperPhys, smAddedMap ? sumRange(addedAttackCold, smCold) : [...addedAttackCold], [...smFire], [...smLtng])
       const primary = hasMultishotSupport(supports) ? Math.min(1 + supportValues.multishotProjectiles, targets) : 1
       add('Automatic attack', attack, .05, false, primary, 1 + quality / 100)
-      if (assumptions.pierce_followthrough && (supports.includes('Pierce I') || supports.includes('Pierce')) && targets > primary) {
-        add('Arrow after Pierce', attack, .05, false, Math.min(primary, targets - primary), 1 + quality / 100, 1, { packOnly: true, damage: .8 })
+      const pierceDamage = pierceAfterDamage(supports)
+      if (assumptions.pierce_followthrough && pierceDamage !== null && targets > primary) {
+        add('Arrow after Pierce', attack, .05, false, Math.min(primary, targets - primary), 1 + quality / 100, 1, { packOnly: true, damage: pierceDamage })
       }
     } else if (Object.hasOwn(meleeProfiles, profile) || profile === 'arsonist') {
       const melee = meleeProfiles[profile]
@@ -792,7 +895,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const base = Math.floor(allyDamage[actor]) * (melee?.damage ?? .7)
       const spread = melee?.spread ?? .3
       const physical: HitRange = [Math.floor(base * (1 - spread)), Math.floor(base * (1 + spread))]
-      if (melee && (hasMultishotSupport(supports) || profile === 'ravenous_swarm' && (supports.includes('Pierce') || supports.includes('Pierce I')))) throw new Error('Projectile support on a melee profile')
+      if (melee && (hasMultishotSupport(supports) || profile === 'ravenous_swarm' && supports.some(isPierceSupport))) throw new Error('Projectile support on a melee profile')
       // Neutral [0, 0] added attack Cold by default unless added_attack_cold or sceptre_mods is supplied.
       const totalPhys = smAddedMap ? sumRange(physical, smPhys) : physical
       const combinedCold = smAddedMap ? sumRange(addedAttackCold, smCold) : [...addedAttackCold] as HitRange
@@ -916,6 +1019,7 @@ export const fullyBrokenArmourDurationSeconds = 15
 export const fullyBrokenArmourPhysicalDamageTakenIncrease = 0.25
 export const corrosionArmourBreakPercent = 0.3
 export const armourDemolisherIMore = 1.5
+export const armourDemolisherIIMore = 1.7
 export const defaultArmourBreakHorizonSeconds = 15
 export const armourBreakHorizonRange = [1, 300] as const
 export const ravenousSwarmArmourBreakOnHit = [1, 2, 2, 3, 4, 5, 8, 11, 16, 23, 33, 45, 54, 65, 82, 98, 105, 112, 119, 127] as const
@@ -970,6 +1074,7 @@ export interface UnitArmourBreak {
   armourBreakPerSecond: number
   hasCorrosion: boolean
   hasArmourDemolisher: boolean
+  demolisherSupport?: 'Armour Demolisher I' | 'Armour Demolisher II'
 }
 export interface ArmyArmourBreak {
   armourBreakPerSecond: number
@@ -1003,7 +1108,9 @@ export function calculateArmyArmourBreak(units: readonly MinionUnit[], mageLevel
   const unitSupports = units.map(unit => {
     const profile = unit.damage_profile ?? ''
     const supports = unit.supports ?? supportProfiles[profile] ?? []
-    return Array.isArray(supports) ? supports.map(normalizeSupportName) : []
+    const normalized = Array.isArray(supports) ? supports.map(normalizeSupportName) : []
+    assertNoDuplicateSupportFamilies(normalized)
+    return normalized
   })
   const needsPoison = units.some((unit, i) => unit.count > 0 && unitSupports[i].includes('Corrosion') && Boolean(unit.poison?.chance))
   const singleTargetPoisonByUnit = new Array<number>(units.length).fill(0)
@@ -1028,8 +1135,17 @@ export function calculateArmyArmourBreak(units: readonly MinionUnit[], mageLevel
     const profile = unit.damage_profile ?? ''
     const supports = unitSupports[i]
     const hasCorrosion = supports.includes('Corrosion')
-    const hasArmourDemolisher = supports.includes('Armour Demolisher I')
-    const demolisherMultiplier = hasArmourDemolisher ? armourDemolisherIMore : 1
+    const demolisherSupport: 'Armour Demolisher I' | 'Armour Demolisher II' | undefined = supports.includes('Armour Demolisher II')
+      ? 'Armour Demolisher II'
+      : supports.includes('Armour Demolisher I')
+        ? 'Armour Demolisher I'
+        : undefined
+    const hasArmourDemolisher = demolisherSupport !== undefined
+    const demolisherMultiplier = demolisherSupport === 'Armour Demolisher II'
+      ? armourDemolisherIIMore
+      : demolisherSupport === 'Armour Demolisher I'
+        ? armourDemolisherIMore
+        : 1
     const firingUptime = hasNoModeledHits(profile) ? 0 : minionFiringUptime(profile, assumptions, unit.presence)
     let nativeBreakPerSecond = 0
     if (profile === 'ravenous_swarm' && firingUptime > 0) {
@@ -1043,7 +1159,7 @@ export function calculateArmyArmourBreak(units: readonly MinionUnit[], mageLevel
       ? corrosionArmourBreakPercent * singleTargetPoisonByUnit[i]
       : 0
     const armourBreakPerSecond = (nativeBreakPerSecond + corrosionBreakPerSecond) * demolisherMultiplier
-    return { unit: unit.name, nativeBreakPerSecond, corrosionBreakPerSecond, demolisherMultiplier, armourBreakPerSecond, hasCorrosion, hasArmourDemolisher }
+    return { unit: unit.name, nativeBreakPerSecond, corrosionBreakPerSecond, demolisherMultiplier, armourBreakPerSecond, hasCorrosion, hasArmourDemolisher, ...(demolisherSupport ? { demolisherSupport } : {}) }
   })
   const armourBreakPerSecond = byUnit.reduce((sum, entry) => sum + entry.armourBreakPerSecond, 0)
   const timeToFullBreakSeconds = enemyArmour > 0 && armourBreakPerSecond > 0 ? enemyArmour / armourBreakPerSecond : null
@@ -1147,7 +1263,7 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   const basePool = Math.floor(allyLife[actorLevel(level)] * lifeMultiplier)
   const supports = unit.supports ?? supportProfiles[profile]
   if (!Array.isArray(supports) || supports.some(name => !modeledSupports.has(name))) throw new Error(`Missing or unsupported capacity support profile for ${unit.name}`)
-  if (supports.filter(isMultishotSupport).length > 1) throw new Error('Multishot I and Multishot II share a gem family and cannot be socketed together')
+  assertNoDuplicateSupportFamilies(supports.map(normalizeSupportName))
   if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
   if (unit.quality !== undefined && (!Number.isFinite(unit.quality) || unit.quality < 0)) throw new Error('Minion quality must be a nonnegative percentage')
   if (lifeMultiplier === 0) {
@@ -1190,13 +1306,20 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
     poolRule = lifeModRule
     pool = Math.max(1, Math.round(basePool * lifeInc))
   }
-  const baseDamageTaken = supports.includes('Meat Shield I') ? 0.65 : 1
+  const meatShieldSupport: 'Meat Shield I' | 'Meat Shield II' | undefined = supports.includes('Meat Shield II')
+    ? 'Meat Shield II'
+    : supports.includes('Meat Shield I')
+      ? 'Meat Shield I'
+      : undefined
+  const baseDamageTaken = meatShieldSupport === 'Meat Shield II' ? supportValues.meatShieldIIDamageTaken
+    : meatShieldSupport === 'Meat Shield I' ? supportValues.meatShieldIDamageTaken
+      : 1
   const damageTaken = baseDamageTaken * iceArmourFactor
   const appliedExtraShield = basePool > 0 ? extraShield : 0
   const baseCapacity = actors * (pool + appliedExtraShield) / baseDamageTaken
   const capacity = iceArmourFactor === 1 ? baseCapacity : baseCapacity / iceArmourFactor
   const available = capacity * present
-  trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, ...(minionLifePercent > 0 ? { minionLifePercent } : {}), extraShield: appliedExtraShield, damageTaken, actors, raw: capacity, present, available })
+  trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, ...(minionLifePercent > 0 ? { minionLifePercent } : {}), extraShield: appliedExtraShield, damageTaken, ...(meatShieldSupport ? { meatShieldSupport } : {}), actors, raw: capacity, present, available })
   return { raw: capacity, available }
 }
 

@@ -1798,10 +1798,10 @@ test('minions with the most shared supports come first and align common prefixes
     const lists = [...html.matchAll(/<ul class="generated-supports" aria-label="([^"]+)"[^>]*>([\s\S]*?)<\/ul>/g)]
     const displayed = Object.fromEntries(lists.map(([, label, slots]) => [label.replace(' proposed supports', ''), [...slots.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map(([, contents]) => contents.replace(/<[^>]*>/g, ''))]))
     const expected = {
-      'Skeletal Frost Mage': ['Muster', 'Controlled Destruction', 'Rapid Casting I', 'Cold Attunement'],
-      'Lightning Wraith': ['Muster', 'Controlled Destruction', 'Rapid Casting I', 'Lightning Attunement'],
-      'Skeletal Arsonist': ['Muster', 'Elemental Armament II', 'Fire Attunement', 'Rapid Attacks I'],
-      'Skeletal Warrior': ['Muster', 'Brutality I', 'Heavy Swing', 'Rage I'],
+      'Skeletal Frost Mage': ['Muster', 'Controlled Destruction', 'Rapid Casting II', 'Cold Attunement'],
+      'Lightning Wraith': ['Muster', 'Controlled Destruction', 'Rapid Casting II', 'Lightning Attunement'],
+      'Skeletal Arsonist': ['Muster', 'Elemental Armament II', 'Fire Attunement', 'Rapid Attacks II'],
+      'Skeletal Warrior': ['Muster', 'Brutality II', 'Heavy Swing', 'Rage I'],
     }
     assert.deepEqual(displayed, expected)
     assert.deepEqual(Object.keys(displayed), Object.keys(expected), 'Strongest shared pair comes first')
@@ -2206,7 +2206,7 @@ test('Skeletal Cleric capacity-only proposals agree across worker, browser, Copy
   // Reaver fills all four sockets with stronger attack supports, and Cleric drops zero-delta Muster in partial mode.
   assert.deepEqual(result.rows[0].candidate.allocations.map(a => [a.group, a.count]), [['cleric', 1], ['reaver', 1]])
   assert.deepEqual(result.rows[0].candidate.scenario.revivingTypes, ['cleric', 'reaver'])
-  assert.deepEqual(result.rows[0].candidate.allocations[0].supports, ['Elemental Army', 'Last Gasp', 'Meat Shield I'])
+  assert.deepEqual(result.rows[0].candidate.allocations[0].supports, ['Elemental Army', 'Last Gasp', 'Meat Shield II'])
   assert.ok(result.rows[0].candidate.allocations.every(a => !a.supports.includes('Muster')), 'No allocation carries zero-delta Muster in this partial-mode lineup')
   await view.control('copy-combination').props.onClick()
   assert.ok(writes[0].split('\n').includes(clericCoverageWarning), 'Copy carries the complete Cleric warning')
@@ -3725,20 +3725,22 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
   assert.match(step2(), /· 2 pinned/)
   // Support pool: grouped checkboxes, Exclude utility and Select all.
   const pool = view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))
-  assert.match(text(pool), /All 24 supports/)
+  assert.match(text(pool), /All 32 supports/)
   assert.match(text(pool), /Scored[\s\S]*Utility/)
   assert.match(text(pool), /Multishot ITier 1 · \+5 Dex[\s\S]*Multishot IITier 2 · \+5 Dex/)
+  assert.match(text(pool), /Brutality ITier 1 · \+5 Str[\s\S]*Brutality IITier 2 · \+5 Str/)
   assert.match(text(pool), /CorrosionTier 1 · \+5 Dex/)
-  assert.match(text(pool), /Armour Demolisher ITier 1 · \+5 Str/)
+  assert.match(text(pool), /Armour Demolisher ITier 1 · \+5 Str[\s\S]*Armour Demolisher IITier 3 · \+5 Str/)
   assert.equal(view.control('support-multishot-i').props.checked, true)
   assert.equal(view.control('support-multishot-ii').props.checked, true)
   assert.equal(view.control('support-corrosion').props.checked, true)
   assert.equal(view.control('support-armour-demolisher-i').props.checked, true)
+  assert.equal(view.control('support-armour-demolisher-ii').props.checked, true)
   assert.equal(view.control('support-elemental-army').props.checked, true)
   view.control('exclude-utility-supports').props.onClick()
   for (const name of ['elemental-army', 'last-gasp', 'maim', 'deep-freeze']) assert.equal(view.control(`support-${name}`).props.checked, false)
-  for (const name of ['armour-demolisher-i', 'corrosion']) assert.equal(view.control(`support-${name}`).props.checked, true)
-  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /20 of 24 supports · 4 excluded/)
+  for (const name of ['armour-demolisher-i', 'armour-demolisher-ii', 'corrosion']) assert.equal(view.control(`support-${name}`).props.checked, true)
+  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /28 of 32 supports · 4 excluded/)
   assert.match(step2(), /· 4 supports off/)
   view.control('support-pool-select-all').props.onClick()
   assert.equal(view.control('support-maim').props.checked, true)
@@ -3762,7 +3764,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
     assert.equal(row.candidate.scenario.id, 'regular')
   }
   workers.at(-1).onmessage({ data: { ...response, requestId: request.requestId } })
-  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 24): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
+  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 32): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n) === `${constraintLine}.`))
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n).includes('Muster is excluded from the support pool')))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
@@ -6451,8 +6453,8 @@ test('pos-r5um: require_full_supports defaults OFF, warns when limit < sockets, 
   const fixed = respond()
   assert.equal(fixed.rows.length, 3, 'Ranks only the 3 real nonempty lineups with no empty #4')
   assert.ok(fixed.rows.every(row => row.candidate.allocations.length > 0))
-  assert.deepEqual(fixed.rows[0].candidate.allocations, [{ group: 'warrior', count: 2, supports: ['Rage I'] }])
-  assert.deepEqual(fixed.rows[1].candidate.allocations, [{ group: 'sniper', count: 1, supports: ['Brutality I'] }])
+  assert.deepEqual(fixed.rows[0].candidate.allocations, [{ group: 'warrior', count: 2, supports: ['Brutality II'] }])
+  assert.deepEqual(fixed.rows[1].candidate.allocations, [{ group: 'sniper', count: 1, supports: ['Brutality II'] }])
   assert.equal(view.nodes().filter(n => n.props?.class?.includes('army-card')).length, 3)
 
   // Explicit saved require_full_supports: true keeps its value across reload, and Reset returns it to OFF.
@@ -6735,7 +6737,7 @@ test('Support attribute limits UI pairs with Support gems by level, shows unmet 
   assert.equal(warnings.length, 1)
   assert.match(text(warnings[0]), /Strength 4 blocks .*Rage I.*needs \+5 Str each/)
   const unmetTags = view.nodes().filter(n => n.props?.class === 'support-unmet-tag')
-  assert.equal(unmetTags.length, 8, 'All 8 modeled Strength supports are tagged as needing 5 Str in SupportPool')
+  assert.equal(unmetTags.length, 12, 'All 12 modeled Strength supports are tagged as needing 5 Str in SupportPool')
   assert.ok(unmetTags.every(tag => text(tag) === 'needs 5 Str' && typeof tag.props.id === 'string'))
   const rageCheckbox = view.control('support-rage-i')
   assert.equal(rageCheckbox.props['aria-describedby'], 'support-rage-i-unmet', 'Blocked support checkbox references its unmet-attribute tag for screen readers')

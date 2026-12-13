@@ -48,7 +48,9 @@ const onlyGroups = ids => Object.fromEntries(research.planning_catalog.skills.ma
 
 const legalSupports = [
   'Armour Demolisher I',
+  'Armour Demolisher II',
   'Brutality I',
+  'Brutality II',
   'Cold Attunement',
   'Controlled Destruction',
   'Corrosion',
@@ -59,8 +61,10 @@ const legalSupports = [
   'Last Gasp',
   'Lightning Attunement',
   'Meat Shield I',
+  'Meat Shield II',
   'Muster',
   'Rapid Casting I',
+  'Rapid Casting II',
 ]
 
 test('Powered Zealot single-Spark estimate matches hand-computed pinned fixtures at gem levels 7, 10 and 20', () => {

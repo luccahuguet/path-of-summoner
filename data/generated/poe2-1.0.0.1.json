@@ -10220,6 +10220,112 @@
         }
       ]
     },
+    "Armour Demolisher II": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 1045,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemDemolisherTwo",
+        "base_item_name": "Armour Demolisher II",
+        "base_item_row": 4116,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 540,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 540,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 540,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 540,
+          "table": "SkillGems",
+          "value": 2
+        },
+        "skill_gem_row": 540,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 540,
+          "table": "SkillGems",
+          "value": 3
+        }
+      },
+      "granted_effect_id": "SupportArmourDemolisherPlayerTwo",
+      "granted_effect_row": 1045,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Armour Demolisher II",
+      "pob_skill_file": "src/Data/Skills/sup_str.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1270,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "support_increased_armour_break_armour_break_amount_+%_final": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1270,
+              "table": "GrantedEffectStatSets",
+              "value": 70
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1270,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1270,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39695,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportArmourDemolisherPlayerTwo",
+          "stat_set_row": 1270
+        }
+      ]
+    },
     "Brutality I": {
       "active_skill_id": null,
       "cast_time": {
@@ -10345,6 +10451,134 @@
           },
           "stat_set_id": "SupportBrutalityPlayer",
           "stat_set_row": 1161
+        }
+      ]
+    },
+    "Brutality II": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 930,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemBrutalityTwo",
+        "base_item_name": "Brutality II",
+        "base_item_row": 4096,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 146,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 146,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 146,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 146,
+          "table": "SkillGems",
+          "value": 2
+        },
+        "skill_gem_row": 146,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 146,
+          "table": "SkillGems",
+          "value": 2
+        }
+      },
+      "granted_effect_id": "SupportBrutalityPlayerTwo",
+      "granted_effect_row": 930,
+      "is_support": true,
+      "levels": {
+        "1": {
+          "cost_multiplier": {
+            "column": "CostMultiplier",
+            "patch": "1.0.0.1",
+            "row": 31676,
+            "table": "GrantedEffectsPerLevel",
+            "value": 120
+          },
+          "mana_multiplier": {
+            "column": "CostMultiplier",
+            "patch": "1.0.0.1",
+            "row": 31676,
+            "table": "GrantedEffectsPerLevel",
+            "value": 20
+          }
+        }
+      },
+      "name": "Brutality II",
+      "pob_skill_file": "src/Data/Skills/sup_str.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1162,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "non_skill_base_all_damage_%_to_gain_as_physical": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1162,
+              "table": "GrantedEffectStatSets",
+              "value": 30
+            },
+            "support_steel_infusion_elemental_damage_+%_final": {
+              "column": "ConstantStatsValues[1]",
+              "patch": "1.0.0.1",
+              "row": 1162,
+              "table": "GrantedEffectStatSets",
+              "value": -50
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1162,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1162,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39496,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportBrutalityPlayerTwo",
+          "stat_set_row": 1162
         }
       ]
     },
@@ -10806,6 +11040,127 @@
           },
           "stat_set_id": "SupportLastingFrostPlayer",
           "stat_set_row": 1217
+        }
+      ]
+    },
+    "Elemental Armament I": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 1089,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemPrimalArmament",
+        "base_item_name": "Elemental Armament I",
+        "base_item_row": 4133,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 701,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 701,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 701,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 701,
+          "table": "SkillGems",
+          "value": 1
+        },
+        "skill_gem_row": 701,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 701,
+          "table": "SkillGems",
+          "value": 1
+        }
+      },
+      "granted_effect_id": "SupportElementalArmamentPlayer",
+      "granted_effect_row": 1089,
+      "is_support": true,
+      "levels": {
+        "1": {
+          "cost_multiplier": {
+            "column": "CostMultiplier",
+            "patch": "1.0.0.1",
+            "row": 31976,
+            "table": "GrantedEffectsPerLevel",
+            "value": 120
+          },
+          "mana_multiplier": {
+            "column": "CostMultiplier",
+            "patch": "1.0.0.1",
+            "row": 31976,
+            "table": "GrantedEffectsPerLevel",
+            "value": 20
+          }
+        }
+      },
+      "name": "Elemental Armament I",
+      "pob_skill_file": "src/Data/Skills/sup_str.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1314,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "support_attack_skills_elemental_damage_+%_final": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1314,
+              "table": "GrantedEffectStatSets",
+              "value": 20
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1314,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1314,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39739,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportElementalArmamentPlayer",
+          "stat_set_row": 1314
         }
       ]
     },
@@ -11836,6 +12191,127 @@
         }
       ]
     },
+    "Magnified Area II": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 872,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo",
+        "base_item_name": "Magnified Area II",
+        "base_item_row": 4245,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 21,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 21,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 21,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 21,
+          "table": "SkillGems",
+          "value": 2
+        },
+        "skill_gem_row": 21,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 21,
+          "table": "SkillGems",
+          "value": 3
+        }
+      },
+      "granted_effect_id": "SupportMagnifiedAreaPlayerTwo",
+      "granted_effect_row": 872,
+      "is_support": true,
+      "levels": {
+        "1": {
+          "cost_multiplier": {
+            "column": "CostMultiplier",
+            "patch": "1.0.0.1",
+            "row": 31459,
+            "table": "GrantedEffectsPerLevel",
+            "value": 130
+          },
+          "mana_multiplier": {
+            "column": "CostMultiplier",
+            "patch": "1.0.0.1",
+            "row": 31459,
+            "table": "GrantedEffectsPerLevel",
+            "value": 30
+          }
+        }
+      },
+      "name": "Magnified Area II",
+      "pob_skill_file": "src/Data/Skills/sup_int.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1104,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "constant_stats": {
+            "base_skill_area_of_effect_+%": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1104,
+              "table": "GrantedEffectStatSets",
+              "value": 45
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1104,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1104,
+            "table": "GrantedEffectStatSets",
+            "value": 0.09272000193595886
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39399,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportMagnifiedAreaPlayerTwo",
+          "stat_set_row": 1104
+        }
+      ]
+    },
     "Maim": {
       "active_skill_id": null,
       "cast_time": {
@@ -12052,6 +12528,119 @@
           },
           "stat_set_id": "SupportMeatShieldPlayer",
           "stat_set_row": 1177
+        }
+      ]
+    },
+    "Meat Shield II": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 946,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemMeatShieldTwo",
+        "base_item_name": "Meat Shield II",
+        "base_item_row": 4100,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 167,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 167,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 167,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 167,
+          "table": "SkillGems",
+          "value": 2
+        },
+        "skill_gem_row": 167,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 167,
+          "table": "SkillGems",
+          "value": 3
+        }
+      },
+      "granted_effect_id": "SupportMeatShieldPlayerTwo",
+      "granted_effect_row": 946,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Meat Shield II",
+      "pob_skill_file": "src/Data/Skills/sup_str.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1178,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "support_meat_shield_minion_damage_+%_final": {
+              "column": "ConstantStatsValues[1]",
+              "patch": "1.0.0.1",
+              "row": 1178,
+              "table": "GrantedEffectStatSets",
+              "value": -40
+            },
+            "support_minion_defensive_stance_minion_damage_taken_+%_final": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1178,
+              "table": "GrantedEffectStatSets",
+              "value": -40
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1178,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1178,
+            "table": "GrantedEffectStatSets",
+            "value": 0.09272000193595886
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39512,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportMeatShieldPlayerTwo",
+          "stat_set_row": 1178
         }
       ]
     },
@@ -12528,6 +13117,112 @@
         }
       ]
     },
+    "Pierce II": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 885,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemPierceTwo",
+        "base_item_name": "Pierce II",
+        "base_item_row": 4148,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 38,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 38,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 38,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 38,
+          "table": "SkillGems",
+          "value": 2
+        },
+        "skill_gem_row": 38,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 38,
+          "table": "SkillGems",
+          "value": 3
+        }
+      },
+      "granted_effect_id": "SupportPiercePlayerTwo",
+      "granted_effect_row": 885,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Pierce II",
+      "pob_skill_file": "src/Data/Skills/sup_dex.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1117,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "constant_stats": {
+            "base_chance_to_pierce_%": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1117,
+              "table": "GrantedEffectStatSets",
+              "value": 100
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1117,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1117,
+            "table": "GrantedEffectStatSets",
+            "value": 0.09272000193595886
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39412,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportPiercePlayerTwo",
+          "stat_set_row": 1117
+        }
+      ]
+    },
     "Rage I": {
       "active_skill_id": null,
       "cast_time": {
@@ -12747,6 +13442,112 @@
         }
       ]
     },
+    "Rapid Attacks II": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 858,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemMartialTempoTwo",
+        "base_item_name": "Rapid Attacks II",
+        "base_item_row": 4203,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 8,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 8,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 8,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 8,
+          "table": "SkillGems",
+          "value": 2
+        },
+        "skill_gem_row": 8,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 8,
+          "table": "SkillGems",
+          "value": 4
+        }
+      },
+      "granted_effect_id": "SupportRapidAttacksPlayerTwo",
+      "granted_effect_row": 858,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Rapid Attacks II",
+      "pob_skill_file": "src/Data/Skills/sup_dex.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1090,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "attack_speed_+%": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1090,
+              "table": "GrantedEffectStatSets",
+              "value": 20
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1090,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1090,
+            "table": "GrantedEffectStatSets",
+            "value": 0.09272000193595886
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39386,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportRapidAttacksPlayerTwo",
+          "stat_set_row": 1090
+        }
+      ]
+    },
     "Rapid Casting I": {
       "active_skill_id": null,
       "cast_time": {
@@ -12850,6 +13651,112 @@
           },
           "stat_set_id": "SupportRapidCastingPlayer",
           "stat_set_row": 1120
+        }
+      ]
+    },
+    "Rapid Casting II": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 889,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemArcaneTempoTwo",
+        "base_item_name": "Rapid Casting II",
+        "base_item_row": 4287,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 45,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 45,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 45,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 45,
+          "table": "SkillGems",
+          "value": 2
+        },
+        "skill_gem_row": 45,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 45,
+          "table": "SkillGems",
+          "value": 4
+        }
+      },
+      "granted_effect_id": "SupportRapidCastingPlayerTwo",
+      "granted_effect_row": 889,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Rapid Casting II",
+      "pob_skill_file": "src/Data/Skills/sup_int.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1121,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "constant_stats": {
+            "base_cast_speed_+%": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1121,
+              "table": "GrantedEffectStatSets",
+              "value": 20
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1121,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1121,
+            "table": "GrantedEffectStatSets",
+            "value": 0.09272000193595886
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39416,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportRapidCastingPlayerTwo",
+          "stat_set_row": 1121
         }
       ]
     }

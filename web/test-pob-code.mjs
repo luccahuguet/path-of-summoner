@@ -87,7 +87,7 @@ test('importPobCode decodes a real-format PoB2 v0.25.0 fixture, treats Count as 
 			</Skill>
 			<Skill enabled="true" includeInFullDPS="true" source="Item:1:Weapon 1" slot="Weapon 1" mainActiveSkill="1">
 				<Gem nameSpec="Skeletal Warrior" skillId="SummonSkeletalWarriorsPlayer" gemId="Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill" variantId="SkeletalWarrior" level="16" quality="20" enabled="true" count="1"/>
-				<Gem nameSpec="Brutality II" skillId="SupportBrutalityPlayerTwo" gemId="Metadata/Items/Gems/SupportGemBrutalityTwo" variantId="BrutalitySupportTwo" level="1" quality="0" enabled="true" count="1"/>
+				<Gem nameSpec="Pure Brutality" skillId="SupportPureBrutalityPlayer" gemId="Metadata/Items/Gems/SupportGemBrutalityThree" variantId="BrutalitySupportThree" level="1" quality="0" enabled="true" count="1"/>
 				<Gem nameSpec="Heavy Swing" skillId="SupportMeleePhysicalDamagePlayer" gemId="Metadata/Items/Gems/SupportGemHeavySwing" variantId="MeleePhysicalDamageSupport" level="1" quality="0" enabled="true" count="1"/>
 			</Skill>
 			<Skill enabled="true" label="Unmodeled Spectre">
@@ -151,7 +151,7 @@ test('importPobCode decodes a real-format PoB2 v0.25.0 fixture, treats Count as 
     count: 1,
     supports: ['Meat Shield I', 'Elemental Army'],
   })
-  // Brutality II must NOT be coerced to Brutality I. Warrior sandbox count floors to free sceptre Warriors (2).
+  // Pure Brutality (unmodeled Tier 5) must NOT be coerced to Brutality I/II. Warrior sandbox count floors to free sceptre Warriors (2).
   assert.deepEqual(imported.sandboxRows[3], {
     group: 'warrior',
     count: 2,
@@ -173,7 +173,7 @@ test('importPobCode decodes a real-format PoB2 v0.25.0 fixture, treats Count as 
   assert.match(ignoredText, /2 other allocated nodes/)
   assert.match(ignoredText, /Equipment \(2 items\)/)
   assert.match(ignoredText, /Feeding Frenzy/)
-  assert.match(ignoredText, /Brutality II/)
+  assert.match(ignoredText, /Pure Brutality/)
   assert.match(ignoredText, /Muster on Infernal Hound/)
   assert.match(ignoredText, /Unmodeled Spectres/)
   assert.match(ignoredText, /Pain Offering/)
@@ -317,13 +317,13 @@ test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every m
       commonLevel: 14,
       quality: 10,
       allocations: [
-        { group: 'vaal-guard', count: 1, level: 14, quality: 10, supports: ['Fire Attunement', 'Elemental Armament II', 'Magnified Area I', 'Muster'] },
-        { group: 'gargantuan-wasp', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Muster'] },
-        { group: 'plague-harvester', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Brutality I', 'Muster'] },
-        { group: 'powered-zealot', count: 1, level: 14, quality: 10, supports: ['Lightning Attunement', 'Rapid Casting I', 'Controlled Destruction', 'Muster'] },
-        { group: 'unearthed-runecaster', count: 1, level: 14, quality: 10, supports: ['Cold Attunement', 'Rapid Casting I', 'Multishot II', 'Pierce I'] },
-        { group: 'faridun-impaler', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Rage I', 'Rapid Attacks I', 'Muster'] },
-        { group: 'wolf-pack', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Meat Shield I'] },
+        { group: 'vaal-guard', count: 1, level: 14, quality: 10, supports: ['Fire Attunement', 'Elemental Armament I', 'Magnified Area II', 'Muster'] },
+        { group: 'gargantuan-wasp', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Brutality II', 'Muster'] },
+        { group: 'plague-harvester', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Armour Demolisher II', 'Muster'] },
+        { group: 'powered-zealot', count: 1, level: 14, quality: 10, supports: ['Lightning Attunement', 'Rapid Casting II', 'Controlled Destruction', 'Muster'] },
+        { group: 'unearthed-runecaster', count: 1, level: 14, quality: 10, supports: ['Cold Attunement', 'Rapid Casting I', 'Multishot II', 'Pierce II'] },
+        { group: 'faridun-impaler', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Rage I', 'Rapid Attacks II', 'Muster'] },
+        { group: 'wolf-pack', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Meat Shield II'] },
         { group: 'rhoa-companion', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Meat Shield I'] },
         { group: 'ravenous-swarm', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Corrosion', 'Armour Demolisher I', 'Rage I'] },
       ],

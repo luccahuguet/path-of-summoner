@@ -17,8 +17,8 @@ const unit = (level = 14, quality = 0, supports = [], extra = {}) => ({ name: 'R
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, `${a} != ${b}`)
 const subsets = values => values.reduce((rows, value) => [...rows, ...rows.map(row => [...row, value])], [[]])
 const key = allocations => JSON.stringify(allocations.map(a => [a.group, a.count, [...a.supports].sort()]).sort())
-const legal = ['Heavy Swing', 'Heft', 'Brutality I', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Elemental Armament II', 'Meat Shield I', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Loyalty', 'Rage I', 'Rapid Attacks I', 'Corrosion', 'Armour Demolisher I']
-const illegal = ['Rapid Casting I', 'Controlled Destruction', 'Multishot I', 'Multishot II', 'Pierce I', 'Magnified Area I', 'Muster']
+const legal = ['Heavy Swing', 'Heft', 'Brutality I', 'Brutality II', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Elemental Armament I', 'Elemental Armament II', 'Meat Shield I', 'Meat Shield II', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Loyalty', 'Rage I', 'Rapid Attacks I', 'Rapid Attacks II', 'Corrosion', 'Armour Demolisher I', 'Armour Demolisher II']
+const illegal = ['Rapid Casting I', 'Rapid Casting II', 'Controlled Destruction', 'Multishot I', 'Multishot II', 'Pierce I', 'Pierce II', 'Magnified Area I', 'Magnified Area II', 'Muster']
 const onlyGroups = ids => Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ids.includes(s.id) }]))
 
 test('Rhoa beak attacks and native Life match independent pinned fixtures at gem levels 1, 14, 17 and 20', () => {

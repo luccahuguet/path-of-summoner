@@ -205,7 +205,7 @@ function buildGroupSupportSubsets(group, catalogSupports, requireFull, maxSuppor
       (requireFull || numericNames.has(s.name))
       && s.compatible_groups.includes(group.id)
       && (s.name !== 'Muster' || isUndeadMinion(group.skill))
-      && (requireFull || (s.name !== 'Corrosion' || groupCanUseCorrosion) && (s.name !== 'Armour Demolisher I' || groupCanUseDemolisher)),
+      && (requireFull || (s.name !== 'Corrosion' || groupCanUseCorrosion) && (s.name !== 'Armour Demolisher I' && s.name !== 'Armour Demolisher II' || groupCanUseDemolisher)),
     )
     .sort((a, b) => a.name.localeCompare(b.name))
   const valid = []
@@ -214,7 +214,7 @@ function buildGroupSupportSubsets(group, catalogSupports, requireFull, maxSuppor
   const visit = (index, chosen, families, exclusions) => {
     if (requireFull && chosen.length + (pool.length - index) < sockets) return
     if (!requireFull || chosen.length === sockets) {
-      let ok = requireFull || !chosen.includes('Armour Demolisher I') || groupHasNativeBreak || chosen.includes('Corrosion')
+      let ok = requireFull || (!chosen.includes('Armour Demolisher I') && !chosen.includes('Armour Demolisher II')) || groupHasNativeBreak || chosen.includes('Corrosion')
       if (ok && requireFull && chosen.includes('Deep Freeze')) {
         const probeUnit = {
           name: group.skill.name,

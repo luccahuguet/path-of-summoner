@@ -54,11 +54,14 @@ const expectedLegalSupports = [
   'Heavy Swing',
   'Heft',
   'Brutality I',
+  'Brutality II',
   'Cold Attunement',
   'Lightning Attunement',
   'Fire Attunement',
+  'Elemental Armament I',
   'Elemental Armament II',
   'Meat Shield I',
+  'Meat Shield II',
   'Deep Freeze',
   'Elemental Army',
   'Last Gasp',
@@ -66,8 +69,10 @@ const expectedLegalSupports = [
   'Muster',
   'Rage I',
   'Rapid Attacks I',
+  'Rapid Attacks II',
   'Corrosion',
   'Armour Demolisher I',
+  'Armour Demolisher II',
 ]
 
 test('Faridun Impaler hand-computed Basic Attack fixtures across gem levels 7, 10 and 20', () => {
@@ -177,7 +182,7 @@ test('Faridun Impaler catalog metadata, opt-in behavior, legal supports, custom 
     .sort()
   assert.deepEqual(impalerSupports, waspSupports)
   assert.deepEqual(impalerSupports, [...expectedLegalSupports].sort())
-  assert.equal(impalerSupports.length, 17)
+  assert.equal(impalerSupports.length, 22)
 
   // Opt-in default off, unlock level 7, Bones of Ullr Undead scope, and Custom base Spirit override.
   assert.equal(prepareMinionComparison(journal, research, { overrides: { effective_level: 20 } }).snapshot.groups.find(g => g.id === 'faridun-impaler').inputs.summoned.value, false)

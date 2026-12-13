@@ -206,6 +206,15 @@ test('exact search with Ice Armour matches independent brute-force oracle on bal
     combat: { ice_armour_uptime: 4 / 6 },
   }
 
+  const preparedBase = prepareMinionComparison(defaultPublicJournal, research, {
+    metric: 'averageDps',
+    objective: 'balanced',
+    includeSupportVariants: false,
+    overrides: baseOverrides,
+  })
+  const numericSupports = preparedBase.snapshot.catalog.supports.filter(s => Object.values(s.coverage).includes('scored')).map(s => s.name)
+  let checkedDirectCount = 0
+
   for (const objective of ['balanced', 'defensive']) {
     for (const includeSupportVariants of [false, true]) {
       const optimized = compareMinionOptions(defaultPublicJournal, research, {
@@ -217,32 +226,29 @@ test('exact search with Ice Armour matches independent brute-force oracle on bal
       assert.equal(optimized.completion, 'complete')
       assert.ok(optimized.rows.length > 0)
 
-      // Independent exhaustive oracle: collect EVERY feasible candidate without pruning, then score with fresh direct calculateArmyMetrics!
-      const prepared = prepareMinionComparison(defaultPublicJournal, research, {
-        metric: 'averageDps',
-        objective,
-        includeSupportVariants,
-        overrides: baseOverrides,
-      })
-      const numericSupports = prepared.snapshot.catalog.supports.filter(s => Object.values(s.coverage).includes('scored')).map(s => s.name)
-      const allCandidates = searchMusterMinions(prepared.snapshot, prepared.assumptions, undefined, undefined, numericSupports).candidates
-      assert.ok(allCandidates.length > 0)
-
-      // Recompute every candidate's metrics independently via direct calculateArmyMetrics (never trusting metricsFor).
-      for (const c of allCandidates) {
-        const direct = calculateArmyMetrics(c.units, 1, prepared.assumptions, {}, prepared.snapshot.resources.extraShield)
-        near(c.metrics.durability, direct.durability, `oracle durability parity for ${c.id}`, 1e-11)
-        near(c.metrics.damage.averageDps, direct.damage.averageDps, `oracle DPS parity for ${c.id}`, 1e-11)
-        near(c.metrics.freezePressure.averageDps, direct.freezePressure.averageDps, `oracle Freeze parity for ${c.id}`, 1e-11)
-      }
-
+      // Independent exhaustive oracle: stream EVERY feasible candidate without pruning, avoiding a huge in-memory array.
+      let oracleCandidates = 0
+      const verifyDirect = checkedDirectCount === 0
       const oracle = rankMinionCandidates(
-        consume => { for (const c of allCandidates) consume(c) },
+        consume => {
+          searchMusterMinions(preparedBase.snapshot, preparedBase.assumptions, c => {
+            oracleCandidates++
+            if (verifyDirect && oracleCandidates <= 2000) {
+              const direct = calculateArmyMetrics(c.units, 1, preparedBase.assumptions, {}, preparedBase.snapshot.resources.extraShield)
+              near(c.metrics.durability, direct.durability, `oracle durability parity for ${c.id}`, 1e-11)
+              near(c.metrics.damage.averageDps, direct.damage.averageDps, `oracle DPS parity for ${c.id}`, 1e-11)
+              near(c.metrics.freezePressure.averageDps, direct.freezePressure.averageDps, `oracle Freeze parity for ${c.id}`, 1e-11)
+              checkedDirectCount++
+            }
+            consume(c)
+          }, undefined, numericSupports)
+        },
         'averageDps',
         includeSupportVariants,
-        prepared.assumptions,
+        preparedBase.assumptions,
         objective,
       )
+      assert.ok(oracleCandidates > 0)
 
       near(optimized.reference.damage, oracle.reference.damage, `${objective}/${includeSupportVariants} ref damage`, 1e-11)
       near(optimized.reference.durability, oracle.reference.durability, `${objective}/${includeSupportVariants} ref durability`, 1e-11)

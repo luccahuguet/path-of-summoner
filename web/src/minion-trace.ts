@@ -1,4 +1,4 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, armourDemolisherIMore, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, rankingObjectiveWeights, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, rankingObjectiveWeights, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
@@ -99,6 +99,7 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
   const support = (name: string): TraceSource => {
     if (name === 'Controlled Destruction') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1181: Supported Spells deal 30% more Hit Damage, previously 25%.' }
     if (name === 'Brutality I') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1166: Gain 25% of Damage as Extra Physical Damage, and deal 50% less Elemental Damage.' }
+    if (name === 'Brutality II') return { kind: 'Imported', title: name, source: catalog.source.files.sup_str ? `${catalog.source.files.sup_str}#L1492-L1527` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportBrutalityPlayerTwo (Tier 2, +5 Str): Gain 30% of Damage as Extra Physical Damage, and deal 50% less Elemental Damage.' }
     if (name === 'Rage I') {
       const rage = scope('rage_support', 'Rage I (30-Rage steady state)')
       return { kind: 'Assumption', title: 'Rage I (30-Rage steady state)', source: rage?.source ?? catalog.source.files.sup_str ?? model.source, patch: rage?.patch ?? patch, confidence: rage?.confidence ?? 'medium', note: rage?.note ?? 'Rage I grants 3 Rage per melee hit. Scored at sustained-combat steady state (30 Rage, ×1.30 more Attack Damage across all damage types of melee attack hits). Reaching 30 Rage takes 10 melee hits and decays after 4 s without gaining Rage or taking damage, so short boss openers earn less. First-Freeze timing also uses the 30-Rage steady state, as if Rage carried over from earlier fights. Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.' }
@@ -107,11 +108,18 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
       const rapid = scope('rapid_attacks_support', 'Rapid Attacks I (15% increased Attack Speed)')
       return { kind: 'Assumption', title: 'Rapid Attacks I (15% increased Attack Speed)', source: rapid?.source ?? catalog.source.files.sup_dex ?? model.source, patch: rapid?.patch ?? patch, confidence: rapid?.confidence ?? 'high', note: rapid?.note ?? 'Rapid Attacks I grants 15% increased Attack Speed (×1.15 with zero unmodeled minion attack speed, stacking multiplicatively with Heavy Swing and Multishot I or II). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage by about 13% without changing the 30-Rage steady state.' }
     }
+    if (name === 'Rapid Attacks II') {
+      const rapid = scope('rapid_attacks_support', 'Rapid Attacks II (20% increased Attack Speed)')
+      return { kind: 'Assumption', title: 'Rapid Attacks II (20% increased Attack Speed)', source: catalog.source.files.sup_dex ? `${catalog.source.files.sup_dex}#L4631-L4660` : rapid?.source ?? model.source, patch: rapid?.patch ?? patch, confidence: rapid?.confidence ?? 'high', note: rapid?.note ?? 'Pinned 1.0.0 SupportRapidAttacksPlayerTwo (Tier 4, +5 Dex): grants 20% increased Attack Speed (×1.20 with zero unmodeled minion attack speed, stacking additively with sceptre ally Attack Speed and multiplicatively with Heavy Swing and Multishot I or II). On Vaal Guard, Explosive Grenade is cooldown-bound at 2 s so it grants 0% Explosive Grenade speed gain.' }
+    }
     if (name === 'Corrosion') {
       return { kind: 'Imported', title: 'Corrosion (30% of Poison as Armour Break)', source: catalog.source.files.sup_dex ? `${catalog.source.files.sup_dex}#L1571-L1599` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportCorrosionPlayer (Tier 1, +5 Dex): Poison inflicted by the supported skill breaks Armour equal to 30% of Poison damage dealt over Poison duration. Adds 0 direct flat DPS and earns score only by raising derived Fully Broken Armour uptime when target Armour > 0.' }
     }
     if (name === 'Armour Demolisher I') {
       return { kind: 'Imported', title: 'Armour Demolisher I (+50% more Armour Break)', source: catalog.source.files.sup_str ? `${catalog.source.files.sup_str}#L289-L323` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportArmourDemolisherPlayer (Tier 1, +5 Str): 50% more Armour Break effect (×1.50) on Armour Break inflicted by the supported skill. Adds 0 direct flat DPS and earns score only by speeding up Armour Break to raise derived Fully Broken Armour uptime when target Armour > 0.' }
+    }
+    if (name === 'Armour Demolisher II') {
+      return { kind: 'Imported', title: 'Armour Demolisher II (+70% more Armour Break)', source: catalog.source.files.sup_str ? `${catalog.source.files.sup_str}#L324-L358` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportArmourDemolisherPlayerTwo (Tier 3, +5 Str): 70% more Armour Break effect (×1.70) on Armour Break inflicted by the supported skill. Adds 0 direct flat DPS and earns score only by speeding up Armour Break to raise derived Fully Broken Armour uptime when target Armour > 0.' }
     }
     const attribute = catalog.supports.find(s => s.name === name)?.attribute ?? ''
     return { kind: 'Imported', title: name, source: catalog.source.files[supportFiles[attribute] ?? 'gems'] ?? model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 support stats from PoB2.' }
@@ -191,12 +199,13 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
         ...(u.corrosionBreakPerSecond > 0 ? [`Corrosion ${traceNumber(u.corrosionBreakPerSecond)}/s (${pct(corrosionArmourBreakPercent)} of Poison)`] : []),
       ]
       const base = pieces.join(' + ')
-      return `${u.unit}: ${u.hasArmourDemolisher ? `(${base}) × ${armourDemolisherIMore} Armour Demolisher I = ` : ''}${traceNumber(u.armourBreakPerSecond)}/s`
+      return `${u.unit}: ${u.hasArmourDemolisher ? `(${base}) × ${u.demolisherMultiplier} ${u.demolisherSupport ?? 'Armour Demolisher I'} = ` : ''}${traceNumber(u.armourBreakPerSecond)}/s`
     })
+    const demolisherNames = [...new Set(armourBreak.byUnit.filter(u => u.hasArmourDemolisher).map(u => u.demolisherSupport ?? 'Armour Demolisher I'))]
     const breakSources = known([
       armourBreakMechanicSource,
       ...(armourBreak.byUnit.some(u => u.hasCorrosion) ? [src.support('Corrosion')] : []),
-      ...(armourBreak.byUnit.some(u => u.hasArmourDemolisher) ? [src.support('Armour Demolisher I')] : []),
+      ...demolisherNames.map(name => src.support(name)),
     ])
     const timePart = armourBreak.timeToFullBreakSeconds !== null
       ? `breaks ${traceNumber(armourBreak.enemyArmour)} Armour in ${traceNumber(armourBreak.timeToFullBreakSeconds)}s`
@@ -255,13 +264,13 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     source: context.snapshot.catalog.source.files.minion_skills ? `${context.snapshot.catalog.source.files.minion_skills}#L590-L624` : src.model.source,
     patch: context.snapshot.catalog.source.game_patch,
     confidence: 'high',
-    note: 'Pinned 1.0.0 IceArmourSkeletonMageMinion: 40% less Hit damage taken (×0.60, stacking multiplicatively with Meat Shield I), 4 s duration, 6 s cooldown (66.7% base recast ceiling), 4.0 m radius, 1 s cast time. Retaliation Cold damage, Damage over Time, counts-as-Frozen and cast-time displacement remain unscored.',
+    note: 'Pinned 1.0.0 IceArmourSkeletonMageMinion: 40% less Hit damage taken (×0.60, stacking multiplicatively with Meat Shield I and II), 4 s duration, 6 s cooldown (66.7% base recast ceiling), 4.0 m radius, 1 s cast time. Retaliation Cold damage, Damage over Time, counts-as-Frozen and cast-time displacement remain unscored.',
   }
   const minionLifeSource = src.sceptreMod('L1496-L1501', 'Sceptre minion maximum Life', 'Minions have increased maximum Life (ModItem.lua L1496-L1501). Applies unconditionally to targetable minion Life only, leaving native Energy Shield and Discipline ES unscaled.')
   const poolLines: TraceLine[] = trace.units.flatMap(({ unit, group, pool, scaled }) => pool ? [{
     label: unit.name,
-    value: `Ally Life ${traceNumber(pool.allyLife)} at gem level ${pool.gemLevel} × ${tiny.format(pool.lifeMultiplier)} = ${traceNumber(pool.basePool)}${pool.poolRule ? ` → ${traceNumber(pool.pool)} (${pool.poolRule})` : ''}${pool.extraShield ? ` + ${traceNumber(pool.extraShield)} ES${disciplineLevel !== null ? ` (Discipline Lv ${disciplineLevel})` : ''}` : ''}${pool.damageTaken !== 1 ? ` ÷ ${tiny.format(pool.damageTaken)} damage taken (Meat Shield I)` : ''}${pool.actors > 1 ? ` × ${pool.actors} actors` : ''} × ${pct(pool.present)} present = ${traceNumber(pool.available)} per summon × ${unit.count} = ${traceNumber(scaled.durability)}`,
-    sources: known([src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.minionLifePercent ? [minionLifeSource] : []), ...(pool.extraShield > 0 && disciplineSource ? [disciplineSource] : []), ...(pool.damageTaken !== 1 ? [src.support('Meat Shield I')] : [])]),
+    value: `Ally Life ${traceNumber(pool.allyLife)} at gem level ${pool.gemLevel} × ${tiny.format(pool.lifeMultiplier)} = ${traceNumber(pool.basePool)}${pool.poolRule ? ` → ${traceNumber(pool.pool)} (${pool.poolRule})` : ''}${pool.extraShield ? ` + ${traceNumber(pool.extraShield)} ES${disciplineLevel !== null ? ` (Discipline Lv ${disciplineLevel})` : ''}` : ''}${pool.damageTaken !== 1 ? ` ÷ ${tiny.format(pool.damageTaken)} damage taken (${pool.meatShieldSupport ?? 'Meat Shield I'})` : ''}${pool.actors > 1 ? ` × ${pool.actors} actors` : ''} × ${pct(pool.present)} present = ${traceNumber(pool.available)} per summon × ${unit.count} = ${traceNumber(scaled.durability)}`,
+    sources: known([src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.minionLifePercent ? [minionLifeSource] : []), ...(pool.extraShield > 0 && disciplineSource ? [disciplineSource] : []), ...(pool.damageTaken !== 1 ? [src.support(pool.meatShieldSupport ?? 'Meat Shield I')] : [])]),
   }] : [])
   const iceArmourLines: TraceLine[] = iceArmourUptime > 0 ? [
     { label: 'Pool before Ice Armour', value: traceNumber(beforeShock.durability) },
@@ -350,7 +359,7 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
         const sceptreSource = src.sceptreMod(
           anchor,
           `Sceptre increased ${speedName}`,
-          `Allies in your Presence have increased ${speedName} (ModItem.lua ${anchor}). Stacks additively with ${inc.kind === 'cast' ? 'Rapid Casting I' : 'Rapid Attacks I'} (+15%) and multiplicatively with MORE speed modifiers. Assumes minions stay in your Presence.`,
+          `Allies in your Presence have increased ${speedName} (ModItem.lua ${anchor}). Stacks additively with ${inc.kind === 'cast' ? 'Rapid Casting I/II (+15%/+20%)' : 'Rapid Attacks I/II (+15%/+20%)'} and multiplicatively with MORE speed modifiers. Assumes minions stay in your Presence.`,
         )
         if (inc.supportLabel) {
           const marginal = (1 + inc.totalPercent / 100) / (1 + inc.allyPercent / 100)
@@ -364,13 +373,15 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
           : `${factor(f.value)} (+${traceNumber(inc.allyPercent)}% sceptre ${speedName} · assumes minions stay in your Presence)`
         return { label: `${f.label} action speed`, value, sources: [sceptreSource] }
       }
-      if (f.label === 'Rapid Attacks I') {
+      if (f.label === 'Rapid Attacks I' || f.label === 'Rapid Attacks II') {
+        const incPct = f.label === 'Rapid Attacks II' ? 20 : 15
+        const rampPct = f.label === 'Rapid Attacks II' ? 17 : 13
         if (cooldownBound) {
           value = `${factor(f.value)} (cooldown-bound at ${traceNumber(t.timing.cooldown!)}s · 0% Explosive Grenade speed gain, speeds only unscored basic attacks)`
         } else if (supports.includes('Rage I') || supports.includes('Rage')) {
-          value = `${factor(f.value)} (15% increased Attack Speed · stacks additively with unmodeled minion attack speed · ~13% shorter Rage I ramp-up)`
+          value = `${factor(f.value)} (${incPct}% increased Attack Speed · stacks additively with unmodeled minion attack speed · ~${rampPct}% shorter Rage I ramp-up)`
         } else {
-          value = `${factor(f.value)} (15% increased Attack Speed · stacks additively with unmodeled minion attack speed)`
+          value = `${factor(f.value)} (${incPct}% increased Attack Speed · stacks additively with unmodeled minion attack speed)`
         }
       } else if ((f.label === 'Multishot I' || f.label === 'Multishot II') && cooldownBound) {
         value = `${factor(f.value)} (cooldown-bound at ${traceNumber(t.timing.cooldown!)}s · 0% Explosive Grenade speed penalty · extra grenades count distinct pack targets only, no single-target overlap modeled)`
@@ -384,7 +395,7 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
     { label: 'Hits per second', value: `${traceNumber(hit.nonCritical.rate)} normal · ${traceNumber(hit.critical.rate)} crit` },
     ...(hit.poison ? [{ label: 'Poison', value: `${pct(hit.poison.chance)} chance · ${traceNumber(hit.poison.duration)}s · ${pct(hit.poison.perSecond)} of the Physical and Chaos hit per second`, sources: [src.model] }] : []),
     { label: 'DPS · boss', value: hit.packOnly ? 'Pack only' : traceNumber(damage.singleTarget) },
-    { label: 'DPS · pack', value: `× ${traceNumber(hit.packTargets)} expected targets = ${traceNumber(damage.multipleMobs)}`, sources: known([src.scope('hit_coverage', 'Hit coverage'), src.scope('pack_formation', 'Pack formation'), supports.includes('Multishot I') ? src.support('Multishot I') : supports.includes('Multishot II') ? src.support('Multishot II') : undefined, supports.includes('Magnified Area I') ? src.scope('magnified_area', 'Magnified Area I') : undefined]) },
+    { label: 'DPS · pack', value: `× ${traceNumber(hit.packTargets)} expected targets = ${traceNumber(damage.multipleMobs)}`, sources: known([src.scope('hit_coverage', 'Hit coverage'), src.scope('pack_formation', 'Pack formation'), supports.includes('Multishot I') ? src.support('Multishot I') : supports.includes('Multishot II') ? src.support('Multishot II') : undefined, supports.includes('Magnified Area II') ? src.scope('magnified_area', 'Magnified Area II') : supports.includes('Magnified Area I') ? src.scope('magnified_area', 'Magnified Area I') : undefined]) },
     ...(freeze.singleTarget > 0 || freeze.multipleMobs > 0 ? [{ label: 'Freeze pressure', value: `${hit.freezeMultiplier !== 1 ? `Cold per second ${factor(hit.freezeMultiplier)} native buildup = ` : 'Cold per second = '}${traceNumber(freeze.singleTarget)} boss · ${traceNumber(freeze.multipleMobs)} pack before Shock`, sources: known([src.scope('freeze_formula', 'Freeze formula')]) }] : []),
   ]
   return { title: hit.component, summary: `Boss ${traceNumber(damage.singleTarget)} · Pack ${traceNumber(damage.multipleMobs)} per summon`, lines }

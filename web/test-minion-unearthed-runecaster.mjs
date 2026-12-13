@@ -49,7 +49,9 @@ const onlyGroups = ids => Object.fromEntries(research.planning_catalog.skills.ma
 
 const legalSupports = [
   'Armour Demolisher I',
+  'Armour Demolisher II',
   'Brutality I',
+  'Brutality II',
   'Cold Attunement',
   'Controlled Destruction',
   'Corrosion',
@@ -60,11 +62,14 @@ const legalSupports = [
   'Last Gasp',
   'Lightning Attunement',
   'Meat Shield I',
+  'Meat Shield II',
   'Multishot I',
   'Multishot II',
   'Muster',
   'Pierce I',
+  'Pierce II',
   'Rapid Casting I',
+  'Rapid Casting II',
 ]
 
 test('Unearthed Runecaster Basic Spell estimate matches hand-computed pinned fixtures at gem levels 7, 10 and 20', () => {
@@ -198,7 +203,7 @@ test('Unearthed Runecaster catalog metadata, opt-in default, reservation, Muster
 
   const catalogLegal = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('unearthed-runecaster')).map(s => s.name).sort()
   assert.deepEqual(catalogLegal, legalSupports)
-  assert.equal(catalogLegal.length, 17)
+  assert.equal(catalogLegal.length, 22)
 
   // Coverage warning covers all required disclosures and contains zero semicolons.
   assert.equal(spectreCoverageWarnings['unearthed-runecaster'], unearthedRunecasterCoverageWarning)

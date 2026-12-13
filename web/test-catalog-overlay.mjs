@@ -382,7 +382,7 @@ test('load-catalog rejects unsafe generated_data paths', t => {
   }
 })
 
-test('real data/minions.yml resolves all 20 modeled skills and 24 supports cleanly with full overlay coverage and zero leakage', () => {
+test('real data/minions.yml resolves all 20 modeled skills and 32 supports cleanly with full overlay coverage and zero leakage', () => {
   const rawYamlText = readFileSync(join(repoRoot, 'data', 'minions.yml'), 'utf8')
   assert.equal(rawYamlText.includes(';'), false, 'Raw data/minions.yml must contain zero semicolons')
 
@@ -396,7 +396,7 @@ test('real data/minions.yml resolves all 20 modeled skills and 24 supports clean
   const resolvedSkills = resolved.planning_catalog.skills
   const resolvedSupports = resolved.planning_catalog.supports
   assert.equal(resolvedSkills.length, 20, 'Expected 20 modeled minion, companion, and Spectre groups')
-  assert.equal(resolvedSupports.length, 24, 'Expected 24 modeled support gems')
+  assert.equal(resolvedSupports.length, 32, 'Expected 32 modeled support gems')
 
   const isRefDirective = node => Boolean(node && typeof node === 'object' && !Array.isArray(node) && Object.hasOwn(node, '$ref'))
   const isRefLevelsDirective = node => Boolean(node && typeof node === 'object' && !Array.isArray(node) && Object.hasOwn(node, '$ref_levels'))
@@ -449,7 +449,7 @@ test('real data/minions.yml resolves all 20 modeled skills and 24 supports clean
     for (const value of Object.values(node)) countDirectives(value)
   }
   countDirectives(rawCatalog)
-  assert.equal(refCount, 121, 'Expected 121 $ref bindings across data/minions.yml')
+  assert.equal(refCount, 142, 'Expected 142 $ref bindings across data/minions.yml')
   assert.equal(refLevelsCount, 11, 'Expected 11 $ref_levels bindings across data/minions.yml')
   assert.equal(overrideCount, 8, 'Expected 8 explicit Bind Spectre min_cut_level overrides')
 
@@ -577,8 +577,16 @@ test('committed data/generated/poe2-1.0.0.1.json matches data/upstream.lock.json
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'RavenousSwarmAttack'))
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'MPSMercurialCasterEnrage'))
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'MeleeAtAnimationSpeedComboTEMP'))
-  assert.equal(Object.keys(snapshot.supports).length, 24)
+  assert.equal(Object.keys(snapshot.supports).length, 32)
   assert.ok(Object.hasOwn(snapshot.supports, 'Multishot I'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Brutality II'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Elemental Armament I'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Rapid Casting II'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Rapid Attacks II'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Meat Shield II'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Pierce II'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Magnified Area II'))
   assert.ok(Object.hasOwn(snapshot.supports, 'Corrosion'))
   assert.ok(Object.hasOwn(snapshot.supports, 'Armour Demolisher I'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Armour Demolisher II'))
 })

@@ -50,17 +50,17 @@ assumption_evidence:
     source: data/minions.yml
     patch: '1.0.0'
     confidence: low
-    note: Assumed 50% uptime of a 20% Shock when a Lightning Wraith, Powered Zealot or Storm Mage can fire native Lightning hits. No measured ailment trace supports this uptime. Positive firing downtime does not scale it automatically. No capable firing source grants no Shock. In 1.0.0, Brutality I halves elemental damage rather than preventing Lightning hits or Shock. Storm Mage and Powered Zealot chance modifiers do not establish reliability. Attunement-created Lightning on other profiles remains outside this source gate.
+    note: Assumed 50% uptime of a 20% Shock when a Lightning Wraith, Powered Zealot or Storm Mage can fire native Lightning hits. No measured ailment trace supports this uptime. Positive firing downtime does not scale it automatically. No capable firing source grants no Shock. In 1.0.0, Brutality I and II halve elemental damage rather than preventing Lightning hits or Shock. Storm Mage and Powered Zealot chance modifiers do not establish reliability. Attunement-created Lightning on other profiles remains outside this source gate.
   ice_armour_uptime:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/minion.lua#L590-L624
     patch: '1.0.0'
     confidence: low
-    note: 'Opt-in Skeletal Frost Mage Command: Ice Armour uptime (0% default / off). Pinned 1.0.0 stats give 40% less Hit damage taken (×0.60, stacking multiplicatively with Meat Shield I), 4 s duration, 6 s cooldown (4/6 = 66.7% max base recast without cooldown or duration scaling), 4.0 m radius and 1 s cast time. Requires at least one active Skeletal Frost Mage able to act. Applies to Durability only on targetable minions assumed inside the 4 m area (never untargetable Ravenous Swarm). 4 m area coverage, 1 s cast-time displacement (DPS and Freeze unchanged), Damage over Time, Cold retaliation damage and counts-as-Frozen interactions remain unscored.'
+    note: 'Opt-in Skeletal Frost Mage Command: Ice Armour uptime (0% default / off). Pinned 1.0.0 stats give 40% less Hit damage taken (×0.60, stacking multiplicatively with Meat Shield I and II), 4 s duration, 6 s cooldown (4/6 = 66.7% max base recast without cooldown or duration scaling), 4.0 m radius and 1 s cast time. Requires at least one active Skeletal Frost Mage able to act. Applies to Durability only on targetable minions assumed inside the 4 m area (never untargetable Ravenous Swarm). 4 m area coverage, 1 s cast-time displacement (DPS and Freeze unchanged), Damage over Time, Cold retaliation damage and counts-as-Frozen interactions remain unscored.'
   armour_break_horizon_seconds:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Misc.lua#L199-L200
     patch: '1.0.0'
     confidence: low
-    note: 'Editable fight-horizon modeling assumption (default 15 s, matching BaseBrokenArmourDurationMs = 15000 on monsters, valid 1–300 s). When no manual armour_break_uptime override is set, Fully Broken Armour uptime is derived from modeled break time as max(0, 1 - break time / horizon) at the Rare/Unique 1x rate (Normal monsters break 3x faster and Magic 2x faster). Assumes linear zero-decay break accumulation, unverified post-15 s refresh, and uniform Boss and Pack coverage so faster breaking (Armour Demolisher I, Rapid Attacks I, Corrosion) earns real score when breaking is the bottleneck.'
+    note: 'Editable fight-horizon modeling assumption (default 15 s, matching BaseBrokenArmourDurationMs = 15000 on monsters, valid 1–300 s). When no manual armour_break_uptime override is set, Fully Broken Armour uptime is derived from modeled break time as max(0, 1 - break time / horizon) at the Rare/Unique 1x rate (Normal monsters break 3x faster and Magic 2x faster). Assumes linear zero-decay break accumulation, unverified post-15 s refresh, and uniform Boss and Pack coverage so faster breaking (Armour Demolisher I/II, Rapid Attacks I/II, Corrosion) earns real score when breaking is the bottleneck.'
   armour_break_uptime:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcPerform.lua#L799-L804
     patch: '1.0.0'
@@ -80,7 +80,7 @@ assumption_evidence:
     source: data/minions.yml
     patch: '1.0.0 sensitivity assumption'
     confidence: low
-    note: False grants no unverified aligned follow-up. True assumes a distinct second target behind each Mage, Sniper or Unearthed Runecaster projectile within its unknown travel reach. Pierce I allows one additional direct hit at 20% less damage. No extra explosion or Arsonist direct hit is invented.
+    note: False grants no unverified aligned follow-up. True assumes a distinct second target behind each Mage, Sniper or Unearthed Runecaster projectile within its unknown travel reach. Pierce I allows one additional direct hit at 20% less damage, while Pierce II removes the post-pierce penalty (100% damage). No extra explosion or Arsonist direct hit is invented.
   freeze_threshold:
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/ConfigOptions.lua#L2044-L2054
     patch: '1.0.0'
@@ -139,23 +139,41 @@ model_assumptions:
     confidence: low
     note: Pack output is combined across encounter targets. Extra projectiles and grenades cover at most three distinct primary enemies without single-target overlap (including Vaal Guard Explosive Grenade with Multishot I or Multishot II). Known-radius area coverage is primary + (targets - primary) × min(1, radius² / pack radius²), without repeated hits. Unknown Frost Wraith and Ravenous Swarm area radii and Lightning chain distance use explicit primary-only or all-target sensitivity bounds. Default ideal uses all. Limited formations default to primary-only. Lightning Wraith caps at eleven. Storm Mage caps at three distinct targets, using sourced 3.5m chain reach for pack diameters within reach and declared primary/all bounds for wider layouts. No AI, travel or engagement multiplier is inferred from raw actor range. Existing firing/presence inputs handle engagement.
   magnified_area:
-    value: { increased_area_percent: { $ref: 'supports.Magnified Area I.stat_sets.0.constant_stats.base_skill_area_of_effect_+%' }, radius_rounding: floor after integer percent square-root conversion }
+    value: { increased_area_percent: { $ref: 'supports.Magnified Area I.stat_sets.0.constant_stats.base_skill_area_of_effect_+%' }, magnified_area_ii_increased_area_percent: { $ref: 'supports.Magnified Area II.stat_sets.0.constant_stats.base_skill_area_of_effect_+%' }, radius_rounding: floor after integer percent square-root conversion }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcOffence.lua#L241-L250
     patch: '1.0.0'
     confidence: high
-    note: Magnified Area I grants 35% increased area, not radius. Pinned radius calculation changes Mage radius from 8 to 9 units, Arsonist from 16 to 18 and Vaal Guard's grenade from 18 to 20. PoB2's 1.0.0 calcRadius also supports a final radiusMod multiplier, which does not affect our modeled supports. Unknown Frost Wraith and Ravenous Swarm attack radii remain unknown. No single-target damage bonus or repeated explosion overlap.
+    note: Magnified Area I grants 35% increased area and Magnified Area II grants 45% increased area, not radius. Pinned radius calculation changes Mage radius from 8 to 9 units for both tiers, Arsonist from 16 to 18 (Tier I) or 19 (Tier II), and Vaal Guard's grenade from 18 to 20 (Tier I) or 21 (Tier II). PoB2's 1.0.0 calcRadius also supports a final radiusMod multiplier, which does not affect our modeled supports. Unknown Frost Wraith and Ravenous Swarm attack radii remain unknown. No single-target damage bonus or repeated explosion overlap.
   pierce_delivery:
-    value: { additional_direct_targets_per_projectile: 1, subsequent_projectile_damage_multiplier: 0.8 }
+    value: { additional_direct_targets_per_projectile: 1, pierce_i_after_pierce_damage_percent: { $ref: 'supports.Pierce I.stat_sets.0.constant_stats.support_pierce_projectile_damage_+%_final_if_pierced_enemy' }, subsequent_projectile_damage_multiplier: 0.8, pierce_ii_subsequent_projectile_damage_multiplier: 1 }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/SkillStatMap.lua#L1939-L1960
     patch: '1.0.0'
     confidence: medium
-    note: Pierce I contributes one Pierce and 20% less projectile-flagged damage after piercing. Only an assumed aligned second Mage or Sniper direct target gains credit, before mitigation. Exported Mage/Arsonist explosion stat sets are area hits, not projectile damage. Their occurrence after piercing is unverified and held at existing one-hit-per-enemy coverage, without bonus or suppression. No invented Arsonist direct hit. Wraiths have no catalog Pierce compatibility, so no additive Pierce and chain interaction is modeled.
+    note: Pierce I contributes one Pierce and 20% less projectile-flagged damage after piercing (×0.80), while Pierce II contributes one Pierce with 0% post-pierce penalty (×1.00). Only an assumed aligned second Mage, Sniper or Unearthed Runecaster direct target gains credit, before mitigation. Exported Mage/Arsonist explosion stat sets are area hits, not projectile damage. Their occurrence after piercing is unverified and held at existing one-hit-per-enemy coverage, without bonus or suppression. No invented Arsonist direct hit. Wraiths have no catalog Pierce compatibility, so no additive Pierce and chain interaction is modeled.
   physical_supports:
-    value: { heavy_swing_physical_more_percent: { $ref: 'supports.Heavy Swing.stat_sets.0.constant_stats.support_melee_physical_damage_+%_final' }, heavy_swing_speed_less_percent: 10, heft_max_physical_more_percent: { $ref: 'supports.Heft.stat_sets.0.constant_stats.support_heft_maximum_physical_damage_+%_final' }, brutality_gain_extra_physical_percent: { $ref: 'supports.Brutality I.stat_sets.0.constant_stats.non_skill_base_all_damage_%_to_gain_as_physical' }, brutality_elemental_less_percent: 50 }
+    value: { heavy_swing_physical_more_percent: { $ref: 'supports.Heavy Swing.stat_sets.0.constant_stats.support_melee_physical_damage_+%_final' }, heavy_swing_speed_less_percent: 10, heft_max_physical_more_percent: { $ref: 'supports.Heft.stat_sets.0.constant_stats.support_heft_maximum_physical_damage_+%_final' }, brutality_gain_extra_physical_percent: { $ref: 'supports.Brutality I.stat_sets.0.constant_stats.non_skill_base_all_damage_%_to_gain_as_physical' }, brutality_ii_gain_extra_physical_percent: { $ref: 'supports.Brutality II.stat_sets.0.constant_stats.non_skill_base_all_damage_%_to_gain_as_physical' }, brutality_elemental_less_percent: 50 }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_str.lua
     patch: '1.0.0'
     confidence: high
-    note: Heavy Swing is melee-only. Heft and Brutality I legally support all modeled damage skills. Pinned CalcOffence applies conversion and gain-as-extra before type modifiers. In 1.0.0, Brutality I adds 25% of pre-support hit damage as extra Physical damage and halves Elemental damage rather than zeroing it, preserving Cold Freeze buildup and native Lightning Shock. Heft scales only the Physical maximum after gains. Typed hit endpoints retain fractional support arithmetic and omit per-type final integer rounding. See docs/minion-options.md.
+    note: Heavy Swing is melee-only. Heft and Brutality I or II legally support all modeled damage skills. Pinned CalcOffence applies conversion and gain-as-extra before type modifiers. In 1.0.0, Brutality I adds 25% and Brutality II adds 30% of pre-support hit damage as extra Physical damage while both halve Elemental damage rather than zeroing it, preserving Cold Freeze buildup and native Lightning Shock. Heft scales only the Physical maximum after gains. Typed hit endpoints retain fractional support arithmetic and omit per-type final integer rounding. See docs/minion-options.md.
+  elemental_armament_supports:
+    value: { elemental_armament_i_more_percent: { $ref: 'supports.Elemental Armament I.stat_sets.0.constant_stats.support_attack_skills_elemental_damage_+%_final' }, elemental_armament_ii_more_percent: { $ref: 'supports.Elemental Armament II.stat_sets.0.constant_stats.support_attack_skills_elemental_damage_+%_final' } }
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_str.lua#L3125-L3194
+    patch: '1.0.0'
+    confidence: high
+    note: Elemental Armament I (Tier 1, Strength) grants 20% more Elemental damage with Attacks (×1.20) and Elemental Armament II (Tier 2, Strength) grants 25% more Elemental damage with Attacks (×1.25). Both share the Elemental Armament family and cannot be socketed together on one skill.
+  rapid_casting_supports:
+    value: { rapid_casting_i_increased_percent: { $ref: 'supports.Rapid Casting I.stat_sets.0.constant_stats.base_cast_speed_+%' }, rapid_casting_ii_increased_percent: { $ref: 'supports.Rapid Casting II.stat_sets.0.constant_stats.base_cast_speed_+%' } }
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_int.lua#L7849-L7910
+    patch: '1.0.0'
+    confidence: high
+    note: Rapid Casting I (Tier 1, Intelligence) grants 15% increased Cast Speed and Rapid Casting II (Tier 4, Intelligence) grants 20% increased Cast Speed across modeled Spell minions, stacking additively with sceptre ally Cast Speed. Both share the Rapid Casting family.
+  meat_shield_supports:
+    value: { meat_shield_i_damage_taken_percent: { $ref: 'supports.Meat Shield I.stat_sets.0.constant_stats.support_minion_defensive_stance_minion_damage_taken_+%_final' }, meat_shield_i_damage_dealt_percent: { $ref: 'supports.Meat Shield I.stat_sets.0.constant_stats.support_meat_shield_minion_damage_+%_final' }, meat_shield_ii_damage_taken_percent: { $ref: 'supports.Meat Shield II.stat_sets.0.constant_stats.support_minion_defensive_stance_minion_damage_taken_+%_final' }, meat_shield_ii_damage_dealt_percent: { $ref: 'supports.Meat Shield II.stat_sets.0.constant_stats.support_meat_shield_minion_damage_+%_final' } }
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_str.lua#L5485-L5563
+    patch: '1.0.0'
+    confidence: high
+    note: Meat Shield I (Tier 1, Strength) gives 35% less damage taken and 35% less damage dealt (×0.65), while Meat Shield II (Tier 3, Strength) gives 40% less damage taken and 40% less damage dealt (×0.60). Both share the Meat Shield family and stack multiplicatively with Ice Armour and Discipline ES. Because Meat Shield II trades more DPS for more Durability, neither tier dominates the other.
   rage_support:
     value: { rage_per_melee_hit: { $ref: 'supports.Rage I.stat_sets.0.constant_stats.gain_x_rage_on_melee_hit' }, max_rage: 30, attack_damage_more_percent_per_rage: 1, steady_state_multiplier: 1.3, hits_to_cap: 10, decay_delay_seconds: 4, decay_per_second: 5 }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_str.lua#L6056-L6087
@@ -163,17 +181,17 @@ model_assumptions:
     confidence: medium
     note: Rage I (Tier 1, Strength) grants 3 Rage per melee hit. Player minions intrinsically gain 1% more Attack Damage per Rage up to 30 Rage (Misc.lua) and lose 5 Rage per second after 4 s without gaining Rage or taking damage. Scored at sustained-combat steady state (30 Rage, ×1.30 more Attack Damage across all damage types of melee attack hits). Reaching 30 Rage takes 10 melee hits (7.5–17.6 s base, longer with downtime), so short boss openers, movement gaps or minion deaths earn less. Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.
   rapid_attacks_support:
-    value: { attack_speed_increased_percent: { $ref: 'supports.Rapid Attacks I.stat_sets.0.constant_stats.attack_speed_+%' }, base_action_speed_multiplier: 1.15, vaal_guard_attack_time_seconds: { $ref: minion_skills.MMSVaalGuardGrenade.cast_time }, vaal_guard_cooldown_seconds: { $ref: minion_skills.MMSVaalGuardGrenade.levels.1.cooldown } }
-    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_dex.lua#L4600-L4630
+    value: { attack_speed_increased_percent: { $ref: 'supports.Rapid Attacks I.stat_sets.0.constant_stats.attack_speed_+%' }, rapid_attacks_ii_increased_percent: { $ref: 'supports.Rapid Attacks II.stat_sets.0.constant_stats.attack_speed_+%' }, base_action_speed_multiplier: 1.15, rapid_attacks_ii_base_action_speed_multiplier: 1.2, vaal_guard_attack_time_seconds: { $ref: minion_skills.MMSVaalGuardGrenade.cast_time }, vaal_guard_cooldown_seconds: { $ref: minion_skills.MMSVaalGuardGrenade.levels.1.cooldown } }
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_dex.lua#L4600-L4660
     patch: '1.0.0'
     confidence: high
-    note: Rapid Attacks I (Tier 1, Dexterity) grants 15% increased Attack Speed with no damage penalty across all 13 modeled Attack minion groups. With zero other modeled increased minion attack speed it multiplies action rate by ×1.15, stacking multiplicatively with Heavy Swing (×0.9) and Multishot I or II (×0.8). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage by about 13% without changing the 30-Rage steady state.
+    note: Rapid Attacks I (Tier 1, Dexterity) grants 15% increased Attack Speed and Rapid Attacks II (Tier 4, Dexterity) grants 20% increased Attack Speed with no damage penalty across all 13 modeled Attack minion groups. With zero other modeled increased minion attack speed they multiply action rate by ×1.15 or ×1.20, stacking additively with sceptre ally Attack Speed and multiplicatively with Heavy Swing (×0.9) and Multishot I or II (×0.8). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I or II and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I or II grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage (~13% for Tier I, ~17% for Tier II) without changing the 30-Rage steady state.
   armour_break_supports:
-    value: { corrosion_poison_break_percent: { $ref: 'supports.Corrosion.stat_sets.0.constant_stats.armour_break_for_%_of_poison_damage_over_poison_duration' }, armour_demolisher_i_more_percent: { $ref: 'supports.Armour Demolisher I.stat_sets.0.constant_stats.support_increased_armour_break_armour_break_amount_+%_final' }, ravenous_swarm_armour_break_on_hit: { $ref_levels: minion_skills.RavenousSwarmAttack.stat_sets.0.levels.*.additional_stats.apply_X_armour_break_on_hit, levels: [ 1, 20 ] }, fully_broken_armour_duration_seconds: 15, default_horizon_seconds: 15, fully_broken_physical_hit_taken_percent: 25 }
+    value: { corrosion_poison_break_percent: { $ref: 'supports.Corrosion.stat_sets.0.constant_stats.armour_break_for_%_of_poison_damage_over_poison_duration' }, armour_demolisher_i_more_percent: { $ref: 'supports.Armour Demolisher I.stat_sets.0.constant_stats.support_increased_armour_break_armour_break_amount_+%_final' }, armour_demolisher_ii_more_percent: { $ref: 'supports.Armour Demolisher II.stat_sets.0.constant_stats.support_increased_armour_break_armour_break_amount_+%_final' }, ravenous_swarm_armour_break_on_hit: { $ref_levels: minion_skills.RavenousSwarmAttack.stat_sets.0.levels.*.additional_stats.apply_X_armour_break_on_hit, levels: [ 1, 20 ] }, fully_broken_armour_duration_seconds: 15, default_horizon_seconds: 15, fully_broken_physical_hit_taken_percent: 25 }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcPerform.lua#L799-L804
     patch: '1.0.0'
     confidence: high
-    note: Fully Broken Armour overrides enemy Armour to 0 and applies +25% increased Physical Damage taken from Hits for 15 s on monsters. Corrosion (Tier 1, +5 Dex) breaks Armour equal to 30% of Poison damage dealt over Poison duration. Armour Demolisher I (Tier 1, +5 Str) grants 50% more Armour Break effect (×1.50). Neither support adds invented flat DPS, instead both earn score solely by raising Armour Break per second to lower time to break and increase derived Fully Broken Armour uptime max(0, 1 - break time / fight horizon) when target Armour > 0 (default 15 s horizon at the Rare/Unique 1x rate, Normal 3x and Magic 2x unmodeled, or optional manual uptime override). Linear zero-decay break accumulation, post-15 s refresh and uniform pack coverage remain explicit modeling assumptions.
+    note: Fully Broken Armour overrides enemy Armour to 0 and applies +25% increased Physical Damage taken from Hits for 15 s on monsters. Corrosion (Tier 1, +5 Dex) breaks Armour equal to 30% of Poison damage dealt over Poison duration. Armour Demolisher I (Tier 1, +5 Str) grants 50% more Armour Break effect (×1.50) and Armour Demolisher II (Tier 3, +5 Str) grants 70% more Armour Break effect (×1.70). Neither support adds invented flat DPS, instead both earn score solely by raising Armour Break per second to lower time to break and increase derived Fully Broken Armour uptime max(0, 1 - break time / fight horizon) when target Armour > 0 (default 15 s horizon at the Rare/Unique 1x rate, Normal 3x and Magic 2x unmodeled, or optional manual uptime override). Linear zero-decay break accumulation, post-15 s refresh and uniform pack coverage remain explicit modeling assumptions.
   target_mitigation:
     value: { elemental_resistance_percent: 30, armour_ratio: 10, enemy_physical_reduction_cap_percent: 75, unique_poise_multiplier: 6 }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/ConfigOptions.lua
@@ -198,7 +216,7 @@ model_assumptions:
     patch: '1.0.0'
     confidence: medium
     note: Configurable 2 to 5 support sockets per active skill, defaulting to 4. Uncut gems start at 2 and upgrade to 3, 4 or 5 via Jeweller's Orbs. Granted-skill socket upgrade rules are unverified and not inferred. Utility joins full sets before ranking in full mode and fills spare slots after ranking in partial mode. Optional Skill gems by level constrains Uncut Skill Gem minions and Bind Spectre species (one Level 7+ gem per Spectre species) to owned gems, while Ravenous Swarm, Wolf Pack, Rhoa Companion (Spirit gems), sceptre Warriors and Infernal Hound do not use them. Optional Support gems by level constrains support tiers to owned uncut gems (Level N cuts Tier N or lower), and optional Support attribute limits enforce cumulative +5 Strength, Dexterity or Intelligence per socketed support across the lineup. Active skill and equipment attribute requirements, and supports on non-minion skills are ignored.
-damage_note: The modeled pool contains 24 supports, including Heavy Swing, Heft, Brutality I, Rage I, Rapid Attacks I, Multishot I, Multishot II, Corrosion and Armour Demolisher I. Estimated base hit DPS uses each generated proposal's supports, after target resistance and hit-size armour (or Fully Broken Armour with 0 Armour and +25% Physical hit damage taken when an active Armour Breaker is present, using derived uptime max(0, 1 - break time / fight horizon) over a default 15 s horizon or an explicit manual uptime override), before unrecorded passives, with the selected melee and ranged uptime inputs. Meat Shield applies its 35% damage penalty when selected. Rage I is scored at sustained-combat steady state (30 Rage, 30% more Attack Damage after 10 melee hits to cap). Rapid Attacks I grants 15% increased Attack Speed (×1.15 with zero unmodeled minion attack speed, 0% on Vaal Guard's cooldown-bound Explosive Grenade). Corrosion and Armour Demolisher I add 0 direct flat DPS and score only by speeding up Armour Break to raise derived Fully Broken Armour uptime when target Armour > 0. Utility supports do not add direct hit DPS. Single target counts one hit per damage component on one enemy. Multiple mobs is combined damage across the configured nearby targets, counting each component once per enemy and excluding repeated explosion overlap. Every combat assumption and model simplification has source, patch and confidence metadata. Sensitivity presets rerun the full exact search. They override saved uptime inputs for that preset. See docs/minion-options.md and run npm run estimate in web/.
+damage_note: The modeled pool contains 32 supports across 23 gem families, including Heavy Swing, Heft, Brutality I and II, Elemental Armament I and II, Rapid Casting I and II, Rapid Attacks I and II, Meat Shield I and II, Pierce I and II, Magnified Area I and II, Multishot I and II, Rage I, Corrosion and Armour Demolisher I and II. Estimated base hit DPS uses each generated proposal's supports, after target resistance and hit-size armour (or Fully Broken Armour with 0 Armour and +25% Physical hit damage taken when an active Armour Breaker is present, using derived uptime max(0, 1 - break time / fight horizon) over a default 15 s horizon or an explicit manual uptime override), before unrecorded passives, with the selected melee and ranged uptime inputs. Meat Shield I applies a 35% damage penalty and Meat Shield II applies a 40% damage penalty when selected. Rage I is scored at sustained-combat steady state (30 Rage, 30% more Attack Damage after 10 melee hits to cap). Rapid Attacks I grants 15% and Rapid Attacks II grants 20% increased Attack Speed (0% on Vaal Guard's cooldown-bound Explosive Grenade). Corrosion and Armour Demolisher I or II add 0 direct flat DPS and score only by speeding up Armour Break to raise derived Fully Broken Armour uptime when target Armour > 0. Utility supports do not add direct hit DPS. Single target counts one hit per damage component on one enemy. Multiple mobs is combined damage across the configured nearby targets, counting each component once per enemy and excluding repeated explosion overlap. Every combat assumption and model simplification has source, patch and confidence metadata. Sensitivity presets rerun the full exact search. They override saved uptime inputs for that preset. See docs/minion-options.md and run npm run estimate in web/.
 sources:
   - label: Official PoE2 Content Update 1.0.0 patch notes announcement (2026-12-07, Stacey_GGG)
     url: https://www.pathofexile.com/forum/view-thread/4023062
@@ -1167,6 +1185,20 @@ planning_catalog:
       unscored_effects: []
       context: null
       source: sup_str
+    - name: Brutality II
+      aliases: []
+      tier: { $ref: 'supports.Brutality II.gem.tier' }
+      attribute: strength
+      attribute_cost: 5
+      family: Brutality
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler ]
+      requires: [ Hit, DamageOverTime ]
+      excludes: []
+      model_exclusion_group: null
+      coverage: { damage: scored, freeze: scored, durability: none }
+      unscored_effects: []
+      context: null
+      source: sup_str
     - name: Cold Attunement
       aliases: []
       tier: { $ref: 'supports.Cold Attunement.gem.tier' }
@@ -1259,6 +1291,20 @@ planning_catalog:
       unscored_effects: []
       context: null
       source: sup_int
+    - name: Rapid Casting II
+      aliases: []
+      tier: { $ref: 'supports.Rapid Casting II.gem.tier' }
+      attribute: intelligence
+      attribute_cost: 5
+      family: Rapid Casting
+      compatible_groups: [ frost-mage, frost-wraith, lightning-wraith, storm-mage, cleric, powered-zealot, unearthed-runecaster ]
+      requires: [ Spell ]
+      excludes: [ Instant, FixedCastTime, NoAttackOrCastTime ]
+      model_exclusion_group: null
+      coverage: { damage: scored, freeze: scored, durability: none }
+      unscored_effects: []
+      context: null
+      source: sup_int
     - name: Controlled Destruction
       aliases: []
       tier: { $ref: 'supports.Controlled Destruction.gem.tier' }
@@ -1301,6 +1347,20 @@ planning_catalog:
       unscored_effects: [ Single-target explosion or grenade overlap is unmodeled (extra projectiles count distinct pack targets only), Vaal Guard basic attacks between grenades are slowed by the 20% less speed but unscored ]
       context: null
       source: sup_dex
+    - name: Elemental Armament I
+      aliases: []
+      tier: { $ref: 'supports.Elemental Armament I.gem.tier' }
+      attribute: strength
+      attribute_cost: 5
+      family: Elemental Armament
+      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, faridun-impaler ]
+      requires: [ Attack, Hit, AND ]
+      excludes: []
+      model_exclusion_group: null
+      coverage: { damage: scored, freeze: scored, durability: none }
+      unscored_effects: []
+      context: null
+      source: sup_str
     - name: Elemental Armament II
       aliases: []
       tier: { $ref: 'supports.Elemental Armament II.gem.tier' }
@@ -1318,6 +1378,33 @@ planning_catalog:
     - name: Meat Shield I
       aliases: []
       tier: { $ref: 'supports.Meat Shield I.gem.tier' }
+      attribute: strength
+      attribute_cost: 5
+      family: Meat Shield
+      compatible_groups:
+        [
+          warrior,
+          sniper,
+          frost-mage,
+          frost-wraith,
+          lightning-wraith,
+          storm-mage,
+          arsonist,
+          reaver,
+          brute,
+          cleric,
+          hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
+        ]
+      requires: [ CreatesMinion ]
+      excludes: [ MinionsAreUndamagable ]
+      model_exclusion_group: null
+      coverage: { damage: scored, freeze: scored, durability: scored }
+      unscored_effects: []
+      context: null
+      source: sup_str
+    - name: Meat Shield II
+      aliases: []
+      tier: { $ref: 'supports.Meat Shield II.gem.tier' }
       attribute: strength
       attribute_cost: 5
       family: Meat Shield
@@ -1371,6 +1458,20 @@ planning_catalog:
     - name: Pierce I
       aliases: [ Pierce ]
       tier: { $ref: 'supports.Pierce I.gem.tier' }
+      attribute: dexterity
+      attribute_cost: 5
+      family: Pierce
+      compatible_groups: [ sniper, frost-mage, arsonist, unearthed-runecaster ]
+      requires: [ Projectile ]
+      excludes: [ ProjectileNoCollision ]
+      model_exclusion_group: null
+      coverage: { damage: scored, freeze: scored, durability: none }
+      unscored_effects: [ Explosion behavior after piercing and Arsonist piercing are unverified ]
+      context: null
+      source: sup_dex
+    - name: Pierce II
+      aliases: []
+      tier: { $ref: 'supports.Pierce II.gem.tier' }
       attribute: dexterity
       attribute_cost: 5
       family: Pierce
@@ -1464,6 +1565,20 @@ planning_catalog:
       unscored_effects: [ Frost Wraith radius is unknown, Ravenous Swarm attack radius is unknown ]
       context: null
       source: sup_int
+    - name: Magnified Area II
+      aliases: []
+      tier: { $ref: 'supports.Magnified Area II.gem.tier' }
+      attribute: intelligence
+      attribute_cost: 5
+      family: Increased Area of Effect
+      compatible_groups: [ frost-mage, frost-wraith, arsonist, cleric, ravenous-swarm, vaal-guard ]
+      requires: [ Area, MinionsCanExplode ]
+      excludes: []
+      model_exclusion_group: null
+      coverage: { damage: scored, freeze: scored, durability: none }
+      unscored_effects: [ Frost Wraith radius is unknown, Ravenous Swarm attack radius is unknown ]
+      context: null
+      source: sup_int
     - name: Muster
       aliases: []
       tier: { $ref: supports.Muster.gem.tier }
@@ -1532,6 +1647,20 @@ planning_catalog:
       unscored_effects: [ Unmodeled passive or gear increased minion attack speed dilutes relative gain, Vaal Guard unscored basic attacks (modeled Explosive Grenade is cooldown-bound at 2 s), Faster unmodeled Rage I ramp-up (~13% shorter) ]
       context: null
       source: sup_dex
+    - name: Rapid Attacks II
+      aliases: []
+      tier: { $ref: 'supports.Rapid Attacks II.gem.tier' }
+      attribute: dexterity
+      attribute_cost: 5
+      family: Rapid Attacks
+      compatible_groups: [ warrior, sniper, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, faridun-impaler ]
+      requires: [ Attack ]
+      excludes: [ Herald, NoAttackOrCastTime ]
+      model_exclusion_group: null
+      coverage: { damage: scored, freeze: scored, durability: none }
+      unscored_effects: [ Unmodeled passive or gear increased minion attack speed dilutes relative gain, Vaal Guard unscored basic attacks (modeled Explosive Grenade is cooldown-bound at 2 s), Faster unmodeled Rage I ramp-up (~17% shorter) ]
+      context: null
+      source: sup_dex
     - name: Corrosion
       aliases: []
       tier: { $ref: supports.Corrosion.gem.tier }
@@ -1558,5 +1687,19 @@ planning_catalog:
       model_exclusion_group: null
       coverage: { damage: scored, freeze: none, durability: none }
       unscored_effects: [ Adds 0 direct flat DPS (earns score only by raising derived Fully Broken Armour uptime via 50% more Armour Break effect when target Armour > 0), Normal (3x) and Magic (2x) rarity break multipliers and per-target pack reach remain unmodeled ]
+      context: null
+      source: sup_str
+    - name: Armour Demolisher II
+      aliases: []
+      tier: { $ref: 'supports.Armour Demolisher II.gem.tier' }
+      attribute: strength
+      attribute_cost: 5
+      family: Armour Demolisher
+      compatible_groups: [ warrior, sniper, frost-mage, frost-wraith, lightning-wraith, storm-mage, arsonist, reaver, brute, hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler ]
+      requires: [ Hit ]
+      excludes: []
+      model_exclusion_group: null
+      coverage: { damage: scored, freeze: none, durability: none }
+      unscored_effects: [ Adds 0 direct flat DPS (earns score only by raising derived Fully Broken Armour uptime via 70% more Armour Break effect when target Armour > 0), Normal (3x) and Magic (2x) rarity break multipliers and per-target pack reach remain unmodeled ]
       context: null
       source: sup_str

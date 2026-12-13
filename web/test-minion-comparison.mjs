@@ -400,13 +400,14 @@ test('ranking visits support tradeoffs in the selected metric rather than raw Li
   const exhaustive = searchMusterMinions(snapshot, assumptions).candidates
   for (const metric of ['singleTarget', 'multipleMobs']) {
     const expected = rankMinionCandidates(consume => exhaustive.forEach(consume), metric, false, assumptions)
-    const visit = createMusterRankingSearch(snapshot, assumptions, undefined, metric, true)
+    const visitVariants = createMusterRankingSearch(snapshot, assumptions, undefined, metric, false)
     const order = []
-    visit(candidate => order.push(candidate), undefined, () => true, undefined, expected.reference)
+    visitVariants(candidate => order.push(candidate), undefined, () => true, undefined, expected.reference)
     const position = name => order.findIndex(c => c.allocations[0]?.supports.length === 1 && c.allocations[0].supports[0] === name)
     assert.ok(position('Multishot II') >= 0 && position('Meat Shield I') >= 0)
     assert.equal(position('Multishot II') < position('Meat Shield I'), metric === 'multipleMobs', 'Boss and pack priorities differ while raw Life is unchanged')
     assert.deepEqual(new Set(order.map(c => c.id)), new Set(exhaustive.map(c => c.id)), 'Ordering keeps every legal branch')
+    const visit = createMusterRankingSearch(snapshot, assumptions, undefined, metric, true)
     const actual = rankMinionCandidates((consume, canImprove, reference) => visit(consume, undefined, canImprove, reference ? undefined : metric, reference), metric, false, assumptions)
     assert.deepEqual(actual.reference, expected.reference)
     assert.deepEqual(actual.rows, expected.rows)
