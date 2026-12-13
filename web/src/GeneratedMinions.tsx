@@ -607,6 +607,7 @@ function MinionPool(props: {
                   {/* A pinned minion stays unpinnable even when locked, so a stale pin never blocks editing. */}
                   <button type="button" name={`${id}-pin`} class="minion-pin" aria-pressed={pinned()} aria-label={`${pinned() ? 'Unpin' : 'Pin'} ${group().skill.name}`} aria-describedby={pinned() && !included() ? `${id}-pin-warning` : undefined} title="Require at least one in every ranked lineup" disabled={!pinned() && !included()} onClick={() => props.onPin(id, !pinned())}>{pinned() ? 'Pinned' : 'Pin'}</button>
                 </div>
+                <Show when={group().skill.context_tip}>{tip => <p class="minion-context-tip" classList={{ 'is-unavailable': !group().eligible }} data-context-tip={id}>{tip()}</p>}</Show>
                 <Show when={id === 'warrior' && showLevel()}>
                   <p class="minion-warrior-level-tip">
                     <Show when={levelState().sceptreLevel !== undefined && props.gemLevelBonus > 0}>
@@ -1223,7 +1224,8 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                 </div>
                 <h4 class="army-mix"><For each={lineup}>{entry => {
                   const unit = candidate.units[entry.index]
-                  return <span class="minion-type" data-minion={unit.name}><GameIcon name={unit.name} tint /><strong>{unit.count}</strong><span>{unit.name}{actorCountNote(unit)}<span class="minion-type-level"> · Lv {unit.effective_level}</span></span></span>
+                  const tip = groupFor(candidate.allocations[entry.index].group)?.skill.context_tip
+                  return <span class="minion-type" data-minion={unit.name} title={tip || undefined}><GameIcon name={unit.name} tint /><strong>{unit.count}</strong><span>{unit.name}{actorCountNote(unit)}<span class="minion-type-level"> · Lv {unit.effective_level}</span></span></span>
                 }}</For><Show when={!candidate.units.length}><span class="minion-type">No minions</span></Show></h4>
               </div>
             </summary>
@@ -1243,6 +1245,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                 const group = groupFor(allocation.group)!
                 return <li data-minion={group.skill.name}>
                   <strong><GameIcon name={group.skill.name} tint />{allocation.count} × {group.skill.name}{actorCountNote(unit)}</strong><small>Level {unit.effective_level}{allocation.skillGemLevel !== undefined ? ` · Lv ${allocation.skillGemLevel} skill gem` : ''} · quality {group.inputs.quality.value ?? 'unreported'} · {group.inputs.supportSockets.value} planned sockets</small>
+                  <Show when={group.skill.context_tip}>{tip => <p class="minion-context-tip lineup-context-tip" data-context-tip={allocation.group}>{tip()}</p>}</Show>
                   <div class="minion-attribution" data-group={allocation.group}>
                     <p><span>{attributionSummary(row, entry.index, result().metric)}</span><For each={attributionTags(row.unitBreakdowns[entry.index])}>{tag => <span class="attribution-tag">{tag}</span>}</For></p>
                     <div class="attribution-track" aria-hidden="true" title={`${encounterLabels[result().metric]} share`}><div class="attribution-fill" style={{ width: `${Math.round(row.unitBreakdowns[entry.index].damageShare[result().metric] * 1000) / 10}%` }} /></div>

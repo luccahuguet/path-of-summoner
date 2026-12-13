@@ -4275,6 +4275,120 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Data-driven minion context tips render in MinionPool and ranked cards with zero overflow at 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-context-tips-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const skillById = new Map(research.planning_catalog.skills.map(s => [s.id, s]))
+    const expectedFrostTip = skillById.get('frost-mage').context_tip
+    const expectedSwarmTip = skillById.get('ravenous-swarm').context_tip
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `context-tips initial search settled at ${viewport.width}px`)
+        await cdp.evaluate(page.sessionId, `(async () => {
+          const step1 = document.querySelector('[data-step="step1"]')
+          const step2 = document.querySelector('[data-step="step2"]')
+          if (step1) step1.open = true
+          if (step2) step2.open = true
+          const pool = document.querySelector('.minion-pool')
+          if (pool) pool.open = true
+          const form = document.querySelector('#minion-planning')
+          const spirit = form.elements.namedItem('spirit')
+          spirit.value = '200'
+          spirit.dispatchEvent(new Event('input', { bubbles: true }))
+          const swarmToggle = form.elements.namedItem('ravenous-swarm-presence')
+          if (swarmToggle && !swarmToggle.checked) swarmToggle.click()
+          for (const pinName of ['frost-mage-pin', 'ravenous-swarm-pin', 'arsonist-pin']) {
+            const btn = document.querySelector(\`button[name="\${pinName}"]\`)
+            if (btn && btn.getAttribute('aria-pressed') !== 'true') btn.click()
+          }
+          document.querySelector('button[type="submit"][form="minion-planning"]').click()
+        })()`)
+        await cdp.until(page.sessionId, searchSettled, `context-tips pinned search settled at ${viewport.width}px`)
+        const state = await cdp.evaluate(page.sessionId, `(async () => {
+          const pool = document.querySelector('.minion-pool')
+          const poolFrostTip = pool?.querySelector('.minion-context-tip[data-context-tip="frost-mage"]')
+          const poolSwarmTip = pool?.querySelector('.minion-context-tip[data-context-tip="ravenous-swarm"]')
+          const arsonistRow = document.querySelector('input[name="arsonist-presence"]')?.closest('.minion-pool-row')
+          const poolArsonistTip = arsonistRow?.querySelector('.minion-context-tip') ?? null
+          const allPoolTips = [...(pool?.querySelectorAll('.minion-context-tip') ?? [])]
+
+          const firstCard = document.querySelector('.generated-card')
+          const cardDetails = firstCard?.querySelector(':scope > details')
+          if (cardDetails) cardDetails.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+
+          const frostChip = firstCard?.querySelector('.minion-type[data-minion="Skeletal Frost Mage"]')
+          const swarmChip = firstCard?.querySelector('.minion-type[data-minion="Ravenous Swarm"]')
+          const arsonistChip = firstCard?.querySelector('.minion-type[data-minion="Skeletal Arsonist"]')
+          const lineupFrostTip = firstCard?.querySelector('.generated-lineup li[data-minion="Skeletal Frost Mage"] .lineup-context-tip')
+          const lineupSwarmTip = firstCard?.querySelector('.generated-lineup li[data-minion="Ravenous Swarm"] .lineup-context-tip')
+          const lineupArsonistTip = firstCard?.querySelector('.generated-lineup li[data-minion="Skeletal Arsonist"] .lineup-context-tip')
+          const allLineupTips = [...(firstCard?.querySelectorAll('.lineup-context-tip') ?? [])]
+
+          const maxOverflow = els => Math.max(0, ...els.map(el => el.scrollWidth - el.clientWidth))
+          return {
+            poolFrostText: poolFrostTip?.innerText?.trim() ?? '',
+            poolFrostVisible: Boolean(poolFrostTip?.checkVisibility()),
+            poolSwarmText: poolSwarmTip?.innerText?.trim() ?? '',
+            poolSwarmVisible: Boolean(poolSwarmTip?.checkVisibility()),
+            hasPoolArsonistTip: Boolean(poolArsonistTip),
+            poolTipTexts: allPoolTips.map(el => el.innerText.trim()),
+            frostChipTitle: frostChip?.getAttribute('title') ?? null,
+            swarmChipTitle: swarmChip?.getAttribute('title') ?? null,
+            arsonistChipTitle: arsonistChip?.getAttribute('title') ?? null,
+            lineupFrostText: lineupFrostTip?.innerText?.trim() ?? '',
+            lineupFrostVisible: Boolean(lineupFrostTip?.checkVisibility()),
+            lineupSwarmText: lineupSwarmTip?.innerText?.trim() ?? '',
+            lineupSwarmVisible: Boolean(lineupSwarmTip?.checkVisibility()),
+            hasLineupArsonistTip: Boolean(lineupArsonistTip),
+            lineupTipTexts: allLineupTips.map(el => el.innerText.trim()),
+            poolTipMaxOverflow: maxOverflow(allPoolTips),
+            lineupTipMaxOverflow: maxOverflow(allLineupTips),
+            poolOverflow: pool ? pool.scrollWidth - pool.clientWidth : -1,
+            cardOverflow: firstCard ? firstCard.scrollWidth - firstCard.clientWidth : -1,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+
+        assert.equal(state.poolFrostVisible, true, `${viewport.width}px: Frost Mage tip visible in MinionPool`)
+        assert.equal(state.poolFrostText, expectedFrostTip, `${viewport.width}px: Frost Mage pool tip matches data/minions.yml`)
+        assert.equal(state.poolSwarmVisible, true, `${viewport.width}px: Ravenous Swarm tip visible in MinionPool`)
+        assert.equal(state.poolSwarmText, expectedSwarmTip, `${viewport.width}px: Ravenous Swarm pool tip matches data/minions.yml`)
+        assert.equal(state.hasPoolArsonistTip, false, `${viewport.width}px: Arsonist renders no empty tip node in MinionPool`)
+        assert.equal(state.frostChipTitle, expectedFrostTip, `${viewport.width}px: Frost Mage card chip has context tip title`)
+        assert.equal(state.swarmChipTitle, expectedSwarmTip, `${viewport.width}px: Ravenous Swarm card chip has context tip title`)
+        assert.equal(state.arsonistChipTitle, null, `${viewport.width}px: Arsonist card chip has no title attribute`)
+        assert.equal(state.lineupFrostVisible, true, `${viewport.width}px: Frost Mage tip visible in expanded lineup card`)
+        assert.equal(state.lineupFrostText, expectedFrostTip, `${viewport.width}px: Frost Mage lineup tip matches data/minions.yml`)
+        assert.equal(state.lineupSwarmVisible, true, `${viewport.width}px: Ravenous Swarm tip visible in expanded lineup card`)
+        assert.equal(state.lineupSwarmText, expectedSwarmTip, `${viewport.width}px: Ravenous Swarm lineup tip matches data/minions.yml`)
+        assert.equal(state.hasLineupArsonistTip, false, `${viewport.width}px: Arsonist renders no empty tip node in expanded lineup card`)
+        for (const tipText of [...state.poolTipTexts, ...state.lineupTipTexts]) {
+          assert.doesNotMatch(tipText, /;/, `${viewport.width}px: rendered context tip has zero semicolons`)
+        }
+        assert.equal(state.poolTipMaxOverflow, 0, `${viewport.width}px: zero overflow inside MinionPool context tips`)
+        assert.equal(state.lineupTipMaxOverflow, 0, `${viewport.width}px: zero overflow inside lineup context tips`)
+        assert.equal(state.poolOverflow, 0, `${viewport.width}px: zero horizontal overflow in MinionPool`)
+        assert.equal(state.cardOverflow, 0, `${viewport.width}px: zero horizontal overflow in expanded ranked card`)
+        assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal page overflow with context tips rendered`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

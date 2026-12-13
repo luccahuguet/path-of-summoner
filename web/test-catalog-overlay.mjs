@@ -590,3 +590,88 @@ test('committed data/generated/poe2-1.0.0.1.json matches data/upstream.lock.json
   assert.ok(Object.hasOwn(snapshot.supports, 'Armour Demolisher I'))
   assert.ok(Object.hasOwn(snapshot.supports, 'Armour Demolisher II'))
 })
+
+test('context_tip resolves to plain text, validates REFERENCES.md anchors and semicolons, and strips metadata', () => {
+  const singleRef = resolveMinionCatalog(
+    {
+      planning_catalog: {
+        skills: [
+          {
+            id: 'sniper',
+            context_tip: {
+              text: '  Ranged Physical bow minion with low Spirit cost.  ',
+              references: 'REFERENCES.md#skeletal-sniper-ordinary-attacks',
+            },
+          },
+          {
+            id: 'arsonist',
+          },
+        ],
+      },
+    },
+    sampleGenerated,
+    { referencesText: sampleReferences },
+  )
+  assert.equal(singleRef.planning_catalog.skills[0].context_tip, 'Ranged Physical bow minion with low Spirit cost.')
+  assert.equal(singleRef.planning_catalog.skills[1].context_tip, undefined)
+
+  const multiRef = resolveMinionCatalog(
+    {
+      planning_catalog: {
+        skills: [
+          {
+            id: 'sniper',
+            context_tip: {
+              text: 'Scales cleanly with Muster.',
+              references: ['REFERENCES.md#muster', '#skeletal-sniper-ordinary-attacks'],
+            },
+          },
+        ],
+      },
+    },
+    sampleGenerated,
+    { referencesText: sampleReferences },
+  )
+  assert.equal(multiRef.planning_catalog.skills[0].context_tip, 'Scales cleanly with Muster.')
+
+  assert.throws(
+    () => resolveMinionCatalog({ skill: { context_tip: 'Raw unsourced tip' } }, sampleGenerated, { referencesText: sampleReferences }),
+    /must be an object with text and references/,
+  )
+  assert.throws(
+    () => resolveMinionCatalog({ skill: { context_tip: { text: '   ', references: 'REFERENCES.md#muster' } } }, sampleGenerated, { referencesText: sampleReferences }),
+    /requires a non-empty text string/,
+  )
+  assert.throws(
+    () => resolveMinionCatalog({ skill: { context_tip: { text: 'First; second.', references: 'REFERENCES.md#muster' } } }, sampleGenerated, { referencesText: sampleReferences }),
+    /must not contain semicolons/,
+  )
+  assert.throws(
+    () => resolveMinionCatalog({ skill: { context_tip: { text: 'Valid text.', references: [] } } }, sampleGenerated, { referencesText: sampleReferences }),
+    /requires a non-empty references anchor/,
+  )
+  assert.throws(
+    () => resolveMinionCatalog({ skill: { context_tip: { text: 'Valid text.', references: 'REFERENCES.md#does-not-exist' } } }, sampleGenerated, { referencesText: sampleReferences }),
+    /missing REFERENCES\.md anchor "#does-not-exist"/,
+  )
+  assert.throws(
+    () => resolveMinionCatalog({ skill: { context_tip: { text: 'Valid text.', references: 'REFERENCES.md#muster', extra: true } } }, sampleGenerated, { referencesText: sampleReferences }),
+    /Unexpected key "extra"/,
+  )
+
+  // Real catalog resolves selectively with plain strings and zero leaked references metadata.
+  const resolved = loadResolvedMinionCatalog()
+  const byId = new Map(resolved.planning_catalog.skills.map(skill => [skill.id, skill]))
+  const tipped = resolved.planning_catalog.skills.filter(skill => skill.context_tip !== undefined)
+  assert.ok(tipped.length >= 2 && tipped.length < resolved.planning_catalog.skills.length, 'context_tip stays selective in data/minions.yml')
+  for (const skill of tipped) {
+    assert.equal(typeof skill.context_tip, 'string', `${skill.id} context_tip resolves to a plain string`)
+    assert.ok(skill.context_tip.trim().length > 0, `${skill.id} context_tip is non-empty`)
+    assert.ok(!skill.context_tip.includes(';'), `${skill.id} context_tip contains zero semicolons`)
+    assert.ok(!skill.context_tip.includes('REFERENCES.md'), `${skill.id} context_tip leaks no REFERENCES.md anchor`)
+  }
+  assert.match(byId.get('frost-mage').context_tip, /Freeze/)
+  assert.match(byId.get('ravenous-swarm').context_tip, /1\.0.*40% faster.*Poison.*Armour Break/i)
+  assert.equal(byId.get('arsonist').context_tip, undefined, 'Skeletal Arsonist has no redundant context_tip')
+  assert.equal(byId.get('brute').context_tip, undefined, 'Skeletal Brute has no redundant context_tip')
+})

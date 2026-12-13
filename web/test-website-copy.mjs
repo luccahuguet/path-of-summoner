@@ -24,6 +24,11 @@ test('authored website copy contains no semicolons', () => {
   assert.ok(!JSON.stringify(minionsRaw).includes(';'), 'minions.yml contains a semicolon in website copy')
   const minions = loadResolvedMinionCatalog()
   assert.ok(!JSON.stringify(minions).includes(';'), 'resolved minions catalog contains a semicolon in website copy')
+  for (const skill of minions.planning_catalog.skills) {
+    if (skill.context_tip === undefined) continue
+    assert.ok(typeof skill.context_tip === 'string' && skill.context_tip.trim().length > 0, `${skill.id} context_tip must be a non-empty string`)
+    assert.ok(!skill.context_tip.includes(';'), `${skill.id} context_tip contains a semicolon`)
+  }
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
   assert.ok(!readme.includes(';'), 'README.md contains a semicolon in public prose')
 })

@@ -108,16 +108,56 @@ export function extractMarkdownHeadingSlugs(markdown: string): Set<string> {
   return slugs
 }
 
-function parseReferencesAnchor(references: unknown, catalogPath: string): string {
+const SEMICOLON_CHAR = String.fromCharCode(59)
+
+function parseReferencesAnchor(references: unknown, catalogPath: string, label = 'Override'): string {
   if (typeof references !== 'string') {
-    throw new Error(`Override at ${catalogPath} requires a non-empty references anchor string`)
+    throw new Error(`${label} at ${catalogPath} requires a non-empty references anchor string`)
   }
   const trimmed = references.trim()
   const match = trimmed.match(/^(?:REFERENCES\.md)?#([^\s#]+)$/)
   if (!match) {
-    throw new Error(`Override at ${catalogPath} has invalid references anchor ${JSON.stringify(references)} (expected REFERENCES.md#slug or #slug)`)
+    throw new Error(`${label} at ${catalogPath} has invalid references anchor ${JSON.stringify(references)} (expected REFERENCES.md#slug or #slug)`)
   }
   return match[1]
+}
+
+function resolveContextTip(
+  contextTip: unknown,
+  catalogPath: string,
+  headingSlugs: Set<string> | null,
+): string {
+  if (!isPlainObject(contextTip)) {
+    throw new Error(`Context tip at ${catalogPath} must be an object with text and references`)
+  }
+  assertAllowedKeys(contextTip, ['text', 'references'], catalogPath, 'context_tip')
+
+  if (typeof contextTip.text !== 'string' || !contextTip.text.trim()) {
+    throw new Error(`Context tip at ${catalogPath} requires a non-empty text string`)
+  }
+  const trimmedText = contextTip.text.trim()
+  if (trimmedText.includes(SEMICOLON_CHAR)) {
+    throw new Error(`Context tip at ${catalogPath} must not contain semicolons`)
+  }
+
+  const rawReferences = contextTip.references
+  const references = typeof rawReferences === 'string'
+    ? [rawReferences]
+    : Array.isArray(rawReferences) && rawReferences.length > 0
+      ? rawReferences
+      : null
+  if (!references) {
+    throw new Error(`Context tip at ${catalogPath} requires a non-empty references anchor or anchor list`)
+  }
+
+  for (const reference of references) {
+    const slug = parseReferencesAnchor(reference, catalogPath, 'Context tip')
+    if (headingSlugs !== null && !headingSlugs.has(slug)) {
+      throw new Error(`Context tip at ${catalogPath} references missing REFERENCES.md anchor "#${slug}"`)
+    }
+  }
+
+  return trimmedText
 }
 
 function assertAllowedKeys(obj: Record<string, unknown>, allowed: readonly string[], catalogPath: string, label: string): void {
@@ -261,6 +301,7 @@ export function hasCatalogOverlayDirectives(node: unknown, isRoot = true): boole
   if (!isPlainObject(node)) return false
   if (isRoot && Object.hasOwn(node, 'generated_data')) return true
   if (Object.hasOwn(node, '$ref') || Object.hasOwn(node, '$ref_levels')) return true
+  if (Object.hasOwn(node, 'context_tip') && isPlainObject(node.context_tip)) return true
   return Object.values(node).some(value => hasCatalogOverlayDirectives(value, false))
 }
 
@@ -312,6 +353,10 @@ export function resolveMinionCatalog<T>(
         continue
       }
       const nextPath = path === '$' ? key : `${path}.${key}`
+      if (key === 'context_tip') {
+        resolved[key] = resolveContextTip(value, nextPath, headingSlugs)
+        continue
+      }
       resolved[key] = walk(value, nextPath, false)
     }
     return resolved

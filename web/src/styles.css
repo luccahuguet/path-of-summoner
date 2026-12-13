@@ -395,6 +395,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .generated-lineup > li { padding: 0.9rem 0.65rem; border-bottom: 1px solid color-mix(in srgb, var(--card-tint, #9b9282) 30%, #393630); background: color-mix(in srgb, var(--card-tint, #9b9282) 5%, #111416); }
 .generated-lineup > li:first-child { border-top: 1px solid #393630; }
 .generated-lineup > li > strong { display: flex; align-items: center; gap: 0.4rem; color: color-mix(in srgb, var(--card-tint, #9b9282) 35%, white); font-size: 0.9rem; }
+.generated-lineup > li > .lineup-context-tip { flex: none; margin: 0.35rem 0 0; padding: 0; color: #b8aa8a; font-size: 0.74rem; line-height: 1.45; overflow-wrap: anywhere; }
 .minion-attribution { display: grid; gap: 0.3rem; margin-top: 0.45rem; min-width: 0; }
 .minion-attribution p { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.45rem; margin: 0; color: #c7c0af; font-size: 0.75rem; overflow-wrap: anywhere; }
 .attribution-tag { padding: 0.05rem 0.4rem; border: 1px solid #6b5639; border-radius: var(--radius-sm); color: #d9bd8c; font-size: 0.68rem; white-space: nowrap; }
@@ -528,6 +529,8 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .minion-pool-row > .minion-pool-option { flex: 1 1 11rem; min-width: 0; border-bottom: 0; }
 .minion-pool-row.is-pinned { background: #1a1813; }
 .minion-pool-controls { display: flex; flex: none; align-items: center; gap: 0.35rem; margin-left: auto; padding: 0.25rem 0; max-width: 100%; }
+.minion-context-tip { flex: 1 0 100%; min-width: 0; margin: 0 0 0.45rem; padding: 0 0.25rem; color: #b8aa8a; font-size: 0.72rem; line-height: 1.45; overflow-wrap: anywhere; }
+.minion-context-tip.is-unavailable { color: #8c8f89; }
 .minion-warrior-level-tip { flex: 1 0 100%; min-width: 0; margin: 0 0 0.5rem; padding: 0 0.25rem; color: #b8aa8a; font-size: 0.72rem; line-height: 1.4; overflow-wrap: anywhere; }
 .minion-warrior-scored { color: #f3e6c8; font-weight: 600; }
 .minion-level-control { display: inline-flex; align-items: center; gap: 0.25rem; flex: none; max-width: 100%; }

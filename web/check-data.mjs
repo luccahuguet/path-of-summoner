@@ -13,3 +13,13 @@ assert.ok(typeof minions.reduced_uptime_scenario?.note === 'string' && minions.r
 for (const key of ['ranged_downtime_scenario', 'equal_uptime_scenario']) assert.ok(typeof minions[key]?.note === 'string' && minions[key].note.trim(), `Missing ${key}`)
 for (const key of Object.keys(minions.damage_assumptions)) assert.ok(minions.assumption_evidence[key], `Missing evidence for ${key}`)
 for (const key of ['freeze_formula', 'first_freeze_model', 'first_freeze_timeliness', 'fit_weights', 'attack_and_pool_model', 'hit_coverage', 'added_attack_cold', 'support_sockets']) assert.ok(minions.model_assumptions[key] && Object.hasOwn(minions.model_assumptions[key], 'value'), `Missing model assumption: ${key}`)
+const tippedSkillIds = []
+for (const skill of minions.planning_catalog.skills) {
+  if (skill.context_tip === undefined) continue
+  assert.ok(typeof skill.context_tip === 'string' && skill.context_tip.trim().length > 0, `Skill ${skill.id} context_tip must be a non-empty string`)
+  assert.ok(!skill.context_tip.includes(';'), `Skill ${skill.id} context_tip must not contain semicolons`)
+  tippedSkillIds.push(skill.id)
+}
+assert.ok(tippedSkillIds.includes('frost-mage'), 'Expected frost-mage context_tip')
+assert.ok(tippedSkillIds.includes('ravenous-swarm'), 'Expected ravenous-swarm context_tip')
+assert.ok(tippedSkillIds.length < minions.planning_catalog.skills.length, 'context_tip should stay selective rather than annotating every minion')

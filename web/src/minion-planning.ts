@@ -25,6 +25,8 @@ export interface PlanningCatalog {
     pack?: { sizes: number[]; quality_per_actor?: number | null }
     reservation: { scope: 'undead' | 'none'; levels: [number, number] | null; costs: number[] | null; constant: [number, number] | null; source: string }
     coverage: Metrics; quality_coverage: Metrics; source: string; delivery: MinionDelivery
+    // Optional short public context note resolved from data/minions.yml (anchored in REFERENCES.md).
+    context_tip?: string
     // Sourced per-hit Poison for every modeled hit of this skill (REFERENCES.md#poison). Absent means no Poison.
     poison?: { chance: number; duration_seconds?: number; magnitude?: number; source: string; confidence: 'high' | 'medium' | 'low'; note: string }
   }[]

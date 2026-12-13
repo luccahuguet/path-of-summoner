@@ -401,6 +401,13 @@ planning_catalog:
         source: skills
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: scored, freeze: scored, durability: none }
+      context_tip:
+        text: 'Low-Spirit ranged Physical bow minion (35 Spirit at Lv 7) that scales with Brutality, Muster, and Fully Broken Armour.'
+        references:
+          - REFERENCES.md#skeletal-sniper-ordinary-attacks
+          - REFERENCES.md#content-update-100--ggpk-data-re-pin-checked-2026-12-11
+          - REFERENCES.md#muster
+          - REFERENCES.md#derived-armour-break-uptime-from-break-time-pos-vclh-checked-2026-12-13
       delivery:
         version: 1
         actor: "RaisedSkeletonSniper"
@@ -438,6 +445,11 @@ planning_catalog:
         source: skills
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: none, freeze: none, durability: unscored }
+      context_tip:
+        text: 'Free bodies from a Rattling Sceptre add frontline durability and a zero-Spirit Undead type for Muster.'
+        references:
+          - REFERENCES.md#muster
+          - REFERENCES.md#always-including-free-sceptre-warriors-in-partial-support-search-pos-p4iu-checked-2026-12-12
       delivery:
         version: 1
         actor: "RaisedSkeletonWarriors"
@@ -475,6 +487,11 @@ planning_catalog:
         source: skills
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: scored, freeze: scored, durability: none }
+      context_tip:
+        text: 'Ranged Cold projectile and area blast with 100% more Freeze buildup rewarded by Balanced and DPS + Freeze priorities, plus optional Ice Armour Durability.'
+        references:
+          - REFERENCES.md#freeze
+          - REFERENCES.md#skeletal-frost-mage-command-ice-armour-poe2-hj86-checked-2026-12-12
       delivery:
         version: 1
         actor: "RaisedSkeletonFrostMage"
@@ -512,6 +529,11 @@ planning_catalog:
         source: skills
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: none, freeze: none, durability: scored }
+      context_tip:
+        text: 'Native Lightning Arc caster that unlocks the assumed army-wide Shock multiplier when able to fire and chains across up to 3 targets.'
+        references:
+          - REFERENCES.md#shock
+          - REFERENCES.md#skeletal-storm-mage-base-arc
       delivery:
         version: 1
         actor: "RaisedSkeletonStormMage"
@@ -586,6 +608,12 @@ planning_catalog:
         source: spectres
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: scored, freeze: scored, durability: none }
+      context_tip:
+        text: 'Native Lightning Spectre that unlocks the assumed army-wide Shock multiplier when able to fire and chains up to 11 targets (1.0 scaling estimate).'
+        references:
+          - REFERENCES.md#shock
+          - REFERENCES.md#content-update-100--ggpk-data-re-pin-checked-2026-12-11
+          - REFERENCES.md#content-update-100--bind-spectre-spell-damage-derivation-checked-2026-12-10
       delivery:
         version: 1
         actor: "Metadata/Monsters/Wraith/WraithSpookyLightningSpectre"
@@ -1119,6 +1147,11 @@ planning_catalog:
         source: skills
       coverage: { damage: scored, freeze: scored, durability: none }
       quality_coverage: { damage: none, freeze: none, durability: none }
+      context_tip:
+        text: 'Reworked in 1.0 (40% faster attacks, no duration, caps at 3 to 5 Swarms), bringing Poison and Armour Break on hit for 30 flat Spirit.'
+        references:
+          - REFERENCES.md#ravenous-swarm-poe2-qdq11-checked-2026-12-12
+          - REFERENCES.md#derived-armour-break-uptime-from-break-time-pos-vclh-checked-2026-12-13
       poison:
         chance: 1
         source: minion_skills#L1263-L1374

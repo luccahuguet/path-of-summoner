@@ -7484,3 +7484,78 @@ test('Discrete-hit cadence readout inside AreaPowerDrawer and opt-in Step 3 Resu
 
   view.dispose()
 })
+
+test('Data-driven minion context tips render in MinionPool and ranked lineup cards without empty tip nodes or semicolons', async t => {
+  browserStorage(t)
+  browserAddress(t, '')
+  const workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request } terminate() {} }
+  const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const skillById = new Map(research.planning_catalog.skills.map(s => [s.id, s]))
+  const frostTip = skillById.get('frost-mage').context_tip
+  const swarmTip = skillById.get('ravenous-swarm').context_tip
+  assert.ok(typeof frostTip === 'string' && frostTip.length > 0)
+  assert.ok(typeof swarmTip === 'string' && swarmTip.length > 0)
+  assert.equal(skillById.get('arsonist').context_tip, undefined)
+
+  // MinionPool renders exact catalog tips for tipped minions and omits tip DOM nodes for untipped minions.
+  const poolTips = view.nodes().filter(n => n.type === 'p' && n.props?.class === 'minion-context-tip')
+  const poolTipById = new Map(poolTips.map(n => [n.props['data-context-tip'], text(n)]))
+  assert.equal(poolTipById.get('frost-mage'), frostTip, 'MinionPool renders Frost Mage context tip from catalog data')
+  assert.equal(poolTipById.get('ravenous-swarm'), swarmTip, 'MinionPool renders Ravenous Swarm context tip from catalog data')
+  assert.equal(poolTipById.has('arsonist'), false, 'MinionPool omits empty context tip node for Skeletal Arsonist')
+  assert.equal(poolTipById.has('frost-wraith'), false, 'MinionPool omits empty context tip node for Frost Wraith')
+  for (const [, tipText] of poolTipById) assert.doesNotMatch(tipText, /;/)
+
+  // Ranked lineup cards render hover tooltips on summary chips and inline context lines inside expanded rows from snapshot skill data.
+  const req = workers.at(-1).request
+  const result = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    overrides: {
+      ...req.options.overrides,
+      spirit: 200,
+      effective_level: 7,
+      required_groups: ['frost-mage', 'ravenous-swarm', 'arsonist'],
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [
+        s.id,
+        { summoned: s.id === 'frost-mage' || s.id === 'ravenous-swarm' || s.id === 'arsonist' },
+      ])),
+    },
+  })
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+
+  const topCard = view.nodes().find(n => n.type === 'article' && n.props?.['data-candidate-id'])
+  assert.ok(topCard, 'Top ranked card renders')
+  const mixChips = view.nodes().filter(n => n.type === 'span' && n.props?.class === 'minion-type' && n.props?.['data-minion'])
+  const frostChip = mixChips.find(n => n.props['data-minion'] === 'Skeletal Frost Mage')
+  const swarmChip = mixChips.find(n => n.props['data-minion'] === 'Ravenous Swarm')
+  const arsonistChip = mixChips.find(n => n.props['data-minion'] === 'Skeletal Arsonist')
+  assert.equal(frostChip?.props?.title, frostTip, 'Summary chip sets Frost Mage context tip tooltip')
+  assert.equal(swarmChip?.props?.title, swarmTip, 'Summary chip sets Ravenous Swarm context tip tooltip')
+  assert.equal(arsonistChip?.props?.title, undefined, 'Summary chip omits tooltip for minion without context_tip')
+
+  const topLineup = topCard.children.find(n => n.type === 'details').children.find(n => n.props?.class === 'generated-detail').children.find(n => n.props?.class === 'generated-lineup')
+  const lineupRows = topLineup.children.filter(n => n.type === 'li')
+  const rowTip = name => lineupRows.find(li => li.props?.['data-minion'] === name)?.children.find(c => c.type === 'p' && c.props?.class === 'minion-context-tip lineup-context-tip')
+  assert.equal(text(rowTip('Skeletal Frost Mage')), frostTip, 'Expanded lineup renders Frost Mage context tip')
+  assert.equal(text(rowTip('Ravenous Swarm')), swarmTip, 'Expanded lineup renders Ravenous Swarm context tip')
+  assertAbsent(rowTip('Skeletal Arsonist'), 'Expanded lineup omits context tip DOM node for untipped minion')
+
+  // Proves lineup tips come directly from data (not hardcoded in JSX) by injecting a custom context_tip on a cloned result.
+  const customWorkers = []
+  const CustomWorkerClass = class { constructor() { customWorkers.push(this) } postMessage(request) { this.request = request } terminate() {} }
+  const customView = await clientView(t, CustomWorkerClass, 'default', {}, v => v.MinionOptions())
+  const customReq = customWorkers.at(-1).request
+  const customResult = structuredClone(result)
+  const customArsonistTip = 'Custom data-driven Fire bomb context note.'
+  customResult.snapshot.groups.find(g => g.id === 'arsonist').skill.context_tip = customArsonistTip
+  customWorkers.at(-1).onmessage({ data: { result: customResult, requestId: customReq.requestId } })
+  const updatedTopCard = customView.nodes().find(n => n.type === 'article' && n.props?.['data-candidate-id'])
+  const updatedLineup = updatedTopCard.children.find(n => n.type === 'details').children.find(n => n.props?.class === 'generated-detail').children.find(n => n.props?.class === 'generated-lineup')
+  const updatedArsonistRow = updatedLineup.children.find(li => li.type === 'li' && li.props?.['data-minion'] === 'Skeletal Arsonist')
+  const updatedArsonistTip = updatedArsonistRow?.children.find(c => c.type === 'p' && c.props?.class === 'minion-context-tip lineup-context-tip')
+  assert.equal(text(updatedArsonistTip), customArsonistTip, 'Lineup context tip updates directly from skill.context_tip data')
+
+  customView.dispose()
+  view.dispose()
+})
