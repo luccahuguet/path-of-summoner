@@ -1,4 +1,5 @@
 import { createSignal, For } from 'solid-js'
+import BrandMark from './BrandMark'
 import { minions } from './data'
 import { defaultRankingObjective, type DamageMetric, type RankingObjective } from './minion-budget'
 import type { MinionComparisonCase } from './minion-comparison'
@@ -14,7 +15,8 @@ export default function MinionOptions(props: { compareFeedbackMinMs?: number; is
   return (
     <div class="minion-options">
       <div class="intro">
-        <div>
+        <BrandMark class="hero-brand-mark" />
+        <div class="hero-copy">
           <p class="patch-badge">
             Updated for 1.0.0 game data. Spectre scaling is an estimate and Spectre Spirit is pre-1.0.
           </p>

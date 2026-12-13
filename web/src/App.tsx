@@ -1,3 +1,4 @@
+import BrandMark from './BrandMark'
 import { minions } from './data'
 import FaqSection, { ISSUES_CHOOSE_URL, REPO_URL } from './FaqSection'
 import MinionOptions from './MinionOptions'
@@ -7,7 +8,7 @@ export default function App() {
     <div class="page">
       <header class="masthead">
         <div class="brand">
-          <span class="brand-mark" aria-hidden="true">II</span>
+          <BrandMark class="brand-mark" />
           <span>
             <span class="brand-name">Path of <strong>Summoner</strong></span>
             <span class="brand-subtitle">Minion setup optimizer for Path of Exile 2</span>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
@@ -4574,6 +4574,177 @@ if (!hasSmokeUrlFlag) {
         await page.close()
       }
     }
+  })
+
+  test('skull brand icon renders from canonical /favicon.svg in navbar and hero without overflow or alignment regressions', { timeout: 120000 }, async t => {
+    const faviconSvg = readFileSync(fileURLToPath(new URL('./public/favicon.svg', import.meta.url)), 'utf8')
+    const skullPaths = [...faviconSvg.matchAll(/\bd="([^"]+)"/g)].map(match => match[1])
+    assert.ok(skullPaths.length >= 3, 'canonical web/public/favicon.svg contains skull SVG paths')
+    const srcDir = fileURLToPath(new URL('./src/', import.meta.url))
+    const walkSrc = dir => readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+      const full = join(dir, entry.name)
+      return entry.isDirectory() ? walkSrc(full) : entry.isFile() ? [full] : []
+    })
+    for (const filePath of walkSrc(srcDir)) {
+      const content = readFileSync(filePath, 'utf8')
+      for (const pathData of skullPaths) {
+        assert.ok(!content.includes(pathData), `${filePath} must not duplicate skull SVG path data from web/public/favicon.svg`)
+      }
+    }
+
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-brand-mark-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const viewports = [
+      { width: 1607, height: 900, mobile: false },
+      { width: 1280, height: 800, mobile: false },
+      { width: 1279, height: 800, mobile: false },
+      { width: 720, height: 900, mobile: false },
+      { width: 390, height: 844, mobile: true },
+    ]
+    const expectedFaviconUrl = `${server.origin}/favicon.svg`
+    const measurements = new Map()
+
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(
+          page.sessionId,
+          `(() => {
+            const nav = document.querySelector('.masthead .brand-mark')
+            const hero = document.querySelector('.minion-options > .intro .hero-brand-mark')
+            return Boolean(nav?.complete && hero?.complete && nav.naturalWidth > 0 && hero.naturalWidth > 0)
+          })()`,
+          `brand mark images loaded at ${viewport.width}px`,
+        )
+        const state = await cdp.evaluate(page.sessionId, `(() => {
+          const toRect = el => {
+            if (!el) return null
+            const r = el.getBoundingClientRect()
+            return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }
+          }
+          const inspectImg = el => {
+            if (!el) return null
+            const style = getComputedStyle(el)
+            return {
+              tagName: el.tagName,
+              visible: Boolean(el.checkVisibility()),
+              complete: Boolean(el.complete),
+              naturalWidth: el.naturalWidth ?? 0,
+              naturalHeight: el.naturalHeight ?? 0,
+              src: el.src ?? '',
+              alt: el.getAttribute('alt'),
+              ariaHidden: el.getAttribute('aria-hidden'),
+              rect: toRect(el),
+              borders: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth],
+            }
+          }
+          const iconLink = document.querySelector('link[rel="icon"]')
+          const masthead = document.querySelector('.masthead')
+          const intro = document.querySelector('.minion-options > .intro')
+          const sectionOverflows = ['.masthead', '.minion-options > .intro', '.assumptions-panel', '.minion-research', '.page > footer', '#minion-planning', '.planner-results']
+            .map(selector => [selector, document.querySelector(selector)])
+            .filter(([, el]) => Boolean(el?.checkVisibility()) && (el.scrollWidth - el.clientWidth > 0))
+            .map(([selector, el]) => ({ selector, overflow: el.scrollWidth - el.clientWidth }))
+          return {
+            faviconHref: iconLink ? new URL(iconLink.getAttribute('href'), location.href).href : null,
+            navMark: inspectImg(document.querySelector('.masthead .brand-mark')),
+            heroMark: inspectImg(document.querySelector('.minion-options > .intro .hero-brand-mark')),
+            mastheadText: masthead?.innerText ?? '',
+            brandRect: toRect(document.querySelector('.masthead .brand')),
+            brandTextRect: toRect(document.querySelector('.masthead .brand > span')),
+            sourceLinkRect: toRect(document.querySelector('.masthead .masthead-source-link')),
+            mastheadRect: toRect(masthead),
+            introRect: toRect(intro),
+            heroCopyRect: toRect(document.querySelector('.minion-options > .intro .hero-copy')),
+            planningRect: toRect(document.querySelector('#minion-planning')),
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            mastheadOverflow: masthead ? masthead.scrollWidth - masthead.clientWidth : -1,
+            introOverflow: intro ? intro.scrollWidth - intro.clientWidth : -1,
+            sectionOverflows,
+          }
+        })()`)
+
+        measurements.set(viewport.width, state)
+        const wide = viewport.width >= 1280
+
+        assert.equal(state.faviconHref, expectedFaviconUrl, `${viewport.width}px: <link rel="icon"> resolves to /favicon.svg`)
+        assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal page overflow`)
+        assert.equal(state.mastheadOverflow, 0, `${viewport.width}px: zero horizontal masthead overflow`)
+        assert.equal(state.introOverflow, 0, `${viewport.width}px: zero horizontal hero intro overflow`)
+        assert.deepEqual(state.sectionOverflows, [], `${viewport.width}px: zero horizontal section overflow`)
+
+        assert.ok(state.navMark, `${viewport.width}px: navbar .brand-mark exists`)
+        assert.equal(state.navMark.tagName, 'IMG', `${viewport.width}px: navbar .brand-mark is an <img>`)
+        assert.equal(state.navMark.visible, true, `${viewport.width}px: navbar .brand-mark is visible`)
+        assert.equal(state.navMark.complete, true, `${viewport.width}px: navbar .brand-mark finished loading`)
+        assert.ok(state.navMark.naturalWidth > 0 && state.navMark.naturalHeight > 0, `${viewport.width}px: navbar .brand-mark loaded non-empty artwork`)
+        assert.equal(state.navMark.src, state.faviconHref, `${viewport.width}px: navbar .brand-mark shares exact /favicon.svg URL`)
+        assert.equal(state.navMark.alt, '', `${viewport.width}px: navbar .brand-mark has decorative empty alt`)
+        assert.equal(state.navMark.ariaHidden, 'true', `${viewport.width}px: navbar .brand-mark is aria-hidden`)
+        assert.deepEqual(state.navMark.borders, ['0px', '0px', '0px', '0px'], `${viewport.width}px: navbar .brand-mark has no duplicate CSS border`)
+        assert.ok(Math.abs(state.navMark.rect.width - state.navMark.rect.height) <= 1, `${viewport.width}px: navbar .brand-mark stays square`)
+        assert.doesNotMatch(state.mastheadText, /\bII\b/, `${viewport.width}px: old II text mark is removed from masthead`)
+        assert.ok(state.brandRect.right <= state.sourceLinkRect.left + 1, `${viewport.width}px: .brand does not overlap .masthead-source-link`)
+        const navCenterY = (state.navMark.rect.top + state.navMark.rect.bottom) / 2
+        const brandTextCenterY = (state.brandTextRect.top + state.brandTextRect.bottom) / 2
+        const sourceLinkCenterY = (state.sourceLinkRect.top + state.sourceLinkRect.bottom) / 2
+        assert.ok(Math.abs(navCenterY - brandTextCenterY) <= 2, `${viewport.width}px: navbar .brand-mark vertically centers with brand title/subtitle`)
+        assert.ok(Math.abs(navCenterY - sourceLinkCenterY) <= 2, `${viewport.width}px: navbar .brand-mark vertically centers with Source link`)
+
+        assert.ok(state.heroMark, `${viewport.width}px: hero .hero-brand-mark exists`)
+        assert.equal(state.heroMark.tagName, 'IMG', `${viewport.width}px: hero .hero-brand-mark is an <img>`)
+        assert.equal(state.heroMark.visible, true, `${viewport.width}px: hero .hero-brand-mark is visible`)
+        assert.equal(state.heroMark.complete, true, `${viewport.width}px: hero .hero-brand-mark finished loading`)
+        assert.ok(state.heroMark.naturalWidth > 0 && state.heroMark.naturalHeight > 0, `${viewport.width}px: hero .hero-brand-mark loaded non-empty artwork`)
+        assert.equal(state.heroMark.src, state.faviconHref, `${viewport.width}px: hero .hero-brand-mark shares exact /favicon.svg URL`)
+        assert.equal(state.heroMark.alt, '', `${viewport.width}px: hero .hero-brand-mark has decorative empty alt`)
+        assert.equal(state.heroMark.ariaHidden, 'true', `${viewport.width}px: hero .hero-brand-mark is aria-hidden`)
+        assert.deepEqual(state.heroMark.borders, ['0px', '0px', '0px', '0px'], `${viewport.width}px: hero .hero-brand-mark has no duplicate CSS border`)
+        assert.ok(Math.abs(state.heroMark.rect.width - state.heroMark.rect.height) <= 1, `${viewport.width}px: hero .hero-brand-mark stays square`)
+        assert.ok(
+          state.heroMark.rect.left >= state.introRect.left - 1
+          && state.heroMark.rect.right <= state.introRect.right + 1
+          && state.heroMark.rect.top >= state.introRect.top - 1
+          && state.heroMark.rect.bottom <= state.introRect.bottom + 1,
+          `${viewport.width}px: hero .hero-brand-mark stays inside .minion-options > .intro`,
+        )
+
+        const stackedHero = viewport.width <= 720
+        const compactNavMark = viewport.width <= 420
+        if (compactNavMark) {
+          assert.ok(state.navMark.rect.width >= 38 && state.navMark.rect.width <= 42, `${viewport.width}px: compact phone navbar mark in [38, 42]px (got ${state.navMark.rect.width})`)
+        } else {
+          assert.ok(state.navMark.rect.width >= 44 && state.navMark.rect.width <= 48, `${viewport.width}px: desktop navbar mark in [44, 48]px (got ${state.navMark.rect.width})`)
+        }
+        if (stackedHero) {
+          assert.ok(state.heroMark.rect.width >= 64 && state.heroMark.rect.width <= 88, `${viewport.width}px: stacked hero mark in [64, 88]px (got ${state.heroMark.rect.width})`)
+          assert.ok(state.heroMark.rect.bottom <= state.heroCopyRect.top + 1, `${viewport.width}px: stacked hero mark sits cleanly above hero copy`)
+        } else {
+          assert.ok(state.heroMark.rect.width >= 112 && state.heroMark.rect.width <= 144, `${viewport.width}px: desktop hero mark in [112, 144]px (got ${state.heroMark.rect.width})`)
+          assert.ok(state.heroMark.rect.right <= state.heroCopyRect.left + 1, `${viewport.width}px: desktop hero mark sits beside hero copy without overlapping`)
+        }
+
+        if (wide) {
+          assert.ok(Math.abs(state.introRect.right - state.planningRect.right) <= 1, `${viewport.width}px: .minion-options > .intro right edge aligns with #minion-planning`)
+          assert.ok(Math.abs(state.mastheadRect.right - state.planningRect.right) <= 1, `${viewport.width}px: .masthead right edge aligns with #minion-planning`)
+        }
+      } finally {
+        await page.close()
+      }
+    }
+
+    assert.ok(
+      measurements.get(720).heroMark.rect.width < measurements.get(1280).heroMark.rect.width,
+      `720px stacked hero mark (${measurements.get(720).heroMark.rect.width}px) is strictly smaller than desktop (${measurements.get(1280).heroMark.rect.width}px)`,
+    )
+    assert.ok(
+      measurements.get(390).heroMark.rect.width < measurements.get(1280).heroMark.rect.width,
+      `mobile hero mark (${measurements.get(390).heroMark.rect.width}px) is strictly smaller than desktop (${measurements.get(1280).heroMark.rect.width}px)`,
+    )
   })
 } else {
   try {
