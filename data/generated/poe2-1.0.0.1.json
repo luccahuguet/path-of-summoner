@@ -11828,6 +11828,133 @@
         }
       ]
     },
+    "Multishot I": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 860,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemScattershot",
+        "base_item_name": "Multishot I",
+        "base_item_row": 4150,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 10,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 10,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 10,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 10,
+          "table": "SkillGems",
+          "value": 1
+        },
+        "skill_gem_row": 10,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 10,
+          "table": "SkillGems",
+          "value": 1
+        }
+      },
+      "granted_effect_id": "SupportMultishotPlayer",
+      "granted_effect_row": 860,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Multishot I",
+      "pob_skill_file": "src/Data/Skills/sup_dex.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1092,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "constant_stats": {
+            "number_of_additional_projectiles": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1092,
+              "table": "GrantedEffectStatSets",
+              "value": 2
+            },
+            "support_multiple_damage_+%_final": {
+              "column": "ConstantStatsValues[1]",
+              "patch": "1.0.0.1",
+              "row": 1092,
+              "table": "GrantedEffectStatSets",
+              "value": -35
+            },
+            "support_scattershot_skill_speed_+%_final": {
+              "column": "ConstantStatsValues[3]",
+              "patch": "1.0.0.1",
+              "row": 1092,
+              "table": "GrantedEffectStatSets",
+              "value": -20
+            },
+            "terrain_arrow_attachment_chance_reduction_+%": {
+              "column": "ConstantStatsValues[2]",
+              "patch": "1.0.0.1",
+              "row": 1092,
+              "table": "GrantedEffectStatSets",
+              "value": 200
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1092,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1092,
+            "table": "GrantedEffectStatSets",
+            "value": 0.09272000193595886
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39388,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportMultishotPlayer",
+          "stat_set_row": 1092
+        }
+      ]
+    },
     "Multishot II": {
       "active_skill_id": null,
       "cast_time": {

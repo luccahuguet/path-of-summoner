@@ -109,7 +109,7 @@ test('Ravenous Swarm catalog metadata, opt-in default, swarm count breakpoints, 
     'Fire Attunement', 'Heavy Swing', 'Heft', 'Last Gasp', 'Lightning Attunement',
     'Magnified Area I', 'Maim', 'Meat Shield I', 'Rage I', 'Rapid Attacks I',
   ]
-  const expectedExcluded = ['Controlled Destruction', 'Loyalty', 'Multishot II', 'Muster', 'Pierce I', 'Rapid Casting I']
+  const expectedExcluded = ['Controlled Destruction', 'Loyalty', 'Multishot I', 'Multishot II', 'Muster', 'Pierce I', 'Rapid Casting I']
   const actualLegal = catalog.supports.filter(s => s.compatible_groups.includes('ravenous-swarm')).map(s => s.name).sort()
   const actualExcluded = catalog.supports.filter(s => !s.compatible_groups.includes('ravenous-swarm')).map(s => s.name).sort()
   assert.deepEqual(actualLegal, expectedLegal)
@@ -240,7 +240,7 @@ test('Support scaling (Heavy Swing, Heft, Brutality I, Rage I, Rapid Attacks I, 
   assert.equal(tracePools[0].available, 0)
 
   // Excluded supports throw cleanly at calculator layer.
-  for (const illegal of ['Rapid Casting I', 'Controlled Destruction', 'Multishot II', 'Pierce I', 'Muster', 'Loyalty']) {
+  for (const illegal of ['Rapid Casting I', 'Controlled Destruction', 'Multishot I', 'Multishot II', 'Pierce I', 'Muster', 'Loyalty']) {
     assert.throws(() => calculateArmyHits([swarmUnit(20, { supports: [illegal], damage_multiplier: 1.07 })], NaN, base, {}), /.+/, `${illegal} rejected`)
   }
 })

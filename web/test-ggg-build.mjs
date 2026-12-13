@@ -55,7 +55,7 @@ function assertValidGggBuildSchema(exported) {
   }
 }
 
-test('exportGggBuild maps all 18 non-granted minion profiles and all 21 supports to verified BaseItemTypes IDs', () => {
+test('exportGggBuild maps all 18 non-granted minion profiles and all 22 supports to verified BaseItemTypes IDs', () => {
   const snapshot = normalizeMinionPlanning(defaultPublicJournal, research, {
     spirit: 500,
     effective_level: 14,
@@ -78,9 +78,9 @@ test('exportGggBuild maps all 18 non-granted minion profiles and all 21 supports
   assert.equal(uncutSkills.length, 18, '10 non-Spectre Uncut Gem skills + 8 Bind Spectre species')
 
   const allSupportNames = research.planning_catalog.supports.map(s => s.name)
-  assert.equal(allSupportNames.length, 21)
+  assert.equal(allSupportNames.length, 22)
 
-  // Distribute all 21 supports across the 17 uncut skills so every skill and every support is exercised.
+  // Distribute all 22 supports across the 18 uncut skills so every skill and every support is exercised.
   const allocations = uncutSkills.map((skill, idx) => ({
     group: skill.id,
     count: idx === 0 ? 3 : 1,
@@ -104,7 +104,7 @@ test('exportGggBuild maps all 18 non-granted minion profiles and all 21 supports
   assert.equal(exported.build.skills.length, uncutSkills.length)
 
   const emittedSupportIds = new Set(exported.build.skills.flatMap(s => s.support_skills ?? []))
-  assert.equal(emittedSupportIds.size, 21, 'All 21 modeled supports map to distinct BaseItemTypes IDs')
+  assert.equal(emittedSupportIds.size, 22, 'All 22 modeled supports map to distinct BaseItemTypes IDs')
   for (const mapping of pobSupportMappings) {
     assert.ok(emittedSupportIds.has(mapping.gemId), `Expected support ID ${mapping.gemId} (${mapping.name})`)
   }

@@ -101,7 +101,7 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     }
     if (name === 'Rapid Attacks I') {
       const rapid = scope('rapid_attacks_support', 'Rapid Attacks I (15% increased Attack Speed)')
-      return { kind: 'Assumption', title: 'Rapid Attacks I (15% increased Attack Speed)', source: rapid?.source ?? catalog.source.files.sup_dex ?? model.source, patch: rapid?.patch ?? patch, confidence: rapid?.confidence ?? 'high', note: rapid?.note ?? 'Rapid Attacks I grants 15% increased Attack Speed (×1.15 with zero unmodeled minion attack speed, stacking multiplicatively with Heavy Swing and Multishot II). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage by about 13% without changing the 30-Rage steady state.' }
+      return { kind: 'Assumption', title: 'Rapid Attacks I (15% increased Attack Speed)', source: rapid?.source ?? catalog.source.files.sup_dex ?? model.source, patch: rapid?.patch ?? patch, confidence: rapid?.confidence ?? 'high', note: rapid?.note ?? 'Rapid Attacks I grants 15% increased Attack Speed (×1.15 with zero unmodeled minion attack speed, stacking multiplicatively with Heavy Swing and Multishot I or II). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage by about 13% without changing the 30-Rage steady state.' }
     }
     const attribute = catalog.supports.find(s => s.name === name)?.attribute ?? ''
     return { kind: 'Imported', title: name, source: catalog.source.files[supportFiles[attribute] ?? 'gems'] ?? model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 support stats from PoB2.' }
@@ -235,10 +235,10 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
         } else {
           value = `${factor(f.value)} (15% increased Attack Speed · stacks additively with unmodeled minion attack speed)`
         }
-      } else if (f.label === 'Multishot II' && cooldownBound) {
+      } else if ((f.label === 'Multishot I' || f.label === 'Multishot II') && cooldownBound) {
         value = `${factor(f.value)} (cooldown-bound at ${traceNumber(t.timing.cooldown!)}s · 0% Explosive Grenade speed penalty · extra grenades count distinct pack targets only, no single-target overlap modeled)`
       }
-      const extra = f.label === 'Multishot II' && cooldownBound ? known([src.model, src.scope('hit_coverage', 'Hit coverage')]) : []
+      const extra = (f.label === 'Multishot I' || f.label === 'Multishot II') && cooldownBound ? known([src.model, src.scope('hit_coverage', 'Hit coverage')]) : []
       return { label: `${f.label} action speed`, value, sources: [src.support(f.label), ...extra] }
     }),
     { label: 'Actions per second', value: traceNumber(t.timing.actionsPerSecond) },
@@ -247,7 +247,7 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
     { label: 'Hits per second', value: `${traceNumber(hit.nonCritical.rate)} normal · ${traceNumber(hit.critical.rate)} crit` },
     ...(hit.poison ? [{ label: 'Poison', value: `${pct(hit.poison.chance)} chance · ${traceNumber(hit.poison.duration)}s · ${pct(hit.poison.perSecond)} of the Physical and Chaos hit per second`, sources: [src.model] }] : []),
     { label: 'DPS · boss', value: hit.packOnly ? 'Pack only' : traceNumber(damage.singleTarget) },
-    { label: 'DPS · pack', value: `× ${traceNumber(hit.packTargets)} expected targets = ${traceNumber(damage.multipleMobs)}`, sources: known([src.scope('hit_coverage', 'Hit coverage'), src.scope('pack_formation', 'Pack formation'), supports.includes('Multishot II') ? src.support('Multishot II') : undefined, supports.includes('Magnified Area I') ? src.scope('magnified_area', 'Magnified Area I') : undefined]) },
+    { label: 'DPS · pack', value: `× ${traceNumber(hit.packTargets)} expected targets = ${traceNumber(damage.multipleMobs)}`, sources: known([src.scope('hit_coverage', 'Hit coverage'), src.scope('pack_formation', 'Pack formation'), supports.includes('Multishot I') ? src.support('Multishot I') : supports.includes('Multishot II') ? src.support('Multishot II') : undefined, supports.includes('Magnified Area I') ? src.scope('magnified_area', 'Magnified Area I') : undefined]) },
     ...(freeze.singleTarget > 0 || freeze.multipleMobs > 0 ? [{ label: 'Freeze pressure', value: `${hit.freezeMultiplier !== 1 ? `Cold per second ${factor(hit.freezeMultiplier)} native buildup = ` : 'Cold per second = '}${traceNumber(freeze.singleTarget)} boss · ${traceNumber(freeze.multipleMobs)} pack before Shock`, sources: known([src.scope('freeze_formula', 'Freeze formula')]) }] : []),
   ]
   return { title: hit.component, summary: `Boss ${traceNumber(damage.singleTarget)} · Pack ${traceNumber(damage.multipleMobs)} per summon`, lines }

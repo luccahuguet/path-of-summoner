@@ -3721,12 +3721,15 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
   assert.match(step2(), /· 2 pinned/)
   // Support pool: grouped checkboxes, Exclude utility and Select all.
   const pool = view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))
-  assert.match(text(pool), /All 21 supports/)
+  assert.match(text(pool), /All 22 supports/)
   assert.match(text(pool), /Scored[\s\S]*Utility/)
+  assert.match(text(pool), /Multishot ITier 1 · \+5 Dex[\s\S]*Multishot IITier 2 · \+5 Dex/)
+  assert.equal(view.control('support-multishot-i').props.checked, true)
+  assert.equal(view.control('support-multishot-ii').props.checked, true)
   assert.equal(view.control('support-elemental-army').props.checked, true)
   view.control('exclude-utility-supports').props.onClick()
   for (const name of ['elemental-army', 'last-gasp', 'maim', 'deep-freeze']) assert.equal(view.control(`support-${name}`).props.checked, false)
-  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /17 of 21 supports · 4 excluded/)
+  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /18 of 22 supports · 4 excluded/)
   assert.match(step2(), /· 4 supports off/)
   view.control('support-pool-select-all').props.onClick()
   assert.equal(view.control('support-maim').props.checked, true)
@@ -3750,7 +3753,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
     assert.equal(row.candidate.scenario.id, 'regular')
   }
   workers.at(-1).onmessage({ data: { ...response, requestId: request.requestId } })
-  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 21): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
+  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 22): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n) === `${constraintLine}.`))
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n).includes('Muster is excluded from the support pool')))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')

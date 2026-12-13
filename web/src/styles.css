@@ -555,6 +555,8 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .support-pool-option { display: flex; align-items: center; gap: 0.6rem; min-width: 0; min-height: 2.4rem; padding: 0.35rem 0.25rem; border-bottom: 1px solid #262a29; color: #f3e6c8; font-size: 0.8rem; cursor: pointer; }
 .support-pool-option:hover { background: #181b1c; }
 .support-pool-option span { min-width: 0; overflow-wrap: anywhere; }
+.support-pool-label { display: flex; flex-direction: column; line-height: 1.25; }
+.support-pool-meta { color: #989d96; font-size: 0.7rem; }
 .support-pool-option.is-attribute-blocked > span:not(.support-unmet-tag) { color: #9c978b; }
 .support-unmet-tag { margin-left: auto; padding: 0.1rem 0.35rem; border: 1px solid #6e4f2f; border-radius: var(--radius-sm); background: #21180f; color: #e0a96d; font-size: 0.68rem; white-space: nowrap; }
 .support-pool input { flex: none; margin: 0; accent-color: #d1b77d; cursor: inherit; }

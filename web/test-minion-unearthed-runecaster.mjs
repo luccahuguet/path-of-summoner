@@ -58,6 +58,7 @@ const legalSupports = [
   'Last Gasp',
   'Lightning Attunement',
   'Meat Shield I',
+  'Multishot I',
   'Multishot II',
   'Muster',
   'Pierce I',
@@ -195,7 +196,7 @@ test('Unearthed Runecaster catalog metadata, opt-in default, reservation, Muster
 
   const catalogLegal = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('unearthed-runecaster')).map(s => s.name).sort()
   assert.deepEqual(catalogLegal, legalSupports)
-  assert.equal(catalogLegal.length, 14)
+  assert.equal(catalogLegal.length, 15)
 
   // Coverage warning covers all required disclosures and contains zero semicolons.
   assert.equal(spectreCoverageWarnings['unearthed-runecaster'], unearthedRunecasterCoverageWarning)

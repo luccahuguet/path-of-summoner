@@ -114,6 +114,7 @@ export const MODELED_SUPPORTS = [
   { name: 'Fire Attunement', grantedEffectId: 'SupportAddedFireDamagePlayer', gemId: 'Metadata/Items/Gems/SupportGemFireInfusion', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
   { name: 'Rapid Casting I', grantedEffectId: 'SupportRapidCastingPlayer', gemId: 'Metadata/Items/Gems/SupportGemArcaneTempo', pobSkillFile: 'src/Data/Skills/sup_int.lua' },
   { name: 'Controlled Destruction', grantedEffectId: 'SupportControlledDestructionPlayer', gemId: 'Metadata/Items/Gems/SupportGemControlledDestruction', pobSkillFile: 'src/Data/Skills/sup_int.lua' },
+  { name: 'Multishot I', grantedEffectId: 'SupportMultishotPlayer', gemId: 'Metadata/Items/Gems/SupportGemScattershot', pobSkillFile: 'src/Data/Skills/sup_dex.lua' },
   { name: 'Multishot II', grantedEffectId: 'SupportMultishotPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemScattershotTwo', pobSkillFile: 'src/Data/Skills/sup_dex.lua' },
   { name: 'Elemental Armament II', grantedEffectId: 'SupportElementalArmamentPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemPrimalArmamentTwo', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
   { name: 'Meat Shield I', grantedEffectId: 'SupportMeatShieldPlayer', gemId: 'Metadata/Items/Gems/SupportGemMeatShield', pobSkillFile: 'src/Data/Skills/sup_str.lua' },

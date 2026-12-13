@@ -134,7 +134,7 @@ export interface ArmyScenario {
 
 const modeledSupports = new Set([
   'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Rapid Casting I',
-  'Controlled Destruction', 'Multishot II', 'Elemental Armament II', 'Meat Shield I',
+  'Controlled Destruction', 'Multishot I', 'Multishot II', 'Elemental Armament II', 'Meat Shield I',
   'Deep Freeze', 'Pierce', 'Pierce I', 'Elemental Army', 'Last Gasp', 'Maim', 'Magnified Area I', 'Muster', 'Loyalty',
   'Heavy Swing', 'Heft', 'Brutality I', 'Rage', 'Rage I', 'Rapid Attacks', 'Rapid Attacks I',
 ])
@@ -194,10 +194,12 @@ export interface PoolTrace {
 export interface ArmyTrace { hits: HitComponent[]; pools: PoolTrace[] }
 
 // Support stat values. The scored hit and the calculation trace read the same constants.
-export const supportValues = Object.freeze({ attunementGain: 0.25, attunementOther: 0.5, brutalityGain: 0.25, brutalityElemental: 0.5, elementalArmament: 1.25, heftMaximum: 1.3, heavySwing: 1.35, rage: 1.3, rapidAttacks: 1.15 })
+export const supportValues = Object.freeze({ attunementGain: 0.25, attunementOther: 0.5, brutalityGain: 0.25, brutalityElemental: 0.5, elementalArmament: 1.25, heftMaximum: 1.3, heavySwing: 1.35, multishotI: 0.65, multishotII: 0.75, multishotSpeed: 0.8, multishotProjectiles: 2, rage: 1.3, rapidAttacks: 1.15 })
 // MORE multipliers on the whole supported hit, and on action speed, in calculator order.
-const hitMoreFactors = [['Controlled Destruction', 1.3], ['Multishot II', 0.75], ['Meat Shield I', 0.65], ['Rage I', supportValues.rage]] as const
-const actionSpeedFactors = [['Rapid Casting I', 1.15], ['Rapid Attacks I', supportValues.rapidAttacks], ['Multishot II', 0.8], ['Heavy Swing', 0.9]] as const
+const hitMoreFactors = [['Controlled Destruction', 1.3], ['Multishot I', supportValues.multishotI], ['Multishot II', supportValues.multishotII], ['Meat Shield I', 0.65], ['Rage I', supportValues.rage]] as const
+const actionSpeedFactors = [['Rapid Casting I', 1.15], ['Rapid Attacks I', supportValues.rapidAttacks], ['Multishot I', supportValues.multishotSpeed], ['Multishot II', supportValues.multishotSpeed], ['Heavy Swing', 0.9]] as const
+const isMultishotSupport = (name: string) => name === 'Multishot I' || name === 'Multishot II'
+const hasMultishotSupport = (supports: readonly string[]) => supports.some(isMultishotSupport)
 const normalizeSupportName = (name: string) => name === 'Rage' ? 'Rage I' : name === 'Rapid Attacks' ? 'Rapid Attacks I' : name
 const presentFactors = (table: readonly (readonly [string, number])[], supports: string[]): TraceFactor[] => table.filter(([name]) => supports.includes(name)).map(([label, value]) => ({ label, value }))
 const product = (factors: TraceFactor[]) => factors.reduce((total, factor) => total * factor.value, 1)
@@ -209,6 +211,7 @@ function supportedHit(parts: TypedHit, supports: string[], spell: boolean, recor
   const normalized = supports.map(normalizeSupportName)
   if (normalized.filter(name => name === 'Rage I').length > 1) throw new Error('Duplicate Rage support')
   if (normalized.filter(name => name === 'Rapid Attacks I').length > 1) throw new Error('Duplicate Rapid Attacks support')
+  if (normalized.filter(isMultishotSupport).length > 1) throw new Error('Multishot I and Multishot II share a gem family and cannot be socketed together')
   const has = (name: string) => normalized.includes(name)
   const attunements = normalized.filter(name => name.endsWith('Attunement'))
   if (attunements.length > 1) throw new Error('This snapshot supports one Attunement per skill')
@@ -336,7 +339,7 @@ function areaCoverage(profile: string, unit: MinionUnit, supports: string[], ass
   const radius = baseRadius === null ? undefined : Math.floor(baseRadius * Math.floor(100 * Math.sqrt(supports.includes('Magnified Area I') ? 1.35 : 1)) / 100) / 10
   const { radius: packRadius, unknown } = packCoverageInputs(assumptions)
   const targets = assumptions.pack_targets
-  const primary = Math.min(targets, supports.includes('Multishot II') ? 3 : 1)
+  const primary = Math.min(targets, hasMultishotSupport(supports) ? 1 + supportValues.multishotProjectiles : 1)
   return { radius, targets: radius === undefined ? unknown === 'all' ? targets : primary : packRadius === undefined ? targets : primary + (targets - primary) * Math.min(1, (radius / packRadius) ** 2) }
 }
 // Cooldown-bound skills: attack speed reduces attackTime, never below cooldown (Spectres.lua#L4702-L4745, spectre.lua#L3994-L4042).
@@ -346,6 +349,7 @@ export function minionActionTiming(profile: string, supports: string[] = []) {
   if (typeof baseInterval !== 'number') throw new Error(`Missing damage profile for ${profile}`)
   const normalized = supports.map(normalizeSupportName)
   if (normalized.filter(name => name === 'Rapid Attacks I').length > 1) throw new Error('Duplicate Rapid Attacks support')
+  if (normalized.filter(isMultishotSupport).length > 1) throw new Error('Multishot I and Multishot II share a gem family and cannot be socketed together')
   const speedFactors = presentFactors(actionSpeedFactors, normalized)
   const cd = cooldownProfiles[profile]
   if (cd) {
@@ -491,7 +495,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     if (['mage_current', 'mage_boss', 'mage_clear'].includes(profile)) {
       const actor = actorFor(unit.effective_level ?? mageLevel)
       const qualityMultiplier = 1 + quality / 100
-      const primary = supports.includes('Multishot II') ? Math.min(3, targets) : 1
+      const primary = hasMultishotSupport(supports) ? Math.min(1 + supportValues.multishotProjectiles, targets) : 1
       const projectile = parts(undefined, spellHit(actor, 1.05, 0.25, 0.0345))
       add('Ice Shard projectile', projectile, .11, true, primary, qualityMultiplier, 2)
       if (assumptions.pierce_followthrough && (supports.includes('Pierce I') || supports.includes('Pierce')) && targets > primary) {
@@ -501,7 +505,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       add('Ice Shard explosion', parts(undefined, spellHit(actor, 0.85, 0.25, 0.0345)), .23, true, coverage.targets, qualityMultiplier, 2, { radius: coverage.radius })
     } else if (profile === 'storm_mage') {
       const actor = actorFor(unit.effective_level ?? NaN)
-      if (supports.some(s => ['Multishot II', 'Pierce', 'Pierce I', 'Magnified Area I'].includes(s))) throw new Error('Projectile/area support is outside the base Arc profile')
+      if (supports.some(s => ['Multishot I', 'Multishot II', 'Pierce', 'Pierce I', 'Magnified Area I'].includes(s))) throw new Error('Projectile/area support is outside the base Arc profile')
       const { radius, unknown } = packCoverageInputs(assumptions)
       // A disk diameter within chain reach guarantees eligible jumps; wider layouts use a declared bound.
       const chainTargets = radius !== undefined && radius * 2 <= 3.5 || unknown === 'all' ? Math.min(targets, 3) : 1
@@ -514,8 +518,8 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       add(lightning ? 'Lightning spell' : 'Frost explosion', lightning ? parts(undefined, undefined, undefined, hit) : parts(undefined, hit), lightning ? .06 : .07, true, lightning ? Math.min(coverage.targets, 11) : coverage.targets, 1, 1, { radius: lightning ? undefined : coverage.radius })
     } else if (profile === 'powered_zealot') {
       // Model convention (REFERENCES.md, pos-t206.1): wandering Spark projectile hits per target and AI rotation are unmodeled,
-      // so Multishot II and Pierce I stay excluded. Spark has no Area tag for Magnified Area I.
-      if (supports.some(s => ['Multishot II', 'Pierce', 'Pierce I', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Powered Zealot single-Spark profile')
+      // so Multishot I, Multishot II and Pierce I stay excluded. Spark has no Area tag for Magnified Area I.
+      if (supports.some(s => ['Multishot I', 'Multishot II', 'Pierce', 'Pierce I', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Powered Zealot single-Spark profile')
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       const hit = spellHit(actor, 2.85, .1, .0175, .5, 1.5).map(value => value * spectreSpellMultiplier) as HitRange
       add('Spark (1 hit/cast estimate)', parts(undefined, undefined, undefined, hit), .07, true, 1)
@@ -526,19 +530,19 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       const half = spellHit(actor, 2.5, .1, .0175, .4, .6).map(value => value * spectreSpellMultiplier) as HitRange
       const spell = parts(undefined, [...half], [...half])
-      const primary = supports.includes('Multishot II') ? Math.min(3, targets) : 1
+      const primary = hasMultishotSupport(supports) ? Math.min(1 + supportValues.multishotProjectiles, targets) : 1
       add('Basic Spell (Rune Blast unscored)', spell, .05, true, primary)
       if (assumptions.pierce_followthrough && (supports.includes('Pierce I') || supports.includes('Pierce')) && targets > primary) {
         add('Basic Spell after Pierce', spell, .05, true, Math.min(primary, targets - primary), 1, 1, { packOnly: true, damage: .8 })
       }
     } else if (profile === 'vaal_guard' || plagueBringerProfiles.includes(profile) || profile === 'faridun_impaler') {
       // Spectre attacks: flat added attack Cold is not applied because 1.0 changed how Spectres scale flat added attack damage.
-      // Model convention (REFERENCES.md, pos-t206, pos-t206.2, pos-t206.4 & pos-t206.5): Vaal Guard allows Multishot II using its 2 s cooldown
+      // Model convention (REFERENCES.md, pos-t206, pos-t206.2, pos-t206.4, pos-t206.5 & pos-ov8m): Vaal Guard allows Multishot I and II using its 2 s cooldown
       // cadence and distinct pack targets only (single-target grenade overlap is unmodeled). Pierce I stays excluded by model convention
       // because Explosive Grenade is a bouncing detonated area grenade with no modeled direct-hit projectile. Gargantuan Wasp,
-      // Plague Harvester and Faridun Impaler Basic Attack have no projectile or area hit for Multishot II, Pierce I or Magnified Area I.
+      // Plague Harvester and Faridun Impaler Basic Attack have no projectile or area hit for Multishot I, Multishot II, Pierce I or Magnified Area I.
       const isMeleeSpectre = plagueBringerProfiles.includes(profile) || profile === 'faridun_impaler'
-      if (supports.some(s => ['Pierce', 'Pierce I'].includes(s)) || isMeleeSpectre && supports.some(s => ['Multishot II', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Spectre attack profile')
+      if (supports.some(s => ['Pierce', 'Pierce I'].includes(s)) || isMeleeSpectre && supports.some(s => ['Multishot I', 'Multishot II', 'Magnified Area I'].includes(s))) throw new Error('Projectile or area support is outside the Spectre attack profile')
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       if (plagueBringerProfiles.includes(profile)) {
         add('Combo attack as one hit', parts(spectreAttackHit(actor, 2, .2)), .05, false, 1)
@@ -554,7 +558,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const actor = actorFor(unit.effective_level ?? NaN)
       const base = Math.floor(allyDamage[actor]) * 1.15
       const attack = parts([Math.floor(base * .7), Math.floor(base * 1.3)], [...addedAttackCold])
-      const primary = supports.includes('Multishot II') ? Math.min(3, targets) : 1
+      const primary = hasMultishotSupport(supports) ? Math.min(1 + supportValues.multishotProjectiles, targets) : 1
       add('Automatic attack', attack, .05, false, primary, 1 + quality / 100)
       if (assumptions.pierce_followthrough && (supports.includes('Pierce I') || supports.includes('Pierce')) && targets > primary) {
         add('Arrow after Pierce', attack, .05, false, Math.min(primary, targets - primary), 1 + quality / 100, 1, { packOnly: true, damage: .8 })
@@ -565,7 +569,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const base = Math.floor(allyDamage[actor]) * (melee?.damage ?? .7)
       const spread = melee?.spread ?? .3
       const physical: HitRange = [Math.floor(base * (1 - spread)), Math.floor(base * (1 + spread))]
-      if (melee && (supports.includes('Multishot II') || profile === 'ravenous_swarm' && (supports.includes('Pierce') || supports.includes('Pierce I')))) throw new Error('Projectile support on a melee profile')
+      if (melee && (hasMultishotSupport(supports) || profile === 'ravenous_swarm' && (supports.includes('Pierce') || supports.includes('Pierce I')))) throw new Error('Projectile support on a melee profile')
       // Neutral [0, 0] added attack Cold by default unless added_attack_cold is supplied.
       const attack = melee ? parts(physical, [...addedAttackCold]) : parts(physical.map(value => value * .3) as HitRange, [...addedAttackCold], physical.map(value => value * .7) as HitRange)
       const coverage = melee && profile !== 'ravenous_swarm' ? { targets: 1, radius: undefined } : areaCoverage(profile, unit, supports, assumptions)
@@ -701,6 +705,7 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   const basePool = Math.floor(allyLife[actorLevel(level)] * lifeMultiplier)
   const supports = unit.supports ?? supportProfiles[profile]
   if (!Array.isArray(supports) || supports.some(name => !modeledSupports.has(name))) throw new Error(`Missing or unsupported capacity support profile for ${unit.name}`)
+  if (supports.filter(isMultishotSupport).length > 1) throw new Error('Multishot I and Multishot II share a gem family and cannot be socketed together')
   if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
   if (unit.quality !== undefined && (!Number.isFinite(unit.quality) || unit.quality < 0)) throw new Error('Minion quality must be a nonnegative percentage')
   let pool = basePool, poolRule: string | null = null

@@ -67,6 +67,7 @@ export const pobSupportMappings: readonly PobSupportMapping[] = [
   { name: 'Fire Attunement', skillId: 'SupportAddedFireDamagePlayer', gemId: 'Metadata/Items/Gems/SupportGemFireInfusion', variantId: 'AddedFireDamageSupport' },
   { name: 'Rapid Casting I', skillId: 'SupportRapidCastingPlayer', gemId: 'Metadata/Items/Gems/SupportGemArcaneTempo', variantId: 'RapidCastingSupport' },
   { name: 'Controlled Destruction', skillId: 'SupportControlledDestructionPlayer', gemId: 'Metadata/Items/Gems/SupportGemControlledDestruction', variantId: 'ControlledDestructionSupport' },
+  { name: 'Multishot I', skillId: 'SupportMultishotPlayer', gemId: 'Metadata/Items/Gems/SupportGemScattershot', variantId: 'MultishotSupport' },
   { name: 'Multishot II', skillId: 'SupportMultishotPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemScattershotTwo', variantId: 'MultishotSupportTwo' },
   { name: 'Elemental Armament II', skillId: 'SupportElementalArmamentPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemPrimalArmamentTwo', variantId: 'ElementalArmamentSupportTwo' },
   { name: 'Meat Shield I', skillId: 'SupportMeatShieldPlayer', gemId: 'Metadata/Items/Gems/SupportGemMeatShield', variantId: 'MeatShieldSupport' },

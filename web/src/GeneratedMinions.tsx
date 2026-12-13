@@ -298,6 +298,7 @@ const icons: Record<string, string> = {
   'Fire Attunement': 'fire-attunement',
   'Rapid Casting I': 'rapid-casting-i',
   'Controlled Destruction': 'controlled-destruction',
+  'Multishot I': 'multishot-ii',
   'Multishot II': 'multishot-ii',
   'Elemental Armament II': 'elemental-armament-ii',
   'Meat Shield I': 'meat-shield-i',
@@ -642,12 +643,17 @@ function SupportPool(props: { excluded: string[]; pinned: number; attributeLimit
     <div class="support-pool-columns">
       <For each={supportGroups}>{group => <fieldset><legend>{group.label}</legend>
         <div><For each={group.supports}>{name => {
+          const support = supportByName.get(name)
           const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
           const unmetId = `support-${slug}-unmet`
           const unmet = () => unmetAttributeNote(name)
           return <label class="support-pool-option" classList={{ 'is-attribute-blocked': Boolean(unmet()) }}>
             <input name={`support-${slug}`} type="checkbox" form="minion-planning" aria-label={`Allow ${name}`} aria-describedby={unmet() ? unmetId : undefined} checked={!props.excluded.includes(name)} onChange={event => toggle(name, event.currentTarget.checked)} />
-            <GameIcon name={name} /><span>{name}</span>
+            <GameIcon name={name} />
+            <span class="support-pool-label">
+              <span>{name}</span>
+              <Show when={support}>{info => <small class="support-pool-meta">Tier {info().tier} · +{info().attribute_cost} {attributeShortLabels[info().attribute]}</small>}</Show>
+            </span>
             <Show when={unmet()}>{note => <span id={unmetId} class="support-unmet-tag">{note()}</span>}</Show>
           </label>
         }}</For></div>

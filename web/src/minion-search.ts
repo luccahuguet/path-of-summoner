@@ -1,4 +1,4 @@
-import { armyShockMultiplier, cappedPoison, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, rankingObjectiveWeights, scoreArmyMetrics } from './minion-budget.ts'
+import { armyShockMultiplier, cappedPoison, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, scoreArmyMetrics } from './minion-budget.ts'
 import type { ArmyMetricBound, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SupportProfiles } from './minion-budget.ts'
 import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory } from './minion-planning.ts'
 import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportInventoryTotal, supportSocketRange } from './minion-planning.ts'
@@ -255,10 +255,13 @@ interface PreparedLoadout {
   readonly attrCosts: AttributeCostTuple
 }
 
-function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, context: ReturnType<typeof prepare>, g: Group, cache: Map<string, Metrics>, musterMultiplier?: number, fullSupportSets = false, skillGemLevel?: number) {
+function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, context: ReturnType<typeof prepare>, g: Group, cache: Map<string, Metrics>, musterMultiplier?: number, fullSupportSets = false, skillGemLevel?: number, skipDominatedMultishotI = false) {
   const sockets = groupSockets(g)
   const required = context.fixed.get(g.id) ?? []
-  const optional = snapshot.catalog.supports.filter(s => context.supportAllowed(s) && context.supportFitsAttribute(s) && s.compatible_groups.includes(g.id) && context.contextual(g, s) && !required.includes(s.name) && (context.inventorySuffixes === null || context.inventorySuffixes[s.tier - 1] > 0)).sort((a, b) => a.name.localeCompare(b.name))
+  const rawOptional = snapshot.catalog.supports.filter(s => context.supportAllowed(s) && context.supportFitsAttribute(s) && s.compatible_groups.includes(g.id) && context.contextual(g, s) && !required.includes(s.name) && (context.inventorySuffixes === null || context.inventorySuffixes[s.tier - 1] > 0)).sort((a, b) => a.name.localeCompare(b.name))
+  const optional = skipDominatedMultishotI && !required.includes('Multishot I') && rawOptional.some(s => s.name === 'Multishot II')
+    ? rawOptional.filter(s => s.name !== 'Multishot I')
+    : rawOptional
   const loadouts = new Map<string[], PreparedLoadout>()
   const gemField = skillGemLevel === undefined ? {} : { skillGemLevel }
   const visit = (index: number, chosen: string[]) => {
@@ -281,7 +284,7 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
   const muster = context.supports.get('Muster')
   if (musterMultiplier !== undefined && muster?.context === 'muster' && context.supportAllowed(muster) && context.supportFitsAttribute(muster) && (context.inventorySuffixes === null || context.inventorySuffixes[muster.tier - 1] > 0) && isUndeadMinion(g.skill) && muster.compatible_groups.includes(g.id)) {
     const resolved = { ...policy, fixedSupports: { [g.id]: ['Muster'] }, damageMultipliers: { [g.id]: musterMultiplier } }
-    for (const [supports, loadout] of prepareLoadouts(snapshot, assumptions, resolved, prepare(snapshot, resolved), g, cache, undefined, fullSupportSets, skillGemLevel).loadouts) loadouts.set(supports, loadout)
+    for (const [supports, loadout] of prepareLoadouts(snapshot, assumptions, resolved, prepare(snapshot, resolved), g, cache, undefined, fullSupportSets, skillGemLevel, skipDominatedMultishotI).loadouts) loadouts.set(supports, loadout)
   }
   const upper = emptyMetrics()
   for (const { contribution: c } of loadouts.values()) {
@@ -933,9 +936,14 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       }
     }
     // Absence differs from explicit 1 when resolving contextual supports.
-    const key = cacheKey([policy.damageMultipliers?.[g.id], policy.allowedSupports, context.fixed.get(g.id), musterMultiplier])
+    const allResBelow100 = (assumptions.enemy_cold_resistance ?? 0) < 100 && (assumptions.enemy_fire_resistance ?? 0) < 100 && (assumptions.enemy_lightning_resistance ?? 0) < 100
+    const skipDominatedMultishotI = context.inventorySuffixes === null
+      && !g.skill.poison
+      && (referenceMetric !== undefined
+        || shareEquivalentLoadouts && assumptions.enemy_life === undefined && boundMetric !== undefined && scoreReference !== undefined && scoreReference.damage > 0 && weights.damage > 0 && allResBelow100 && minionFiringUptime(g.skill.profiles[0], assumptions, g.inputs.presence.value!) > 0)
+    const key = cacheKey([policy.damageMultipliers?.[g.id], policy.allowedSupports, context.fixed.get(g.id), musterMultiplier, skipDominatedMultishotI])
     let group = variants.get(key)
-    if (!group) { group = prepareLoadouts(snapshot, assumptions, policy, context, g, cache, musterMultiplier, fullSupportSets, skillGemLevel); variants.set(key, group) }
+    if (!group) { group = prepareLoadouts(snapshot, assumptions, policy, context, g, cache, musterMultiplier, fullSupportSets, skillGemLevel, skipDominatedMultishotI); variants.set(key, group) }
     const { loadouts, contribution } = group
     let ordering = group.orderings.get(orderKey)
     if (!ordering) {
@@ -969,6 +977,29 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
             }
           }
           sets = filtered
+          // Exact tier-upgrade dominance in composition-grouped mode (acts as a safety net when the
+          // prepareLoadouts early skip was bypassed, e.g. under 100% resistance or zero firing uptime):
+          // when enemy_life is unset, replacing Multishot I with Multishot II strictly raises Fit
+          // whenever Multishot II is in the prepared domain and uses no more of any constrained resource
+          // (e.g. unconstrained tiers, where both cost 1 slot and +5 Dex). Under support_gems_by_level,
+          // costNoWorse is false because Multishot II requires a Tier 2+ gem, so Multishot I stays in the search.
+          if (assumptions.enemy_life === undefined && boundMetric !== undefined && scoreReference && scoreReference.damage > 0 && weights.damage > 0) {
+            sets = sets.filter(supports => {
+              if (!supports.includes('Multishot I')) return true
+              const loadout = loadouts.get(supports)!
+              if (loadout.contribution.poison) return true
+              const upgradeId = JSON.stringify([...supports.filter(name => name !== 'Multishot I'), 'Multishot II'].sort())
+              const upgrade = group.byIdentity.get(upgradeId)
+              if (!upgrade || upgrade.contribution.poison) return true
+              if (!costNoWorse(upgrade, supports.length, loadout, supports.length)) return true
+              const uc = upgrade.contribution, lc = loadout.contribution
+              if (upgrade.shock < loadout.shock || uc.durability < lc.durability || uc.damage[boundMetric] <= lc.damage[boundMetric]) return true
+              for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
+                if (uc.damage[key] < lc.damage[key] || uc.freezePressure[key] < lc.freezePressure[key]) return true
+              }
+              return false
+            })
+          }
         } else {
           // A class fixes group inputs, costs and Muster status, preserving multiplier/evidence.
           // All seven raw dimensions, Shock capability and capped support costs must agree.

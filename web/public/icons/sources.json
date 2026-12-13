@@ -26,6 +26,11 @@
       "page": "https://poe2db.tw/us/Controlled_Destruction",
       "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/controlleddestructionsupport.webp"
     },
+    "Multishot I": {
+      "file": "multishot-ii.webp",
+      "page": "https://poe2db.tw/us/Multishot_I",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/multipleprojectilessupport.webp"
+    },
     "Multishot II": {
       "file": "multishot-ii.webp",
       "page": "https://poe2db.tw/us/Multishot_II",
