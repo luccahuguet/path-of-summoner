@@ -1,7 +1,8 @@
 // Pure Path of Building PoE2 code codec and mapper: no DOM, so Node tests import it directly.
 // Format verified against PathOfBuildingCommunity/PathOfBuilding-PoE2 v0.25.0 (commit 9a094f8085).
+import { maxEffectiveGemLevel } from './minion-budget.ts'
 import { prepareMinionComparison, type MinionComparisonResearch } from './minion-comparison.ts'
-import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isUndeadMinion, reservationPassives, retiredReservationPassives, supportSocketRange, type PlanningOverrides, type PlanningSnapshot } from './minion-planning.ts'
+import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isUndeadMinion, normalizeSkillGemsByLevel, reservationPassives, retiredReservationPassives, supportSocketRange, usesUncutSkillGem, type PlanningOverrides, type PlanningSnapshot } from './minion-planning.ts'
 import { canonicalShareOverrides, publicDefaultBudget, publicDefaultLevels } from './share-url.ts'
 
 export const pobTargetVersion = '0_1'
@@ -674,7 +675,7 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
     for (const { groupId, gem } of matchedMinionsInGroup) {
       const skill = skillsById.get(groupId)
       if (!skill) continue
-      const maxLevel = skill.model_levels?.[1] ?? 20
+      const maxLevel = skill.model_levels?.[1] ?? maxEffectiveGemLevel
       const rawLevel = parseOptionalInt(gem.attrs.level) ?? defaultGemLevel
       const level = Math.max(1, Math.min(maxLevel, rawLevel))
       const originalLevel = rawLevel > maxLevel ? rawLevel : undefined
@@ -762,8 +763,12 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
     const nonWarrior = minions.filter(m => m.groupId !== 'warrior')
     const levelSource = nonWarrior.length ? nonWarrior : minions
     const minCutRequired = Math.max(1, ...minions.map(m => skillsById.get(m.groupId)?.min_cut_level ?? 1))
-    commonLevel = Math.max(minCutRequired, mostFrequentHighest(levelSource.map(m => m.level)))
+    const rawCommonLevel = Math.max(minCutRequired, mostFrequentHighest(levelSource.map(m => m.level)))
+    commonLevel = Math.min(20, rawCommonLevel)
     overrides.effective_level = commonLevel
+    if (rawCommonLevel > 20) {
+      warnings.push('Common engraving level was capped at 20 while imported skills above 20 were kept as per-skill combat levels.')
+    }
 
     const commonCombatLevel = commonLevel + existingBonus
     if (existingBonus > 0) {
@@ -785,13 +790,16 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
       else delete overrides.support_sockets
     }
 
+    const hasSkillInventory = normalizeSkillGemsByLevel(overrides.skill_gems_by_level) !== null
     for (const m of minions) {
       const prevGroup = groups[m.groupId] ?? {}
       const nextGroup = { ...prevGroup, summoned: true }
+      const skill = skillsById.get(m.groupId)
+      const keepExplicitForInventory = hasSkillInventory && skill !== undefined && usesUncutSkillGem(skill)
       if (m.groupId === 'warrior') {
         if (m.level !== commonCombatLevel) {
           overrides.warrior_follows_common_level = false
-          if (m.level > existingBonus) {
+          if (m.level > existingBonus && m.level - existingBonus <= 20) {
             overrides.warrior_sceptre_level = m.level - existingBonus
             delete nextGroup.effective_level
           } else {
@@ -806,7 +814,7 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
         if (m.fromItem) {
           warnings.push(`Skeletal Warrior is item-granted in PoB. Your sceptre setting (${existingFreeWarriors} free Warriors) was kept. Check Your sceptre in Step 1 if it differs.`)
         }
-      } else if (m.level !== commonCombatLevel) {
+      } else if (m.level !== commonCombatLevel || keepExplicitForInventory) {
         nextGroup.effective_level = m.level
       } else {
         delete nextGroup.effective_level

@@ -62,7 +62,7 @@ test('Rhoa beak attacks and native Life match independent pinned fixtures at gem
   near(calculateArmyCapacity([unit(14, 0, [], { presence })], NaN, assumptions, {}).available, 2834 * .8)
   // Typed supports reuse the shared melee arithmetic.
   near(calculateArmyMetrics([unit(14, 0, ['Heavy Swing', 'Heft', 'Brutality I'])], NaN, assumptions, {}).damage.singleTarget, (147 + 220 * 1.3) / 2 * 1.35 * 1.25 * 1.05 * .9 / 1.23)
-  assert.throws(() => calculateArmyMetrics([unit(21)], NaN, assumptions, {}), /levels 1–20/)
+  assert.throws(() => calculateArmyMetrics([unit(41)], NaN, assumptions, {}), /levels 1–40/)
   assert.throws(() => calculateArmyMetrics([unit(14, 0, ['Muster'], { damage_multiplier: 1.07 })], NaN, assumptions, {}), /undead minion profile/)
   assert.throws(() => calculateArmyMetrics([unit(14, 0, ['Multishot II'])], NaN, assumptions, {}), /Projectile support on a melee profile/)
 })

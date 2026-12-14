@@ -50,7 +50,7 @@ test('Storm Mage base Arc, standard-quality ES and reservations match independen
   const supported = calculateArmyMetrics([unit(11, 20, ['Cold Attunement', 'Controlled Destruction', 'Rapid Casting I'])], NaN, assumptions, {})
   near(supported.damage.singleTarget, 63.5 * .75 * 1.3 * 1.15 / 1.25)
   near(supported.freezePressure.singleTarget, 63.5 * .25 * 1.3 * 1.15 / 1.25)
-  assert.throws(() => calculateArmyMetrics([unit(21)], NaN, assumptions, {}), /levels 1–20/)
+  assert.throws(() => calculateArmyMetrics([unit(41)], NaN, assumptions, {}), /levels 1–40/)
 })
 
 test('base Arc uses distinct chain targets and explicit layout bounds without projectile or pulse credit', () => {

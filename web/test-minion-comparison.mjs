@@ -958,7 +958,7 @@ test('planning precedence, automatic supports, incomplete/empty domains and inva
   const small = compareMinionOptions(f.b, f.r, { overrides: f.overrides })
   assert.ok(small.rows.length > 0 && small.rows.length < 10)
   assert.ok(small.rows.every(row => row.candidate.resources.spirit.max === 0))
-  const unsupported = compareMinionOptions(f.b, f.r, { overrides: { ...f.overrides, groups: { ...f.overrides.groups, warrior: { effective_level: 21 }, 'frost-mage': { effective_level: 21 } } } })
+  const unsupported = compareMinionOptions(f.b, f.r, { overrides: { ...f.overrides, groups: { ...f.overrides.groups, warrior: { effective_level: 41 }, 'frost-mage': { effective_level: 41 } } } })
   assert.ok(unsupported.diagnostics.some(d => /supported effective level/.test(d.message)))
   for (const options of [null, [], { case: null }, { case: ['default'] }, { case: new String('default') }, { metric: 'bad' }, { sockets: 5 }, { damageOverrides: null }, { damageOverrides: { unknown: 1 } }, { damageOverrides: { shock_uptime: NaN } }, { overrides: { socket_count: 5 } }, { overrides: { support_sockets: 6 } }, { overrides: { groups: [] } }, { overrides: { groups: { warrior: { support_sockets: 1 } } } }]) assert.throws(() => prepareMinionComparison(f.b, f.r, options))
   for (const includeSupportVariants of [null, 1, 'true', []]) assert.throws(() => prepareMinionComparison(f.b, f.r, { includeSupportVariants }), /boolean/)
@@ -1095,11 +1095,12 @@ test('progression comes from required common gem bands, supports an enemy overri
     }
   }
   for (const [key, targetKey] of [['enemy_armour', 'armour'], ['enemy_cold_resistance', 'cold_resistance'], ['enemy_fire_resistance', 'fire_resistance'], ['enemy_lightning_resistance', 'lightning_resistance'], ['freeze_threshold', 'freeze_threshold']]) assert.throws(() => prepareMinionComparison(journal, research, { case: 'conservative', overrides: { target: { [targetKey]: 30 } }, damageOverrides: { [key]: NaN } }), /armour|resistance|threshold/)
-  const outside = prepareMinionComparison(journal, research, { overrides: { effective_level: 21 } })
+  const outside = prepareMinionComparison(journal, research, { overrides: { effective_level: 20, gem_level_bonus: 6 } })
   assert.equal(outside.target.level, 81)
   assert.equal(outside.target.levelSource, 'inferred default')
   assert.equal(outside.assumptions.freeze_threshold, 1351620)
   assert.equal(outside.assumptions.enemy_armour, 5081)
+  assert.throws(() => prepareMinionComparison(journal, research, { overrides: { effective_level: 21 } }), /Invalid assumed shared effective level/)
   for (const target of [null, [], { label: 'Boss' }, { level: 0 }, { level: 86 }, { level: 1.5 }, { armour: -1 }, { armour: null }, { cold_resistance: '0' }, { fire_resistance: 101 }, { lightning_resistance: -101 }, { freeze_threshold: 0 }, ...[0, -1, NaN, Infinity, null, '5'].map(life => ({ life }))]) {
     assert.throws(() => prepareMinionComparison(journal, research, { case: 'conservative', overrides: { target } }), /target override/)
   }

@@ -81,7 +81,7 @@ const faqItems: readonly FaqItem[] = [
     question: 'How do I set different levels per minion?',
     answer: () => (
       <p>
-        Open Minion pool in Step 2 and use the level steppers next to each minion, or the shared Bind Spectre stepper above the Spectre list. For Skeletal Warrior, enter the level printed on your sceptre and your + Minion skill levels adds on top automatically (for example, a Level 2 sceptre with +1 scores as Level 3). Other custom levels are final and include your + Minion skill levels. Custom levels stay set when you change Gem level, and Reset all levels returns everything to auto.
+        Open Minion pool in Step 2 and use the level steppers next to each minion, or the shared Bind Spectre stepper above the Spectre list. Base Gem level and Skill gems by level cover Uncut Skill Gem engraving levels 1–20 and decide which skills are unlocked, while + Minion skill levels and custom per-skill levels scale effective combat levels up to 40 (including Spirit reservation drops, actor damage, Life, Wolf Pack and Ravenous Swarm caps, and Swarm Armour Break). For Skeletal Warrior, enter the printed sceptre level (1–20) and your + Minion skill levels adds on top automatically (for example, a Level 20 sceptre with +6 scores as Level 26). Other custom levels are final (1–40) and include your + Minion skill levels. Custom levels stay set when you change Gem level, and Reset all levels returns everything to auto.
       </p>
     ),
   },

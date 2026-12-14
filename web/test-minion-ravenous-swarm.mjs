@@ -74,13 +74,19 @@ test('Ravenous Swarm catalog metadata, opt-in default, swarm count breakpoints, 
   assert.deepEqual(skill.coverage, { damage: 'scored', freeze: 'scored', durability: 'none' })
   assert.deepEqual(skill.quality_coverage, { damage: 'none', freeze: 'none', durability: 'none' })
   assert.equal(skill.pack.quality_per_actor, null)
-  assert.deepEqual(skill.pack.sizes, [3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5])
+  assert.deepEqual(skill.pack.sizes, [
+    3, 3, 3, 3, 3, 3, 3, 3,
+    4, 4, 4, 4, 4, 4, 4, 4,
+    5, 5, 5, 5, 5, 5, 5, 5,
+    6, 6, 6, 6, 6, 6, 6, 6,
+    7, 7, 7, 7, 7, 7, 7, 7,
+  ])
   assert.equal(skill.poison.chance, 1)
   assert.equal(isUndeadMinion(skill), false)
   assert.equal(usesUncutSkillGem(skill), false)
 
   // Check exact swarm breakpoints across levels and confirm quality never adds swarms.
-  for (const [level, expectedSwarms] of [[4, 3], [8, 3], [9, 4], [16, 4], [17, 5], [20, 5]]) {
+  for (const [level, expectedSwarms] of [[4, 3], [8, 3], [9, 4], [16, 4], [17, 5], [20, 5], [24, 5], [25, 6], [32, 6], [33, 7], [40, 7]]) {
     for (const quality of [0, 20, 23]) {
       const snap = normalizeMinionPlanning(journal, research, {
         spirit: 100,

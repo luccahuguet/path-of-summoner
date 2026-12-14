@@ -243,7 +243,7 @@ test('non-greedy Spirit-vs-DPS gem assignment (Lv 1 x 1, Lv 3 x 1, Lv 5 x 1) mat
   assert.equal(top.resources.spirit.max, 87)
 })
 
-test('custom per-skill levels, + Minion skill levels bonus, clamping at Lv 20, and enemy_life match brute-force oracle', () => {
+test('custom per-skill levels, + Minion skill levels bonus, Lv 21-40 scaling, clamping at Lv 40, and enemy_life match brute-force oracle', () => {
   const r = structuredClone(research)
   r.planning_catalog.supports = r.planning_catalog.supports.filter(s => ['Cold Attunement', 'Meat Shield I', 'Muster'].includes(s.name))
   for (const skill of r.planning_catalog.skills) skill.max_count = 2
@@ -309,8 +309,8 @@ test('custom per-skill levels, + Minion skill levels bonus, clamping at Lv 20, a
     }
   }
 
-  // Clamping at Lv 20 when matchedGemLevel + gem_level_bonus > 20:
-  const clampOverrides = {
+  // + Minion skill levels scales above Lv 20 (19 + 3 = 22, 20 + 3 = 23) and clamps at Lv 40:
+  const boostedOverrides = {
     spirit: 100,
     free_warriors_from_sceptre: 0,
     bones_of_ullr_efficiency_percent: 0,
@@ -319,12 +319,24 @@ test('custom per-skill levels, + Minion skill levels bonus, clamping at Lv 20, a
     skill_gems_by_level: { 19: 1, 20: 1 },
     groups,
   }
-  const clamped = compareMinionOptions(b, r, { overrides: clampOverrides })
-  assert.ok(clamped.rows.length > 0, 'Clamped matched levels remain eligible at Lv 20')
-  for (const row of clamped.rows) {
-    for (const unit of row.candidate.units) assert.equal(unit.effective_level, 20)
+  const boosted = compareMinionOptions(b, r, { overrides: boostedOverrides })
+  assert.ok(boosted.rows.length > 0, 'Boosted Lv 19/20 gems scale to effective Lv 22/23')
+  for (const row of boosted.rows) {
+    for (let i = 0; i < row.candidate.units.length; i++) {
+      assert.equal(row.candidate.units[i].effective_level, row.candidate.allocations[i].skillGemLevel + 3)
+    }
   }
-  assert.equal(effectiveLevelForSkillGem(clamped.snapshot.groups.find(g => g.id === 'sniper'), 19, 3), 20)
+  assert.equal(effectiveLevelForSkillGem(boosted.snapshot.groups.find(g => g.id === 'sniper'), 19, 3), 22)
+  assert.equal(effectiveLevelForSkillGem(boosted.snapshot.groups.find(g => g.id === 'sniper'), 20, 6), 26)
+  assert.equal(effectiveLevelForSkillGem(boosted.snapshot.groups.find(g => g.id === 'sniper'), 20, 25), 45)
+
+  const overCapOverrides = {
+    ...boostedOverrides,
+    gem_level_bonus: 25,
+  }
+  const overCap = compareMinionOptions(b, r, { overrides: overCapOverrides })
+  assert.equal(overCap.rows.length, 0, 'Owned gems exceeding Lv 40 with bonus are excluded with diagnostics rather than silently clamped to Lv 40')
+  assert.ok(overCap.snapshot.groups.find(g => g.id === 'sniper').missing.includes('supported effective level 1–40'))
 
   // enemy_life disables top-M shortcut and still matches brute-force oracle identically:
   const lifeOverrides = {

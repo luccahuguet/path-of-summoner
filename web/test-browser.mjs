@@ -2402,6 +2402,24 @@ async function checkShareFlow() {
         effectiveLevel: readout?.dataset.level ?? '',
         hasReset: Boolean(field('warrior-level-reset')),
       }
+      go('highGemBonus', '/?v=1&spirit=200&lvl=20&bonus=6&wfollow=0&wsceptre=20')
+      return
+    }
+    if (state.phase === 'highGemBonus') {
+      await settled()
+      const warriorReadout = document.querySelector('[data-level-control="warrior"] .minion-level-readout')
+      const mageReadout = document.querySelector('[data-level-control="frost-mage"] .minion-level-readout')
+      const mageRow = field('frost-mage-presence')?.closest('.minion-pool-row')
+      const mageBadge = mageRow?.querySelector('.minion-cost-badge')?.innerText.replace(/\s+/g, ' ').trim() ?? ''
+      report.highGemBonus = {
+        alert: Boolean(document.querySelector('.share-link-error')),
+        warriorText: warriorReadout?.innerText.replace(/\s+/g, ' ').trim() ?? '',
+        warriorEffectiveLevel: warriorReadout?.dataset.level ?? '',
+        mageText: mageReadout?.innerText.replace(/\s+/g, ' ').trim() ?? '',
+        mageBadge,
+        hasCards: document.querySelectorAll('#generated-minion-options .army-card').length > 0,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }
       go('malformed', '/?v=1&spirit=abc')
       return
     }
@@ -2435,7 +2453,7 @@ if (!hasSmokeUrlFlag) test('a copied share link restores the same inputs, result
   exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
   browser.once('error', rendered.reject)
   browser.once('exit', code => rendered.reject(new Error(`Chrome exited before reporting the share flow (${code})`)))
-  const { auto, start, shared, legacyWarrior, sceptreWarrior, malformed, fractionalUllr, reset, savedInputs, savedSteps, error } = await rendered.promise
+  const { auto, start, shared, legacyWarrior, sceptreWarrior, highGemBonus, malformed, fractionalUllr, reset, savedInputs, savedSteps, error } = await rendered.promise
   assert.ifError(error)
   assert.equal(auto.typingSearch, '', 'Keystrokes leave the address bar alone')
   assert.equal(auto.midPauseSearch, '', 'The address bar waits for the quiet period')
@@ -2466,6 +2484,13 @@ if (!hasSmokeUrlFlag) test('a copied share link restores the same inputs, result
   assert.equal(shared.alert, false)
   assert.deepEqual(legacyWarrior, { alert: false, warriorText: 'Sceptre Lv 2', effectiveLevel: '3', hasReset: true, hasResetAll: true }, 'Old share link wfollow=0&wlvl=3&bonus=1 migrates once to Sceptre Lv 2 and STILL scores Warriors at Lv 3')
   assert.deepEqual(sceptreWarrior, { alert: false, warriorText: 'Sceptre Lv 2', effectiveLevel: '3', hasReset: true }, 'New share link wfollow=0&wsceptre=2&bonus=1 loads cleanly and scores Warriors at Lv 3')
+  assert.equal(highGemBonus.alert, false)
+  assert.equal(highGemBonus.warriorText, 'Sceptre Lv 20')
+  assert.equal(highGemBonus.warriorEffectiveLevel, '26')
+  assert.equal(highGemBonus.mageText, 'Lv 26 auto')
+  assert.match(highGemBonus.mageBadge, /37 Spirit/, 'Frost Mage Lv 26 shows dropped 37 Spirit badge in Chrome')
+  assert.equal(highGemBonus.hasCards, true)
+  assert.equal(highGemBonus.pageOverflow, 0)
   assert.equal(malformed.alertText, 'Shared link could not be loaded. Spirit must be a whole number. Showing your saved inputs instead.')
   assert.equal(malformed.alertVisible, true)
   assert.equal(malformed.spirit, '77', 'A malformed link falls back to saved inputs')
@@ -3079,13 +3104,13 @@ if (!hasSmokeUrlFlag) test('wide sidebar quick-edit controls mirror main-form dr
           negSpirit: checkInvalid('input[name="sidebar-spirit"]', '-1', '135'),
           fracSpirit: checkInvalid('input[name="sidebar-spirit"]', '10.5', '135'),
           lowLevel: checkInvalid('input[name="sidebar-gem-level"]', '0', '11'),
-          highLevelValid: !checkInvalid('input[name="sidebar-gem-level"]', '21', '11'),
+          highLevelInvalid: checkInvalid('input[name="sidebar-gem-level"]', '21', '11'),
           highBonusValid: !checkInvalid('input[name="sidebar-gem-level-bonus"]', '12', '1'),
           negBonus: checkInvalid('input[name="sidebar-gem-level-bonus"]', '-1', '1'),
           negLimit: checkInvalid('input[name="sidebar-support-limit"]', '-1', ''),
         }
       })()`)
-      assert.deepEqual(validationCheck, { negSpirit: true, fracSpirit: true, lowLevel: true, highLevelValid: true, highBonusValid: true, negBonus: true, negLimit: true }, `${viewport.width}px: sidebar field validation matches main-field bounds`)
+      assert.deepEqual(validationCheck, { negSpirit: true, fracSpirit: true, lowLevel: true, highLevelInvalid: true, highBonusValid: true, negBonus: true, negLimit: true }, `${viewport.width}px: sidebar field validation matches main-field bounds`)
 
       // Supports row: stepper, blank = Unlimited, socket count text, and compact warning when limit < sockets and full sets on.
       const supportsFlow = await run(`(async () => {
@@ -5884,6 +5909,81 @@ if (!hasSmokeUrlFlag) {
         assert.equal(switched.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow after Clear and Olroth selection`)
       } finally {
         await page.close()
+      }
+    }
+  })
+
+  test('High effective gem levels (Lv 26 and Lv 40) render Spirit drops, 7-Swarm cap, and zero overflow across 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-high-gem-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    const scenarios = [
+      {
+        label: 'Lv 26 (20 + 6)',
+        query: '?v=1&spirit=300&lvl=20&bonus=6&wfollow=0&wsceptre=20',
+        expectedMageLevel: 'Lv 26 auto',
+        expectedMageSpirit: /37 Spirit/,
+        expectedWarriorText: 'Sceptre Lv 20',
+        expectedWarriorEff: '26',
+      },
+      {
+        label: 'Lv 40 (20 + 20)',
+        query: '?v=1&spirit=300&lvl=20&bonus=20&on=ravenous-swarm',
+        expectedMageLevel: 'Lv 40 auto',
+        expectedMageSpirit: /35 Spirit/,
+        expectedSwarmLevel: 'Lv 40 auto',
+      },
+    ]
+    for (const scenario of scenarios) {
+      for (const viewport of viewports) {
+        const page = await cdp.openPage(`${server.origin}/${scenario.query}`, viewport)
+        try {
+          await cdp.until(page.sessionId, searchSettled, `${scenario.label} search settled at ${viewport.width}px`)
+          const state = await cdp.evaluate(page.sessionId, `(async () => {
+            const step2 = document.querySelector('#step-options')?.closest('details')
+            if (step2) step2.open = true
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const mageReadout = document.querySelector('[data-level-control="frost-mage"] .minion-level-readout')
+            const warriorReadout = document.querySelector('[data-level-control="warrior"] .minion-level-readout')
+            const swarmReadout = document.querySelector('[data-level-control="ravenous-swarm"] .minion-level-readout')
+            const mageRow = document.querySelector('input[name="frost-mage-presence"]')?.closest('.minion-pool-row')
+            const swarmRow = document.querySelector('input[name="ravenous-swarm-presence"]')?.closest('.minion-pool-row')
+            return {
+              pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+              cardCount: document.querySelectorAll('.generated-card').length,
+              gemMaxAttr: document.querySelector('input[name="effective-level"]')?.getAttribute('max') ?? '',
+              mageLevel: mageReadout?.innerText?.replace(/\\s+/g, ' ').trim() ?? '',
+              mageRowText: mageRow?.innerText?.trim() ?? '',
+              warriorText: warriorReadout?.innerText?.replace(/\\s+/g, ' ').trim() ?? '',
+              warriorEff: warriorReadout?.dataset?.level ?? '',
+              swarmLevel: swarmReadout?.innerText?.replace(/\\s+/g, ' ').trim() ?? '',
+              swarmRowText: swarmRow?.innerText?.trim() ?? '',
+            }
+          })()`)
+          assert.equal(state.pageOverflow, 0, `${scenario.label} @ ${viewport.width}px: zero horizontal overflow`)
+          assert.ok(state.cardCount > 0, `${scenario.label} @ ${viewport.width}px: renders ranked cards`)
+          assert.equal(state.gemMaxAttr, '20', `${scenario.label} @ ${viewport.width}px: common engraving max stays 20`)
+          assert.equal(state.mageLevel, scenario.expectedMageLevel)
+          assert.match(state.mageRowText, scenario.expectedMageSpirit)
+          if (scenario.expectedWarriorText) {
+            assert.equal(state.warriorText, scenario.expectedWarriorText)
+            assert.equal(state.warriorEff, scenario.expectedWarriorEff)
+          }
+          if (scenario.expectedSwarmLevel) {
+            assert.equal(state.swarmLevel, scenario.expectedSwarmLevel)
+            assert.match(state.swarmRowText, /7 swarms/)
+          }
+        } finally {
+          await page.close()
+        }
       }
     }
   })

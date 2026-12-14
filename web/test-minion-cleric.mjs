@@ -33,14 +33,19 @@ test('Cleric native Life/ES capacity matches independent pinned fixtures with ze
   const present = { ...unit(13, 0, ['Meat Shield I', 'Rapid Casting I', 'Magnified Area I', 'Elemental Army', 'Last Gasp']), count: 3, presence: { present: .5, acting: .25 } }
   near(calculateArmyCapacity([present], NaN, assumptions, {}).available, 674 * 3 * .5 / .65)
   assert.equal(calculateArmyMetrics([present], NaN, assumptions, {}).damage.averageDps, 0)
-  assert.throws(() => calculateArmyMetrics([unit(21)], NaN, assumptions, {}), /levels 1–20/)
-  assert.throws(() => calculateArmyMetrics([unit(13, 0, [], { effective_level: undefined })], 13, assumptions, {}), /levels 1–20/)
+  assert.throws(() => calculateArmyMetrics([unit(41)], NaN, assumptions, {}), /levels 1–40/)
+  assert.throws(() => calculateArmyMetrics([unit(13, 0, [], { effective_level: undefined })], 13, assumptions, {}), /levels 1–40/)
 })
 
 test('Cleric reservation follows the pinned table with Undead and general minion efficiency', () => {
-  const costs = [60, 44, 33, 27, 25, 25, 23, 23, 23, 22, 22, 22, 21, 21, 21, 21, 20, 20, 20, 20]
+  const costs = [
+    60, 44, 33, 27, 25, 25, 23, 23, 23, 22,
+    22, 22, 21, 21, 21, 21, 20, 20, 20, 20,
+    19, 19, 19, 19, 19, 18, 18, 18, 18, 18,
+    17, 17, 17, 17, 17, 16, 16, 16, 16, 16,
+  ]
   assert.deepEqual(research.planning_catalog.skills.find(s => s.id === 'cleric').reservation.costs, costs)
-  for (const [level, cost] of [[13, 21], [20, 20]]) {
+  for (const [level, cost] of [[13, 21], [20, 20], [26, 18], [40, 16]]) {
     for (const [overrides, efficiency] of [[{}, 0], [{ bones_of_ullr_efficiency_percent: 30 }, 30], [{ reservation_efficiency: { passives: [52971] } }, 0], [{ reservation_efficiency: { passives: [33240, 52971] } }, 12], [{ bones_of_ullr_efficiency_percent: 20, reservation_efficiency: { passives: [33240, 52971, 10315] } }, 32]]) {
       const { snapshot } = prepareMinionComparison(journal, research, { overrides: { effective_level: level, ...overrides } })
       const group = snapshot.groups.find(g => g.id === 'cleric')

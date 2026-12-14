@@ -454,7 +454,7 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
       }
       overrides.map_mods = mods
     }
-    overrides.effective_level = integerParam('lvl', 'Common gem level', 1)
+    overrides.effective_level = integerParam('lvl', 'Common gem level', 1, 20)
     overrides.gem_level_bonus = integerParam('bonus', 'Gem level bonus')
     overrides.quality = integerParam('qual', 'Gem quality')
     if (raw('skinv') !== undefined) {
@@ -483,7 +483,7 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     if (raw('loyal') !== undefined) overrides.loyal_pack = parseFlag(raw('loyal')!, 'Loyal Pack')
     overrides.bones_of_ullr_efficiency_percent = integerParam('ullr', 'Bones of Ullr efficiency', 0)
     overrides.warrior_follows_common_level = raw('wfollow') === undefined ? true : parseFlag(raw('wfollow')!, 'Warrior follow setting')
-    const warriorSceptreLevel = integerParam('wsceptre', 'Warrior sceptre level', 1)
+    const warriorSceptreLevel = integerParam('wsceptre', 'Warrior sceptre level', 1, 20)
     const warriorLevel = integerParam('wlvl', 'Warrior level', 1)
     if (warriorSceptreLevel !== undefined && overrides.warrior_follows_common_level) fail('Warrior sceptre level needs wfollow=0.')
     if (warriorLevel !== undefined && overrides.warrior_follows_common_level) fail('Warrior level needs wfollow=0.')

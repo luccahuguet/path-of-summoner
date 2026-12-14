@@ -53,10 +53,10 @@ test('Wolf Pack opt-in, engraving, bonus and standard quality use source-specifi
   const skill = research.planning_catalog.skills.find(s => s.id === 'wolf-pack')
   const compatible = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('wolf-pack')).map(s => s.name)
   assert.deepEqual(compatible.sort(), ['Heavy Swing', 'Heft', 'Brutality I', 'Brutality II', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Elemental Armament I', 'Elemental Armament II', 'Elemental Penetration', 'Meat Shield I', 'Meat Shield II', 'Feeding Frenzy I', 'Feeding Frenzy II', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Maim', 'Loyalty', 'Rage I', 'Rapid Attacks I', 'Rapid Attacks II', 'Corrosion', 'Armour Demolisher I', 'Armour Demolisher II'].sort())
-  for (const level of [1, 6, 7, 12, 13, 18, 19, 20]) for (const quality of [0, 19, 20, 23, 39, 40]) {
+  for (const level of [1, 6, 7, 12, 13, 18, 19, 20, 24, 25, 30, 31, 36, 37, 40]) for (const quality of [0, 19, 20, 23, 39, 40]) {
     const { snapshot, assumptions: a } = prepareMinionComparison(journal, research, { overrides: { effective_level: 8, quality, spirit: 60, bones_of_ullr_efficiency_percent: 99, groups: { 'wolf-pack': { effective_level: level, summoned: true } } } })
     const g = snapshot.groups.find(g => g.id === 'wolf-pack')
-    const actors = (level <= 6 ? 3 : level <= 12 ? 4 : level <= 18 ? 5 : 6) + Math.floor(quality / 20)
+    const actors = (level <= 6 ? 3 : level <= 12 ? 4 : level <= 18 ? 5 : level <= 24 ? 6 : level <= 30 ? 7 : level <= 36 ? 8 : 9) + Math.floor(quality / 20)
     assert.equal(g.actorsPerCount, actors)
     assert.equal(g.eligible, true)
     const fixed = evaluateMusterCandidate(snapshot, a, [{ group: 'wolf-pack', count: 1, supports: [] }])
@@ -67,7 +67,7 @@ test('Wolf Pack opt-in, engraving, bonus and standard quality use source-specifi
   }
   const options = { overrides: { effective_level: 7, gem_level_bonus: 6, groups: { 'wolf-pack': { summoned: true } } } }
   assert.equal(prepareMinionComparison(journal, research, options).snapshot.groups.find(g => g.id === 'wolf-pack').eligible, false)
-  const unsupported = prepareMinionComparison(journal, research, { overrides: { effective_level: 20, gem_level_bonus: 1, groups: { 'wolf-pack': { summoned: true } } } })
+  const unsupported = prepareMinionComparison(journal, research, { overrides: { effective_level: 20, gem_level_bonus: 21, groups: { 'wolf-pack': { summoned: true } } } })
   assert.equal(evaluateMusterCandidate(unsupported.snapshot, unsupported.assumptions, [{ group: 'wolf-pack', count: 1, supports: [] }]).candidate, null, 'Unsupported Pack levels return unavailable rather than crashing reservation validation')
   const outside = unsupported.snapshot.groups.find(g => g.id === 'wolf-pack')
   assert.equal(outside.eligible, false)
@@ -76,7 +76,7 @@ test('Wolf Pack opt-in, engraving, bonus and standard quality use source-specifi
   assert.equal(omitted.snapshot.groups.find(g => g.id === 'wolf-pack').inputs.summoned.value, false)
   assert.equal(omitted.snapshot.groups.find(g => g.id === 'wolf-pack').inputs.summoned.kind, 'assumed', 'An opt-in policy default is not a journal observation')
   assert.equal(evaluateMusterCandidate(omitted.snapshot, omitted.assumptions, [{ group: 'wolf-pack', count: 1, supports: [] }]).candidate, null)
-  for (const pack of [{ sizes: Array(20), quality_per_actor: 20 }, { sizes: [3], quality_per_actor: 20 }, { ...skill.pack, quality_per_actor: 0 }, { ...skill.pack, sizes: skill.pack.sizes.map(() => 1.5) }, null]) {
+  for (const pack of [{ sizes: Array(40), quality_per_actor: 20 }, { sizes: [3], quality_per_actor: 20 }, { ...skill.pack, quality_per_actor: 0 }, { ...skill.pack, sizes: skill.pack.sizes.map(() => 1.5) }, null]) {
     const catalog = structuredClone(research.planning_catalog)
     catalog.skills.find(s => s.id === 'wolf-pack').pack = pack
     assert.throws(() => validatePlanningCatalog(catalog), /Invalid pack/)

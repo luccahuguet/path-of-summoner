@@ -1098,10 +1098,30 @@ export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard'
 const plagueBringerProfiles = ['gargantuan_wasp', 'plague_harvester']
 const plagueBringerMeleeStats = { damage: 2, attackTime: 1.755, life: 2, spread: .2 }
 
-// PoB2 1.0.0 snapshot dcfa74d1, actors 1–40 checked 2026-12-11 (Misc.lua tables unchanged from 0.5.5).
-// shortcut: effective levels 1–20 only, import higher actor data before extending coverage.
-const allyDamage = [0, 3.11, 4.42, 5.82, 7.31, 8.92, 10.63, 12.46, 14.42, 16.51, 18.73, 21.10, 23.62, 26.31, 29.16, 32.19, 35.42, 38.83, 42.46, 46.31, 50.39, 54.71, 59.29, 64.14, 69.27, 74.69, 80.43, 86.50, 92.91, 99.69, 106.84, 114.40, 122.37, 130.79, 139.67, 149.04, 158.91, 169.32, 180.29, 191.86, 204.04]
-const allyLife = [0, 51, 83, 116, 150, 186, 223, 261, 300, 341, 382, 426, 471, 517, 565, 614, 665, 718, 772, 828, 886, 945, 1007, 1070, 1135, 1203, 1272, 1344, 1417, 1493, 1571, 1652, 1734, 1820, 1907, 1998, 2091, 2186, 2285, 2386, 2490]
+// Pinned PoE2 1.0.0.1 DefaultMonsterStats (MinionDamage / AllyLife) and PoB2 dcfa74d1 Misc.lua
+// monsterAllyDamageTable / monsterAllyLifeTable for actor levels 1–80 (effective gem levels 1–40).
+export const allyDamage: readonly number[] = Object.freeze([
+  0,
+  3.11, 4.42, 5.82, 7.31, 8.92, 10.63, 12.46, 14.42, 16.51, 18.73,
+  21.10, 23.62, 26.31, 29.16, 32.19, 35.42, 38.83, 42.46, 46.31, 50.39,
+  54.71, 59.29, 64.14, 69.27, 74.69, 80.43, 86.50, 92.91, 99.69, 106.84,
+  114.40, 122.37, 130.79, 139.67, 149.04, 158.91, 169.32, 180.29, 191.86, 204.04,
+  216.86, 230.37, 244.60, 259.57, 275.32, 291.90, 309.34, 327.69, 346.98, 367.27,
+  388.59, 411.01, 434.57, 459.32, 485.33, 512.66, 541.35, 571.49, 603.14, 636.37,
+  671.26, 707.87, 746.30, 786.63, 828.94, 873.34, 919.91, 968.76, 1019.99, 1073.72,
+  1130.06, 1189.13, 1251.06, 1315.98, 1384.03, 1455.34, 1530.08, 1608.40, 1690.46, 1776.43,
+])
+export const allyLife: readonly number[] = Object.freeze([
+  0,
+  51, 83, 116, 150, 186, 223, 261, 300, 341, 382,
+  426, 471, 517, 565, 614, 665, 718, 772, 828, 886,
+  945, 1007, 1070, 1135, 1203, 1272, 1344, 1417, 1493, 1571,
+  1652, 1734, 1820, 1907, 1998, 2091, 2186, 2285, 2386, 2490,
+  2598, 2708, 2821, 2938, 3058, 3181, 3307, 3438, 3571, 3709,
+  3850, 3995, 4144, 4298, 4455, 4617, 4783, 4953, 5128, 5308,
+  5493, 5682, 5877, 6077, 6282, 6492, 6708, 6930, 7157, 7391,
+  7630, 7876, 8128, 8387, 8652, 8924, 9203, 9489, 9783, 10084,
+])
 // Pinned Misc.lua target tables, levels 1–85 (Armour and Poise imported from monster-tables.ts); no named-monster modifiers.
 const meleeProfiles: Record<string, { damage: number; attackTime: number; life: number; spread?: number }> = {
   warrior: { damage: 0.7, attackTime: 1, life: 0.88 },
@@ -1239,9 +1259,10 @@ export function minionActionTiming(profile: string, supports: string[] = [], sce
   return { baseInterval, rate: totalSpeed / baseInterval, speedFactors, ...(increasedSpeed ? { increasedSpeed } : {}) }
 }
 
-function actorLevel(gemLevel: number) {
-  if (!Number.isInteger(gemLevel) || gemLevel < 1 || gemLevel > 20) {
-    throw new Error('This damage snapshot covers effective gem levels 1–20')
+export const maxEffectiveGemLevel = 40
+export function actorLevel(gemLevel: number) {
+  if (!Number.isInteger(gemLevel) || gemLevel < 1 || gemLevel > maxEffectiveGemLevel) {
+    throw new Error(`This damage snapshot covers effective gem levels 1–${maxEffectiveGemLevel}`)
   }
   return gemLevel * 2
 }
@@ -1672,7 +1693,7 @@ export function unitEnablesShock(unit: MinionUnit, assumptions: DamageAssumption
 // Pinned 1.0.0 dcfa74d1: Misc.lua#L199 BaseBrokenArmourDurationMs = 15000 (15 s on monsters),
 // Misc.lua#L170 / CalcPerform.lua#L799-L804 SunderedArmourIncreasedPhysicalDamageTaken = 25 (PhysicalDamageTaken INC 25 on ModFlag.Hit),
 // ConfigOptions.lua#L1722 Armour OVERRIDE 0, sup_dex.lua#L1591 Corrosion 30% of Poison damage as Armour Break,
-// sup_str.lua#L314 Armour Demolisher I +50% more Armour Break effect, Skills/minion.lua#L1331-L1350 RavenousSwarmAttack Lv 1-20.
+// sup_str.lua#L314 Armour Demolisher I +50% more Armour Break effect, Skills/minion.lua#L1331-L1370 RavenousSwarmAttack Lv 1-40.
 export const fullyBrokenArmourDurationSeconds = 15
 export const fullyBrokenArmourPhysicalDamageTakenIncrease = 0.25
 export const corrosionArmourBreakPercent = 0.3
@@ -1680,7 +1701,12 @@ export const armourDemolisherIMore = 1.5
 export const armourDemolisherIIMore = 1.7
 export const defaultArmourBreakHorizonSeconds = 15
 export const armourBreakHorizonRange = [1, 300] as const
-export const ravenousSwarmArmourBreakOnHit = [1, 2, 2, 3, 4, 5, 8, 11, 16, 23, 33, 45, 54, 65, 82, 98, 105, 112, 119, 127] as const
+export const ravenousSwarmArmourBreakOnHit = [
+  1, 2, 2, 3, 4, 5, 8, 11, 16, 23,
+  33, 45, 54, 65, 82, 98, 105, 112, 119, 127,
+  135, 144, 154, 164, 174, 185, 197, 210, 223, 238,
+  253, 269, 286, 304, 322, 341, 372, 405, 445, 500,
+] as const
 export type ArmourBreakUptimeSource = 'derived' | 'manual'
 export function validateArmourBreakUptime(uptime: number) {
   if (typeof uptime !== 'number' || !Number.isFinite(uptime) || uptime < 0 || uptime > 1) {

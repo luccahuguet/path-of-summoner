@@ -43,7 +43,7 @@ test('Brute basic attacks, native Life and Spirit match independent pinned fixtu
     assert.deepEqual(group.inputs.baseSpirit.value, [cost, cost])
     assert.equal(calculateArmy([{ ...u, base_spirit: [cost, cost] }], 22).max, Math.round(cost / 1.22))
   }
-  assert.throws(() => calculateArmyMetrics([unit(21)], NaN, assumptions, {}), /levels 1–20/)
+  assert.throws(() => calculateArmyMetrics([unit(41)], NaN, assumptions, {}), /levels 1–40/)
 })
 
 test('Brute supports and availability affect only its basic melee profile', () => {

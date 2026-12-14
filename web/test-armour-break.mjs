@@ -98,7 +98,7 @@ const frostMageUnit = (level, supports = [], count = 1) => ({
   impact_radius_units: 8,
 })
 
-test('Verified 1.0.0 data for Corrosion, Armour Demolisher I, and Ravenous Swarm apply_X_armour_break_on_hit (Lv 1-20), plus PoB2 and GGG .build round-trips', async () => {
+test('Verified 1.0.0 data for Corrosion, Armour Demolisher I, and Ravenous Swarm apply_X_armour_break_on_hit (Lv 1-40), plus PoB2 and GGG .build round-trips', async () => {
   assert.equal(fullyBrokenArmourDurationSeconds, 15)
   assert.equal(fullyBrokenArmourPhysicalDamageTakenIncrease, 0.25)
   assert.equal(corrosionArmourBreakPercent, 0.3)
@@ -109,12 +109,17 @@ test('Verified 1.0.0 data for Corrosion, Armour Demolisher I, and Ravenous Swarm
   assert.equal(research.damage_assumptions.armour_break_horizon_seconds, 15, 'Default fight horizon is 15 s')
   assert.deepEqual(
     [...ravenousSwarmArmourBreakOnHit],
-    [1, 2, 2, 3, 4, 5, 8, 11, 16, 23, 33, 45, 54, 65, 82, 98, 105, 112, 119, 127],
+    [
+      1, 2, 2, 3, 4, 5, 8, 11, 16, 23,
+      33, 45, 54, 65, 82, 98, 105, 112, 119, 127,
+      135, 144, 154, 164, 174, 185, 197, 210, 223, 238,
+      253, 269, 286, 304, 322, 341, 372, 405, 445, 500,
+    ],
   )
 
   const extracted = JSON.parse(readFileSync(fileURLToPath(new URL('../data/generated/poe2-1.0.0.1.json', import.meta.url)), 'utf8'))
   const swarmLevels = extracted.minion_skills.RavenousSwarmAttack.stat_sets[0].levels
-  for (let lv = 1; lv <= 20; lv++) {
+  for (let lv = 1; lv <= 40; lv++) {
     assert.equal(
       swarmLevels[String(lv)].additional_stats.apply_X_armour_break_on_hit.value,
       ravenousSwarmArmourBreakOnHit[lv - 1],

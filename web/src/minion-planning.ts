@@ -27,6 +27,7 @@ import {
   lichNumericKeys,
   lichScoredNodeKeys,
   lichUnscoredNodeKeys,
+  maxEffectiveGemLevel,
   minionActionTiming,
   minionImpactRadius,
   minionSnapshotCommit,
@@ -493,10 +494,14 @@ export function baseSpiritForSkillAtLevel(skill: PlanningCatalog['skills'][numbe
   }
   return null
 }
+export const maxEngravingLevel = 20
 export function effectiveLevelForSkillGem(group: Pick<PlanningGroup, 'skill' | 'inputs' | 'hasCustomEffectiveLevel'>, skillGemLevel: number | undefined, gemLevelBonus: number) {
   if (group.hasCustomEffectiveLevel || skillGemLevel === undefined) return group.inputs.effectiveLevel.value!
-  const [minLv, maxLv] = group.skill.model_levels ?? [1, 20]
-  return Math.min(maxLv, Math.max(minLv, skillGemLevel + gemLevelBonus))
+  return skillGemLevel + gemLevelBonus
+}
+export function isSkillGemLevelSupported(group: Pick<PlanningGroup, 'skill' | 'inputs' | 'hasCustomEffectiveLevel'>, skillGemLevel: number, gemLevelBonus: number) {
+  const eff = effectiveLevelForSkillGem(group, skillGemLevel, gemLevelBonus)
+  return group.skill.model_levels !== null && eff >= group.skill.model_levels[0] && eff <= group.skill.model_levels[1]
 }
 export function baseSpiritForSkillGem(group: Pick<PlanningGroup, 'skill' | 'inputs' | 'hasCustomEffectiveLevel' | 'hasCustomBaseSpirit'>, skillGemLevel: number | undefined, gemLevelBonus: number): [number, number] | null {
   if (group.hasCustomBaseSpirit || skillGemLevel === undefined) return group.inputs.baseSpirit.value
@@ -851,12 +856,12 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     if (value === undefined) continue
     ensure(key === 'pack_formation' ? typeof value === 'string' && ['ideal', 'compact', 'spread'].includes(value) : key === 'unknown_pack_coverage' ? typeof value === 'string' && ['primary', 'all'].includes(value) : key === 'pierce_followthrough' ? typeof value === 'boolean' : key === 'uptime_basis' ? ['conditional', 'encounter'].includes(value as string) : typeof value === 'number' && Number.isFinite(value) && (key.endsWith('_uptime') ? value >= 0 && value <= 1 : key === 'armour_break_horizon_seconds' ? value >= armourBreakHorizonRange[0] && value <= armourBreakHorizonRange[1] : key === 'pack_targets' ? integer(value, 1) : ['freeze_threshold', 'freeze_window', 'pack_radius_metres'].includes(key) ? value > 0 : value >= -100 && value <= 100), `Invalid combat override: ${key}`)
   }
-  ensure(overrides.effective_level === undefined || integer(overrides.effective_level, 1), 'Invalid assumed shared effective level')
+  ensure(overrides.effective_level === undefined || (integer(overrides.effective_level, 1) && overrides.effective_level <= maxEngravingLevel), 'Invalid assumed shared effective level (must be 1 to 20)')
   const commonGemLevel = overrides.effective_level ?? defaultGemLevel
   ensure(overrides.gem_level_bonus === undefined || integer(overrides.gem_level_bonus), 'Invalid assumed gem level bonus')
   const gemLevelBonus = overrides.gem_level_bonus ?? 0
   ensure(overrides.warrior_follows_common_level === undefined || typeof overrides.warrior_follows_common_level === 'boolean', 'Invalid Warrior follow common level setting')
-  ensure(overrides.warrior_sceptre_level === undefined || integer(overrides.warrior_sceptre_level, 1), 'Invalid Warrior sceptre level')
+  ensure(overrides.warrior_sceptre_level === undefined || integer(overrides.warrior_sceptre_level, 1) && overrides.warrior_sceptre_level <= 20, 'Invalid Warrior sceptre level')
   const warriorSceptreCombatLevel = overrides.warrior_sceptre_level === undefined ? undefined : overrides.warrior_sceptre_level + gemLevelBonus
   ensure(warriorSceptreCombatLevel === undefined || integer(warriorSceptreCombatLevel, 1), 'Invalid Warrior sceptre combat level')
   const commonCombatLevel = commonGemLevel + gemLevelBonus
@@ -995,8 +1000,24 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
         : `planning override: sceptre Warrior level ${overrides.warrior_sceptre_level}`
     }
     if (skillGemsByLevel !== null && usesSkillGem && !hasCustomEffectiveLevel && maxOwnedSkillGem > 0 && skill.model_levels) {
-      const clamped = Math.min(skill.model_levels[1], Math.max(skill.model_levels[0], maxOwnedSkillGem + gemLevelBonus))
-      effectiveLevel = input(clamped, 'planning override: owned uncut skill gems by level', true)
+      const minCut = skill.min_cut_level ?? 1
+      const [minModelLv, maxModelLv] = skill.model_levels
+      const ownedAboveMinCut = skillGemLevels.filter(lv => lv >= minCut && skillGemsByLevel[lv - 1] > 0)
+      const supportedOwned = ownedAboveMinCut.filter(lv => lv + gemLevelBonus >= minModelLv && lv + gemLevelBonus <= maxModelLv)
+      const unsupportedOwned = ownedAboveMinCut.filter(lv => lv + gemLevelBonus > maxModelLv)
+      if (supportedOwned.length > 0) {
+        const highestSupported = supportedOwned[supportedOwned.length - 1]
+        effectiveLevel = input(highestSupported + gemLevelBonus, 'planning override: owned uncut skill gems by level', true)
+        if (unsupportedOwned.length > 0) {
+          diagnostic(
+            skill.id,
+            'unsupported-skill-gem-level',
+            `Owned Lv ${unsupportedOwned.join(', Lv ')} skill gem with +${gemLevelBonus} bonus exceeds supported effective level ${skill.model_levels.join('–')} for ${skill.name} and is excluded. Lower supported owned gems still apply.`,
+          )
+        }
+      } else {
+        effectiveLevel = input(maxOwnedSkillGem + gemLevelBonus, 'planning override: owned uncut skill gems by level', true)
+      }
     }
     if (effectiveLevel.value === null && assumedLevel !== undefined) {
       ensure(integer(assumedLevel, 1), `Invalid research ${skill.id} level`)

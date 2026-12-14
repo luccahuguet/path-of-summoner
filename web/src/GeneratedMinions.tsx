@@ -1,7 +1,7 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
 import { bossPresetUnmodeledNote, formatBossPresetResistances, getBossPresetDefinition, isBossPresetId, mapBossPresets, pinnacleBossPresets, resolveBossPreset } from './boss-presets'
-import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels, blackenedHeartMagnitudePer100Mana, calculateArmyArmourBreak, countActiveMapModifiers, defaultArmourBreakHorizonSeconds, effectiveMapElementalResistance, effectiveMapFreezeThreshold, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatMapModifiersSummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, lichMaxManaLimit, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifierLimits, mapModifierPresets, mapModifierTierHints, normalizeMapModifiers, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unholyMightBaseGainPercent, unscoredAscendancyNotes, type ArmyArmourBreak, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifierKey, type MapModifiers, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
+import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels, blackenedHeartMagnitudePer100Mana, calculateArmyArmourBreak, countActiveMapModifiers, defaultArmourBreakHorizonSeconds, effectiveMapElementalResistance, effectiveMapFreezeThreshold, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatMapModifiersSummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, lichMaxManaLimit, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifierLimits, mapModifierPresets, mapModifierTierHints, maxEffectiveGemLevel, normalizeMapModifiers, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unholyMightBaseGainPercent, unscoredAscendancyNotes, type ArmyArmourBreak, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifierKey, type MapModifiers, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache, stabilityCacheKey } from './comparison-cache'
@@ -158,7 +158,7 @@ function migrateLegacyWarriorLevel(inputs: PlanningOverrides): PlanningOverrides
   const legacyLevel = inputs.groups?.warrior?.effective_level
   if (legacyLevel === undefined) return inputs
   const bonus = inputs.gem_level_bonus ?? defaultBudget.gem_level_bonus
-  if (!Number.isSafeInteger(legacyLevel) || !Number.isSafeInteger(bonus) || legacyLevel <= bonus) return inputs
+  if (!Number.isSafeInteger(legacyLevel) || !Number.isSafeInteger(bonus) || legacyLevel <= bonus || legacyLevel - bonus > 20) return inputs
   const { effective_level: _removed, ...restWarrior } = inputs.groups!.warrior!
   const nextGroups = { ...inputs.groups }
   if (Object.keys(restWarrior).length) nextGroups.warrior = restWarrior
@@ -477,9 +477,11 @@ function PoolLevelControl(props: {
   onReset: () => void
 }) {
   const minLevel = 1
-  const maxLevel = 20
-  const clamp = (value: number) => Math.min(maxLevel, Math.max(minLevel, value))
+  const maxSceptreLevel = 20
+  const maxEffectiveLevel = maxEffectiveGemLevel
   const bonus = () => props.gemLevelBonus ?? 0
+  const warriorLimit = () => Math.min(maxSceptreLevel, Math.max(minLevel, maxEffectiveLevel - bonus()))
+  const clamp = (value: number) => Math.min(props.isWarrior ? warriorLimit() : maxEffectiveLevel, Math.max(minLevel, value))
   const startSceptre = () => Math.max(minLevel, props.level - bonus())
   const stepBase = () => props.isWarrior
     ? (props.isCustom && props.sceptreLevel !== undefined ? props.sceptreLevel : startSceptre())
@@ -487,14 +489,16 @@ function PoolLevelControl(props: {
   const step = (delta: number) => props.onSet(clamp(stepBase() + delta))
   const lockCustom = () => {
     if (props.isWarrior) {
-      const target = props.level > maxLevel ? Math.max(minLevel, maxLevel - bonus()) : startSceptre()
+      const target = props.level > maxEffectiveLevel ? Math.max(minLevel, maxEffectiveLevel - bonus()) : startSceptre()
       props.onSet(clamp(target))
       return
     }
     props.onSet(clamp(props.level))
   }
   const decreaseDisabled = () => !props.mixed && (props.isWarrior && props.sceptreLevel !== undefined ? props.sceptreLevel <= minLevel : props.level <= minLevel)
-  const increaseDisabled = () => !props.mixed && (props.isWarrior && props.sceptreLevel !== undefined ? props.sceptreLevel >= maxLevel : props.level >= maxLevel)
+  const increaseDisabled = () => !props.mixed && (props.isWarrior
+    ? (stepBase() >= maxSceptreLevel || stepBase() + bonus() >= maxEffectiveLevel)
+    : props.level >= maxEffectiveLevel)
   return <div class="minion-level-control" classList={{ 'is-custom': props.isCustom }} data-level-control={props.id}>
     <div class="minion-level-stepper" role="group" aria-label={props.isWarrior && props.sceptreLevel !== undefined ? `${props.label} sceptre level` : `${props.label} level`}>
       <button
@@ -4184,7 +4188,7 @@ export default function GeneratedMinions(props: {
             <label class="planning-option-third"><span class="field-label"><InputIcon path={inputIconPaths.gemLevel} />Gem level</span>
               <span class="planning-slider-control">
                 <Show when={gemLevel() >= 1 && gemLevel() <= 20 && Number.isInteger(gemLevel())}><input name="gem-level-slider" type="range" min="1" max="20" step="1" aria-label="Gem level slider" value={gemLevel()} onInput={event => setLevels({ effective_level: Number(event.currentTarget.value) })} /></Show>
-                <NumberInput name="effective-level" min="1" step="1" required aria-label="Gem level" value={draft().effective_level ?? ''} onValue={value => setLevels({ effective_level: value })} />
+                <NumberInput name="effective-level" min="1" max="20" step="1" required aria-label="Gem level" value={draft().effective_level ?? ''} onValue={value => setLevels({ effective_level: value })} />
               </span>
               <small>{hasSkillInventory() ? 'Used for Uncut Spirit Gems (Ravenous Swarm, Wolf Pack, Rhoa Companion), Warrior (when following) and enemy-level estimate. Uncut Skill Gem minions use Skill gems by level below.' : "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked."}<Show when={props.case === 'conservative'}> Conservative uses level 7 Spectres.</Show></small>
             </label>
@@ -4556,7 +4560,7 @@ export default function GeneratedMinions(props: {
                   <button type="button" name="sidebar-gem-level-decrease" class="sidebar-step" aria-label="Decrease Gem level" disabled={gemLevelDecreaseDisabled()} onClick={() => stepGemLevel(-1)}>−</button>
                   <label class="sidebar-stepper-value">
                     <span class="sidebar-stepper-prefix" aria-hidden="true">Lv</span>
-                    <NumberInput name="sidebar-gem-level" class="sidebar-stepper-input" min="1" step="1" required inputmode="numeric" aria-label="Gem level" value={draft().effective_level ?? ''} onKeyDown={submitSidebarOnEnter} onValue={value => setLevels({ effective_level: value })} />
+                    <NumberInput name="sidebar-gem-level" class="sidebar-stepper-input" min="1" max="20" step="1" required inputmode="numeric" aria-label="Gem level" value={draft().effective_level ?? ''} onKeyDown={submitSidebarOnEnter} onValue={value => setLevels({ effective_level: value })} />
                   </label>
                   <button type="button" name="sidebar-gem-level-increase" class="sidebar-step" aria-label="Increase Gem level" disabled={gemLevelIncreaseDisabled()} onClick={() => stepGemLevel(1)}>+</button>
                 </div>

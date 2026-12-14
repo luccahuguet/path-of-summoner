@@ -155,7 +155,7 @@ test('Powered Zealot catalog metadata, opt-in default, reservation, Muster share
   assert.equal(skill.default_included, false)
   assert.equal(skill.min_cut_level, 7)
   assert.ok(skill.tags.includes('undead'))
-  assert.deepEqual(skill.reservation, { scope: 'undead', levels: [1, 20], costs: null, constant: [55, 55], source: 'spectres' })
+  assert.deepEqual(skill.reservation, { scope: 'undead', levels: [1, 40], costs: null, constant: [55, 55], source: 'spectres' })
 
   const catalogLegal = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('powered-zealot')).map(s => s.name).sort()
   const wraithLegal = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('lightning-wraith')).map(s => s.name).sort()

@@ -461,7 +461,12 @@ test('real data/minions.yml resolves all 20 modeled skills and 35 supports clean
   assert.equal(sniper.min_cut_level, 1)
   assert.deepEqual(
     sniper.reservation.costs,
-    [90, 65, 50, 41, 37, 37, 35, 35, 35, 33, 33, 33, 31, 31, 31, 31, 30, 30, 30, 30],
+    [
+      90, 65, 50, 41, 37, 37, 35, 35, 35, 33,
+      33, 33, 31, 31, 31, 31, 30, 30, 30, 30,
+      29, 29, 29, 29, 29, 28, 28, 28, 28, 28,
+      27, 27, 27, 27, 27, 26, 26, 26, 26, 26,
+    ],
   )
   assert.equal(sniper.delivery.values.base_interval_seconds.value, 1.5)
   assert.equal(sniper.delivery.values.actor_range_units.value, 80)
@@ -480,7 +485,12 @@ test('real data/minions.yml resolves all 20 modeled skills and 35 supports clean
   const wolfPack = skillById.get('wolf-pack')
   assert.equal(wolfPack.min_cut_level, 8)
   assert.deepEqual(wolfPack.reservation.constant, [60, 60])
-  assert.deepEqual(wolfPack.pack.sizes, [3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 6, 6])
+  assert.deepEqual(wolfPack.pack.sizes, [
+    3, 3, 3, 3, 3, 3, 4, 4, 4, 4,
+    4, 4, 5, 5, 5, 5, 5, 5, 6, 6,
+    6, 6, 6, 6, 7, 7, 7, 7, 7, 7,
+    8, 8, 8, 8, 8, 8, 9, 9, 9, 9,
+  ])
 
   const rhoa = skillById.get('rhoa-companion')
   assert.equal(rhoa.min_cut_level, 14)
@@ -490,7 +500,13 @@ test('real data/minions.yml resolves all 20 modeled skills and 35 supports clean
   const swarm = skillById.get('ravenous-swarm')
   assert.equal(swarm.min_cut_level, 4)
   assert.deepEqual(swarm.reservation.constant, [30, 30])
-  assert.deepEqual(swarm.pack.sizes, [3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5])
+  assert.deepEqual(swarm.pack.sizes, [
+    3, 3, 3, 3, 3, 3, 3, 3,
+    4, 4, 4, 4, 4, 4, 4, 4,
+    5, 5, 5, 5, 5, 5, 5, 5,
+    6, 6, 6, 6, 6, 6, 6, 6,
+    7, 7, 7, 7, 7, 7, 7, 7,
+  ])
   assert.equal(swarm.pack.quality_per_actor, null)
   assert.equal(swarm.delivery.values.base_interval_seconds.value, 0.7)
   assert.equal(swarm.delivery.values.actor_range_units.value, 1)
@@ -535,7 +551,12 @@ test('real data/minions.yml resolves all 20 modeled skills and 35 supports clean
   assert.equal(resolved.model_assumptions.rapid_attacks_support.value.vaal_guard_cooldown_seconds, 2)
   assert.equal(resolved.model_assumptions.armour_break_supports.value.corrosion_poison_break_percent, 30)
   assert.equal(resolved.model_assumptions.armour_break_supports.value.armour_demolisher_i_more_percent, 50)
-  assert.deepEqual(resolved.model_assumptions.armour_break_supports.value.ravenous_swarm_armour_break_on_hit, [1, 2, 2, 3, 4, 5, 8, 11, 16, 23, 33, 45, 54, 65, 82, 98, 105, 112, 119, 127])
+  assert.deepEqual(resolved.model_assumptions.armour_break_supports.value.ravenous_swarm_armour_break_on_hit, [
+    1, 2, 2, 3, 4, 5, 8, 11, 16, 23,
+    33, 45, 54, 65, 82, 98, 105, 112, 119, 127,
+    135, 144, 154, 164, 174, 185, 197, 210, 223, 238,
+    253, 269, 286, 304, 322, 341, 372, 405, 445, 500,
+  ])
 
   // Walk entire resolved catalog to guarantee zero provenance leaves or unresolved directives remain
   const visit = (node, path = '$') => {

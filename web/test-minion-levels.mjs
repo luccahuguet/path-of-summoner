@@ -64,7 +64,7 @@ test('levels 11, 13, 16 and 20 match independent pinned attack, spell, reservati
     assert.equal(expected.durability, pool)
     assert.equal(calculateArmy([unit], 22).max, profile === 'hound' ? 0 : Math.round(cost / 1.22))
     for (const alias of group.skill.profiles) assert.deepEqual(calculateArmyMetrics([{ ...unit, damage_profile: alias }], NaN, assumptions, {}), expected)
-    assert.throws(() => calculateArmyMetrics([{ ...unit, effective_level: 21 }], NaN, assumptions, {}), /levels 1–20/)
+    assert.throws(() => calculateArmyMetrics([{ ...unit, effective_level: 41 }], NaN, assumptions, {}), /levels 1–40/)
   }
   const assumptions = { ...research.damage_assumptions, shock_uptime: 0 }
   const mage = level => calculateArmyHits([{ name: 'Frost Mage', damage_profile: 'mage_boss', count: 1, effective_level: level, quality: 0, supports: [] }], NaN, assumptions, {}).map(h => h.nonCritical.raw.cold)

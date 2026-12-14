@@ -127,7 +127,7 @@ model_assumptions:
     confidence: low
     note: Selectable user ranking preferences (Balanced 60/20/20 default, Pure DPS 100/0/0, DPS + Freeze control 75/0/25, Defensive 40/35/25). Damage and capacity normalize against the exact domain. Control is absolute. Ranking retains full precision with the active Priority's weights. Rounding is for display only. Not validated against survival or player experiments. Different-case and different-Priority scores remain incomparable.
   attack_and_pool_model:
-    value: ordinary automatic hits and native minion pools, effective levels 1–20
+    value: ordinary automatic hits and native minion pools, effective levels 1–40
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/dcfa74d121b8c4763270b2524bf000428176a774/src
     patch: '1.0.0'
     confidence: medium
@@ -199,7 +199,7 @@ model_assumptions:
     confidence: high
     note: Rapid Attacks I (Tier 1, Dexterity) grants 15% increased Attack Speed and Rapid Attacks II (Tier 4, Dexterity) grants 20% increased Attack Speed with no damage penalty across all 13 modeled Attack minion groups. With zero other modeled increased minion attack speed they multiply action rate by ×1.15 or ×1.20, stacking additively with sceptre ally Attack Speed and multiplicatively with Heavy Swing (×0.9) and Multishot I or II (×0.8). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I or II and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I or II grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage (~13% for Tier I, ~17% for Tier II) without changing the 30-Rage steady state.
   armour_break_supports:
-    value: { corrosion_poison_break_percent: { $ref: 'supports.Corrosion.stat_sets.0.constant_stats.armour_break_for_%_of_poison_damage_over_poison_duration' }, armour_demolisher_i_more_percent: { $ref: 'supports.Armour Demolisher I.stat_sets.0.constant_stats.support_increased_armour_break_armour_break_amount_+%_final' }, armour_demolisher_ii_more_percent: { $ref: 'supports.Armour Demolisher II.stat_sets.0.constant_stats.support_increased_armour_break_armour_break_amount_+%_final' }, ravenous_swarm_armour_break_on_hit: { $ref_levels: minion_skills.RavenousSwarmAttack.stat_sets.0.levels.*.additional_stats.apply_X_armour_break_on_hit, levels: [ 1, 20 ] }, fully_broken_armour_duration_seconds: 15, default_horizon_seconds: 15, fully_broken_physical_hit_taken_percent: 25 }
+    value: { corrosion_poison_break_percent: { $ref: 'supports.Corrosion.stat_sets.0.constant_stats.armour_break_for_%_of_poison_damage_over_poison_duration' }, armour_demolisher_i_more_percent: { $ref: 'supports.Armour Demolisher I.stat_sets.0.constant_stats.support_increased_armour_break_armour_break_amount_+%_final' }, armour_demolisher_ii_more_percent: { $ref: 'supports.Armour Demolisher II.stat_sets.0.constant_stats.support_increased_armour_break_armour_break_amount_+%_final' }, ravenous_swarm_armour_break_on_hit: { $ref_levels: minion_skills.RavenousSwarmAttack.stat_sets.0.levels.*.additional_stats.apply_X_armour_break_on_hit, levels: [ 1, 40 ] }, fully_broken_armour_duration_seconds: 15, default_horizon_seconds: 15, fully_broken_physical_hit_taken_percent: 25 }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcPerform.lua#L799-L804
     patch: '1.0.0'
     confidence: high
@@ -383,7 +383,7 @@ planning_catalog:
       "Optional Strength, Dexterity and Intelligence limits constrain supports cumulatively (+5 of the matching attribute per socketed support across the lineup). Blank leaves attributes unconstrained. Active skill gem and equipment attribute requirements, supports on non-minion skills, and special attribute-requirement modifiers remain unmodeled.",
       "255 per species is the declared bounded search ceiling. In 1.0.0, Infernal Hound is no longer a Companion and can coexist with Wolf Pack or Rhoa Companion, while opt-in Loyal Pack summons 3 Infernal Hounds sharing one skill at 0 Spirit. The default limit of one Companion covers Wolf Pack and Rhoa Companion together, so a lineup holds one pack or one Rhoa, never both. Wolf Pack is opt-in, reserves 60 Spirit per pack and counts wolves separately. Its basic attacks are modeled, while Leap Slam and Pounce-generated wolves remain unmodeled. This does not claim coverage of the whole game.",
       "Rhoa Companion is opt-in and reserves 100 Spirit. It scores unmounted automatic beak attacks and its native Life pool with standard quality, Loyalty and Meat Shield. Riding, the Bow or Spear requirement, mounted movement and Heavy Stun buildup are unmodeled, and a mounted Rhoa makes no beak attacks. It is a Beast, so it cannot use Muster or add a Muster reviving type.",
-      "Ravenous Swarm is an opt-in Tier 4 Uncut Spirit Gem reserving 30 flat Spirit (max 1). In 1.0.0, Swarms have no duration and cap at 3 (Lv 1–8), 4 (Lv 9–16) or 5 (Lv 17–20), while quality adds generator aura radius only (no extra swarms). Scored at steady-state cap with melee uptime for Physical melee hits, 100% Poison Chaos DoT (20%/s pre-mitigation Phys+Chaos, 4 s base, shared 1-stack cap per target) and native Armour Break on hit (1–127 across Lv 1–20, driving derived Fully Broken Armour uptime max(0, 1 - break time / fight horizon) over a default 15 s horizon or manual uptime override when target Armour > 0). Break decay, post-15 s refresh, per-target pack reach, 0.5 s spawn ramp-up (1.5–2.5 s to reach cap), slow movement (24) and unexported attack AoE radius (follows unknown pack coverage) remain unmodeled. Swarms are untargetable Beasts (0 defensive capacity even with Meat Shield I, 0 Muster credit, no Bones of Ullr or Easy Going, receives Lord of Horrors, does not use the Companion slot).",
+      "Ravenous Swarm is an opt-in Tier 4 Uncut Spirit Gem reserving 30 flat Spirit (max 1). In 1.0.0, Swarms have no duration and cap at 3 (Lv 1–8), 4 (Lv 9–16), 5 (Lv 17–24), 6 (Lv 25–32) or 7 (Lv 33–40), while quality adds generator aura radius only (no extra swarms). Scored at steady-state cap with melee uptime for Physical melee hits, 100% Poison Chaos DoT (20%/s pre-mitigation Phys+Chaos, 4 s base, shared 1-stack cap per target) and native Armour Break on hit (1–500 across Lv 1–40, driving derived Fully Broken Armour uptime max(0, 1 - break time / fight horizon) over a default 15 s horizon or manual uptime override when target Armour > 0). Break decay, post-15 s refresh, per-target pack reach, 0.5 s spawn ramp-up (1.5–3.5 s to reach cap), slow movement (24) and unexported attack AoE radius (follows unknown pack coverage) remain unmodeled. Swarms are untargetable Beasts (0 defensive capacity even with Meat Shield I, 0 Muster credit, no Bones of Ullr or Easy Going, receives Lord of Horrors, does not use the Companion slot).",
       The limited evaluator permits one Attunement per group. This model
         restriction is separate from each gem family.,
       "Spectre reservation uses the species constant, not the Bind Spectre
@@ -404,11 +404,11 @@ planning_catalog:
       grant: null
       min_cut_level: { $ref: active_skills.sniper.gem.tier }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
-        costs: { $ref_levels: active_skills.sniper.levels.*.spirit_reservation_flat, levels: [ 1, 20 ] }
+        levels: [ 1, 40 ]
+        costs: { $ref_levels: active_skills.sniper.levels.*.spirit_reservation_flat, levels: [ 1, 40 ] }
         constant: null
         source: skills
       coverage: { damage: scored, freeze: scored, durability: scored }
@@ -448,11 +448,11 @@ planning_catalog:
       grant: sceptre
       min_cut_level: null
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
-        costs: { $ref_levels: active_skills.warrior.levels.*.spirit_reservation_flat, levels: [ 1, 20 ] }
+        levels: [ 1, 40 ]
+        costs: { $ref_levels: active_skills.warrior.levels.*.spirit_reservation_flat, levels: [ 1, 40 ] }
         constant: null
         source: skills
       coverage: { damage: scored, freeze: scored, durability: scored }
@@ -490,11 +490,11 @@ planning_catalog:
       grant: null
       min_cut_level: { $ref: active_skills.frost-mage.gem.tier }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
-        costs: { $ref_levels: active_skills.frost-mage.levels.*.spirit_reservation_flat, levels: [ 1, 20 ] }
+        levels: [ 1, 40 ]
+        costs: { $ref_levels: active_skills.frost-mage.levels.*.spirit_reservation_flat, levels: [ 1, 40 ] }
         constant: null
         source: skills
       coverage: { damage: scored, freeze: scored, durability: scored }
@@ -532,11 +532,11 @@ planning_catalog:
       grant: null
       min_cut_level: { $ref: active_skills.storm-mage.gem.tier }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
-        costs: { $ref_levels: active_skills.storm-mage.levels.*.spirit_reservation_flat, levels: [ 1, 20 ] }
+        levels: [ 1, 40 ]
+        costs: { $ref_levels: active_skills.storm-mage.levels.*.spirit_reservation_flat, levels: [ 1, 40 ] }
         constant: null
         source: skills
       coverage: { damage: scored, freeze: scored, durability: scored }
@@ -574,10 +574,10 @@ planning_catalog:
       grant: null
       min_cut_level: { $ref: active_skills.bind-spectre.gem.tier, override: { value: 7, reason: 'Bound Spectre gem record exports crafting level 0 while Bind Spectre engraving level 7 comes from medium-confidence poe2db 0.5.5 data (not exported in 1.0.0.1 tables)', references: 'REFERENCES.md#skill-availability' } }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
+        levels: [ 1, 40 ]
         costs: null
         constant: [ { $ref: actors.frost-wraith.pob_pre10_spectre_reservation }, { $ref: actors.frost-wraith.pob_pre10_spectre_reservation } ]
         source: spectres
@@ -611,10 +611,10 @@ planning_catalog:
       grant: null
       min_cut_level: { $ref: active_skills.bind-spectre.gem.tier, override: { value: 7, reason: 'Bound Spectre gem record exports crafting level 0 while Bind Spectre engraving level 7 comes from medium-confidence poe2db 0.5.5 data (not exported in 1.0.0.1 tables)', references: 'REFERENCES.md#skill-availability' } }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
+        levels: [ 1, 40 ]
         costs: null
         constant: [ { $ref: actors.lightning-wraith.pob_pre10_spectre_reservation }, { $ref: actors.lightning-wraith.pob_pre10_spectre_reservation } ]
         source: spectres
@@ -655,10 +655,10 @@ planning_catalog:
       default_included: false
       min_cut_level: { $ref: active_skills.bind-spectre.gem.tier, override: { value: 7, reason: 'Bound Spectre gem record exports crafting level 0 while Bind Spectre engraving level 7 comes from medium-confidence poe2db 0.5.5 data (not exported in 1.0.0.1 tables)', references: 'REFERENCES.md#skill-availability' } }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
+        levels: [ 1, 40 ]
         costs: null
         constant: [ { $ref: actors.vaal-guard.pob_pre10_spectre_reservation }, { $ref: actors.vaal-guard.pob_pre10_spectre_reservation } ]
         source: spectres
@@ -693,10 +693,10 @@ planning_catalog:
       default_included: false
       min_cut_level: { $ref: active_skills.bind-spectre.gem.tier, override: { value: 7, reason: 'Bound Spectre gem record exports crafting level 0 while Bind Spectre engraving level 7 comes from medium-confidence poe2db 0.5.5 data (not exported in 1.0.0.1 tables)', references: 'REFERENCES.md#skill-availability' } }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
+        levels: [ 1, 40 ]
         costs: null
         constant: [ { $ref: actors.gargantuan-wasp.pob_pre10_spectre_reservation }, { $ref: actors.gargantuan-wasp.pob_pre10_spectre_reservation } ]
         source: spectres
@@ -731,10 +731,10 @@ planning_catalog:
       default_included: false
       min_cut_level: { $ref: active_skills.bind-spectre.gem.tier, override: { value: 7, reason: 'Bound Spectre gem record exports crafting level 0 while Bind Spectre engraving level 7 comes from medium-confidence poe2db 0.5.5 data (not exported in 1.0.0.1 tables)', references: 'REFERENCES.md#skill-availability' } }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
+        levels: [ 1, 40 ]
         costs: null
         constant: [ { $ref: actors.plague-harvester.pob_pre10_spectre_reservation }, { $ref: actors.plague-harvester.pob_pre10_spectre_reservation } ]
         source: spectres
@@ -769,10 +769,10 @@ planning_catalog:
       default_included: false
       min_cut_level: { $ref: active_skills.bind-spectre.gem.tier, override: { value: 7, reason: 'Bound Spectre gem record exports crafting level 0 while Bind Spectre engraving level 7 comes from medium-confidence poe2db 0.5.5 data (not exported in 1.0.0.1 tables)', references: 'REFERENCES.md#skill-availability' } }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
+        levels: [ 1, 40 ]
         costs: null
         constant: [ { $ref: actors.powered-zealot.pob_pre10_spectre_reservation }, { $ref: actors.powered-zealot.pob_pre10_spectre_reservation } ]
         source: spectres
@@ -807,10 +807,10 @@ planning_catalog:
       default_included: false
       min_cut_level: { $ref: active_skills.bind-spectre.gem.tier, override: { value: 7, reason: 'Bound Spectre gem record exports crafting level 0 while Bind Spectre engraving level 7 comes from medium-confidence poe2db 0.5.5 data (not exported in 1.0.0.1 tables)', references: 'REFERENCES.md#skill-availability' } }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
+        levels: [ 1, 40 ]
         costs: null
         constant: [ { $ref: actors.unearthed-runecaster.pob_pre10_spectre_reservation }, { $ref: actors.unearthed-runecaster.pob_pre10_spectre_reservation } ]
         source: spectres
@@ -845,10 +845,10 @@ planning_catalog:
       default_included: false
       min_cut_level: { $ref: active_skills.bind-spectre.gem.tier, override: { value: 7, reason: 'Bound Spectre gem record exports crafting level 0 while Bind Spectre engraving level 7 comes from medium-confidence poe2db 0.5.5 data (not exported in 1.0.0.1 tables)', references: 'REFERENCES.md#skill-availability' } }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
+        levels: [ 1, 40 ]
         costs: null
         constant: [ { $ref: actors.faridun-impaler.pob_pre10_spectre_reservation }, { $ref: actors.faridun-impaler.pob_pre10_spectre_reservation } ]
         source: spectres
@@ -882,11 +882,11 @@ planning_catalog:
       grant: null
       min_cut_level: { $ref: active_skills.arsonist.gem.tier }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
-        costs: { $ref_levels: active_skills.arsonist.levels.*.spirit_reservation_flat, levels: [ 1, 20 ] }
+        levels: [ 1, 40 ]
+        costs: { $ref_levels: active_skills.arsonist.levels.*.spirit_reservation_flat, levels: [ 1, 40 ] }
         constant: null
         source: skills
       coverage: { damage: scored, freeze: scored, durability: scored }
@@ -919,11 +919,11 @@ planning_catalog:
       grant: null
       min_cut_level: { $ref: active_skills.reaver.gem.tier }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
-        costs: { $ref_levels: active_skills.reaver.levels.*.spirit_reservation_flat, levels: [ 1, 20 ] }
+        levels: [ 1, 40 ]
+        costs: { $ref_levels: active_skills.reaver.levels.*.spirit_reservation_flat, levels: [ 1, 40 ] }
         constant: null
         source: skills
       coverage: { damage: scored, freeze: scored, durability: scored }
@@ -956,11 +956,11 @@ planning_catalog:
       grant: null
       min_cut_level: { $ref: active_skills.brute.gem.tier }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
-        costs: { $ref_levels: active_skills.brute.levels.*.spirit_reservation_flat, levels: [ 1, 20 ] }
+        levels: [ 1, 40 ]
+        costs: { $ref_levels: active_skills.brute.levels.*.spirit_reservation_flat, levels: [ 1, 40 ] }
         constant: null
         source: skills
       coverage: { damage: scored, freeze: scored, durability: scored }
@@ -993,11 +993,11 @@ planning_catalog:
       grant: null
       min_cut_level: { $ref: active_skills.cleric.gem.tier }
       max_count: 255
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: undead
-        levels: [ 1, 20 ]
-        costs: { $ref_levels: active_skills.cleric.levels.*.spirit_reservation_flat, levels: [ 1, 20 ] }
+        levels: [ 1, 40 ]
+        costs: { $ref_levels: active_skills.cleric.levels.*.spirit_reservation_flat, levels: [ 1, 40 ] }
         constant: null
         source: skills
       coverage: { damage: none, freeze: none, durability: scored }
@@ -1030,7 +1030,7 @@ planning_catalog:
       grant: ascendancy
       min_cut_level: null
       max_count: 1
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: none
         levels: null
@@ -1067,16 +1067,16 @@ planning_catalog:
       grant: null
       default_included: false
       pack:
-        sizes: { $ref_levels: active_skills.wolf-pack.stat_sets.0.levels.*.additional_stats.skill_wolf_pack_size, levels: [ 1, 20 ] }
+        sizes: { $ref_levels: active_skills.wolf-pack.stat_sets.0.levels.*.additional_stats.skill_wolf_pack_size, levels: [ 1, 40 ] }
         quality_per_actor: 20
       min_cut_level: { $ref: active_skills.wolf-pack.gem.tier }
       max_count: 1
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: none
         levels: null
         costs: null
-        constant: [ { $ref: active_skills.wolf-pack.levels.1.spirit_reservation_flat }, { $ref: active_skills.wolf-pack.levels.20.spirit_reservation_flat } ]
+        constant: [ { $ref: active_skills.wolf-pack.levels.1.spirit_reservation_flat }, { $ref: active_skills.wolf-pack.levels.40.spirit_reservation_flat } ]
         source: strength_skills
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: scored, freeze: scored, durability: scored }
@@ -1109,12 +1109,12 @@ planning_catalog:
       default_included: false
       min_cut_level: { $ref: active_skills.rhoa-companion.gem.tier }
       max_count: 1
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: none
         levels: null
         costs: null
-        constant: [ { $ref: active_skills.rhoa-companion.levels.1.spirit_reservation_flat }, { $ref: active_skills.rhoa-companion.levels.20.spirit_reservation_flat } ]
+        constant: [ { $ref: active_skills.rhoa-companion.levels.1.spirit_reservation_flat }, { $ref: active_skills.rhoa-companion.levels.40.spirit_reservation_flat } ]
         source: dexterity_skills
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: none, freeze: none, durability: scored }
@@ -1146,21 +1146,21 @@ planning_catalog:
       grant: null
       default_included: false
       pack:
-        sizes: { $ref_levels: active_skills.ravenous-swarm.stat_sets.0.levels.*.additional_stats.ravenous_swarm_maximum_swarm_count, levels: [ 1, 20 ] }
+        sizes: { $ref_levels: active_skills.ravenous-swarm.stat_sets.0.levels.*.additional_stats.ravenous_swarm_maximum_swarm_count, levels: [ 1, 40 ] }
         quality_per_actor: null
       min_cut_level: { $ref: active_skills.ravenous-swarm.gem.tier }
       max_count: 1
-      model_levels: [ 1, 20 ]
+      model_levels: [ 1, 40 ]
       reservation:
         scope: none
         levels: null
         costs: null
-        constant: [ { $ref: active_skills.ravenous-swarm.levels.1.spirit_reservation_flat }, { $ref: active_skills.ravenous-swarm.levels.20.spirit_reservation_flat } ]
+        constant: [ { $ref: active_skills.ravenous-swarm.levels.1.spirit_reservation_flat }, { $ref: active_skills.ravenous-swarm.levels.40.spirit_reservation_flat } ]
         source: skills
       coverage: { damage: scored, freeze: scored, durability: none }
       quality_coverage: { damage: none, freeze: none, durability: none }
       context_tip:
-        text: 'Reworked in 1.0 (40% faster attacks, no duration, caps at 3 to 5 Swarms), bringing Poison and Armour Break on hit for 30 flat Spirit.'
+        text: 'Reworked in 1.0 (40% faster attacks, no duration, caps at 3 to 7 Swarms across Lv 1–40), bringing Poison and Armour Break on hit for 30 flat Spirit.'
         references:
           - REFERENCES.md#ravenous-swarm-poe2-qdq11-checked-2026-12-12
           - REFERENCES.md#derived-armour-break-uptime-from-break-time-pos-vclh-checked-2026-12-13
@@ -1168,7 +1168,7 @@ planning_catalog:
         chance: 1
         source: minion_skills#L1263-L1374
         confidence: high
-        note: RavenousSwarmAttack exports global_poison_on_hit (100% Poison chance on hit). Scored via the 1.0.0 Poison model (20%/s of pre-mitigation Physical and Chaos hit damage, 4 s base duration, shared 1-stack cap per target). Native Armour Break on hit (1–127 across Lv 1–20) reports break rate/s and scores steady-state Fully Broken Armour at armour_break_uptime when target Armour > 0.
+        note: RavenousSwarmAttack exports global_poison_on_hit (100% Poison chance on hit). Scored via the 1.0.0 Poison model (20%/s of pre-mitigation Physical and Chaos hit damage, 4 s base duration, shared 1-stack cap per target). Native Armour Break on hit (1–500 across Lv 1–40) reports break rate/s and scores steady-state Fully Broken Armour at armour_break_uptime when target Armour > 0.
       delivery:
         version: 1
         actor: "RavenousSwarm"
@@ -1176,7 +1176,7 @@ planning_catalog:
         action: "attack"
         components: ["Automatic attack"]
         values:
-          base_interval_seconds: {"value": {"$ref": "actors.ravenous-swarm.attack_time"}, "kind": "sourced", "source": "minions#L747-L779", "confidence": "high", "note": "Native 1.0.0 attackTime 0.7 s (40% faster in 1.0.0). Scored at steady-state 3–5 Swarm cap with melee uptime, including native Armour Break on hit (1–127 across Lv 1–20). 0.5 s spawn ramp-up (1.5–2.5 s to reach cap) and slow movement (24) are unscored."}
+          base_interval_seconds: {"value": {"$ref": "actors.ravenous-swarm.attack_time"}, "kind": "sourced", "source": "minions#L747-L779", "confidence": "high", "note": "Native 1.0.0 attackTime 0.7 s (40% faster in 1.0.0). Scored at steady-state 3–7 Swarm cap with melee uptime, including native Armour Break on hit (1–500 across Lv 1–40). 0.5 s spawn ramp-up (1.5–3.5 s to reach cap) and slow movement (24) are unscored."}
           actor_range_units: {"value": {"$ref": "actors.ravenous-swarm.attack_range"}, "kind": "sourced", "source": "minions#L747-L779", "confidence": "high", "note": "Raw actor attackRange becomes weaponData.range in CalcActiveSkill. It is not a verified engagement or acquisition distance."}
           melee_reach_metres: {"value": null, "kind": "unknown", "source": "target_offence#L1660-L1681", "confidence": "low", "note": "Effective target-center reach is unmeasured. PoB adds a 2-unit contact margin to weapon range."}
           firing_distance_metres: {"value": null, "kind": "unknown", "source": "minion_skills#L1263-L1374", "confidence": "low", "note": "This attack is melee. A firing distance is not applicable."}

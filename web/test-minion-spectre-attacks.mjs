@@ -138,7 +138,7 @@ test('Catalog entries are opt-in Bind Spectre species with pre-1.0 Spirit, Undea
     assert.equal(skill.default_included, false)
     assert.equal(skill.min_cut_level, 7)
     assert.ok(skill.tags.includes('undead'))
-    assert.deepEqual(skill.reservation, { scope: 'undead', levels: [1, 20], costs: null, constant: [spirit, spirit], source: 'spectres' })
+    assert.deepEqual(skill.reservation, { scope: 'undead', levels: [1, 40], costs: null, constant: [spirit, spirit], source: 'spectres' })
     assert.deepEqual(research.planning_catalog.supports.filter(s => s.compatible_groups.includes(id)).map(s => s.name).sort(), [...legal[id]].sort())
     assert.ok(spectreAttackCoverageWarnings[id].includes('Muster credit assumes the Bind Spectre Undead skill type'))
     assert.ok(!spectreAttackCoverageWarnings[id].includes(';'))

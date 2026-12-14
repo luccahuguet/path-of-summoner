@@ -198,7 +198,7 @@ test('Unearthed Runecaster catalog metadata, opt-in default, reservation, Muster
   assert.ok(skill.tags.includes('fire'))
   assert.ok(skill.tags.includes('cold'))
   assert.ok(!skill.tags.includes('area'))
-  assert.deepEqual(skill.reservation, { scope: 'undead', levels: [1, 20], costs: null, constant: [60, 60], source: 'spectres' })
+  assert.deepEqual(skill.reservation, { scope: 'undead', levels: [1, 40], costs: null, constant: [60, 60], source: 'spectres' })
   assert.equal(skill.delivery.actor, 'Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster')
   assert.equal(skill.delivery.skill, 'MPSMercurialCasterEnrage')
   assert.equal(skill.delivery.values.base_interval_seconds.value, 1.33)

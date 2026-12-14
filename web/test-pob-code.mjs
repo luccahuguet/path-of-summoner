@@ -386,7 +386,7 @@ test('importPobCode handles gzip, whitespace, unpadded base64url, level capping,
 	<Skills activeSkillSet="1">
 		<SkillSet id="1">
 			<Skill enabled="true" label="Bad entity &#99999999; &#x110000; ok &#65;">
-				<Gem nameSpec="Skeletal Frost Mage" skillId="SummonSkeletalFrostMagesPlayer" level="21" quality="23" enabled="true" count="2"/>
+				<Gem nameSpec="Skeletal Frost Mage" skillId="SummonSkeletalFrostMagesPlayer" level="41" quality="23" enabled="true" count="2"/>
 				<Gem nameSpec="Cold Attunement" skillId="SupportAddedColdDamagePlayer" level="1" quality="0" enabled="true" count="1"/>
 				<Gem nameSpec="Fire Attunement" skillId="SupportAddedFireDamagePlayer" level="1" quality="0" enabled="true" count="1"/>
 			</Skill>
@@ -402,6 +402,8 @@ test('importPobCode handles gzip, whitespace, unpadded base64url, level capping,
   const imported = await importPobCode(multilineCode, research)
   assert.equal(imported.ok, true)
   assert.equal(imported.commonLevel, 20)
+  assert.equal(imported.overrides.effective_level, 20)
+  assert.equal(imported.overrides.groups?.['frost-mage']?.effective_level, 40)
   assert.equal(imported.commonQuality, 23)
   // Default free_warriors_from_sceptre (2) is never overwritten by PoB count="1".
   assert.equal(imported.overrides.free_warriors_from_sceptre, 2)
@@ -410,7 +412,7 @@ test('importPobCode handles gzip, whitespace, unpadded base64url, level capping,
   assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, imported.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 12)
   assert.equal(imported.sandboxRows.find(r => r.group === 'warrior')?.count, 2)
   assert.deepEqual(imported.sandboxRows.find(r => r.group === 'frost-mage')?.supports, ['Cold Attunement'])
-  assert.ok(imported.ignored.some(line => line.includes('level 21 was capped to 20')))
+  assert.ok(imported.ignored.some(line => line.includes('level 41 was capped to 40')))
   assert.ok(imported.ignored.some(line => line.includes('one Attunement per skill')))
 })
 

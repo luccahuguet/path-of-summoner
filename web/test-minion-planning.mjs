@@ -61,8 +61,8 @@ test('shared gem bonuses change combat levels without engraving unlocks or bypas
   const unlocked = normalizeMinionPlanning(journal, research, { effective_level: 9, gem_level_bonus: 1 })
   assert.equal(group(unlocked, 'reaver').eligible, true)
   assert.equal(group(unlocked, 'reaver').inputs.effectiveLevel.value, 10)
-  const outside = normalizeMinionPlanning(journal, research, { effective_level: 9, gem_level_bonus: 12 })
-  assert.ok(group(outside, 'reaver').missing.includes('supported effective level 1–20'))
+  const outside = normalizeMinionPlanning(journal, research, { effective_level: 9, gem_level_bonus: 32 })
+  assert.ok(group(outside, 'reaver').missing.includes('supported effective level 1–40'))
   assert.equal(group(outside, 'reaver').eligible, false)
   assert.equal(group(normalizeMinionPlanning(journal, research, { gem_level_bonus: 2 }), 'frost-mage').inputs.effectiveLevel.value, 9)
   for (const value of [-1, .5, null, NaN, Infinity, '2', false, Number.MAX_SAFE_INTEGER]) assert.throws(() => normalizeMinionPlanning(journal, research, { effective_level: 7, gem_level_bonus: value }))
@@ -82,9 +82,9 @@ test('Warrior follow mode resolves common level plus bonus without changing manu
   assert.equal(group(snapshot, 'reaver').eligible, false, 'Following combat level does not unlock skills')
   assert.equal(group(normalizeMinionPlanning(journal, research, { ...overrides, warrior_follows_common_level: false }), 'warrior').inputs.effectiveLevel.value, 8)
   assert.equal(group(normalizeMinionPlanning(journal, research, { warrior_follows_common_level: true, groups: overrides.groups }), 'warrior').inputs.effectiveLevel.value, 7)
-  const outside = group(normalizeMinionPlanning(journal, research, { ...overrides, effective_level: 19 }), 'warrior')
-  assert.equal(outside.inputs.effectiveLevel.value, 21)
-  assert.ok(outside.missing.includes('supported effective level 1–20'))
+  const outside = group(normalizeMinionPlanning(journal, research, { ...overrides, effective_level: 20, gem_level_bonus: 21 }), 'warrior')
+  assert.equal(outside.inputs.effectiveLevel.value, 41)
+  assert.ok(outside.missing.includes('supported effective level 1–40'))
   for (const value of [null, 0, 1, 'true', {}, []]) assert.throws(() => normalizeMinionPlanning(journal, research, { warrior_follows_common_level: value }), /follow common level/)
   assert.throws(() => normalizeMinionPlanning(journal, research, { ...overrides, groups: { warrior: { effective_level: null } } }), /warrior effective level/)
   assert.deepEqual(overrides, before)
@@ -124,15 +124,18 @@ test('Warrior sceptre level adds + Minion skill levels while preserving legacy f
   const legacyEdge = normalizeMinionPlanning(journal, research, { effective_level: 7, gem_level_bonus: 2, warrior_follows_common_level: false, groups: { warrior: { effective_level: 1 } } })
   assert.equal(group(legacyEdge, 'warrior').inputs.effectiveLevel.value, 1, 'Legacy final Warrior Lv 1 with +2 bonus stays Lv 1')
 
-  // Sceptre + bonus above 20 retains unsupported-level diagnostic.
-  const above20 = group(normalizeMinionPlanning(journal, research, { effective_level: 7, gem_level_bonus: 1, warrior_follows_common_level: false, warrior_sceptre_level: 20 }), 'warrior')
-  assert.equal(above20.inputs.effectiveLevel.value, 21)
-  assert.ok(above20.missing.includes('supported effective level 1–20'))
+  // Sceptre + bonus up to 40 is supported; above 40 retains unsupported-level diagnostic.
+  const boosted26 = group(normalizeMinionPlanning(journal, research, { effective_level: 20, gem_level_bonus: 6, warrior_follows_common_level: false, warrior_sceptre_level: 20 }), 'warrior')
+  assert.equal(boosted26.inputs.effectiveLevel.value, 26)
+  assert.equal(boosted26.eligible, true)
+  const above40 = group(normalizeMinionPlanning(journal, research, { effective_level: 7, gem_level_bonus: 21, warrior_follows_common_level: false, warrior_sceptre_level: 20 }), 'warrior')
+  assert.equal(above40.inputs.effectiveLevel.value, 41)
+  assert.ok(above40.missing.includes('supported effective level 1–40'))
 
-  for (const value of [0, -1, 1.5, null, NaN, Infinity, '2', false]) {
+  for (const value of [0, -1, 1.5, 21, null, NaN, Infinity, '2', false]) {
     assert.throws(() => normalizeMinionPlanning(journal, research, { warrior_sceptre_level: value }), /Invalid Warrior sceptre level/)
   }
-  assert.throws(() => normalizeMinionPlanning(journal, research, { warrior_sceptre_level: Number.MAX_SAFE_INTEGER, gem_level_bonus: 1 }), /Invalid Warrior sceptre combat level/)
+  assert.throws(() => normalizeMinionPlanning(journal, research, { warrior_sceptre_level: 20, gem_level_bonus: Number.MAX_SAFE_INTEGER }), /Invalid Warrior sceptre combat level/)
 })
 
 test('1.0.0 Infernal Hound non-Companion status and opt-in Loyal Pack validation', () => {
@@ -186,7 +189,8 @@ test('common levels, per-group exceptions and printed Warrior grants keep four s
   assert.equal(group(snapshot, 'warrior').freeCount, 2)
   b.equipment.sceptre.granted_skill = 'Level 10 Discipline'
   assert.equal(group(normalizeMinionPlanning(b, research, { effective_level: 10 }), 'warrior').freeCount, 0)
-  assert.ok(group(normalizeMinionPlanning(b, research, { effective_level: 21 }), 'warrior').missing.includes('supported effective level 1–20'))
+  assert.ok(group(normalizeMinionPlanning(b, research, { effective_level: 20, gem_level_bonus: 21 }), 'warrior').missing.includes('supported effective level 1–40'))
+  assert.throws(() => normalizeMinionPlanning(b, research, { effective_level: 21 }), /Invalid assumed shared effective level/)
   assert.ok(snapshot.groups.every(g => g.inputs.supportSockets.value === 4))
 })
 
@@ -221,7 +225,7 @@ test('Reaver and Hound need supplied model inputs; Hound unlock and presence rem
   const b = structuredClone(journal)
   b.skills.infernal_hound.unlocked = false
   assert.ok(group(normalizeMinionPlanning(b, research, overrides), 'hound').missing.includes('ascendancy grant'))
-  assert.deepEqual(group(normalizeMinionPlanning(journal, research, { ...overrides, effective_level: 21 }), 'hound').missing, ['supported effective level 1–20'])
+  assert.deepEqual(group(normalizeMinionPlanning(journal, research, { ...overrides, effective_level: 20, gem_level_bonus: 21 }), 'hound').missing, ['supported effective level 1–40'])
 })
 
 test('quality defaults are planning assumptions; unknown Spirit stays distinct from zero', () => {

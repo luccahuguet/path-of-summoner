@@ -390,7 +390,7 @@ test('per-group levels and supports remain independent with common quality and s
   assert.notEqual(combined.id, noShock.id)
   const reversed = evaluateMinionCandidate(two, Object.fromEntries(Object.entries(assumptions).reverse()), [...rows].reverse()).candidate
   assert.equal(reversed.id, combined.id)
-  const incomplete = normalizeMinionPlanning(b, r, { groups: { hound: { summoned: true }, warrior: { effective_level: 21 } } })
+  const incomplete = normalizeMinionPlanning(b, r, { groups: { hound: { summoned: true }, warrior: { effective_level: 41 } } })
   assert.ok(evaluateMinionCandidate(incomplete, assumptions, [allocation('hound')]).reasons.some(r => /Unavailable/.test(r)))
   assert.ok(evaluateMinionCandidate(incomplete, assumptions, [allocation('warrior', 2, ['Elemental Army', 'Last Gasp', 'Maim'])]).reasons.some(r => /Unavailable/.test(r)))
   assert.ok(evaluateMinionCandidate(incomplete, assumptions, [allocation('frost-mage', 1, ['Deep Freeze'])]).candidate)

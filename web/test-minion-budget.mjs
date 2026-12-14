@@ -192,7 +192,7 @@ test('level 10 matches pinned actor-20 damage, Freeze and minion Life values', (
     const metrics = calculateArmyMetrics([unit], 10, assumptions, {})
     for (const [actual, expected] of [[metrics.damage.singleTarget, boss], [metrics.damage.multipleMobs, pack], [metrics.freezePressure.singleTarget, freeze]]) assert.ok(Math.abs(actual - expected) < 1e-8, `${profile}: ${actual} != ${expected}`)
     assert.equal(metrics.durability, pool, profile)
-    assert.throws(() => calculateArmyMetrics([{ ...unit, effective_level: 21 }], 10, assumptions, {}), /effective gem levels/)
+    assert.throws(() => calculateArmyMetrics([{ ...unit, effective_level: 41 }], 10, assumptions, {}), /effective gem levels/)
   }
 })
 
@@ -243,8 +243,8 @@ test('Reaver and Hound match pinned ordinary attacks, native Life and 1.0.0 non-
   assert.equal(calculateArmy([{ ...unit('hound', 10, [], 20), actors_per_count: 3 }], 0).max, 0)
   assert.deepEqual(calculateArmyMetrics([unit('reaver', 10, [], 20)], NaN, assumptions, {}), calculateArmyMetrics([unit('reaver', 10)], NaN, assumptions, {}), 'No-command Reaver quality gets no Rage credit')
   for (const profile of ['reaver', 'hound']) {
-    assert.throws(() => calculateArmyMetrics([unit(profile, 21)], 10, assumptions, {}), /levels 1–20/)
-    assert.throws(() => calculateArmyMetrics([{ ...unit(profile, 10), effective_level: undefined }], 10, assumptions, {}), /levels 1–20/)
+    assert.throws(() => calculateArmyMetrics([unit(profile, 41)], 10, assumptions, {}), /levels 1–40/)
+    assert.throws(() => calculateArmyMetrics([{ ...unit(profile, 10), effective_level: undefined }], 10, assumptions, {}), /levels 1–40/)
     assert.throws(() => calculateArmyMetrics([unit(profile, 10, ['Multishot II'])], 10, assumptions, {}), /Projectile support/)
     assert.throws(() => calculateArmyMetrics([unit(profile, 10, ['Rapid Casting I'])], 10, assumptions, {}), /Spell support/)
     assert.throws(() => calculateArmyMetrics([unit(profile, 10, ['Loyalty'])], 10, assumptions, {}), /companion/)
@@ -280,7 +280,7 @@ test('Sniper ordinary bow hits use pinned endpoints, ranged firing and damage qu
   near(calculateArmyMetrics([{ ...selected, supports: ['Heft'] }], NaN, assumptions, {}).damage.singleTarget, 47.67)
   near(calculateArmyMetrics([{ ...selected, supports: ['Brutality I'] }], NaN, assumptions, {}).damage.singleTarget, 49.875)
   near(calculateArmyMetrics([selected], NaN, { ...assumptions, ranged_firing_uptime: .25, warrior_attack_uptime: 1 }, {}).damage.singleTarget, 39.9 * .25)
-  for (const effective_level of [undefined, 0, 21]) assert.throws(() => calculateArmyMetrics([{ ...selected, effective_level }], 10, assumptions, {}), /effective gem levels/)
+  for (const effective_level of [undefined, 0, 41]) assert.throws(() => calculateArmyMetrics([{ ...selected, effective_level }], 10, assumptions, {}), /effective gem levels/)
   for (const support of ['Heavy Swing', 'Rapid Casting I', 'Controlled Destruction', 'Loyalty']) assert.throws(() => calculateArmyMetrics([{ ...selected, supports: [support] }], NaN, assumptions, {}))
 })
 

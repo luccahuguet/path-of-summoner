@@ -1,7 +1,7 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, derivedArmourBreakUptime, effectiveMapElementalResistance, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, mapModifiersProvenanceNote, normalizeMinionPresence, pobUnholyMightSourceUrl, poisonMaxStacks, resolveAscendancy, resolveEffectiveMapModifiers, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, derivedArmourBreakUptime, effectiveMapElementalResistance, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, mapModifiersProvenanceNote, maxEffectiveGemLevel, normalizeMinionPresence, pobUnholyMightSourceUrl, poisonMaxStacks, resolveAscendancy, resolveEffectiveMapModifiers, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
 import type { ArmyMetricBound, AscendancyOverrides, LichAscendancyOverrides, MapModifiers, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
 import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory, SupportGemInventory } from './minion-planning.ts'
-import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
+import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isSkillGemLevelSupported, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
 
 type Group = PlanningSnapshot['groups'][number]
 type Support = PlanningSnapshot['catalog']['supports'][number]
@@ -291,6 +291,8 @@ function resourcesFor(snapshot: PlanningSnapshot, allocations: MinionAllocation[
     } else if (a.skillGemLevel !== undefined) {
       if (!integer(a.skillGemLevel, 1) || a.skillGemLevel > 20 || a.skillGemLevel < g.skill.min_cut_level!) {
         reasons.push(`Invalid skill gem level: ${g.id}`)
+      } else if (!isSkillGemLevelSupported(g, a.skillGemLevel, context.gemLevelBonus)) {
+        reasons.push(`Unsupported effective level: ${g.id}`)
       } else {
         usedSkillGems![a.skillGemLevel - 1]++
       }
@@ -1065,28 +1067,33 @@ export function minimumPinnedSkillSpirit(snapshot: PlanningSnapshot, groupIds: r
   const customSkillGroups = groups.filter(g => g.usesSkillGem && g.hasCustomEffectiveLevel)
   const autoGroups = groups.filter(g => g.usesSkillGem && !g.hasCustomEffectiveLevel)
   const remaining = [...skillInventory]
-  if (customSkillGroups.length) {
-    const matched = matchSkillInventory(customSkillGroups.map(g => g.skill.min_cut_level!), remaining)
-    if (!matched) return null
-    for (const level of matched) remaining[level - 1]--
-  }
   let baseTotal = 0
   for (const g of fixedGroups) {
     if (g.inputs.baseSpirit.value === null) return null
     baseTotal += calculateArmy([{ name: g.skill.name, count: Math.max(1, g.freeCount), free_count: g.freeCount, base_spirit: g.inputs.baseSpirit.value, role: 'Pinned minimum' }], reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)).max
   }
-  if (!autoGroups.length) return baseTotal
-  const pool = topSkillGems(remaining, autoGroups.length)
-  if (skillInventoryTotal(pool) < autoGroups.length) return null
+  const customMinCuts = customSkillGroups.map(g => g.skill.min_cut_level!)
+  if (!autoGroups.length) {
+    if (customMinCuts.length && !matchSkillInventory(customMinCuts, remaining)) return null
+    return baseTotal
+  }
+  const canTrim = customMinCuts.length === 0 && remaining.every((count, i) => count === 0 || i + 1 + gemLevelBonus <= maxEffectiveGemLevel)
+  const pool = canTrim ? topSkillGems(remaining, autoGroups.length) : remaining
+  if (skillInventoryTotal(pool) < autoGroups.length + customMinCuts.length) return null
   let best = Infinity
   const visit = (idx: number, spent: number) => {
     if (spent >= best) return
-    if (idx === autoGroups.length) { best = spent; return }
+    if (idx === autoGroups.length) {
+      if (customMinCuts.length && !matchSkillInventory(customMinCuts, pool)) return
+      best = spent
+      return
+    }
     const g = autoGroups[idx]
     const minCut = g.skill.min_cut_level!
     const eff = reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)
     for (let level = 20; level >= minCut; level--) {
       if (pool[level - 1] <= 0) continue
+      if (!isSkillGemLevelSupported(g, level, gemLevelBonus)) continue
       const base = baseSpiritForSkillGem(g, level, gemLevelBonus)
       if (!base) continue
       const cost = calculateArmy([{ name: g.skill.name, count: Math.max(1, g.freeCount), free_count: g.freeCount, base_spirit: base, role: 'Pinned minimum' }], eff).max
@@ -1107,7 +1114,8 @@ export function minimumSpiritSkillAssignment(snapshot: PlanningSnapshot, allocat
   const remaining = [...skillInventory]
   for (const a of active) {
     if (a.skillGemLevel !== undefined) {
-      if (!integer(a.skillGemLevel, 1) || a.skillGemLevel > 20 || remaining[a.skillGemLevel - 1] <= 0) return null
+      const g = snapshot.groups.find(group => group.id === a.group)
+      if (!g || !g.usesSkillGem || !integer(a.skillGemLevel, 1) || a.skillGemLevel > 20 || a.skillGemLevel < g.skill.min_cut_level! || !isSkillGemLevelSupported(g, a.skillGemLevel, gemLevelBonus) || remaining[a.skillGemLevel - 1] <= 0) return null
       remaining[a.skillGemLevel - 1]--
     }
   }
@@ -1119,23 +1127,21 @@ export function minimumSpiritSkillAssignment(snapshot: PlanningSnapshot, allocat
     const g = snapshot.groups.find(group => group.id === a.group)
     return g !== undefined && a.skillGemLevel === undefined && g.usesSkillGem && !g.hasCustomEffectiveLevel
   })
-  const customAssigned = new Map<string, number>()
-  if (unassignedCustom.length) {
-    const matched = matchSkillInventory(unassignedCustom.map(a => snapshot.groups.find(g => g.id === a.group)!.skill.min_cut_level!), remaining)
-    if (!matched) return null
-    unassignedCustom.forEach((a, i) => {
-      customAssigned.set(a.group, matched[i])
-      remaining[matched[i] - 1]--
-    })
-  }
+  const customMinCuts = unassignedCustom.map(a => snapshot.groups.find(g => g.id === a.group)!.skill.min_cut_level!)
   const autoAssigned = new Map<string, number>()
   let bestCost = Infinity
-  let bestAssignment: Map<string, number> | null = null
+  let bestAutoAssignment: Map<string, number> | null = null
+  let bestCustomAssignment: Map<string, number> | null = null
   const visit = (idx: number, spent: number) => {
     if (spent >= bestCost) return
     if (idx === unassignedAuto.length) {
+      const matched = customMinCuts.length ? matchSkillInventory(customMinCuts, remaining) : []
+      if (!matched) return
       bestCost = spent
-      bestAssignment = new Map(autoAssigned)
+      bestAutoAssignment = new Map(autoAssigned)
+      const nextCustom = new Map<string, number>()
+      unassignedCustom.forEach((a, i) => nextCustom.set(a.group, matched[i]))
+      bestCustomAssignment = nextCustom
       return
     }
     const a = unassignedAuto[idx]
@@ -1144,6 +1150,7 @@ export function minimumSpiritSkillAssignment(snapshot: PlanningSnapshot, allocat
     const eff = reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)
     for (let level = 20; level >= minCut; level--) {
       if (remaining[level - 1] <= 0) continue
+      if (!isSkillGemLevelSupported(g, level, gemLevelBonus)) continue
       const base = baseSpiritForSkillGem(g, level, gemLevelBonus)
       if (!base) continue
       const cost = calculateArmy([{ name: g.skill.name, count: a.count, free_count: g.freeCount, base_spirit: base, role: 'Minimum Spirit assignment' }], eff).max
@@ -1155,10 +1162,11 @@ export function minimumSpiritSkillAssignment(snapshot: PlanningSnapshot, allocat
     }
   }
   visit(0, 0)
-  if (!bestAssignment) return null
-  const resolved = bestAssignment as Map<string, number>
+  if (!bestAutoAssignment || !bestCustomAssignment) return null
+  const resolvedAuto = bestAutoAssignment as Map<string, number>
+  const resolvedCustom = bestCustomAssignment as Map<string, number>
   return active.map(a => {
-    const level = a.skillGemLevel ?? customAssigned.get(a.group) ?? resolved.get(a.group)
+    const level = a.skillGemLevel ?? resolvedCustom.get(a.group) ?? resolvedAuto.get(a.group)
     return level === undefined ? { ...a, supports: [...a.supports] } : { ...a, supports: [...a.supports], skillGemLevel: level }
   })
 }
@@ -1203,18 +1211,12 @@ export function evaluateMinionCandidate(
   }
   const unassignedCustom = active.filter(a => a.skillGemLevel === undefined && context.groups.get(a.group)!.usesSkillGem && context.groups.get(a.group)!.hasCustomEffectiveLevel)
   const unassignedAuto = active.filter(a => a.skillGemLevel === undefined && context.groups.get(a.group)!.usesSkillGem && !context.groups.get(a.group)!.hasCustomEffectiveLevel)
-  const customAssigned = new Map<string, number>()
-  if (unassignedCustom.length) {
-    const matched = matchSkillInventory(unassignedCustom.map(a => context.groups.get(a.group)!.skill.min_cut_level!), remaining)
-    if (!matched) return { candidate: null, reasons: ['Skill gem inventory'] }
-    unassignedCustom.forEach((a, i) => {
-      customAssigned.set(a.group, matched[i])
-      remaining[matched[i] - 1]--
-    })
-  }
+  const customMinCuts = unassignedCustom.map(a => context.groups.get(a.group)!.skill.min_cut_level!)
   const cache = new Map<string, Metrics>()
   const canTrimAutoPool = (() => {
     if (assumptions.enemy_life !== undefined) return false
+    if (customMinCuts.length > 0) return false
+    if (remaining.some((count, i) => count > 0 && i + 1 + context.gemLevelBonus > maxEffectiveGemLevel)) return false
     const checkBroken = (assumptions.armour_break_uptime === undefined || assumptions.armour_break_uptime > 0) && (assumptions.enemy_armour ?? 0) > 0
     for (const a of unassignedAuto) {
       const g = context.groups.get(a.group)!
@@ -1229,6 +1231,7 @@ export function evaluateMinionCandidate(
       let prevCorrBreak = -Infinity
       for (let lv = 20; lv >= minCut; lv--) {
         if (remaining[lv - 1] <= 0) continue
+        if (!isSkillGemLevelSupported(g, lv, context.gemLevelBonus)) continue
         const unit = unitFor(g, { ...a, skillGemLevel: lv }, policy, context.gemLevelBonus)
         const cost = calculateArmy([unit], eff).max
         const metrics = contributionFor(unit, assumptions, cache, context.extraShield, 0)
@@ -1270,13 +1273,21 @@ export function evaluateMinionCandidate(
       || next.candidate.metrics.damage.averageDps === current.candidate.metrics.damage.averageDps && next.candidate.metrics.durability > current.candidate.metrics.durability
       || next.candidate.metrics.damage.averageDps === current.candidate.metrics.damage.averageDps && next.candidate.metrics.durability === current.candidate.metrics.durability && tieBreak()
   }
+  let hadFeasibleGemAssignment = false
   const visit = (idx: number) => {
     if (idx === unassignedAuto.length) {
+      const matchedCustom = customMinCuts.length ? matchSkillInventory(customMinCuts, pool) : []
+      if (!matchedCustom) return
+      const customAssigned = new Map<string, number>()
+      unassignedCustom.forEach((a, i) => customAssigned.set(a.group, matchedCustom[i]))
       const resolved = active.map(a => {
         const level = a.skillGemLevel ?? customAssigned.get(a.group) ?? autoAssigned.get(a.group)
         return level === undefined ? a : { ...a, skillGemLevel: level }
       })
       const checked = resourcesFor(snapshot, resolved, policy, context)
+      if (!checked.reasons.some(r => r === 'Skill gem inventory' || r.startsWith('Unsupported effective level'))) {
+        hadFeasibleGemAssignment = true
+      }
       if (checked.reasons.length) return
       const candidate = measure(snapshot, assumptions, resolved, policy, checked.use, cache, undefined, objective)
       const scores = scoring ? scoreArmyMetrics(candidate.metrics, scoring.reference, scoring.metric, assumptions, objective) : { fitScore: 0, protectionScore: 0 }
@@ -1285,9 +1296,11 @@ export function evaluateMinionCandidate(
       return
     }
     const a = unassignedAuto[idx]
-    const minCut = context.groups.get(a.group)!.skill.min_cut_level!
+    const g = context.groups.get(a.group)!
+    const minCut = g.skill.min_cut_level!
     for (let level = 20; level >= minCut; level--) {
       if (pool[level - 1] <= 0) continue
+      if (!isSkillGemLevelSupported(g, level, context.gemLevelBonus)) continue
       pool[level - 1]--
       autoAssigned.set(a.group, level)
       visit(idx + 1)
@@ -1296,7 +1309,7 @@ export function evaluateMinionCandidate(
     }
   }
   visit(0)
-  if (!best) return { candidate: null, reasons: ['Spirit budget'] }
+  if (!best) return { candidate: null, reasons: [hadFeasibleGemAssignment ? 'Spirit budget' : 'Skill gem inventory'] }
   return { candidate: (best as { candidate: MinionCandidate }).candidate, reasons: [] }
 }
 
@@ -1797,7 +1810,9 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   // Pass 1 (referenceMetric !== undefined) maximizes raw Damage, Durability and Freeze pressure,
   // none of which depend on enemy_life. Pass 2 (scoreReference) disables top-M pruning when
   // enemy_life is set because faster kills can lower timely Freeze control.
-  const topMEligible = skillInventory !== null && (referenceMetric !== undefined || (canImprove || scoreReference) && assumptions.enemy_life === undefined)
+  const allOwnedSkillGemsSupported = skillInventory === null
+    || skillInventory.every((count, i) => count === 0 || i + 1 + context.gemLevelBonus <= maxEffectiveGemLevel)
+  const topMEligible = skillInventory !== null && allOwnedSkillGemsSupported && (referenceMetric !== undefined || (canImprove || scoreReference) && assumptions.enemy_life === undefined)
   const totalUncutGroups = skillInventory === null ? 0 : groups.filter(g => g.usesSkillGem).length
   // Fast pre-check of per-level monotonicity across owned skill gem levels (cached per batch).
   // Also computes maxSimultaneousUncut: the maximum number of distinct Uncut Skill Gem groups
@@ -1877,6 +1892,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const minCut = g.skill.min_cut_level!
       for (let level = 20; level >= minCut; level--) {
         if (autoSkillPool![level - 1] <= 0) continue
+        if (!isSkillGemLevelSupported(g, level, context.gemLevelBonus)) continue
         const variant = prepareGroupVariant(g, level)
         if (variant.sets.length) {
           levels.push(level)

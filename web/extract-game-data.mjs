@@ -24,7 +24,8 @@ export const INSTALLED_EXTRACTOR_VERSION = JSON.parse(
 export const DEFAULT_LOCK_PATH = resolve(REPO_ROOT, 'data/upstream.lock.json')
 export const DEFAULT_CACHE_DIR = join(tmpdir(), 'pos-game-data-cache')
 export const POE2_VALID_FOR_MASK = 2
-export const MAX_GEM_LEVEL = 20
+export const MAX_ENGRAVING_LEVEL = 20
+export const MAX_GEM_LEVEL = 40
 
 const SHA1_HEX = /^[0-9a-f]{40}$/
 const SHA256_HEX = /^[0-9a-f]{64}$/
