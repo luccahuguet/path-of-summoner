@@ -1852,7 +1852,7 @@ test('each combination copies only essential lineup information with independent
   const gemCounts = stats.children.slice(-2).map(card => text(card.children.find(node => node.type === 'dd').children.find(node => node.type === 'strong')))
   assert.ok(writes[0].includes(`Gems: ${gemCounts[0]} skill gems · ${gemCounts[1]} support gems`), 'Copy includes the displayed setup costs')
   assert.ok(writes[0].includes(`Score: ${Math.round(row.fitScore * 10) / 10}/100`))
-  assert.ok(writes[0].includes(`Safety: ${Math.round(row.safetyScore * 10) / 10}/100`))
+  assert.doesNotMatch(writes[0], /\bSafety\b/)
   assert.ok(writes[0].includes(`Average DPS: ${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(row.candidate.metrics.damage.averageDps)}`))
   assert.match(writes[0], /Target: Generic campaign boss \(assumption\).*enemy level 38 \(supplied\).*armour 250\.5.*Cold \/ Fire \/ Lightning -25% \/ 0% \/ 100%/)
   assert.match(writes[0], /Combat: 75% melee.*80% ranged.*80% Lightning Wraith firing.*30% assumed Shock.*4 pack targets/)
@@ -5510,7 +5510,7 @@ test('lineup cards label Score and chips with Durability, collapse theorycrafter
   const singleStats = [...singleHtml.matchAll(/<dl class="generated-stats">([\s\S]*?)<\/dl>/g)][singleRowIndex][1]
   assert.ok(singleStats.includes('<strong>1</strong><span class="army-stat-unit">minion</span>'), 'Single-minion chip uses singular "minion"')
 
-  // Verify Copy still keeps the 3-letter army code and Safety score unchanged, and Load #1 matches arrangedLineup order.
+  // Verify Copy keeps the 3-letter army code while omitting legacy Safety, and Load #1 matches arrangedLineup order.
   const { copied } = browserAddress(t)
   const workers = []
   const client = await clientView(t, class { constructor() { workers.push(this) } postMessage() {} terminate() {} })
@@ -5518,7 +5518,8 @@ test('lineup cards label Score and chips with Durability, collapse theorycrafter
   workers.at(-1).onmessage({ data: { result: multiResult } })
   await client.nodes().find(n => n.props?.name === 'copy-combination').props.onClick()
   assert.match(copied[0], /^PoE2 minion combination #1 \([A-Z]{3}\) · default\n/, 'Copy preserves the 3-letter army code')
-  assert.ok(copied[0].includes(`Safety: ${Math.round(multiResult.rows[0].safetyScore * 10) / 10}/100`), 'Copy preserves composite Safety')
+  assert.doesNotMatch(copied[0], /\bSafety\b/, 'Copy omits legacy composite Safety')
+  assert.ok(copied[0].includes(fitBreakdownLine(multiResult.rows[0], multiResult.objective)), 'Copy includes active Priority formula')
   client.control('sandbox-load-top').props.onClick()
   const topCard = client.nodes().find(n => n.type === 'article' && n.props?.class === 'army-card generated-card')
   const topCardLineup = topCard.children.find(n => n.type === 'details').children.find(n => n.props?.class === 'generated-detail').children.find(n => n.props?.class === 'generated-lineup')
@@ -8636,4 +8637,148 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   assert.equal(warriorPin.props['aria-pressed'], true)
   assert.equal(view.control('support-pool-exclude-all').props.disabled, true)
   view.dispose()
+})
+
+test('ranked card summary bar and Copy align with active Priority weights across all Priorities and Encounter metrics', async t => {
+  const ssr = await views(t)
+  const { copied } = browserAddress(t)
+  const metricLabels = { averageDps: 'Avg DPS', singleTarget: 'Boss DPS', multipleMobs: 'Pack DPS' }
+
+  for (const objective of ['balanced', 'dps', 'dpsControl', 'defensive']) {
+    const weights = rankingObjectives[objective]
+    for (const metric of ['averageDps', 'singleTarget', 'multipleMobs']) {
+      const result = compareMinionOptions(defaultPublicJournal, research, { metric, objective, overrides: publicDefaultInputs })
+      const html = render(() => ssr.GeneratedResults({ result }))
+      const statLists = [...html.matchAll(/<dl class="generated-stats">([\s\S]*?)<\/dl>/g)].map(m => m[1])
+      assert.equal(statLists.length, result.rows.length, `${objective}/${metric} renders one stat bar per card`)
+      result.rows.forEach((row, i) => {
+        const stats = statLists[i]
+        assert.ok(stats.includes(`<span class="army-stat-unit">${metricLabels[metric]}</span>`), `${objective}/${metric} card ${i + 1} shows active DPS label`)
+        if (weights.durability > 0) {
+          assert.ok(stats.includes(`<strong>${Math.round(row.durabilityScore * 10) / 10}</strong><span class="army-stat-unit">/100 Durability</span>`), `${objective}/${metric} card ${i + 1} shows Durability chip`)
+        } else {
+          assert.doesNotMatch(stats, /\/100 Durability/, `${objective}/${metric} card ${i + 1} omits unscored Durability chip`)
+        }
+        if (weights.timelyControl > 0) {
+          assert.ok(stats.includes(`<strong>${Math.round(row.controlScore * 10) / 10}</strong><span class="army-stat-unit">/100 Control</span>`), `${objective}/${metric} card ${i + 1} shows Control chip`)
+        } else {
+          assert.doesNotMatch(stats, /\/100 Control/, `${objective}/${metric} card ${i + 1} omits unscored Control chip`)
+        }
+        assert.doesNotMatch(stats, /Safety|Protection|;/, `${objective}/${metric} card ${i + 1} omits Safety/Protection/semicolons`)
+      })
+      // Theorycrafter details always retain full raw breakdowns regardless of Priority.
+      const theorycrafterBlocks = [...html.matchAll(/<details class="theorycrafter-details"[^>]*>([\s\S]*?)<\/details>/g)].map(m => m[1])
+      assert.equal(theorycrafterBlocks.length, result.rows.length)
+      for (const body of theorycrafterBlocks) {
+        assert.match(body, /Raw minion HP pool/)
+        assert.match(body, /Available minion HP pool/)
+        assert.match(body, /Timely control/)
+        assert.match(body, /DPS \/ Durability scores/)
+      }
+      // Copy omits legacy Safety and matches active Priority breakdown with zero semicolons.
+      const client = await clientView(t, undefined, 'default', {}, v => v.GeneratedResults({ result }))
+      await client.nodes().find(n => n.props?.name === 'copy-combination').props.onClick()
+      client.dispose()
+      const textOut = copied.at(-1)
+      assert.doesNotMatch(textOut, /\bSafety\b/, `${objective}/${metric} Copy omits legacy Safety`)
+      assert.doesNotMatch(textOut, /;/, `${objective}/${metric} Copy has zero semicolons`)
+      assert.ok(textOut.includes(fitBreakdownLine(result.rows[0], objective)), `${objective}/${metric} Copy includes active Priority formula`)
+      assert.ok(textOut.includes(`Score: ${Math.round(result.rows[0].fitScore * 10) / 10}/100 (relative)`), `${objective}/${metric} Copy shows relative Score`)
+    }
+  }
+})
+
+test('CustomArmySandbox aligns First Freeze with active Encounter metric and renders Armour Break when active', async t => {
+  const decimalFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+  const mountWithResult = async result => {
+    const workers = []
+    const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request } terminate() {} }
+    const client = await clientView(t, WorkerClass)
+    const worker = workers.at(-1)
+    worker.onmessage({ data: { result, requestId: worker.request.requestId } })
+    return client
+  }
+
+  for (const metric of ['singleTarget', 'multipleMobs', 'averageDps']) {
+    const result = compareMinionOptions(defaultPublicJournal, research, { metric, objective: 'dpsControl', overrides: publicDefaultInputs })
+    const client = await mountWithResult(result)
+    client.control('sandbox-load-top').props.onClick()
+    const sandboxResult = client.nodes().find(n => n.props?.class === 'sandbox-result')
+    const bossTile = client.nodes().find(n => n.props?.class === 'sandbox-first-freeze-boss')
+    const packTile = client.nodes().find(n => n.props?.class === 'sandbox-first-freeze-pack')
+    const top = result.rows[0]
+    const expectedBoss = `~${decimalFmt.format(top.firstFreeze.seconds)}s`
+    const expectedPack = `~${decimalFmt.format(top.freezeControl.multipleMobs.firstFreeze.seconds)}s`
+
+    if (metric === 'singleTarget') {
+      assert.ok(bossTile, 'singleTarget Sandbox shows Boss First Freeze')
+      assertAbsent(packTile, 'singleTarget Sandbox omits Pack First Freeze')
+      assert.ok(text(bossTile).includes('Boss First Freeze') && text(bossTile).includes(expectedBoss) && text(bossTile).includes('Same as #1'))
+    } else if (metric === 'multipleMobs') {
+      assertAbsent(bossTile, 'multipleMobs Sandbox omits Boss First Freeze')
+      assert.ok(packTile, 'multipleMobs Sandbox shows Pack First Freeze')
+      assert.ok(text(packTile).includes('Pack First Freeze') && text(packTile).includes(expectedPack) && text(packTile).includes('Same as #1'))
+      assert.notEqual(expectedPack, expectedBoss, 'Pack First Freeze time differs from Boss First Freeze time')
+    } else {
+      assert.ok(bossTile && packTile, 'averageDps Sandbox shows both Boss and Pack First Freeze')
+      assert.ok(text(bossTile).includes('Boss First Freeze') && text(bossTile).includes(expectedBoss) && text(bossTile).includes('Same as #1'))
+      assert.ok(text(packTile).includes('Pack First Freeze') && text(packTile).includes(expectedPack) && text(packTile).includes('Same as #1'))
+    }
+    // Non-Armour-Break default army omits Armour Break cleanly.
+    assertAbsent(client.nodes().find(n => n.props?.class === 'sandbox-armour-break'), `${metric}: no Armour Break tile when army has 0 Armour Break`)
+    assertAbsent(client.nodes().find(n => n.props?.class?.includes('sandbox-armour-break-detail')), `${metric}: no Armour Break detail when army has 0 Armour Break`)
+    assert.doesNotMatch(text(sandboxResult), /;/, `${metric}: sandbox text has zero semicolons`)
+    client.dispose()
+  }
+
+  // Ravenous Swarm army renders Armour Break stat + detail in derived mode, manual mode, and infeasible preview.
+  for (const [modeLabel, combat, expectedModeRegex] of [
+    ['derived', { armour_break_horizon_seconds: 10 }, /derived: [\d.]+% over 10 s horizon/],
+    ['manual', { armour_break_uptime: 0.5 }, /manual: 50% uptime/],
+  ]) {
+    const abResult = compareMinionOptions(defaultPublicJournal, research, {
+      objective: 'dps',
+      overrides: {
+        spirit: 100,
+        effective_level: 9,
+        free_warriors_from_sceptre: 0,
+        support_sockets: 2,
+        target: { armour: 364 },
+        combat,
+        groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'ravenous-swarm' || s.id === 'sniper' }])),
+      },
+    })
+    const client = await mountWithResult(abResult)
+    const swarmRow = abResult.rows.find(r => r.candidate.allocations.some(a => a.group === 'ravenous-swarm'))
+    assert.ok(swarmRow, `${modeLabel}: top rows include Ravenous Swarm`)
+    const loadButtons = client.nodes().filter(n => n.props?.name === 'load-into-sandbox')
+    const swarmIdx = abResult.rows.indexOf(swarmRow)
+    loadButtons[swarmIdx].props.onClick()
+
+    const abTile = client.nodes().find(n => n.props?.class === 'sandbox-armour-break')
+    const abDetail = client.nodes().find(n => n.props?.class === 'army-score-note sandbox-armour-break-detail')
+    assert.ok(abTile, `${modeLabel}: Sandbox renders Armour Break tile`)
+    assert.ok(abDetail, `${modeLabel}: Sandbox renders Armour Break detail`)
+    assert.match(text(abTile), /Armour Break[\s\S]*[\d.]+\/s/)
+    assert.match(text(abDetail), /Armour Break: [\d.]+\/s \(breaks 364 Armour in [\d.]+ s\) · Rare\/Unique 1x rate · 0 Armour \+ 25% Physical hit damage taken/)
+    assert.match(text(abDetail), expectedModeRegex)
+    assert.doesNotMatch(text(abTile), /;/)
+    assert.doesNotMatch(text(abDetail), /;/)
+
+    // Make the sandbox army over-Spirit-budget unconditionally so infeasible preview Armour Break tile + detail are always verified.
+    const countControl = client.nodes().find(n => n.props?.name?.startsWith('sandbox-count-') && n.parent?.parent?.props?.['data-group'] === 'sniper')
+      ?? client.nodes().find(n => n.props?.name?.startsWith('sandbox-count-'))
+    assert.ok(countControl, `${modeLabel}: sandbox count input exists`)
+    countControl.props.onInput({ currentTarget: { valueAsNumber: 40 } })
+    const previewTile = client.nodes().find(n => n.props?.class === 'sandbox-armour-break')
+    const previewDetail = client.nodes().find(n => n.props?.class === 'army-score-note sandbox-armour-break-detail')
+    assert.ok(previewTile, `${modeLabel}: infeasible preview renders Armour Break tile`)
+    assert.ok(previewDetail, `${modeLabel}: infeasible preview renders Armour Break detail`)
+    assert.match(text(previewTile), /Armour Break[\s\S]*[\d.]+\/s[\s\S]*Unranked/)
+    assert.match(text(previewDetail), /Armour Break: [\d.]+\/s \(breaks 364 Armour in [\d.]+ s\) · Rare\/Unique 1x rate · 0 Armour \+ 25% Physical hit damage taken/)
+    assert.match(text(previewDetail), expectedModeRegex)
+    assert.doesNotMatch(text(previewTile), /;/)
+    assert.doesNotMatch(text(previewDetail), /;/)
+    client.dispose()
+  }
 })

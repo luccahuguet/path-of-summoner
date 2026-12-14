@@ -2266,6 +2266,16 @@ UI/state-only change (zero game-mechanics or scoring changes; pre-change gate ve
   - `encodeShareUrl` emits compact `nosup=all` when every modeled catalog support is excluded; `decodeShareUrl` expands `nosup=all` back to all modeled supports while retaining backward compatibility with explicit full-list `nosup=...` links and rejecting mixed `all` + token combinations.
 - **Confidence / scope:** High (repository code and tests; no game-data claims added).
 
+## Align Sandbox, card bar, Copy, and CLI metrics with active ranking basis (`pos-2tcc`, checked 2026-12-14)
+
+Display/UI alignment change (zero game-mechanics or scoring changes; pre-change gate verified against `main` baseline `25ed87d`, implemented in `pos-2tcc` across [GeneratedMinions.tsx](web/src/GeneratedMinions.tsx), [minion-comparison.ts](web/src/minion-comparison.ts), [minion-estimates.mjs](web/minion-estimates.mjs), [FaqSection.tsx](web/src/FaqSection.tsx), and [docs/minion-options.md](docs/minion-options.md)):
+
+- **Calculator presentation behavior:**
+  - `CustomArmySandbox` aligns First Freeze and `#1` delta with the active Encounter metric (`singleTarget` Boss, `multipleMobs` Pack via `packFirstFreezeDelta`, or `averageDps` Boss / Pack) and displays `armourBreak` when active (`armourBreakPerSecond > 0`).
+  - Ranked lineup card summary bars display active-weight Priority chips (`Durability /100` when Durability weight > 0, `Control /100` when Control weight > 0), keeping raw breakdowns inside collapsed Theorycrafter details.
+  - Copy text and CLI output omit the legacy composite `Safety /100` readout while preserving `safetyScore` on the programmatic comparison row object for existing callers.
+- **Confidence / scope:** High (repository code and tests; no game-data or scoring-formula changes; golden rankings byte-identical).
+
 ## Maintaining references
 
 For each mechanic, record the rule, direct links, source date or patch, confidence, remaining uncertainty and the calculator's actual behavior. Prefer GGG statements and pinned game data. Label firsthand observations, calculator implementations and community advice separately. Keep speculative modeling assumptions out of confirmed mechanics, and retain known implementation mismatches rather than documenting intended behavior as shipped.

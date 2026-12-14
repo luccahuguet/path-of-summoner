@@ -1815,17 +1815,19 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.equal(card.fitLabel.visible, true, 'Score label is visible on .army-score')
     assert.match(card.fitLabel.text, /^Score$/i)
     assert.match(card.fitLabel.ariaLabel, /^Score [\d.]+ out of 100$/)
-    assert.equal(card.statChips.length, 5, 'Every card face shows all 5 labeled stat chips')
+    assert.equal(card.statChips.length, 6, 'Every Balanced card face shows all 6 labeled stat chips (including Durability and Control)')
     for (const chip of card.statChips) {
       assert.deepEqual([chip.visible, chip.overflow, chip.insideCard], [true, 0, true], `Stat chip "${chip.text}" renders visibly without overflow`)
       assert.doesNotMatch(chip.text, /Safety|Protection|;/)
     }
     assert.match(card.statChips[0].text, /^[\d,]+ Avg DPS$/)
     const [, formulaDurability] = card.formulas[0].text.match(/Durability ([\d.]+) ×/) ?? []
+    const [, formulaControl] = card.formulas[0].text.match(/Control ([\d.]+) ×/) ?? []
     assert.equal(card.statChips[1].text, `${formulaDurability} /100 Durability`, 'Durability chip matches Score formula Durability 1-to-1')
-    assert.match(card.statChips[2].text, /^\d+ minions?$/)
-    assert.match(card.statChips[3].text, /^\d+ skill gems$/)
-    assert.match(card.statChips[4].text, /^\d+ support gems$/)
+    assert.equal(card.statChips[2].text, `${formulaControl} /100 Control`, 'Control chip matches Score formula Control 1-to-1')
+    assert.match(card.statChips[3].text, /^\d+ minions?$/)
+    assert.match(card.statChips[4].text, /^\d+ skill gems$/)
+    assert.match(card.statChips[5].text, /^\d+ support gems$/)
     assert.doesNotMatch(card.lineupText, /applicable efficiency|present \d+%|able to act \d+%/, 'Per-minion reservation efficiency and presence lines move into theorycrafter details')
     assert.equal(card.theorycrafter.exists, true)
     assert.equal(card.theorycrafter.summaryText, 'Details for theorycrafters')
@@ -5363,6 +5365,133 @@ if (!hasSmokeUrlFlag) {
         }
       } finally {
         await page.close()
+      }
+    }
+  })
+
+  test('Card bar Priority chips, metric-aligned Sandbox First Freeze, and Sandbox Armour Break render with zero overflow across 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-pos-2tcc-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `initial compare settled at ${viewport.width}px`)
+
+        // Check Priority chip alignment across all 4 Priorities + zero overflow.
+        for (const [objective, expectDur, expectCtrl] of [
+          ['balanced', true, true],
+          ['dps', false, false],
+          ['dpsControl', false, true],
+          ['defensive', true, true],
+        ]) {
+          await cdp.evaluate(page.sessionId, `(() => {
+            const sel = document.querySelector('#army-objective')
+            sel.value = ${JSON.stringify(objective)}
+            sel.dispatchEvent(new Event('change', { bubbles: true }))
+          })()`)
+          const expectedObjParam = objective === 'balanced' ? null : objective
+          await cdp.until(page.sessionId, `new URL(location.href).searchParams.get('obj') === ${JSON.stringify(expectedObjParam)} && (${searchSettled})`, `${objective} settled at ${viewport.width}px`)
+          const state = await cdp.evaluate(page.sessionId, `(async () => {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const card = document.querySelector('.generated-card')
+            const cardRect = card.getBoundingClientRect()
+            const chips = [...card.querySelectorAll('.generated-stats > div')].map(el => {
+              const r = el.getBoundingClientRect()
+              return {
+                text: (el.querySelector('dd')?.innerText ?? '').replace(/\\s+/g, ' ').trim(),
+                overflow: el.scrollWidth - el.clientWidth,
+                insideCard: r.left >= cardRect.left - 1 && r.right <= cardRect.right + 1,
+              }
+            })
+            return {
+              chips,
+              pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+              cardOverflow: card.scrollWidth - card.clientWidth,
+            }
+          })()`)
+          assert.equal(state.pageOverflow, 0, `${viewport.width}px ${objective}: zero horizontal page overflow`)
+          assert.equal(state.cardOverflow, 0, `${viewport.width}px ${objective}: zero card overflow`)
+          for (const chip of state.chips) {
+            assert.equal(chip.overflow, 0, `${viewport.width}px ${objective}: chip "${chip.text}" has zero overflow`)
+            assert.equal(chip.insideCard, true, `${viewport.width}px ${objective}: chip "${chip.text}" fits inside card`)
+            assert.doesNotMatch(chip.text, /Safety|Protection|;/)
+          }
+          const chipTexts = state.chips.map(c => c.text)
+          assert.equal(chipTexts.some(t => /\/100 Durability$/.test(t)), expectDur, `${viewport.width}px ${objective}: Durability chip presence`)
+          assert.equal(chipTexts.some(t => /\/100 Control$/.test(t)), expectCtrl, `${viewport.width}px ${objective}: Control chip presence`)
+        }
+
+        // Check metric-aligned Sandbox First Freeze under Pack (multipleMobs), Boss (singleTarget), and Average (averageDps).
+        for (const [metric, expectBoss, expectPack] of [
+          ['multipleMobs', false, true],
+          ['singleTarget', true, false],
+          ['averageDps', true, true],
+        ]) {
+          await cdp.evaluate(page.sessionId, `(() => {
+            const sel = document.querySelector('#army-ranking')
+            sel.value = ${JSON.stringify(metric)}
+            sel.dispatchEvent(new Event('change', { bubbles: true }))
+          })()`)
+          const expectedMetricParam = metric === 'averageDps' ? null : metric
+          await cdp.until(page.sessionId, `new URL(location.href).searchParams.get('metric') === ${JSON.stringify(expectedMetricParam)} && (${searchSettled})`, `${metric} settled at ${viewport.width}px`)
+          const sb = await cdp.evaluate(page.sessionId, `(async () => {
+            document.querySelector('.generated-card button[name="load-into-sandbox"]')?.click()
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const box = document.querySelector('.custom-army-sandbox')
+            return {
+              bossText: box?.querySelector('.sandbox-first-freeze-boss')?.innerText?.replace(/\\s+/g, ' ').trim() ?? null,
+              packText: box?.querySelector('.sandbox-first-freeze-pack')?.innerText?.replace(/\\s+/g, ' ').trim() ?? null,
+              abPresent: Boolean(box?.querySelector('.sandbox-armour-break')),
+              overflow: box ? box.scrollWidth - box.clientWidth : -1,
+              pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            }
+          })()`)
+          assert.equal(Boolean(sb.bossText), expectBoss, `${viewport.width}px ${metric}: Boss First Freeze tile presence`)
+          assert.equal(Boolean(sb.packText), expectPack, `${viewport.width}px ${metric}: Pack First Freeze tile presence`)
+          if (expectBoss) assert.match(sb.bossText, /^Boss First Freeze ~[\d.]+s Same as #1$/)
+          if (expectPack) assert.match(sb.packText, /^Pack First Freeze ~[\d.]+s Same as #1$/)
+          assert.equal(sb.abPresent, false, `${viewport.width}px ${metric}: Armour Break omitted when absent`)
+          assert.equal(sb.overflow, 0, `${viewport.width}px ${metric}: zero sandbox overflow`)
+          assert.equal(sb.pageOverflow, 0, `${viewport.width}px ${metric}: zero page overflow with sandbox open`)
+        }
+      } finally {
+        await page.close()
+      }
+
+      // Verify Sandbox Armour Break renders cleanly with zero overflow when Ravenous Swarm is loaded.
+      const abPage = await cdp.openPage(`${server.origin}/?v=1&spirit=100&fw=0&lvl=9&sock=2&on=ravenous-swarm&pin=ravenous-swarm&obj=dps`, viewport)
+      try {
+        await cdp.until(abPage.sessionId, searchSettled, `Armour Break page settled at ${viewport.width}px`)
+        const abState = await cdp.evaluate(abPage.sessionId, `(async () => {
+          const cards = [...document.querySelectorAll('.generated-card')]
+          const swarmCard = cards.find(c => c.innerText.includes('Ravenous Swarm')) ?? cards[0]
+          swarmCard?.querySelector('button[name="load-into-sandbox"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const box = document.querySelector('.custom-army-sandbox')
+          return {
+            tileText: box?.querySelector('.sandbox-armour-break')?.innerText?.replace(/\\s+/g, ' ').trim() ?? '',
+            detailText: box?.querySelector('.sandbox-armour-break-detail')?.innerText?.replace(/\\s+/g, ' ').trim() ?? '',
+            overflow: box ? box.scrollWidth - box.clientWidth : -1,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.match(abState.tileText, /^Armour Break [\d.]+\/s/)
+        assert.match(abState.detailText, /^Armour Break: [\d.]+\/s \(breaks \d+ Armour in [\d.]+ s\) · Rare\/Unique 1x rate · /)
+        assert.doesNotMatch(abState.tileText, /;/)
+        assert.doesNotMatch(abState.detailText, /;/)
+        assert.equal(abState.overflow, 0, `${viewport.width}px: zero sandbox overflow with Armour Break`)
+        assert.equal(abState.pageOverflow, 0, `${viewport.width}px: zero page overflow with Armour Break`)
+      } finally {
+        await abPage.close()
       }
     }
   })

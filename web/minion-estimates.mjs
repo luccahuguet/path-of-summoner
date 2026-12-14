@@ -102,16 +102,20 @@ if (!generated.rows.length) {
   const reason = generated.diagnostics.find(d => ['full-supports-limit', 'full-supports-pool', 'no-enabled-minions', 'insufficient-spirit', 'insufficient-skill-gems'].includes(d.code) || d.scope === 'pins')
   console.log(reason ? `No feasible lineups: ${reason.message}` : 'No feasible generated proposals; supply the missing inputs/resources shown above.')
 } else {
-  console.table(generated.rows.map(({ candidate, fitScore, safetyScore, controlScore, firstFreeze, freezeControl, rawDamage, capacity }, index) => ({
+  const objectiveWeights = rankingObjectives[generated.objective]
+  console.table(generated.rows.map(({ candidate, fitScore, dpsScore, durabilityScore, controlScore, firstFreeze, freezeControl, rawDamage, capacity }, index) => ({
     Rank: index + 1, Army: candidate.units.map(u => `${u.count} ${u.name}${u.actors_per_count ? ` (${minionActorCount(u)} ${u.damage_profile === 'wolf_pack' ? 'wolves' : u.damage_profile === 'hound' ? 'hounds' : u.damage_profile === 'ravenous_swarm' ? 'swarms' : 'minions'})` : ''}`).join(' + ') || 'No minions',
     Spirit: candidate.resources.spirit.max, Spare: candidate.resources.spirit.remaining,
     'Before defenses / Shock': Math.round(rawDamage.singleTarget),
     'Boss DPS': Math.round(candidate.metrics.damage.singleTarget), 'Pack DPS': Math.round(candidate.metrics.damage.multipleMobs),
     'Average DPS': Math.round(candidate.metrics.damage.averageDps), Freeze: Math.round(candidate.metrics.freezePressure[metric]),
-    'Raw capacity': Math.round(capacity.raw), 'Available capacity': Math.round(capacity.available), Safety: Math.round(safetyScore * 10) / 10, Score: Math.round(fitScore * 10) / 10,
+    'Raw capacity': Math.round(capacity.raw), 'Available capacity': Math.round(capacity.available),
+    Score: Math.round(fitScore * 10) / 10,
+    'DPS /100': Math.round(dpsScore * 10) / 10,
+    ...(objectiveWeights.durability > 0 ? { 'Durability /100': Math.round(durabilityScore * 10) / 10 } : {}),
+    ...(objectiveWeights.timelyControl > 0 ? { 'Control /100': Math.round(controlScore * 10) / 10 } : {}),
     'First Freeze (s)': firstFreeze?.seconds == null ? 'No estimate' : Math.round(firstFreeze.seconds * 100) / 100,
     'Pack Freeze (s/target)': freezeControl.multipleMobs.firstFreeze?.seconds == null ? 'No estimate' : Math.round(freezeControl.multipleMobs.firstFreeze.seconds * 100) / 100,
-    'Control /100': Math.round(controlScore),
   })))
 }
 for (const [index, row] of generated.rows.entries()) {

@@ -28,7 +28,7 @@ test('loading #1 reproduces its exact scores with matchedRank 1 and zero deltas 
   assert.deepEqual(custom.unitBreakdowns, top.unitBreakdowns)
   assert.equal(custom.matchedRank, 1)
   assert.deepEqual(custom.reasons, [])
-  assert.deepEqual(custom.vsTop, { bossDpsDelta: 0, bossDpsPercent: 0, packDpsDelta: 0, packDpsPercent: 0, averageDpsDelta: 0, averageDpsPercent: 0, fitDelta: 0, spareSpiritDelta: 0, firstFreezeDelta: top.firstFreeze?.seconds == null ? null : 0, capacityDelta: 0 })
+  assert.deepEqual(custom.vsTop, { bossDpsDelta: 0, bossDpsPercent: 0, packDpsDelta: 0, packDpsPercent: 0, averageDpsDelta: 0, averageDpsPercent: 0, fitDelta: 0, spareSpiritDelta: 0, firstFreezeDelta: top.firstFreeze?.seconds == null ? null : 0, packFirstFreezeDelta: top.freezeControl.multipleMobs.firstFreeze?.seconds == null ? null : 0, capacityDelta: 0 })
   // Allocation order and support order do not change the match.
   const shuffled = [...top.candidate.allocations].reverse().map(a => ({ ...a, supports: [...a.supports].reverse() }))
   assert.equal(compareCustomArmy(result, shuffled).matchedRank, 1)
@@ -79,13 +79,37 @@ test('a weaker feasible army reports exact signed deltas against #1, including M
   assert.ok(alone.vsTop.spareSpiritDelta > 0)
   assert.ok(alone.vsTop.bossDpsPercent < 0)
 
-  // First Freeze deltas compare seconds when both armies have modeled buildup.
-  const freezing = { ...result, rows: result.rows.filter(row => row.firstFreeze?.seconds != null) }
+  // First Freeze deltas compare seconds when both armies have modeled buildup (both boss and pack).
+  const freezing = { ...result, rows: result.rows.filter(row => row.firstFreeze?.seconds != null && row.freezeControl.multipleMobs.firstFreeze?.seconds != null) }
   const [freezeTop, other] = freezing.rows
   const freezeCompare = compareCustomArmy(freezing, other.candidate.allocations)
   near(freezeCompare.vsTop.firstFreezeDelta, other.firstFreeze.seconds - freezeTop.firstFreeze.seconds)
-  const noFreezeTop = { ...result, rows: [{ ...result.rows[0], firstFreeze: { ...result.rows[0].firstFreeze, seconds: null } }, ...result.rows.slice(1)] }
-  assert.equal(compareCustomArmy(noFreezeTop, other.candidate.allocations).vsTop.firstFreezeDelta, null, 'A #1 without modeled Freeze has no shared baseline')
+  near(freezeCompare.vsTop.packFirstFreezeDelta, other.freezeControl.multipleMobs.firstFreeze.seconds - freezeTop.freezeControl.multipleMobs.firstFreeze.seconds)
+  const noFreezeTop = {
+    ...result,
+    rows: [
+      {
+        ...result.rows[0],
+        firstFreeze: { ...result.rows[0].firstFreeze, seconds: null },
+        freezeControl: {
+          ...result.rows[0].freezeControl,
+          multipleMobs: { ...result.rows[0].freezeControl.multipleMobs, firstFreeze: { ...result.rows[0].freezeControl.multipleMobs.firstFreeze, seconds: null } },
+        },
+      },
+      ...result.rows.slice(1),
+    ],
+  }
+  const noFreezeCompare = compareCustomArmy(noFreezeTop, other.candidate.allocations)
+  assert.equal(noFreezeCompare.vsTop.firstFreezeDelta, null, 'A #1 without modeled Boss Freeze has no shared baseline')
+  assert.equal(noFreezeCompare.vsTop.packFirstFreezeDelta, null, 'A #1 without modeled Pack Freeze has no shared baseline')
+
+  // Pack-ranked comparison exposes accurate Pack First Freeze delta against Pack #1.
+  const packResult = compareMinionOptions(defaultPublicJournal, research, { metric: 'multipleMobs', objective: 'dpsControl', overrides: publicDefaultInputs })
+  const packFreezing = packResult.rows.filter(row => row.freezeControl.multipleMobs.firstFreeze?.seconds != null)
+  assert.ok(packFreezing.length >= 2)
+  const packOther = compareCustomArmy(packResult, packFreezing[1].candidate.allocations)
+  near(packOther.vsTop.packFirstFreezeDelta, packFreezing[1].freezeControl.multipleMobs.firstFreeze.seconds - packResult.rows[0].freezeControl.multipleMobs.firstFreeze.seconds)
+  assert.notEqual(packOther.freezeControl.multipleMobs.firstFreeze.seconds, packOther.firstFreeze.seconds, 'Pack First Freeze differs from Boss First Freeze')
 })
 
 test('infeasible armies return structured reasons with no Fit score', () => {

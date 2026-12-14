@@ -491,6 +491,7 @@ export interface CustomArmyVsTop {
   fitDelta: number
   spareSpiritDelta: number
   firstFreezeDelta: number | null
+  packFirstFreezeDelta: number | null
   capacityDelta: number
 }
 const allocationKey = (allocations: readonly MinionAllocation[]) =>
@@ -595,9 +596,11 @@ export function compareCustomArmy(result: Pick<Comparison, 'snapshot' | 'assumpt
   const armourBreak = calculateArmyArmourBreak(candidate.units, 1, assumptions, {})
   const capacity = calculateArmyCapacity(candidate.units, 1, assumptions, {}, snapshot.resources.extraShield ?? 0)
   const firstFreeze = freezeControl.singleTarget.firstFreeze
+  const packFirstFreeze = freezeControl.multipleMobs.firstFreeze
   const key = allocationKey(candidate.allocations)
   const matched = result.rows.findIndex(row => allocationKey(row.candidate.allocations) === key)
   const top = result.rows[0], damage = candidate.metrics.damage
+  const topPackFirstFreeze = top?.freezeControl?.multipleMobs?.firstFreeze
   const vsTop: CustomArmyVsTop | null = top ? {
     bossDpsDelta: damage.singleTarget - top.candidate.metrics.damage.singleTarget, bossDpsPercent: percentChange(damage.singleTarget, top.candidate.metrics.damage.singleTarget),
     packDpsDelta: damage.multipleMobs - top.candidate.metrics.damage.multipleMobs, packDpsPercent: percentChange(damage.multipleMobs, top.candidate.metrics.damage.multipleMobs),
@@ -605,6 +608,7 @@ export function compareCustomArmy(result: Pick<Comparison, 'snapshot' | 'assumpt
     fitDelta: scores.fitScore - top.fitScore,
     spareSpiritDelta: candidate.resources.spirit.remaining - top.candidate.resources.spirit.remaining,
     firstFreezeDelta: firstFreeze?.seconds != null && top.firstFreeze?.seconds != null ? firstFreeze.seconds - top.firstFreeze.seconds : null,
+    packFirstFreezeDelta: packFirstFreeze?.seconds != null && topPackFirstFreeze?.seconds != null ? packFirstFreeze.seconds - topPackFirstFreeze.seconds : null,
     capacityDelta: capacity.available - top.capacity.available,
   } : null
   return {

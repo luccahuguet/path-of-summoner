@@ -67,12 +67,17 @@ test('planning files reproduce the shared comparison, validate configurable supp
     assert.ok(output.includes(`DPS ${expected.reference.damage}, durability ${expected.reference.durability}, Freeze ${expected.reference.freezePressure}`))
     const table = output.split('\n').filter(line => line.startsWith('│')).map(line => line.split('│').slice(1, -1).map(cell => cell.trim()))
     const columns = table[0]
+    assert.equal(columns.includes('Safety'), false, 'CLI table omits legacy Safety column')
+    assert.equal(columns.includes('DPS /100'), true)
+    assert.equal(columns.includes('Durability /100'), true)
+    assert.equal(columns.includes('Control /100'), true)
     for (const [i, row] of expected.rows.entries()) {
       const cells = table.find(cells => cells[columns.indexOf('Rank')] === String(i + 1))
       assert.ok(cells)
       assert.equal(cells[columns.indexOf('Score')], String(Math.round(row.fitScore * 10) / 10))
-      assert.equal(cells[columns.indexOf('Safety')], String(Math.round(row.safetyScore * 10) / 10))
-      assert.equal(cells[columns.indexOf('Control /100')], String(Math.round(row.controlScore)))
+      assert.equal(cells[columns.indexOf('DPS /100')], String(Math.round(row.dpsScore * 10) / 10))
+      assert.equal(cells[columns.indexOf('Durability /100')], String(Math.round(row.durabilityScore * 10) / 10))
+      assert.equal(cells[columns.indexOf('Control /100')], String(Math.round(row.controlScore * 10) / 10))
     }
     for (const [index, row] of expected.rows.entries()) assert.ok(output.includes(`#${index + 1} supports: ${row.candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`))
     assert.doesNotMatch(output, /first two Spectre supports|hypothetical matching-mod Stoic/)
@@ -85,13 +90,29 @@ test('planning files reproduce the shared comparison, validate configurable supp
   // --objective shares the web Priority contract: Balanced by default, validated, printed and applied to every Fit.
   writeFileSync(path, JSON.stringify(overrides))
   assert.match(execFileSync(process.execPath, [cli, '--planning', path], { encoding: 'utf8' }), /^Priority: Balanced \(60% DPS · 20% durability · 20% Freeze\)\. Score weights are user ranking preferences/m)
-  for (const objective of ['dps', 'dpsControl', 'defensive']) {
+  for (const objective of ['balanced', 'dps', 'dpsControl', 'defensive']) {
     const output = execFileSync(process.execPath, [cli, '10', '0.5', 'singleTarget', '--objective', objective, '--planning', path], { encoding: 'utf8' })
     const expected = compareMinionOptions(b, r, { overrides, metric: 'singleTarget', objective, damageOverrides: { spectre_effective_level: 10, shock_uptime: .5 } })
+    const weights = rankingObjectives[objective]
     assert.equal(expected.objective, objective)
     assert.ok(expected.rows.length > 0)
-    assert.ok(output.includes(`Priority: ${rankingObjectives[objective].label} (${rankingObjectives[objective].description}).`), `${objective} header`)
-    for (const [index, row] of expected.rows.entries()) assert.ok(output.includes(`#${index + 1} ${fitBreakdownLine(row, objective)}`), `${objective} row ${index + 1} formula`)
+    assert.ok(output.includes(`Priority: ${weights.label} (${weights.description}).`), `${objective} header`)
+    const objTable = output.split('\n').filter(line => line.startsWith('│')).map(line => line.split('│').slice(1, -1).map(cell => cell.trim()))
+    const objColumns = objTable[0]
+    assert.equal(objColumns.includes('Safety'), false, `${objective} CLI table omits legacy Safety`)
+    assert.doesNotMatch(output, /\bSafety\b/, `${objective} CLI output omits legacy Safety`)
+    assert.equal(objColumns.includes('DPS /100'), true, `${objective} CLI table shows DPS /100`)
+    assert.equal(objColumns.includes('Durability /100'), weights.durability > 0, `${objective} CLI Durability column matches weight`)
+    assert.equal(objColumns.includes('Control /100'), weights.timelyControl > 0, `${objective} CLI Control column matches weight`)
+    for (const [index, row] of expected.rows.entries()) {
+      const cells = objTable.find(c => c[objColumns.indexOf('Rank')] === String(index + 1))
+      assert.ok(cells)
+      assert.equal(cells[objColumns.indexOf('Score')], String(Math.round(row.fitScore * 10) / 10))
+      assert.equal(cells[objColumns.indexOf('DPS /100')], String(Math.round(row.dpsScore * 10) / 10))
+      if (weights.durability > 0) assert.equal(cells[objColumns.indexOf('Durability /100')], String(Math.round(row.durabilityScore * 10) / 10))
+      if (weights.timelyControl > 0) assert.equal(cells[objColumns.indexOf('Control /100')], String(Math.round(row.controlScore * 10) / 10))
+      assert.ok(output.includes(`#${index + 1} ${fitBreakdownLine(row, objective)}`), `${objective} row ${index + 1} formula`)
+    }
   }
   assert.throws(() => execFileSync(process.execPath, [cli, '--objective', 'hardcore', '--planning', path], { encoding: 'utf8', stdio: 'pipe' }), error => /Objective must be balanced, dps, dpsControl, defensive/.test(error.stderr))
   const twoSocketOverrides = { ...overrides, support_sockets: 2, require_full_supports: true }

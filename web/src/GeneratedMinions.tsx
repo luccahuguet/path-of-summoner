@@ -1,6 +1,6 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
-import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels, blackenedHeartMagnitudePer100Mana, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, lichMaxManaLimit, lichNodes, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unholyMightBaseGainPercent, unscoredAscendancyNotes, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
+import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels, blackenedHeartMagnitudePer100Mana, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, lichMaxManaLimit, lichNodes, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unholyMightBaseGainPercent, unscoredAscendancyNotes, type ArmyArmourBreak, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
@@ -765,6 +765,25 @@ const freezeVsTop = (delta: number | null | undefined) => {
   const magnitude = decimal.format(Math.abs(delta))
   return magnitude === '0' ? 'Same as #1' : `${magnitude}s ${delta > 0 ? 'slower' : 'faster'} vs #1`
 }
+function formatArmourBreak(armourBreak: ArmyArmourBreak) {
+  const rate = `${decimal.format(armourBreak.armourBreakPerSecond)}/s`
+  const uptimeText = `${decimal.format(percent(armourBreak.uptime))}%`
+  const breakTime = armourBreak.timeToFullBreakSeconds === null
+    ? '0 target Armour'
+    : `breaks ${number.format(armourBreak.enemyArmour)} Armour in ${decimal.format(armourBreak.timeToFullBreakSeconds)} s`
+  const modeText = armourBreak.source === 'derived'
+    ? `derived: ${uptimeText} over ${armourBreak.horizonSeconds} s horizon`
+    : `manual: ${uptimeText} uptime`
+  const statusText = armourBreak.active
+    ? `0 Armour + 25% Physical hit damage taken (${modeText})`
+    : `inactive (${armourBreak.enemyArmour <= 0 ? 'target Armour is 0' : modeText})`
+  const detailText = `${rate} (${breakTime}) · Rare/Unique 1x rate · ${statusText}`
+  const copyLine = `Armour Break: ${rate} (${breakTime} · Rare/Unique 1x rate · ${statusText})`
+  const compactSummary = armourBreak.timeToFullBreakSeconds === null
+    ? '0 target Armour · inactive'
+    : `${decimal.format(armourBreak.timeToFullBreakSeconds)} s break · ${armourBreak.active ? `${uptimeText} ${armourBreak.source === 'derived' ? `derived (${armourBreak.horizonSeconds} s)` : 'manual'}` : `inactive (${armourBreak.source === 'derived' ? `${armourBreak.horizonSeconds} s horizon` : `${uptimeText} manual`})`}`
+  return { rate, breakTime, modeText, statusText, detailText, copyLine, compactSummary }
+}
 
 function openAreaPowerAssumption() {
   const faq = globalThis.document?.getElementById('faq-area-power')
@@ -956,14 +975,25 @@ function CustomArmySandbox(props: {
             <div><dt>Pack DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.multipleMobs)}</strong><small>{percentVsTop(c().vsTop?.packDpsPercent)}</small></dd></div>
             <Show when={props.result.metric === 'averageDps'}><div><dt>Average DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.averageDps)}</strong><small>{percentVsTop(c().vsTop?.averageDpsPercent)}</small></dd></div></Show>
             <div><dt>Spirit</dt><dd><strong>{range(c().candidate.resources.spirit.min, c().candidate.resources.spirit.max)} / {number.format(snapshot().resources.spirit.value ?? 0)}</strong><small>{number.format(c().candidate.resources.spirit.remaining)} spare{c().vsTop ? ` · ${signed(c().vsTop!.spareSpiritDelta)} vs #1` : ''}</small></dd></div>
-            <div><dt>First Freeze</dt><dd><strong>{c().firstFreeze ? freezeTime(c().firstFreeze!.seconds) : 'Threshold unknown'}</strong><small>{freezeVsTop(c().vsTop ? c().vsTop!.firstFreezeDelta : undefined)}</small></dd></div>
+            <Show when={props.result.metric !== 'multipleMobs'}>
+              <div class="sandbox-first-freeze-boss"><dt>Boss First Freeze</dt><dd><strong>{c().firstFreeze ? freezeTime(c().firstFreeze!.seconds) : 'Threshold unknown'}</strong><small>{freezeVsTop(c().vsTop ? c().vsTop!.firstFreezeDelta : undefined)}</small></dd></div>
+            </Show>
+            <Show when={props.result.metric !== 'singleTarget'}>
+              <div class="sandbox-first-freeze-pack"><dt>Pack First Freeze</dt><dd><strong>{c().freezeControl.multipleMobs.firstFreeze ? freezeTime(c().freezeControl.multipleMobs.firstFreeze!.seconds) : 'Threshold unknown'}</strong><small>{freezeVsTop(c().vsTop ? c().vsTop!.packFirstFreezeDelta : undefined)}</small></dd></div>
+            </Show>
             <div><dt>Available minion HP pool</dt><dd><strong>{number.format(c().capacity.available)}</strong><small>{c().vsTop ? `${signed(c().vsTop!.capacityDelta)} vs #1` : 'No ranked #1'}</small></dd></div>
             <div><dt>Muster</dt><dd><strong>{c().candidate.scenario.supportedGroups.length ? `+${Math.round((c().candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</strong><small>{c().candidate.scenario.supportedGroups.length ? `${c().candidate.scenario.revivingTypes.length} Undead ${c().candidate.scenario.revivingTypes.length === 1 ? 'type' : 'types'}` : 'No Muster bonus'}</small></dd></div>
+            <Show when={c().armourBreak.armourBreakPerSecond > 0 ? formatArmourBreak(c().armourBreak) : null}>{ab =>
+              <div class="sandbox-armour-break"><dt>Armour Break</dt><dd><strong>{ab().rate}</strong><small>{ab().compactSummary}</small></dd></div>
+            }</Show>
             <Show when={candidateSkillInventoryUsage(snapshot(), c().candidate.allocations)}>{usage => <div><dt>Skill gems</dt><dd><strong>{Number.isFinite(usage().totalOwned) ? `${usage().totalUsed}/${usage().totalOwned}` : usage().totalUsed}</strong><small>{formatSkillInventoryUsage(usage())}{usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</small></dd></div>}</Show>
             <Show when={candidateAttributeUsage(snapshot(), c().candidate.allocations)}>{usage => <div><dt>Support attributes</dt><dd><strong>{formatAttributeUsage(usage())}</strong><small>Cumulative +5 per support</small></dd></div>}</Show>
           </dl>
           <p class="army-score-note">Feasible under current inputs. Score uses the ranked list's reference and the {rankingObjectives[props.result.objective ?? defaultRankingObjective].label} priority, so it compares directly with the cards below.</p>
           <p class="army-score-note fit-breakdown">{fitBreakdownLine(c(), props.result.objective)}</p>
+          <Show when={c().armourBreak.armourBreakPerSecond > 0}>
+            <p class="army-score-note sandbox-armour-break-detail"><strong>Armour Break:</strong> {formatArmourBreak(c().armourBreak).detailText}</p>
+          </Show>
           <AreaPowerDrawer
             units={c().candidate.units}
             assumptions={props.result.assumptions}
@@ -986,7 +1016,13 @@ function CustomArmySandbox(props: {
               <div><dt>Boss DPS</dt><dd><strong>{number.format(preview().damage.singleTarget)}</strong><small>Unranked</small></dd></div>
               <div><dt>Pack DPS</dt><dd><strong>{number.format(preview().damage.multipleMobs)}</strong><small>Unranked</small></dd></div>
               <div><dt>Available minion HP pool</dt><dd><strong>{number.format(preview().capacity.available)}</strong><small>Unranked</small></dd></div>
+              <Show when={preview().armourBreak.armourBreakPerSecond > 0 ? formatArmourBreak(preview().armourBreak) : null}>{ab =>
+                <div class="sandbox-armour-break"><dt>Armour Break</dt><dd><strong>{ab().rate}</strong><small>Unranked · {ab().breakTime}</small></dd></div>
+              }</Show>
             </dl>
+            <Show when={preview().armourBreak.armourBreakPerSecond > 0}>
+              <p class="army-score-note sandbox-armour-break-detail"><strong>Armour Break:</strong> {formatArmourBreak(preview().armourBreak).detailText}</p>
+            </Show>
           </>}</Show>
         </div>}</Show>
       </div>
@@ -1330,6 +1366,8 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         const fitScore = Math.round(row.fitScore * 10) / 10
         const durabilityScore = Math.round(row.durabilityScore * 10) / 10
         const controlScore = Math.round(row.controlScore)
+        const controlDisplayScore = Math.round(row.controlScore * 10) / 10
+        const objectiveWeights = rankingObjectives[result().objective ?? defaultRankingObjective]
         const minionCount = candidate.units.reduce((n, unit) => n + minionActorCount(unit), 0)
         const lineup = arrangedLineup(candidate.allocations.map(a => ({ supports: a.supports, sockets: groupFor(a.group)?.inputs.supportSockets.value ?? result().snapshot.resources.supportSockets })))
         const skillGems = candidate.allocations.filter(a => !groupFor(a.group)!.skill.grant).length
@@ -1346,15 +1384,8 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         const spectreIncluded = hasBindSpectre(candidate, result().snapshot)
         const iceArmourMultiplier = armyIceArmourMultiplier(candidate.units, result().assumptions)
         const armourBreak = calculateArmyArmourBreak(candidate.units, 1, result().assumptions)
-        const armourBreakModeText = armourBreak.source === 'derived'
-          ? `derived: ${percent(armourBreak.uptime)}% over ${armourBreak.horizonSeconds} s horizon`
-          : `manual: ${percent(armourBreak.uptime)}% uptime`
-        const armourBreakStatusText = armourBreak.active
-          ? `0 Armour + 25% Physical hit damage taken (${armourBreakModeText})`
-          : `inactive (${armourBreak.enemyArmour <= 0 ? 'target Armour is 0' : armourBreakModeText})`
-        const armourBreakCopyLine = armourBreak.armourBreakPerSecond > 0
-          ? `Armour Break: ${decimal.format(armourBreak.armourBreakPerSecond)}/s (${armourBreak.timeToFullBreakSeconds === null ? '0 target Armour' : `breaks ${number.format(armourBreak.enemyArmour)} Armour in ${decimal.format(armourBreak.timeToFullBreakSeconds)} s`} · Rare/Unique 1x rate · ${armourBreakStatusText})`
-          : null
+        const armourBreakSummary = armourBreak.armourBreakPerSecond > 0 ? formatArmourBreak(armourBreak) : null
+        const armourBreakCopyLine = armourBreakSummary?.copyLine ?? null
         const breakpoints = formatSpiritBreakpoints(nextSpiritBreakpoints(result().snapshot, candidate.allocations, spiritRemaining))
         const [copyStatus, setCopyStatus] = createSignal('')
         const [pobCopyStatus, setPobCopyStatus] = createSignal('')
@@ -1453,7 +1484,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               supportGemBudgetSummary(result().snapshot),
               ...(searchConstraintSummary(result().snapshot) ? [searchConstraintSummary(result().snapshot)!] : []),
               `Gem levels: Gem level ${result().commonGemLevel} · + Minion skill levels: +${result().gemLevelBonus}. Per-minion levels below include bonuses and overrides.`,
-              `${encounterLabels[result().metric]}: ${number.format(candidate.metrics.damage[result().metric])} · Score: ${fitScore}/100 (relative) · Safety: ${Math.round(row.safetyScore * 10) / 10}/100`,
+              `${encounterLabels[result().metric]}: ${number.format(candidate.metrics.damage[result().metric])} · Score: ${fitScore}/100 (relative)`,
               `${formatPowerHeadline(power())} (${formatPowerLimiter(power())} · ${formatPowerCeilings(power())}, low-med confidence)`,
               `Priority: ${rankingObjectiveLabel(result().objective)} · ${fitBreakdownLine(row, result().objective)}`,
               `Target: ${targetSummary()}`,
@@ -1512,7 +1543,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               <Show when={result().snapshot.resources.sceptreMods}>{mods => <p class="sceptre-mods-detail"><strong>Sceptre ally mods:</strong> {formatSceptreMods(mods())} · Presence mods assume minions stay in your Presence</p>}</Show>
               <Show when={result().snapshot.resources.ascendancy && formatAscendancyScoredSummary(result().snapshot.resources.ascendancy!.config)}>{summary => <p class="ascendancy-detail"><strong>Ascendancy:</strong> {summary()}{result().snapshot.resources.ascendancy!.class === 'lich' ? ' · additive Gain as Extra · user uptime' : ' · stacks additively with sceptre mods'}</p>}</Show>
               <Show when={result().snapshot.resources.ascendancy && unscoredAscendancyNotes(result().snapshot.resources.ascendancy!.config).length > 0}><p class="ascendancy-unscored-detail"><strong>Unscored {ascendancyClassLabels[result().snapshot.resources.ascendancy!.class]} nodes:</strong> {unscoredAscendancyNotes(result().snapshot.resources.ascendancy!.config).join(' · ')}</p></Show>
-              <Show when={armourBreak.armourBreakPerSecond > 0}><p class="armour-break-detail"><strong>Armour Break:</strong> {decimal.format(armourBreak.armourBreakPerSecond)}/s ({armourBreak.timeToFullBreakSeconds === null ? '0 target Armour' : `breaks ${number.format(armourBreak.enemyArmour)} Armour in ${decimal.format(armourBreak.timeToFullBreakSeconds)} s`}) · Rare/Unique 1x rate · {armourBreakStatusText}</p></Show>
+              <Show when={armourBreakSummary}>{ab => <p class="armour-break-detail"><strong>Armour Break:</strong> {ab().detailText}</p>}</Show>
               <Show when={skillInventoryUsage}>{usage => <p class="skill-inventory-detail"><strong>Skill gems used:</strong> {formatSkillInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`}){usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</p>}</Show>
               <Show when={inventoryUsage}>{usage => <p class="support-inventory-detail"><strong>Support gems used:</strong> {formatSupportInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`})</p>}</Show>
               <Show when={attributeUsage}>{usage => <p class="support-attribute-detail"><strong>Support attributes used:</strong> {formatAttributeUsageDetail(usage())}</p>}</Show>
@@ -1587,7 +1618,12 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
           <div class="combination-bar">
             <dl class="generated-stats">
               <div title={damageExplanation()}><dt class="sr-only">{encounterLabels[result().metric]}</dt><dd><StatIcon path="M13 2 3 14h8l-1 8 11-12h-8l1-8Z" /><strong>{number.format(candidate.metrics.damage[result().metric])}</strong><span class="army-stat-unit">{encounterShortLabels[result().metric]}</span></dd></div>
-              <div title="Durability score: Available minion HP pool compared to the highest minion HP pool found in this search, weighted by presence. Higher is better within this comparison. This score does not predict survival probability."><dt class="sr-only">Durability</dt><dd><StatIcon path="M12 2 20 5v6c0 5-3 8-8 11-5-3-8-6-8-11V5l8-3Z" /><strong>{durabilityScore}</strong><span class="army-stat-unit">/100 Durability</span></dd></div>
+              <Show when={objectiveWeights.durability > 0}>
+                <div title="Durability score: Available minion HP pool compared to the highest minion HP pool found in this search, weighted by presence. Higher is better within this comparison. This score does not predict survival probability."><dt class="sr-only">Durability</dt><dd><StatIcon path="M12 2 20 5v6c0 5-3 8-8 11-5-3-8-6-8-11V5l8-3Z" /><strong>{durabilityScore}</strong><span class="army-stat-unit">/100 Durability</span></dd></div>
+              </Show>
+              <Show when={objectiveWeights.timelyControl > 0}>
+                <div title="Control score: Timely first-Freeze credit against the active target and Freeze window. Full credit in the first half of the window, fading to zero at the end. Unknown threshold earns zero credit. Not sustained Freeze uptime."><dt class="sr-only">Control</dt><dd><StatIcon path="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93 4.93 19.07" /><strong>{controlDisplayScore}</strong><span class="army-stat-unit">/100 Control</span></dd></div>
+              </Show>
               <div title="Minions: Total selected minions in this combination, including free summons. Presence is modeled separately."><dt class="sr-only">Minions</dt><dd><StatIcon path="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /><strong>{minionCount}</strong><span class="army-stat-unit">{minionCount === 1 ? 'minion' : 'minions'}</span></dd></div>
               <Show when={attributeUsage}>{usage =>
                 <div class="support-attribute-stat" data-support-attributes={formatAttributeUsage(usage())} title={`Cumulative support gem attributes used versus your limits (${formatAttributeUsageDetail(usage())}). Each socketed support adds +5 to its attribute across the lineup. Supports on non-minion skills are not included.`}>
