@@ -1,4 +1,4 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, rankingObjectiveWeights, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, formatAscendancyScoredSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, infernalistNodes, rankingObjectiveWeights, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
@@ -12,7 +12,7 @@ export interface TraceSource { kind: TraceSourceKind; title: string; source: str
 export interface TraceLine { label: string; value: string; sources?: TraceSource[] }
 export interface TraceSection { title: string; summary?: string; lines: TraceLine[]; sections?: TraceSection[] }
 export interface TraceContext {
-  snapshot: Pick<PlanningSnapshot, 'catalog' | 'groups'> & { resources?: Partial<Pick<PlanningSnapshot['resources'], 'disciplineLevel' | 'extraShield' | 'sceptreMods'>> }
+  snapshot: Pick<PlanningSnapshot, 'catalog' | 'groups'> & { resources?: Partial<Pick<PlanningSnapshot['resources'], 'disciplineLevel' | 'extraShield' | 'sceptreMods' | 'ascendancy'>> }
   assumptions: DamageAssumptions
   reference: ArmyScoreReference
   metric: DamageMetric
@@ -23,7 +23,14 @@ type Metrics = ReturnType<typeof calculateArmyMetrics>
 
 export function traceLineup(context: TraceContext, candidate: TraceCandidate) {
   const sceptreMods = context.assumptions.sceptre_mods ?? context.snapshot.resources?.sceptreMods ?? undefined
-  const assumptions = sceptreMods && context.assumptions.sceptre_mods === undefined ? { ...context.assumptions, sceptre_mods: sceptreMods } : context.assumptions
+  const ascendancy = context.assumptions.ascendancy ?? context.snapshot.resources?.ascendancy?.config ?? undefined
+  const assumptions = (sceptreMods && context.assumptions.sceptre_mods === undefined) || (ascendancy && context.assumptions.ascendancy === undefined)
+    ? {
+        ...context.assumptions,
+        ...(sceptreMods && context.assumptions.sceptre_mods === undefined ? { sceptre_mods: sceptreMods } : {}),
+        ...(ascendancy && context.assumptions.ascendancy === undefined ? { ascendancy } : {}),
+      }
+    : context.assumptions
   const extraShield = context.snapshot.resources?.extraShield ?? 0
   const armourBreak = calculateArmyArmourBreak(candidate.units, 1, assumptions, {})
   const appliedArmourBreakUptime = armourBreak.active ? armourBreak.uptime : 0
@@ -147,7 +154,28 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     confidence: 'high',
     note,
   })
-  return { scope, model, group, support, base, actors, sceptreMod }
+  const ascendancyNode = (key: 'minion_damage_node' | 'minion_life_node'): TraceSource => {
+    const node = infernalistNodes[key]
+    return {
+      kind: 'Imported',
+      title: node.traceLabel,
+      source: ascendancyTreeSourceUrl,
+      patch: ascendancyTreePatch,
+      confidence: 'medium',
+      note: key === 'minion_damage_node'
+        ? `${node.stat} (Infernalist small node ${node.nodeId}). Verified in GGG 1.0.0 preview passive tree export (73854d1d34, 2026-12-11), preview status until launch confirmation. Stacks additively with sceptre Allies increased Damage.`
+        : `${node.stat} (Infernalist small node ${node.nodeId}). Verified in GGG 1.0.0 preview passive tree export (73854d1d34, 2026-12-11), preview status until launch confirmation. Applies unconditionally to targetable minion Life only, stacking additively with sceptre Minions increased max Life and leaving native ES and Discipline ES unscaled.`,
+    }
+  }
+  const ascendancyUnscored = (): TraceSource => ({
+    kind: 'Imported',
+    title: 'Infernalist unscored nodes (1.0.0 preview)',
+    source: ascendancyTreeSourceUrl,
+    patch: ascendancyTreePatch,
+    confidence: 'medium',
+    note: 'Checked Infernalist nodes verified in GGG 1.0.0 preview passive tree export (73854d1d34) that remain unscored in this calculator with zero invented numerical bonus or assumed uptime.',
+  })
+  return { scope, model, group, support, base, actors, sceptreMod, ascendancyNode, ascendancyUnscored }
 }
 
 function freezeThresholdLine(assumptions: DamageAssumptions, threshold: number | null, pack: boolean) {
@@ -228,6 +256,8 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
       { label: 'Fully Broken Armour', value: effectValue, sources: known([uptimeSource, armourBreakMechanicSource]) },
     ]
   })() : []
+  const activeAscendancy = assumptions.ascendancy ?? context.snapshot.resources?.ascendancy?.config
+  const unscoredAscNotes = unscoredAscendancyNotes(activeAscendancy)
   const army: TraceSection = { title: 'Army damage', summary: `Boss ${traceNumber(metrics.damage.singleTarget)} · Pack ${traceNumber(metrics.damage.multipleMobs)}`, lines: [
     ...armourBreakLines,
     { label: 'Sum before Shock', value: `Boss ${traceNumber(beforeShock.damage.singleTarget)} · Pack ${traceNumber(beforeShock.damage.multipleMobs)}` },
@@ -235,6 +265,7 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     { label: 'Boss DPS', value: `${traceNumber(beforeShock.damage.singleTarget)} ${factor(shock)} = ${traceNumber(metrics.damage.singleTarget)}` },
     { label: `Pack DPS (${assumptions.pack_targets} targets)`, value: `${traceNumber(beforeShock.damage.multipleMobs)} ${factor(shock)} = ${traceNumber(metrics.damage.multipleMobs)}`, sources: one(src.scope('pack_targets', 'Pack targets')) },
     { label: 'Average DPS', value: `(Boss + Pack) / 2 = ${traceNumber(metrics.damage.averageDps)}` },
+    ...(unscoredAscNotes.length ? [{ label: 'Unscored Infernalist nodes', value: unscoredAscNotes.join(' · '), sources: [src.ascendancyUnscored()] }] : []),
   ] }
   const freezeLines = (key: 'singleTarget' | 'multipleMobs'): TraceLine[] => {
     const p = freeze[key], label = key === 'singleTarget' ? 'boss' : 'pack target'
@@ -267,10 +298,11 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     note: 'Pinned 1.0.0 IceArmourSkeletonMageMinion: 40% less Hit damage taken (×0.60, stacking multiplicatively with Meat Shield I and II), 4 s duration, 6 s cooldown (66.7% base recast ceiling), 4.0 m radius, 1 s cast time. Retaliation Cold damage, Damage over Time, counts-as-Frozen and cast-time displacement remain unscored.',
   }
   const minionLifeSource = src.sceptreMod('L1496-L1501', 'Sceptre minion maximum Life', 'Minions have increased maximum Life (ModItem.lua L1496-L1501). Applies unconditionally to targetable minion Life only, leaving native Energy Shield and Discipline ES unscaled.')
+  const infernalistLifeSource = src.ascendancyNode('minion_life_node')
   const poolLines: TraceLine[] = trace.units.flatMap(({ unit, group, pool, scaled }) => pool ? [{
     label: unit.name,
     value: `Ally Life ${traceNumber(pool.allyLife)} at gem level ${pool.gemLevel} × ${tiny.format(pool.lifeMultiplier)} = ${traceNumber(pool.basePool)}${pool.poolRule ? ` → ${traceNumber(pool.pool)} (${pool.poolRule})` : ''}${pool.extraShield ? ` + ${traceNumber(pool.extraShield)} ES${disciplineLevel !== null ? ` (Discipline Lv ${disciplineLevel})` : ''}` : ''}${pool.damageTaken !== 1 ? ` ÷ ${tiny.format(pool.damageTaken)} damage taken (${pool.meatShieldSupport ?? 'Meat Shield I'})` : ''}${pool.actors > 1 ? ` × ${pool.actors} actors` : ''} × ${pct(pool.present)} present = ${traceNumber(pool.available)} per summon × ${unit.count} = ${traceNumber(scaled.durability)}`,
-    sources: known([src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.minionLifePercent ? [minionLifeSource] : []), ...(pool.extraShield > 0 && disciplineSource ? [disciplineSource] : []), ...(pool.damageTaken !== 1 ? [src.support(pool.meatShieldSupport ?? 'Meat Shield I')] : [])]),
+    sources: known([src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.sceptreMinionLifePercent || (pool.minionLifePercent && !pool.ascendancyMinionLifePercent) ? [minionLifeSource] : []), ...(pool.ascendancyMinionLifePercent ? [infernalistLifeSource] : []), ...(pool.extraShield > 0 && disciplineSource ? [disciplineSource] : []), ...(pool.damageTaken !== 1 ? [src.support(pool.meatShieldSupport ?? 'Meat Shield I')] : [])]),
   }] : [])
   const iceArmourLines: TraceLine[] = iceArmourUptime > 0 ? [
     { label: 'Pool before Ice Armour', value: traceNumber(beforeShock.durability) },
@@ -304,10 +336,14 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
   const t = hit.trace!
   const raw = hit.nonCritical.raw
   const types = presentTypes(raw)
-  const factorSource = (label: string) => label === 'Muster' || label === 'Damage multiplier' ? src.scope(`${group}.damageMultiplier`, label)
-    : label === 'Sceptre increased Damage' ? src.sceptreMod('L629-L636', 'Sceptre increased Damage', 'Allies in your Presence deal increased Damage (ModItem.lua L629-L636). Scales all modeled hits and hit-derived Poison and Freeze. Assumes minions stay in your Presence.')
-    : label === 'Gem quality' || label === 'Bind Spectre quality' ? src.group(group, 'quality', label)
-    : label === 'After Pierce' ? src.scope('pierce_delivery', 'Pierce delivery') : src.support(label)
+  const sceptreDamageSource = src.sceptreMod('L629-L636', 'Sceptre increased Damage', 'Allies in your Presence deal increased Damage (ModItem.lua L629-L636). Scales all modeled hits and hit-derived Poison and Freeze. Assumes minions stay in your Presence.')
+  const infernalistDamageSource = src.ascendancyNode('minion_damage_node')
+  const factorSources = (label: string): TraceSource[] => label === 'Muster' || label === 'Damage multiplier' ? known([src.scope(`${group}.damageMultiplier`, label)])
+    : label === 'Sceptre increased Damage' ? [sceptreDamageSource]
+    : label === infernalistNodes.minion_damage_node.traceLabel ? [infernalistDamageSource]
+    : t.increasedDamage && t.increasedDamage.sceptrePercent > 0 && t.increasedDamage.ascendancyPercent > 0 && label === `Increased Damage (sceptre + ${infernalistNodes.minion_damage_node.traceLabel})` ? [sceptreDamageSource, infernalistDamageSource]
+    : label === 'Gem quality' || label === 'Bind Spectre quality' ? [src.group(group, 'quality', label)]
+    : label === 'After Pierce' ? known([src.scope('pierce_delivery', 'Pierce delivery')]) : [src.support(label)]
   const resistance = (type: DamageType) => assumptions[`enemy_${type as Exclude<DamageType, 'physical'>}_resistance`] ?? 0
   const mixedCold = types.includes('cold') && types.length > 1
   const addedAttackText = t.sceptreAddedAttack
@@ -334,7 +370,15 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
     { label: t.gemLevel === null ? 'Base hit' : `Base hit at gem level ${t.gemLevel}`, value: hitText(t.base), sources: [src.base(t.profile)] },
     ...(addedAttackDetail ? [{ label: 'Sceptre added Attack damage', value: addedAttackDetail, sources: [addedAttackSource] }] : []),
     ...t.supportSteps.map(step => ({ label: step.label, value: `${step.effect} → ${hitText(step.hit)}`, sources: [src.support(step.label)] })),
-    ...t.factors.map(f => ({ label: f.label, value: f.label === 'Rage I' ? `${factor(f.value)} (30 Rage steady state · 10 melee hits to cap)` : factor(f.value), sources: known([factorSource(f.label)]) })),
+    ...t.factors.map(f => {
+      const combinedInc = t.increasedDamage && t.increasedDamage.sceptrePercent > 0 && t.increasedDamage.ascendancyPercent > 0 && f.label === `Increased Damage (sceptre + ${infernalistNodes.minion_damage_node.traceLabel})`
+      const value = f.label === 'Rage I'
+        ? `${factor(f.value)} (30 Rage steady state · 10 melee hits to cap)`
+        : combinedInc
+          ? `${factor(f.value)} (+${traceNumber(t.increasedDamage!.sceptrePercent)}% sceptre + +${traceNumber(t.increasedDamage!.ascendancyPercent)}% ${infernalistNodes.minion_damage_node.traceLabel} = +${traceNumber(t.increasedDamage!.totalPercent)}% increased Damage, additive)`
+          : factor(f.value)
+      return { label: f.label, value, sources: factorSources(f.label) }
+    }),
     { label: 'Hit before defenses', value: `${hitText(raw)} · average ${traceNumber(average(raw))}` },
     { label: 'Critical strikes', value: t.baseCritChance === t.critChance ? `${pct(t.critChance)} chance · ${factor(t.critMultiplier)} damage` : `${pct(t.baseCritChance)} base chance → ${pct(t.critChance)} with Controlled Destruction · ${factor(t.critMultiplier)} damage`, sources: t.baseCritChance === t.critChance ? [src.model] : [src.model, src.support('Controlled Destruction')] },
     ...(types.includes('physical') ? [{
@@ -413,6 +457,9 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
     ? ` · Ice Armour ${factor(iceArmour)} (${pct(context.assumptions.ice_armour_uptime ?? 0)} uptime, 40% less Hit damage, Durability only)`
     : ''
   const sceptreModsText = formatSceptreMods(context.assumptions.sceptre_mods ?? context.snapshot.resources?.sceptreMods)
+  const activeAscendancy = context.assumptions.ascendancy ?? context.snapshot.resources?.ascendancy?.config
+  const ascendancyScoredText = formatAscendancyScoredSummary(activeAscendancy)
+  const ascendancyUnscoredNotes = unscoredAscendancyNotes(activeAscendancy)
   const armourBreakModeText = armourBreak.source === 'derived'
     ? `derived: ${pct(armourBreak.uptime)} over ${traceNumber(armourBreak.horizonSeconds)} s horizon`
     : `manual: ${pct(armourBreak.uptime)} uptime`
@@ -422,6 +469,8 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
   return [
     `Lineup #${rank} (${code}) · ranked for ${metricLabels[context.metric]} · Priority ${weights.label}`,
     ...(sceptreModsText ? [`Sceptre ally mods: ${sceptreModsText}`] : []),
+    ...(ascendancyScoredText ? [`Ascendancy: ${ascendancyScoredText}`] : []),
+    ...(ascendancyUnscoredNotes.length ? [`Unscored Infernalist nodes: ${ascendancyUnscoredNotes.join(' · ')}`] : []),
     `Boss DPS ${traceNumber(metrics.damage.singleTarget)} · Pack DPS ${traceNumber(metrics.damage.multipleMobs)} · Average ${traceNumber(metrics.damage.averageDps)} · Shock ${factor(shock)}${armourBreakNote}`,
     `Score ${fine.format(scores.fitScore)} = DPS ${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + Durability ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + Control ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)}`,
     `First Freeze boss ${seconds(freeze.singleTarget.firstFreeze?.seconds)} vs threshold ${freeze.singleTarget.threshold === null ? 'unknown' : traceNumber(freeze.singleTarget.threshold)} · pack ${seconds(freeze.multipleMobs.firstFreeze?.seconds)} vs ${freeze.multipleMobs.threshold === null ? 'unknown' : traceNumber(freeze.multipleMobs.threshold)}`,

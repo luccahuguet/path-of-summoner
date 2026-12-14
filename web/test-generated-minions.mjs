@@ -8224,3 +8224,121 @@ test('Absolute Power headline, limiter, relative Score label, confidence link, l
 
   view.dispose()
 })
+
+test('Ascendancy (optional) Infernalist drawer, scored/unscored toggles, Clear, Reset, Save, Share URL, card display, and Copy text work with zero semicolons', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t, '')
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request; requests.push(request) } terminate() {} }
+  let view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const submit = save => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const drawer = () => view.nodes().find(n => n.type === 'details' && n.props?.class?.includes('ascendancy-drawer'))
+  const step1Summary = () => text(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step1').children[0].children[0].children.find(c => c.props?.class === 'step-collapsed-summary'))
+  const classRadio = value => view.nodes().find(n => n.type === 'input' && n.props?.name === 'ascendancy-class' && n.props?.value === value)
+
+  // Collapsed by default with no badge and no Clear button.
+  assert.ok(drawer(), 'Ascendancy drawer renders in Step 1')
+  assert.equal(drawer().props.open, undefined, 'Ascendancy drawer starts collapsed')
+  assert.equal(text(drawer().children[0]), 'Ascendancy (optional)')
+  assert.equal(classRadio('none').props.checked, true)
+  assert.equal(classRadio('infernalist').props.checked, false)
+  assertAbsent(view.control('clear-ascendancy'))
+  assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
+
+  // Select Infernalist and verify scored toggles, already-modeled callout, and unscored toggles.
+  classRadio('infernalist').props.onChange({ currentTarget: { checked: true, value: 'infernalist' } })
+  assert.equal(classRadio('infernalist').props.checked, true)
+  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Infernalist')
+  assert.match(text(drawer()), /Beidat's Will.*Loyal Hellhound.*Loyal Pack/)
+  assert.ok(view.control('clear-ascendancy'), 'Clear button appears when Infernalist is active')
+
+  // Toggle scored + unscored nodes.
+  view.control('ascendancy-minion-damage').props.onChange({ currentTarget: { checked: true } })
+  view.control('ascendancy-minion-life').props.onChange({ currentTarget: { checked: true } })
+  view.control('ascendancy-vassal-of-ktash').props.onChange({ currentTarget: { checked: true } })
+  view.control('ascendancy-infernal-covenant').props.onChange({ currentTarget: { checked: true } })
+  view.control('ascendancy-minion-revive-speed').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Infernalist · +15% Dmg · +12% Life · 3 unscored')
+  assert.match(step1Summary(), /Infernalist · \+15% Dmg · \+12% Life · 3 unscored/)
+  assert.doesNotMatch(text(drawer()), /;/)
+
+  // Save + Compare sends normalized ascendancy, updates URL with asc, and persists to localStorage.
+  submit(true)
+  assert.deepEqual(requests.at(-1).options.overrides.ascendancy, {
+    class: 'infernalist',
+    minion_damage_node: true,
+    minion_life_node: true,
+    vassal_of_ktash: true,
+    infernal_covenant: true,
+    minion_revive_speed: true,
+  })
+  assert.equal(address.location.search, '?v=1&asc=inf.dmg.life.ktash.cov.rev')
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).ascendancy, {
+    class: 'infernalist',
+    minion_damage_node: true,
+    minion_life_node: true,
+    vassal_of_ktash: true,
+    infernal_covenant: true,
+    minion_revive_speed: true,
+  })
+
+  // Render worker result and check card scored/unscored lines + Copy text (zero semicolons).
+  const req = workers.at(-1).request
+  const result = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    overrides: {
+      ...req.options.overrides,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' || s.id === 'sniper' }])),
+    },
+  })
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+  const ascDetailNodes = view.nodes().filter(n => n.props?.class === 'ascendancy-detail')
+  const ascUnscoredNodes = view.nodes().filter(n => n.props?.class === 'ascendancy-unscored-detail')
+  assert.equal(ascDetailNodes.length, result.rows.length)
+  assert.equal(ascUnscoredNodes.length, result.rows.length)
+  assert.match(text(ascDetailNodes[0]), /Ascendancy: Infernalist: \+15% increased Minion Damage · \+12% increased Minion max Life/)
+  assert.match(text(ascUnscoredNodes[0]), /Unscored Infernalist nodes: Vassal of K'Tash \(Demon Magus\).*Infernal Covenant.*Minion Revive Speed/)
+  assert.doesNotMatch(text(ascDetailNodes[0]), /;/)
+  assert.doesNotMatch(text(ascUnscoredNodes[0]), /;/)
+
+  let copied = ''
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async value => { copied = value } } } })
+  t.after(() => { if (clipboardDescriptor) Object.defineProperty(globalThis, 'navigator', clipboardDescriptor); else delete globalThis.navigator })
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied, /Ascendancy: Infernalist: \+15% increased Minion Damage · \+12% increased Minion max Life/)
+  assert.match(copied, /Unscored Infernalist nodes: Vassal of K'Tash/)
+  assert.doesNotMatch(copied, /;/)
+
+  // Reload from localStorage restores Infernalist class and all toggled nodes.
+  view.dispose()
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  assert.equal(classRadio('infernalist').props.checked, true)
+  assert.equal(view.control('ascendancy-minion-damage').props.checked, true)
+  assert.equal(view.control('ascendancy-minion-life').props.checked, true)
+  assert.equal(view.control('ascendancy-vassal-of-ktash').props.checked, true)
+  assert.equal(view.control('ascendancy-infernal-covenant').props.checked, true)
+  assert.equal(view.control('ascendancy-minion-revive-speed').props.checked, true)
+
+  // Clear ascendancy resets cleanly back to None.
+  view.control('clear-ascendancy').props.onClick()
+  assert.equal(classRadio('none').props.checked, true)
+  assert.equal(text(drawer().children[0]), 'Ascendancy (optional)')
+  assertAbsent(view.control('clear-ascendancy'))
+  submit(false)
+  assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
+
+  // Loading a share URL with asc restores Infernalist cleanly, and Reset clears it.
+  view.dispose()
+  address.location.search = '?v=1&asc=inf.dmg.rev'
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  assert.equal(classRadio('infernalist').props.checked, true)
+  assert.equal(view.control('ascendancy-minion-damage').props.checked, true)
+  assert.equal(view.control('ascendancy-minion-life').props.checked, false)
+  assert.equal(view.control('ascendancy-minion-revive-speed').props.checked, true)
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(classRadio('none').props.checked, true)
+  assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
+  view.dispose()
+})

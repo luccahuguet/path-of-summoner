@@ -1,7 +1,7 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
-import { defaultArmourBreakHorizonSeconds, defaultRankingObjective, isRankingObjective, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type RankingObjective, type SceptreMods } from './minion-budget.ts'
+import { defaultArmourBreakHorizonSeconds, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isRankingObjective, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
-import { attributeLabels, canonicalAttributeLimits, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
+import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
 
 export interface ShareState {
   overrides: PlanningOverrides
@@ -22,8 +22,11 @@ const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'disc', 'smods', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
+const params = ['v', 'spirit', 'fw', 'disc', 'smods', 'asc', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
 type Param = typeof params[number]
+const infernalistTokenToKey: Record<string, InfernalistNodeKey> = Object.fromEntries(
+  infernalistNodeKeys.map(key => [infernalistNodes[key].token, key]),
+) as Record<string, InfernalistNodeKey>
 const sceptreModParamKeys = ['dmg', 'as', 'cs', 'life', 'phys', 'fire', 'cold', 'ltng'] as const
 const sceptreModScalarParams = {
   dmg: 'ally_damage_percent',
@@ -78,6 +81,8 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
   if (overrides.discipline_level !== undefined) result.discipline_level = overrides.discipline_level
   const sceptreMods = canonicalSceptreMods(overrides.sceptre_mods)
   if (sceptreMods) result.sceptre_mods = sceptreMods
+  const ascendancy = canonicalAscendancy(overrides.ascendancy)
+  if (ascendancy) result.ascendancy = ascendancy
   if (overrides.quality !== undefined && overrides.quality !== defaultGemQuality) result.quality = overrides.quality
   const skillByLevel = canonicalSkillGemsByLevel(overrides.skill_gems_by_level)
   if (skillByLevel) result.skill_gems_by_level = skillByLevel
@@ -154,6 +159,13 @@ export function encodeShareUrl(state: ShareState) {
       if (range && (range[0] > 0 || range[1] > 0)) smEntries.push([shortKey, `${formatNumber(range[0])}-${formatNumber(range[1])}`])
     }
     if (smEntries.length) values.smods = pairs(smEntries)
+  }
+  if (o.ascendancy?.class === 'infernalist') {
+    const tokens: string[] = ['inf']
+    for (const key of infernalistNodeKeys) {
+      if (o.ascendancy[key]) tokens.push(infernalistNodes[key].token)
+    }
+    values.asc = tokens.join('.')
   }
   number('lvl', o.effective_level, defaultGemLevel)
   number('bonus', o.gem_level_bonus, publicDefaultBudget.gem_level_bonus)
@@ -289,6 +301,19 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
         }
       }
       overrides.sceptre_mods = mods
+    }
+    if (raw('asc') !== undefined) {
+      const tokens = raw('asc')!.split('.')
+      if (!tokens.length || tokens.some(token => !token)) fail('Ascendancy has an empty token.')
+      const [classToken, ...nodeTokens] = tokens
+      if (classToken !== 'inf') fail('Ascendancy class is not a known option.')
+      if (new Set(nodeTokens).size !== nodeTokens.length) fail('Ascendancy repeats a node token.')
+      const ascendancy: InfernalistAscendancyOverrides = { class: 'infernalist' }
+      for (const token of nodeTokens) {
+        if (!Object.hasOwn(infernalistTokenToKey, token)) fail(`Ascendancy has an unknown token: ${token}.`)
+        ascendancy[infernalistTokenToKey[token]] = true
+      }
+      overrides.ascendancy = ascendancy
     }
     overrides.effective_level = integerParam('lvl', 'Common gem level', 1)
     overrides.gem_level_bonus = integerParam('bonus', 'Gem level bonus')

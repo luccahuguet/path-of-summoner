@@ -4,7 +4,7 @@ import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
-import { armyIceArmourMultiplier, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, formatSceptreMods, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives } from './src/minion-budget.ts'
+import { armyIceArmourMultiplier, ascendancyClassLabels, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, formatAscendancyScoredSummary, formatSceptreMods, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives, unscoredAscendancyNotes } from './src/minion-budget.ts'
 import {
   defaultHoldThresholdSeconds,
   defaultRareKillThresholdSeconds,
@@ -51,6 +51,14 @@ const constraints = searchConstraintSummary(generated.snapshot)
 if (constraints) console.log(`Search constraints: ${constraints}.`)
 if (generated.snapshot.resources.disciplineLevel !== null) console.log(`Stoic Sceptre aura: Discipline Lv ${generated.snapshot.resources.disciplineLevel} (+${generated.snapshot.resources.extraShield} ES, 0 Spirit). Applies to minions assumed in your Presence, not raised by + Minion skill levels, persistent supports unmodeled.`)
 if (generated.snapshot.resources.sceptreMods) console.log(`Sceptre ally mods: ${formatSceptreMods(generated.snapshot.resources.sceptreMods)}. Presence mods assume minions stay in your Presence. Minions increased max Life applies unconditionally to targetable minion Life only. Ally Elemental Resistances remain unscored.`)
+if (generated.snapshot.resources.ascendancy) {
+  const asc = generated.snapshot.resources.ascendancy
+  const scoredLine = formatAscendancyScoredSummary(asc.config)
+  if (scoredLine) console.log(`Ascendancy: ${scoredLine}. Stacks additively with sceptre mods (1.0.0 preview 73854d1d34).`)
+  else console.log(`Ascendancy: ${ascendancyClassLabels[asc.class]} (no scored minion nodes selected).`)
+  const unscoredNotes = unscoredAscendancyNotes(asc.config)
+  if (unscoredNotes.length) console.log(`Unscored Infernalist nodes: ${unscoredNotes.join(' · ')}.`)
+}
 if (generated.snapshot.resources.loyalPack && generated.snapshot.eligibleGroups.some(g => g.id === 'hound' && g.inputs.summoned.value === true)) console.log('Loyal Pack: allocated (3 Infernal Hounds total sharing one skill setup at 0 Spirit).')
 for (const summary of reservationSummary(generated.snapshot)) console.log(summary)
 for (const g of generated.snapshot.groups) console.log(reservationGroupSummary(generated.snapshot, g))

@@ -1,10 +1,10 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
-import { armourBreakHorizonRange, armyIceArmourMultiplier, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, type DamageMetric, type HitRange, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
+import { armourBreakHorizonRange, armyIceArmourMultiplier, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unscoredAscendancyNotes, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
-import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAttributeLimits, canonicalSceptreMods, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAttributeLimits, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel } from './minion-planning'
+import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAscendancy, canonicalAttributeLimits, canonicalSceptreMods, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAscendancy, normalizeAttributeLimits, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
@@ -127,12 +127,14 @@ const shareLink = (query: string) => `${globalThis.location.origin}${globalThis.
 const activeShareLink = (query: string) => globalThis.location ? `${globalThis.location.origin}${globalThis.location.pathname}${query}` : (query || '/')
 const inputKey = (inputs: PlanningOverrides) => JSON.stringify(inputs, (_key, value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))) : value)
-const currentOverrides = ({ attributes, sceptre_mods, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
+const currentOverrides = ({ attributes, sceptre_mods, ascendancy, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
   const cleanedGroups = Object.fromEntries(Object.entries(groups ?? {}).map(([id, { base_level, quality, ...settings }]) => [id, settings]))
   const cleanedAttributes = canonicalAttributeLimits(attributes)
   let cleanedSceptreMods: SceptreMods | undefined = sceptre_mods
   try { cleanedSceptreMods = canonicalSceptreMods(sceptre_mods) } catch { cleanedSceptreMods = sceptre_mods }
-  const extra = { ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), ...(cleanedSceptreMods ? { sceptre_mods: cleanedSceptreMods } : {}) }
+  let cleanedAscendancy: AscendancyOverrides | undefined = ascendancy
+  try { cleanedAscendancy = canonicalAscendancy(ascendancy) } catch { cleanedAscendancy = ascendancy }
+  const extra = { ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), ...(cleanedSceptreMods ? { sceptre_mods: cleanedSceptreMods } : {}), ...(cleanedAscendancy ? { ascendancy: cleanedAscendancy } : {}) }
   if (rest.warrior_follows_common_level !== true && rest.warrior_sceptre_level !== undefined) {
     const { effective_level: _ignored, ...restWarrior } = cleanedGroups.warrior ?? {}
     if (Object.keys(restWarrior).length) cleanedGroups.warrior = restWarrior
@@ -160,7 +162,7 @@ function migrateLegacyWarriorLevel(inputs: PlanningOverrides): PlanningOverrides
   return next
 }
 const planningLabels: Record<string, string> = {
-  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', discipline_level: 'Discipline aura (Stoic Sceptre)', sceptre_mods: 'Sceptre ally mods', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
+  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', discipline_level: 'Discipline aura (Stoic Sceptre)', sceptre_mods: 'Sceptre ally mods', ascendancy: 'Ascendancy', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
   gem_level_bonus: '+ Minion skill levels',
   warrior_follows_common_level: 'Warrior follows Gem level + Minion skill levels',
   warrior_sceptre_level: 'Warrior sceptre level',
@@ -201,6 +203,14 @@ function planningValues(inputs: object, path: string[] = []): { label: string; v
         return normalized ? [{ label: planningLabels.sceptre_mods, value: formatSceptreMods(normalized) }] : []
       } catch {
         return [{ label: planningLabels.sceptre_mods, value: 'Invalid value' }]
+      }
+    }
+    if (key === 'ascendancy') {
+      try {
+        const normalized = normalizeAscendancy(value)
+        return normalized ? [{ label: planningLabels.ascendancy, value: formatAscendancySummary(normalized) }] : []
+      } catch {
+        return [{ label: planningLabels.ascendancy, value: 'Invalid value' }]
       }
     }
     if (key === 'max_support_gems' && !path.length) {
@@ -1403,12 +1413,17 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               : `${supportGems} support gems`
             const disciplineLevel = result().snapshot.resources.disciplineLevel
             const activeSceptreMods = result().snapshot.resources.sceptreMods
+            const activeAscendancy = result().snapshot.resources.ascendancy
+            const activeAscendancyScored = activeAscendancy ? formatAscendancyScoredSummary(activeAscendancy.config) : ''
+            const activeAscendancyUnscored = activeAscendancy ? unscoredAscendancyNotes(activeAscendancy.config) : []
             const contents = [
               `PoE2 minion combination #${scoreRank()} (${armyCode(candidate.units)}) · ${result().case}`,
               `Spirit: ${range(candidate.resources.spirit.min, candidate.resources.spirit.max)} / ${result().snapshot.resources.spirit.value} (${number.format(candidate.resources.spirit.remaining)} spare)`,
               ...(disciplineLevel !== null ? [`Sceptre aura: Discipline Lv ${disciplineLevel} (+${number.format(result().snapshot.resources.extraShield)} ES, 0 Spirit)`] : []),
               ...(iceArmourMultiplier > 1 ? [`Ice Armour (opt-in command): ×${decimal.format(iceArmourMultiplier)} Durability (${percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime, 40% less Hit damage taken, 4 m area assumed, retaliation and cast time unscored)`] : []),
               ...(activeSceptreMods ? [`Sceptre ally mods: ${formatSceptreMods(activeSceptreMods)}`] : []),
+              ...(activeAscendancyScored ? [`Ascendancy: ${activeAscendancyScored}`] : []),
+              ...(activeAscendancyUnscored.length ? [`Unscored Infernalist nodes: ${activeAscendancyUnscored.join(' · ')}`] : []),
               ...(armourBreakCopyLine ? [armourBreakCopyLine] : []),
               ...reservationSummary(result().snapshot),
               `Gems: ${skillPart} · ${supportPart}`,
@@ -1474,6 +1489,8 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               <Show when={result().snapshot.resources.disciplineLevel !== null}><p class="discipline-detail"><strong>Sceptre aura:</strong> Discipline Lv {result().snapshot.resources.disciplineLevel} (+{number.format(result().snapshot.resources.extraShield)} ES) · Total ES to minions in Presence · 0 Spirit natively</p></Show>
               <Show when={iceArmourMultiplier > 1}><p class="ice-armour-detail"><strong>Ice Armour (opt-in command):</strong> ×{decimal.format(iceArmourMultiplier)} Durability ({percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime · 40% less Hit damage taken) · 4 m area assumed · DPS, Freeze, retaliation and DoT unscored</p></Show>
               <Show when={result().snapshot.resources.sceptreMods}>{mods => <p class="sceptre-mods-detail"><strong>Sceptre ally mods:</strong> {formatSceptreMods(mods())} · Presence mods assume minions stay in your Presence</p>}</Show>
+              <Show when={result().snapshot.resources.ascendancy && formatAscendancyScoredSummary(result().snapshot.resources.ascendancy!.config)}>{summary => <p class="ascendancy-detail"><strong>Ascendancy:</strong> {summary()} · stacks additively with sceptre mods</p>}</Show>
+              <Show when={result().snapshot.resources.ascendancy && unscoredAscendancyNotes(result().snapshot.resources.ascendancy!.config).length > 0}><p class="ascendancy-unscored-detail"><strong>Unscored Infernalist nodes:</strong> {unscoredAscendancyNotes(result().snapshot.resources.ascendancy!.config).join(' · ')}</p></Show>
               <Show when={armourBreak.armourBreakPerSecond > 0}><p class="armour-break-detail"><strong>Armour Break:</strong> {decimal.format(armourBreak.armourBreakPerSecond)}/s ({armourBreak.timeToFullBreakSeconds === null ? '0 target Armour' : `breaks ${number.format(armourBreak.enemyArmour)} Armour in ${decimal.format(armourBreak.timeToFullBreakSeconds)} s`}) · Rare/Unique 1x rate · {armourBreakStatusText}</p></Show>
               <Show when={skillInventoryUsage}>{usage => <p class="skill-inventory-detail"><strong>Skill gems used:</strong> {formatSkillInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`}){usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</p>}</Show>
               <Show when={inventoryUsage}>{usage => <p class="support-inventory-detail"><strong>Support gems used:</strong> {formatSupportInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`})</p>}</Show>
@@ -1883,6 +1900,33 @@ export default function GeneratedMinions(props: {
       })
     })
   }
+  const ascendancyDraft = () => draft().ascendancy
+  const ascendancyBadgeText = createMemo(() => {
+    const raw = ascendancyDraft()
+    if (!raw) return ''
+    try { return formatAscendancyBadge(normalizeAscendancy(raw)) } catch { return 'Invalid' }
+  })
+  const selectAscendancyClass = (nextClass: AscendancyClass | 'none') => {
+    setDraft(previous => {
+      if (nextClass === 'none') {
+        const { ascendancy: _removed, ...rest } = previous
+        return rest
+      }
+      if (previous.ascendancy?.class === nextClass) return previous
+      return { ...previous, ascendancy: { class: nextClass } }
+    })
+  }
+  const toggleInfernalistNode = (key: InfernalistNodeKey, enabled: boolean) => {
+    setDraft(previous => {
+      const current: InfernalistAscendancyOverrides = previous.ascendancy?.class === 'infernalist'
+        ? { ...previous.ascendancy }
+        : { class: 'infernalist' }
+      if (enabled) current[key] = true
+      else delete current[key]
+      return { ...previous, ascendancy: current }
+    })
+  }
+  const clearAscendancy = () => selectAscendancyClass('none')
   const ullrEfficiency = () => currentInputs().bones_of_ullr_efficiency_percent ?? defaultBudget.bones_of_ullr_efficiency_percent
   let cancelSearch = () => {}
   const setGroup = (id: string, change: GroupOverride) => setDraft(previous => ({ ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], ...change } } }))
@@ -2132,7 +2176,7 @@ export default function GeneratedMinions(props: {
     }, autoCompareDelayMs)
   }, { defer: true }))
   const step2SignatureOf = (inputs: PlanningOverrides) => {
-    const { spirit: _spirit, free_warriors_from_sceptre: _free, discipline_level: _disc, sceptre_mods: _smods, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
+    const { spirit: _spirit, free_warriors_from_sceptre: _free, discipline_level: _disc, sceptre_mods: _smods, ascendancy: _asc, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
     return inputKey(step2Fields)
   }
   const step2DraftSignature = createMemo(() => step2SignatureOf(draft()))
@@ -2195,6 +2239,8 @@ export default function GeneratedMinions(props: {
     }
     const smodsBadge = sceptreModsBadgeText()
     if (smodsBadge) parts.push(smodsBadge)
+    const ascBadge = ascendancyBadgeText()
+    if (ascBadge) parts.push(ascBadge)
     const ullr = ullrEfficiency()
     if (Number.isFinite(ullr) && ullr > 0) parts.push(`${decimal.format(ullr)}% Ullr`)
     return parts.join(' · ')
@@ -3110,6 +3156,98 @@ export default function GeneratedMinions(props: {
                       <button type="button" name="clear-sceptre-mods" class="journal-button" onClick={clearSceptreMods}>Clear sceptre mods</button>
                     </Show>
                   </div>
+                </div>
+              </details>
+              <details class="ascendancy-drawer army-guidance">
+                <summary>Ascendancy (optional)<Show when={ascendancyBadgeText()}><span class="per-skill-count"> · {ascendancyBadgeText()}</span></Show></summary>
+                <div class="generated-detail">
+                  <fieldset class="ascendancy-selector">
+                    <legend>Ascendancy class</legend>
+                    <div class="sceptre-choices ascendancy-choices">
+                      <label class="sceptre-choice" classList={{ active: !ascendancyDraft() }}>
+                        <input
+                          name="ascendancy-class"
+                          type="radio"
+                          value="none"
+                          checked={!ascendancyDraft()}
+                          onChange={() => selectAscendancyClass('none')}
+                        />
+                        <span><strong>None</strong><small>No ascendancy minion scaling</small></span>
+                      </label>
+                      <label class="sceptre-choice" classList={{ active: ascendancyDraft()?.class === 'infernalist' }}>
+                        <input
+                          name="ascendancy-class"
+                          type="radio"
+                          value="infernalist"
+                          checked={ascendancyDraft()?.class === 'infernalist'}
+                          onChange={() => selectAscendancyClass('infernalist')}
+                        />
+                        <span><strong>Infernalist</strong><small>Witch · 1.0.0 preview tree</small></span>
+                      </label>
+                    </div>
+                  </fieldset>
+                  <Show when={ascendancyDraft()?.class === 'infernalist'}>
+                    <div class="ascendancy-group">
+                      <p class="ascendancy-group-heading">Scored minion-scaling nodes</p>
+                      <div class="ascendancy-toggles">
+                        <label class="planning-toggle ascendancy-toggle">
+                          <input
+                            name="ascendancy-minion-damage"
+                            type="checkbox"
+                            checked={ascendancyDraft()?.minion_damage_node === true}
+                            onChange={event => toggleInfernalistNode('minion_damage_node', event.currentTarget.checked)}
+                          />
+                          <span>{infernalistNodes.minion_damage_node.label}<small>Node {infernalistNodes.minion_damage_node.nodeId} · Stacks additively with sceptre Allies increased Damage.</small></span>
+                        </label>
+                        <label class="planning-toggle ascendancy-toggle">
+                          <input
+                            name="ascendancy-minion-life"
+                            type="checkbox"
+                            checked={ascendancyDraft()?.minion_life_node === true}
+                            onChange={event => toggleInfernalistNode('minion_life_node', event.currentTarget.checked)}
+                          />
+                          <span>{infernalistNodes.minion_life_node.label}<small>Node {infernalistNodes.minion_life_node.nodeId} · Targetable minion Life only, additive with sceptre Minions increased max Life (never Discipline ES or Ravenous Swarm).</small></span>
+                        </label>
+                      </div>
+                    </div>
+                    <p class="ascendancy-callout"><strong>Already modeled elsewhere (not double-counted):</strong> Beidat's Will (+1 Spirit per 25 Max Life, 33% Life reserved) lives in the Step 1 Spirit helper below. Loyal Hellhound and Loyal Pack (+2 Infernal Hounds) live in the Step 2 Minion pool.</p>
+                    <div class="ascendancy-group">
+                      <p class="ascendancy-group-heading">Unscored Infernalist nodes <span class="ascendancy-unscored-badge">unscored</span></p>
+                      <div class="ascendancy-toggles">
+                        <label class="planning-toggle ascendancy-toggle">
+                          <input
+                            name="ascendancy-vassal-of-ktash"
+                            type="checkbox"
+                            checked={ascendancyDraft()?.vassal_of_ktash === true}
+                            onChange={event => toggleInfernalistNode('vassal_of_ktash', event.currentTarget.checked)}
+                          />
+                          <span>{infernalistNodes.vassal_of_ktash.label} <span class="ascendancy-unscored-badge">unscored</span><small>Node {infernalistNodes.vassal_of_ktash.nodeId} · Grants Demon Magus (pending full 1.0 stats).</small></span>
+                        </label>
+                        <label class="planning-toggle ascendancy-toggle">
+                          <input
+                            name="ascendancy-infernal-covenant"
+                            type="checkbox"
+                            checked={ascendancyDraft()?.infernal_covenant === true}
+                            onChange={event => toggleInfernalistNode('infernal_covenant', event.currentTarget.checked)}
+                          />
+                          <span>{infernalistNodes.infernal_covenant.label} <span class="ascendancy-unscored-badge">unscored</span><small>Node {infernalistNodes.infernal_covenant.nodeId} · Choice of castable Covenant skills (K'Tash drains ES, Beidat costs and drains Mana, Ghorr drains Life), zero invented uptime.</small></span>
+                        </label>
+                        <label class="planning-toggle ascendancy-toggle">
+                          <input
+                            name="ascendancy-minion-revive-speed"
+                            type="checkbox"
+                            checked={ascendancyDraft()?.minion_revive_speed === true}
+                            onChange={event => toggleInfernalistNode('minion_revive_speed', event.currentTarget.checked)}
+                          />
+                          <span>{infernalistNodes.minion_revive_speed.label} <span class="ascendancy-unscored-badge">unscored</span><small>Node {infernalistNodes.minion_revive_speed.nodeId} · Revive timing is unmodeled.</small></span>
+                        </label>
+                      </div>
+                    </div>
+                    <div class="sceptre-mods-footer">
+                      <p class="sceptre-note">Verified against GGG 1.0.0 preview passive tree export (73854d1d34). Pre-1.0 Bringer of Flame and Seething Body are absent in 1.0.0.</p>
+                      <button type="button" name="clear-ascendancy" class="journal-button" onClick={clearAscendancy}>Clear ascendancy</button>
+                    </div>
+                  </Show>
                 </div>
               </details>
               <details class="gear-reservation army-guidance">

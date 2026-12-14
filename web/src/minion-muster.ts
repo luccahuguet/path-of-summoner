@@ -90,7 +90,11 @@ function reservation(required: Group[], revivingTypes: string[], undeadGroups: G
 
 // Considered counts scenarios before resource reservation, so placement diagnostics match exhaustive replays.
 function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, mode: 'exhaustive' | 'bounded' | 'contexts' = 'exhaustive', allowedSupports?: string[], fullSupportSets = false): { scenarios: MusterScenario[]; considered: number } {
-  const effectiveAssumptions = assumptions.sceptre_mods === undefined && snapshot.resources.sceptreMods ? { ...assumptions, sceptre_mods: snapshot.resources.sceptreMods } : assumptions
+  const effectiveAssumptions = {
+    ...assumptions,
+    ...(assumptions.sceptre_mods === undefined && snapshot.resources.sceptreMods ? { sceptre_mods: snapshot.resources.sceptreMods } : {}),
+    ...(assumptions.ascendancy === undefined && snapshot.resources.ascendancy ? { ascendancy: snapshot.resources.ascendancy.config } : {}),
+  }
   calculateArmyMetrics([], 1, effectiveAssumptions, {}, snapshot.resources.extraShield ?? 0)
   const constraints = searchConstraints(snapshot, allowedSupports)
   const constrained = (policy: MinionSearchPolicy): MinionSearchPolicy => ({ ...policy, ...constraints.policy })

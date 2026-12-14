@@ -4984,6 +4984,109 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Infernalist ascendancy drawer, live re-rank, scored/unscored card display, asc share URL round-trip, and zero overflow work in real Chrome at 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-asc-inf-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `initial default search settled at ${viewport.width}px`)
+        const beforeDps = await cdp.evaluate(page.sessionId, `(() => {
+          const val = document.querySelector('.generated-card .generated-stats dd strong')?.innerText?.trim() ?? ''
+          return Number(val.replace(/,/g, '')) || 0
+        })()`)
+        assert.ok(beforeDps > 0, `${viewport.width}px: read initial Avg DPS`)
+
+        // Open Ascendancy drawer, choose Infernalist, toggle Minion Damage, Minion Life, and Vassal of K'Tash, and Compare.
+        await cdp.evaluate(page.sessionId, `(async () => {
+          const drawer = document.querySelector('.ascendancy-drawer')
+          if (drawer) drawer.open = true
+          const infRadio = document.querySelector('input[name="ascendancy-class"][value="infernalist"]')
+          infRadio?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          document.querySelector('input[name="ascendancy-minion-damage"]')?.click()
+          document.querySelector('input[name="ascendancy-minion-life"]')?.click()
+          document.querySelector('input[name="ascendancy-vassal-of-ktash"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const compareBtn = Array.from(document.querySelectorAll('button[type="submit"]')).find(b => /Compare/i.test(b.innerText))
+          compareBtn?.click()
+        })()`)
+
+        await cdp.until(page.sessionId, `location.search.includes('asc=inf.dmg.life.ktash') && (${searchSettled})`, `Infernalist re-rank settled at ${viewport.width}px`)
+
+        const afterState = await cdp.evaluate(page.sessionId, `(async () => {
+          const drawer = document.querySelector('.ascendancy-drawer')
+          const firstCard = document.querySelector('.generated-card')
+          const cardDetails = firstCard?.querySelector(':scope > details')
+          if (cardDetails) cardDetails.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const val = firstCard?.querySelector('.generated-stats dd strong')?.innerText?.trim() ?? ''
+          return {
+            avgDps: Number(val.replace(/,/g, '')) || 0,
+            summaryText: drawer?.querySelector('summary')?.innerText?.trim() ?? '',
+            scoredText: firstCard?.querySelector('.ascendancy-detail')?.innerText?.trim() ?? '',
+            unscoredText: firstCard?.querySelector('.ascendancy-unscored-detail')?.innerText?.trim() ?? '',
+            urlSearch: location.search,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            drawerOverflow: drawer ? drawer.scrollWidth - drawer.clientWidth : -1,
+          }
+        })()`)
+
+        assert.ok(afterState.avgDps > beforeDps, `${viewport.width}px: Infernalist +15% Minion Damage raises Avg DPS (${afterState.avgDps} > ${beforeDps})`)
+        assert.match(afterState.summaryText, /Ascendancy \(optional\) · Infernalist · \+15% Dmg · \+12% Life · 1 unscored/)
+        assert.match(afterState.scoredText, /Ascendancy: Infernalist: \+15% increased Minion Damage · \+12% increased Minion max Life/)
+        assert.match(afterState.unscoredText, /Unscored Infernalist nodes: Vassal of K'Tash \(Demon Magus\)/)
+        assert.match(afterState.urlSearch, /asc=inf\.dmg\.life\.ktash/)
+        assert.equal(afterState.pageOverflow, 0, `${viewport.width}px: zero horizontal page overflow with Infernalist drawer open`)
+        assert.equal(afterState.drawerOverflow, 0, `${viewport.width}px: zero internal overflow inside Infernalist drawer`)
+
+        // Share URL round-trip on a fresh page restores Infernalist + Clear works cleanly.
+        const sharedPage = await cdp.openPage(`${server.origin}/${afterState.urlSearch}`, viewport)
+        try {
+          await cdp.until(sharedPage.sessionId, searchSettled, `shared asc URL settled at ${viewport.width}px`)
+          const sharedState = await cdp.evaluate(sharedPage.sessionId, `(async () => {
+            const drawer = document.querySelector('.ascendancy-drawer')
+            if (drawer) drawer.open = true
+            const firstCard = document.querySelector('.generated-card')
+            const cardDetails = firstCard?.querySelector(':scope > details')
+            if (cardDetails) cardDetails.open = true
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            return {
+              infChecked: Boolean(document.querySelector('input[name="ascendancy-class"][value="infernalist"]')?.checked),
+              dmgChecked: Boolean(document.querySelector('input[name="ascendancy-minion-damage"]')?.checked),
+              lifeChecked: Boolean(document.querySelector('input[name="ascendancy-minion-life"]')?.checked),
+              ktashChecked: Boolean(document.querySelector('input[name="ascendancy-vassal-of-ktash"]')?.checked),
+              scoredText: firstCard?.querySelector('.ascendancy-detail')?.innerText?.trim() ?? '',
+              unscoredText: firstCard?.querySelector('.ascendancy-unscored-detail')?.innerText?.trim() ?? '',
+              pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            }
+          })()`)
+          assert.equal(sharedState.infChecked, true)
+          assert.equal(sharedState.dmgChecked, true)
+          assert.equal(sharedState.lifeChecked, true)
+          assert.equal(sharedState.ktashChecked, true)
+          assert.match(sharedState.scoredText, /Infernalist: \+15% increased Minion Damage · \+12% increased Minion max Life/)
+          assert.match(sharedState.unscoredText, /Vassal of K'Tash/)
+          assert.equal(sharedState.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow on shared asc URL`)
+        } finally {
+          await sharedPage.close()
+        }
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

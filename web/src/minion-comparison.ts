@@ -1,4 +1,4 @@
-import { calculateArmy, calculateArmyArmourBreak, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesIceArmour, unitEnablesShock, validateFreezeCalibration, validateSceptreMods } from './minion-budget.ts'
+import { ascendancyProvenanceNote, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmy, calculateArmyArmourBreak, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, resolveAscendancy, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesIceArmour, unitEnablesShock, validateAscendancy, validateFreezeCalibration, validateSceptreMods } from './minion-budget.ts'
 import type { ArmyArmourBreak, ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
@@ -130,8 +130,12 @@ const shares = (values: MetricValues[]) => values.map(value => Object.fromEntrie
 
 // Additive per-minion split of already computed army totals, aligned with candidate.allocations.
 // Shock multiplies every hit, so each minion keeps its Shocked share and the enabling minion is only tagged.
-export function attributeMinions(snapshot: Pick<PlanningSnapshot, 'groups'> & { resources?: Partial<Pick<PlanningSnapshot['resources'], 'extraShield' | 'sceptreMods'>> }, candidate: Pick<MusterCandidate, 'allocations' | 'units' | 'scenario'>, assumptions: DamageAssumptions, hits: HitComponent[]): MinionAttribution[] {
-  const effectiveAssumptions = assumptions.sceptre_mods === undefined && snapshot.resources?.sceptreMods ? { ...assumptions, sceptre_mods: snapshot.resources.sceptreMods } : assumptions
+export function attributeMinions(snapshot: Pick<PlanningSnapshot, 'groups'> & { resources?: Partial<Pick<PlanningSnapshot['resources'], 'extraShield' | 'sceptreMods' | 'ascendancy'>> }, candidate: Pick<MusterCandidate, 'allocations' | 'units' | 'scenario'>, assumptions: DamageAssumptions, hits: HitComponent[]): MinionAttribution[] {
+  const effectiveAssumptions = {
+    ...assumptions,
+    ...(assumptions.sceptre_mods === undefined && snapshot.resources?.sceptreMods ? { sceptre_mods: snapshot.resources.sceptreMods } : {}),
+    ...(assumptions.ascendancy === undefined && snapshot.resources?.ascendancy ? { ascendancy: snapshot.resources.ascendancy.config } : {}),
+  }
   const damage = summarizeHitsByUnit(hits, candidate.units), freeze = summarizeHitsByUnit(hits, candidate.units, 'mitigated', true)
   const capacity = calculateArmyCapacityByUnit(candidate.units, 1, effectiveAssumptions, {}, snapshot.resources?.extraShield ?? 0)
   const damageShare = shares(damage), freezeShare = shares(freeze)
@@ -197,7 +201,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   if (typeof selectedCase !== 'string' || !Object.hasOwn(comparisonCaseLabels, selectedCase)) throw new Error(`Case must be ${Object.keys(comparisonCaseLabels).join(', ')}`)
   const suppliedDamage = options.damageOverrides === undefined ? {} : options.damageOverrides
   if (!suppliedDamage || typeof suppliedDamage !== 'object' || Array.isArray(suppliedDamage)) throw new Error('Damage overrides must be an object')
-  const fields = ['uptime_basis', 'added_attack_cold', 'sceptre_mods', 'spectre_effective_level', 'warrior_effective_level', 'arsonist_effective_level', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'armour_break_uptime', 'armour_break_horizon_seconds', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'freeze_window', 'enemy_cold_resistance', 'enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_chaos_resistance', 'enemy_armour', 'enemy_level', 'enemy_life']
+  const fields = ['uptime_basis', 'added_attack_cold', 'sceptre_mods', 'ascendancy', 'spectre_effective_level', 'warrior_effective_level', 'arsonist_effective_level', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'armour_break_uptime', 'armour_break_horizon_seconds', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'freeze_window', 'enemy_cold_resistance', 'enemy_fire_resistance', 'enemy_lightning_resistance', 'enemy_chaos_resistance', 'enemy_armour', 'enemy_level', 'enemy_life']
   for (const [key, value] of Object.entries(suppliedDamage)) {
     if (!fields.includes(key)) throw new Error(`Unsupported damage override: ${key}`)
     if (value !== undefined && key.endsWith('_effective_level') && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)) throw new Error(`Damage override ${key} must be a positive integer`)
@@ -252,7 +256,12 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   if (hasDamageSceptreMods && resolvedSceptreMods === undefined && snapshot.resources.sceptreMods) {
     snapshot = { ...snapshot, resources: { ...snapshot.resources, sceptreMods: null } }
   }
-  const { sceptre_mods: _rawSceptreMods, ...cleanDamage } = damage
+  const hasDamageAscendancy = Object.hasOwn(damage, 'ascendancy') && damage.ascendancy !== undefined
+  const resolvedAscendancy = hasDamageAscendancy ? validateAscendancy(damage.ascendancy) : snapshot.resources.ascendancy?.config ?? undefined
+  if (hasDamageAscendancy) {
+    snapshot = { ...snapshot, resources: { ...snapshot.resources, ascendancy: resolveAscendancy(resolvedAscendancy) } }
+  }
+  const { sceptre_mods: _rawSceptreMods, ascendancy: _rawAscendancy, ...cleanDamage } = damage
   const assumptions: DamageAssumptions = {
     uptime_basis: 'conditional' as const,
     ...research.damage_assumptions,
@@ -261,6 +270,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
     ...cleanDamage,
     ...targetOverrides,
     ...(resolvedSceptreMods ? { sceptre_mods: resolvedSceptreMods } : {}),
+    ...(resolvedAscendancy ? { ascendancy: resolvedAscendancy } : {}),
     frost_mage_quality: quality,
     bind_spectre_quality: quality,
   }
@@ -275,7 +285,15 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
     const value = inputs?.damage_overrides[levelKey] ?? (groups[skill.id]?.effective_level === undefined && options.overrides?.effective_level === undefined && options.overrides?.gem_level_bonus === undefined ? damage[levelKey] : undefined)
     if (value !== undefined) { groups[skill.id] = { ...groups[skill.id], effective_level: value }; changed = true }
   }
-  if (changed) snapshot = normalizeMinionPlanning(journal, research, { ...overrides, groups })
+  if (changed) {
+    snapshot = normalizeMinionPlanning(journal, research, { ...overrides, groups })
+    if (hasDamageSceptreMods && resolvedSceptreMods === undefined && snapshot.resources.sceptreMods) {
+      snapshot = { ...snapshot, resources: { ...snapshot.resources, sceptreMods: null } }
+    }
+    if (hasDamageAscendancy) {
+      snapshot = { ...snapshot, resources: { ...snapshot.resources, ascendancy: resolveAscendancy(resolvedAscendancy) } }
+    }
+  }
   for (const group of snapshot.eligibleGroups) if (group.inputs.summoned.value !== false && (group.skill.grant !== 'ascendancy' || group.inputs.summoned.value === true)) minionFiringUptime(group.skill.profiles[0], assumptions, group.inputs.presence.value!)
   // A source for a default is not evidence for a user's replacement value.
   const assumptionEvidence = { ...snapshot.assumptionEvidence }
@@ -293,6 +311,15 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
       patch: snapshot.catalog.source.game_patch,
       confidence: 'high',
       note: sceptreModsProvenanceNote,
+    }
+  }
+  if (resolvedAscendancy) {
+    assumptionEvidence.ascendancy = {
+      value: resolvedAscendancy,
+      source: ascendancyTreeSourceUrl,
+      patch: ascendancyTreePatch,
+      confidence: 'medium',
+      note: ascendancyProvenanceNote,
     }
   }
   for (const key of Object.keys(inputs?.damage_overrides ?? {})) {

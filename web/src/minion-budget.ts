@@ -120,6 +120,201 @@ const sceptreScalarLabels: Record<typeof sceptreModScalarKeys[number], string> =
 export const sceptreAddedMax = 10000
 export const sceptreModsProvenanceNote = 'Optional sceptre ally and minion mods verified against pinned PoB2 1.0.0 ModItem.lua (AlliesInPresenceAllDamage, AlliesInPresenceIncreasedAttackSpeed, AlliesInPresenceIncreasedCastSpeed, AlliesInPresenceAdded{Physical,Fire,Cold,Lightning}Damage, MinionLife). Presence mods assume minions stay in your Presence. Minions increased max Life applies unconditionally to targetable minion Life only. Attack Spectre added Attack damage enters at ×1 without pre-1.0 fixup or unverified hidden +25% scaling as a 1.0 estimate. Ally Elemental Resistances remain unscored.'
 
+export const ascendancyTreeSourceUrl = 'https://github.com/grindinggear/poe2-skilltree-export/blob/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json'
+export const ascendancyTreePatch = '1.0.0 preview (73854d1d34)'
+export const ascendancyProvenanceNote = 'Optional Infernalist ascendancy nodes verified against GGG 1.0.0 preview passive tree export (commit 73854d1d34, authored 2026-12-11). Scored nodes Minion Damage (23880, +15% increased Minion Damage) and Minion Life (39470, +12% increased Minion max Life) stack additively with sceptre ally damage and minion life modifiers. Beidat\'s Will, Loyal Hellhound and Loyal Pack remain modeled in the Spirit helper and Minion pool without double-counting. Checked unscored nodes (Vassal of K\'Tash, Infernal Covenant and Minion Revive Speed) add zero invented numerical bonuses.'
+
+export interface InfernalistAscendancyOverrides {
+  class: 'infernalist'
+  minion_damage_node?: boolean       // 23880: +15% increased Minion Damage
+  minion_life_node?: boolean         // 39470: +12% increased Minion max Life
+  vassal_of_ktash?: boolean          // 13174: Demon Magus (unscored)
+  infernal_covenant?: boolean        // 18158: Infernal Covenant (unscored)
+  minion_revive_speed?: boolean      // 770: +10% Minion Revive Speed (unscored)
+}
+export type AscendancyOverrides = InfernalistAscendancyOverrides
+export type AscendancyClass = AscendancyOverrides['class']
+
+export const ascendancyClassLabels: Record<AscendancyClass, string> = Object.freeze({
+  infernalist: 'Infernalist',
+})
+
+export const infernalistNodes = Object.freeze({
+  minion_damage_node: Object.freeze({
+    key: 'minion_damage_node' as const,
+    nodeId: 23880,
+    name: 'Minion Damage',
+    label: 'Minion Damage (+15% increased Minion Damage)',
+    traceLabel: 'Infernalist: Minion Damage (23880) +15% increased Damage',
+    shortLabel: '+15% increased Minion Damage',
+    badgeLabel: '+15% Dmg',
+    stat: 'Minions deal 15% increased Damage',
+    value: 15,
+    scored: true as const,
+    token: 'dmg' as const,
+  }),
+  minion_life_node: Object.freeze({
+    key: 'minion_life_node' as const,
+    nodeId: 39470,
+    name: 'Minion Life',
+    label: 'Minion Life (+12% increased Minion max Life)',
+    traceLabel: 'Infernalist: Minion Life (39470) +12% increased max Life',
+    shortLabel: '+12% increased Minion max Life',
+    badgeLabel: '+12% Life',
+    stat: 'Minions have 12% increased maximum Life',
+    value: 12,
+    scored: true as const,
+    token: 'life' as const,
+  }),
+  vassal_of_ktash: Object.freeze({
+    key: 'vassal_of_ktash' as const,
+    nodeId: 13174,
+    name: "Vassal of K'Tash",
+    label: "Vassal of K'Tash (Demon Magus)",
+    traceLabel: "Infernalist: Vassal of K'Tash (13174) Demon Magus (unscored)",
+    shortLabel: "Vassal of K'Tash (Demon Magus)",
+    stat: 'Grants Skill: Demon Magus',
+    value: null,
+    scored: false as const,
+    token: 'ktash' as const,
+  }),
+  infernal_covenant: Object.freeze({
+    key: 'infernal_covenant' as const,
+    nodeId: 18158,
+    name: 'Infernal Covenant',
+    label: "Infernal Covenant (K'Tash / Beidat / Ghorr)",
+    traceLabel: 'Infernalist: Infernal Covenant (18158) (unscored)',
+    shortLabel: "Infernal Covenant (K'Tash / Beidat / Ghorr)",
+    stat: "Grants a choice of castable Covenant skills (K'Tash drains Energy Shield, Beidat costs and drains Mana, Ghorr drains Life)",
+    value: null,
+    scored: false as const,
+    token: 'cov' as const,
+  }),
+  minion_revive_speed: Object.freeze({
+    key: 'minion_revive_speed' as const,
+    nodeId: 770,
+    name: 'Minion Revive Speed',
+    label: 'Minion Revive Speed (+10%)',
+    traceLabel: 'Infernalist: Minion Revive Speed (770) +10% (unscored)',
+    shortLabel: 'Minion Revive Speed (+10%)',
+    stat: 'Minions Revive 10% faster',
+    value: 10,
+    scored: false as const,
+    token: 'rev' as const,
+  }),
+})
+export type InfernalistNodeKey = keyof typeof infernalistNodes
+export const infernalistScoredNodeKeys = ['minion_damage_node', 'minion_life_node'] as const
+export const infernalistUnscoredNodeKeys = ['vassal_of_ktash', 'infernal_covenant', 'minion_revive_speed'] as const
+export const infernalistNodeKeys = [...infernalistScoredNodeKeys, ...infernalistUnscoredNodeKeys] as const
+export const infernalistAlreadyModeledNodes = Object.freeze([
+  Object.freeze({ nodeId: 46644, name: "Beidat's Will", stat: 'Reserves 33% of Life · +1 to Maximum Spirit per 25 Maximum Life', location: 'Step 1 Spirit helper' }),
+  Object.freeze({ nodeId: 17754, name: 'Loyal Hellhound', stat: 'Grants Skill: Summon Infernal Hound', location: 'Step 2 Minion pool' }),
+  Object.freeze({ nodeId: 10694, name: 'Loyal Pack', stat: 'Summon 2 additional Infernal Hounds', location: 'Step 2 Minion pool' }),
+])
+
+export type InfernalistScoredNode = typeof infernalistNodes[typeof infernalistScoredNodeKeys[number]]
+export type InfernalistUnscoredNode = typeof infernalistNodes[typeof infernalistUnscoredNodeKeys[number]]
+
+export interface ResolvedAscendancy {
+  class: AscendancyClass
+  config: AscendancyOverrides
+  minionDamagePercent: number
+  minionLifePercent: number
+  scoredNodes: readonly InfernalistScoredNode[]
+  unscoredNodes: readonly InfernalistUnscoredNode[]
+}
+
+export function validateAscendancy(value: unknown): AscendancyOverrides | undefined {
+  if (value === undefined) return undefined
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Ascendancy must be an object')
+  const record = value as Record<string, unknown>
+  if (typeof record.class !== 'string' || !Object.hasOwn(ascendancyClassLabels, record.class)) {
+    throw new Error(`Unsupported ascendancy class: ${String(record.class)}`)
+  }
+  const allowedKeys: readonly string[] = ['class', ...infernalistNodeKeys]
+  for (const key of Object.keys(record)) {
+    if (!allowedKeys.includes(key)) throw new Error(`Unsupported ascendancy field: ${key}`)
+  }
+  const clean: InfernalistAscendancyOverrides = { class: 'infernalist' }
+  for (const key of infernalistNodeKeys) {
+    const raw = record[key]
+    if (raw === undefined) continue
+    if (typeof raw !== 'boolean') throw new Error(`Ascendancy field ${key} must be a boolean`)
+    if (raw) clean[key] = true
+  }
+  return clean
+}
+
+export function resolveAscendancy(value: AscendancyOverrides | null | undefined): ResolvedAscendancy | null {
+  if (value == null) return null
+  const config = validateAscendancy(value)
+  if (!config) return null
+  const scoredNodes: InfernalistScoredNode[] = []
+  const unscoredNodes: InfernalistUnscoredNode[] = []
+  let minionDamagePercent = 0
+  let minionLifePercent = 0
+  if (config.class === 'infernalist') {
+    for (const key of infernalistScoredNodeKeys) {
+      if (config[key]) {
+        const node = infernalistNodes[key]
+        scoredNodes.push(node)
+        if (key === 'minion_damage_node') minionDamagePercent += node.value
+        else if (key === 'minion_life_node') minionLifePercent += node.value
+      }
+    }
+    for (const key of infernalistUnscoredNodeKeys) {
+      if (config[key]) unscoredNodes.push(infernalistNodes[key])
+    }
+  }
+  return { class: config.class, config, minionDamagePercent, minionLifePercent, scoredNodes, unscoredNodes }
+}
+
+export function combineIncreasedDamagePercent(sceptreMods?: SceptreMods | null, ascendancy?: AscendancyOverrides | null): number {
+  const sceptre = sceptreMods?.ally_damage_percent ?? 0
+  const asc = resolveAscendancy(ascendancy)?.minionDamagePercent ?? 0
+  return sceptre + asc
+}
+
+export function combineIncreasedMinionLifePercent(sceptreMods?: SceptreMods | null, ascendancy?: AscendancyOverrides | null): number {
+  const sceptre = sceptreMods?.minion_life_percent ?? 0
+  const asc = resolveAscendancy(ascendancy)?.minionLifePercent ?? 0
+  return sceptre + asc
+}
+
+export function unscoredAscendancyNotes(ascendancy: AscendancyOverrides | null | undefined): string[] {
+  const resolved = resolveAscendancy(ascendancy)
+  if (!resolved || !resolved.unscoredNodes.length) return []
+  return resolved.unscoredNodes.map(node => `${node.label} (node ${node.nodeId}, unscored)`)
+}
+
+export function formatAscendancyScoredSummary(ascendancy: AscendancyOverrides | null | undefined): string {
+  const resolved = resolveAscendancy(ascendancy)
+  if (!resolved || !resolved.scoredNodes.length) return ''
+  return `${ascendancyClassLabels[resolved.class]}: ${resolved.scoredNodes.map(node => node.shortLabel).join(' · ')}`
+}
+
+export function formatAscendancySummary(ascendancy: AscendancyOverrides | null | undefined): string {
+  const resolved = resolveAscendancy(ascendancy)
+  if (!resolved) return ''
+  const parts: string[] = [ascendancyClassLabels[resolved.class]]
+  for (const node of resolved.scoredNodes) parts.push(node.shortLabel)
+  if (resolved.unscoredNodes.length) {
+    parts.push(`Unscored: ${resolved.unscoredNodes.map(node => node.label).join(', ')}`)
+  }
+  if (parts.length === 1) return `${parts[0]} (no nodes selected)`
+  return parts.join(' · ')
+}
+
+export function formatAscendancyBadge(ascendancy: AscendancyOverrides | null | undefined): string {
+  const resolved = resolveAscendancy(ascendancy)
+  if (!resolved) return ''
+  const parts: string[] = [ascendancyClassLabels[resolved.class]]
+  for (const node of resolved.scoredNodes) parts.push(node.badgeLabel)
+  if (resolved.unscoredNodes.length) parts.push(`${resolved.unscoredNodes.length} unscored`)
+  return parts.join(' · ')
+}
+
 const sceptreAddedLabels: Record<typeof sceptreModAddedKeys[number], string> = {
   ally_added_attack_physical: 'Allies added Attack Physical',
   ally_added_attack_fire: 'Allies added Attack Fire',
@@ -223,6 +418,7 @@ export interface DamageAssumptions {
   uptime_basis?: 'conditional' | 'encounter'
   added_attack_cold?: HitRange
   sceptre_mods?: SceptreMods
+  ascendancy?: AscendancyOverrides
 }
 
 export type FreezeCalibration = Partial<Pick<DamageAssumptions, 'freeze_threshold' | 'pack_freeze_threshold' | 'freeze_window' | 'enemy_life' | 'pack_targets'>>
@@ -316,6 +512,12 @@ export interface IncreasedSpeedTrace {
   allyPercent: number
   totalPercent: number
 }
+export interface IncreasedDamageTrace {
+  sceptrePercent: number
+  ascendancyPercent: number
+  totalPercent: number
+  ascendancyLabel?: string
+}
 // Intermediate values recorded by calculateArmyHits while it computes a component. Never recomputed elsewhere.
 export interface HitTrace {
   profile: string
@@ -325,6 +527,7 @@ export interface HitTrace {
   sceptreAddedAttackScale?: number
   supportSteps: SupportStep[]
   factors: TraceFactor[]
+  increasedDamage?: IncreasedDamageTrace
   baseCritChance: number
   critChance: number
   critMultiplier: number
@@ -340,6 +543,8 @@ export interface PoolTrace {
   pool: number
   poolRule: string | null
   minionLifePercent?: number
+  sceptreMinionLifePercent?: number
+  ascendancyMinionLifePercent?: number
   extraShield: number
   damageTaken: number
   meatShieldSupport?: 'Meat Shield I' | 'Meat Shield II'
@@ -723,7 +928,24 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     throw new Error('Added attack Cold damage must be a nonnegative [min, max] range')
   }
   const sceptreMods = validateSceptreMods(assumptions.sceptre_mods)
-  const allyDamageFactor = sceptreMods?.ally_damage_percent ? 1 + sceptreMods.ally_damage_percent / 100 : 1
+  const ascendancy = validateAscendancy(assumptions.ascendancy)
+  const sceptreDamagePercent = sceptreMods?.ally_damage_percent ?? 0
+  const ascendancyDamagePercent = resolveAscendancy(ascendancy)?.minionDamagePercent ?? 0
+  const totalIncreasedDamagePercent = combineIncreasedDamagePercent(sceptreMods, ascendancy)
+  const allyDamageFactor = totalIncreasedDamagePercent > 0 ? 1 + totalIncreasedDamagePercent / 100 : 1
+  const increasedDamageLabel = sceptreDamagePercent > 0 && ascendancyDamagePercent > 0
+    ? `Increased Damage (sceptre + ${infernalistNodes.minion_damage_node.traceLabel})`
+    : ascendancyDamagePercent > 0
+      ? infernalistNodes.minion_damage_node.traceLabel
+      : 'Sceptre increased Damage'
+  const increasedDamageTrace: IncreasedDamageTrace | undefined = totalIncreasedDamagePercent > 0
+    ? {
+        sceptrePercent: sceptreDamagePercent,
+        ascendancyPercent: ascendancyDamagePercent,
+        totalPercent: totalIncreasedDamagePercent,
+        ...(ascendancyDamagePercent > 0 ? { ascendancyLabel: infernalistNodes.minion_damage_node.traceLabel } : {}),
+      }
+    : undefined
   const smPhys: HitRange = sceptreMods?.ally_added_attack_physical ?? [0, 0]
   const smFire: HitRange = sceptreMods?.ally_added_attack_fire ?? [0, 0]
   const smCold: HitRange = sceptreMods?.ally_added_attack_cold ?? [0, 0]
@@ -796,8 +1018,8 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       hits.push({ unit: unit.name, component, packTargets, freezeMultiplier, ...(delivery.packOnly ? { packOnly: true } : {}), ...(delivery.radius === undefined ? {} : { impactRadiusMetres: delivery.radius }), ...(poison ? { poison } : {}),
         nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock, trace ? record => { mitigation.nonCritical = record } : undefined, appliedArmourBreakUptime), rate: rate * (1 - chance) },
         critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock, trace ? record => { mitigation.critical = record } : undefined, appliedArmourBreakUptime), rate: rate * chance },
-        ...(trace ? { trace: { profile, gemLevel, base: structuredClone(parts), ...(!spell && smAddedMap ? { sceptreAddedAttack: structuredClone(smAddedMap), ...(delivery.addedAttackScale !== undefined && delivery.addedAttackScale !== 1 ? { sceptreAddedAttackScale: delivery.addedAttackScale } : {}) } : {}), supportSteps: supported.steps, baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
-          factors: [...supported.factors, ...(allyDamageFactor === 1 ? [] : [{ label: 'Sceptre increased Damage', value: allyDamageFactor }]), ...(multiplier === 1 ? [] : [{ label: supports.includes('Muster') ? 'Muster' : 'Damage multiplier', value: multiplier }]),
+        ...(trace ? { trace: { profile, gemLevel, base: structuredClone(parts), ...(!spell && smAddedMap ? { sceptreAddedAttack: structuredClone(smAddedMap), ...(delivery.addedAttackScale !== undefined && delivery.addedAttackScale !== 1 ? { sceptreAddedAttackScale: delivery.addedAttackScale } : {}) } : {}), supportSteps: supported.steps, ...(increasedDamageTrace ? { increasedDamage: increasedDamageTrace } : {}), baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
+          factors: [...supported.factors, ...(allyDamageFactor === 1 ? [] : [{ label: increasedDamageLabel, value: allyDamageFactor }]), ...(multiplier === 1 ? [] : [{ label: supports.includes('Muster') ? 'Muster' : 'Damage multiplier', value: multiplier }]),
             ...(qualityMultiplier === 1 ? [] : [{ label: 'Gem quality', value: qualityMultiplier }]), ...(delivery.damage === undefined ? [] : [{ label: 'After Pierce', value: delivery.damage }]),
             ...(unit.spectre && quality ? [{ label: 'Bind Spectre quality', value: 1 + quality / 100 }] : [])],
           timing: { baseInterval: timing.baseInterval, ...(timing.cooldown === undefined ? {} : { attackTime: timing.attackTime, cooldown: timing.cooldown, cadence: timing.cadence }), speedFactors: timing.speedFactors, ...(timing.increasedSpeed ? { increasedSpeed: timing.increasedSpeed } : {}), actionsPerSecond: timing.rate, uptime, uptimeScope: firingUptimeScope(profile), actors } } } : {}),
@@ -1105,6 +1327,7 @@ export function calculateArmyArmourBreak(units: readonly MinionUnit[], mageLevel
   const enemyArmour = assumptions.enemy_armour ?? 0
   if (!Number.isFinite(enemyArmour) || enemyArmour < 0) throw new Error('Enemy armour must be nonnegative')
   const sceptreMods = validateSceptreMods(assumptions.sceptre_mods)
+  validateAscendancy(assumptions.ascendancy)
   const unitSupports = units.map(unit => {
     const profile = unit.damage_profile ?? ''
     const supports = unit.supports ?? supportProfiles[profile] ?? []
@@ -1248,7 +1471,10 @@ export function disciplineExtraShield(level: number) {
 function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield: number, iceArmourFactor: number, trace?: PoolTrace[]) {
   if (!Number.isFinite(extraShield) || extraShield < 0) throw new Error('Extra shield must be a nonnegative finite number')
   const sceptreMods = validateSceptreMods(assumptions.sceptre_mods)
-  const minionLifePercent = sceptreMods?.minion_life_percent ?? 0
+  const ascendancy = validateAscendancy(assumptions.ascendancy)
+  const sceptreMinionLifePercent = sceptreMods?.minion_life_percent ?? 0
+  const ascendancyMinionLifePercent = resolveAscendancy(ascendancy)?.minionLifePercent ?? 0
+  const minionLifePercent = combineIncreasedMinionLifePercent(sceptreMods, ascendancy)
   const lifeInc = 1 + minionLifePercent / 100
   const { present } = normalizeMinionPresence(unit.presence)
   const actors = minionActorCount(unit)
@@ -1270,7 +1496,13 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
     trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier: 0, basePool: 0, pool: 0, poolRule: 'Untargetable minion (0 defensive capacity)', extraShield: 0, damageTaken: 1, actors, raw: 0, present, available: 0 })
     return { raw: 0, available: 0 }
   }
-  const lifeModRule = minionLifePercent > 0 ? `+${modNum(minionLifePercent)}% increased max Life (sceptre)` : null
+  const lifeModRule = sceptreMinionLifePercent > 0 && ascendancyMinionLifePercent > 0
+    ? `+${modNum(minionLifePercent)}% increased max Life (${modNum(sceptreMinionLifePercent)}% sceptre + ${infernalistNodes.minion_life_node.traceLabel}, additive)`
+    : ascendancyMinionLifePercent > 0
+      ? infernalistNodes.minion_life_node.traceLabel
+      : sceptreMinionLifePercent > 0
+        ? `+${modNum(sceptreMinionLifePercent)}% increased max Life (sceptre)`
+        : null
   const combineRule = (...parts: (string | null | false | undefined)[]) => parts.filter(Boolean).join(', ') || null
   let pool = basePool, poolRule: string | null = null
   if (nativeEs) {
@@ -1319,7 +1551,7 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   const baseCapacity = actors * (pool + appliedExtraShield) / baseDamageTaken
   const capacity = iceArmourFactor === 1 ? baseCapacity : baseCapacity / iceArmourFactor
   const available = capacity * present
-  trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, ...(minionLifePercent > 0 ? { minionLifePercent } : {}), extraShield: appliedExtraShield, damageTaken, ...(meatShieldSupport ? { meatShieldSupport } : {}), actors, raw: capacity, present, available })
+  trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, ...(minionLifePercent > 0 ? { minionLifePercent } : {}), ...(sceptreMinionLifePercent > 0 ? { sceptreMinionLifePercent } : {}), ...(ascendancyMinionLifePercent > 0 ? { ascendancyMinionLifePercent } : {}), extraShield: appliedExtraShield, damageTaken, ...(meatShieldSupport ? { meatShieldSupport } : {}), actors, raw: capacity, present, available })
   return { raw: capacity, available }
 }
 
@@ -1327,6 +1559,7 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
 export function calculateArmyCapacityByUnit(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0, trace?: PoolTrace[]) {
   if (!Number.isFinite(extraShield) || extraShield < 0) throw new Error('Extra shield must be a nonnegative finite number')
   validateSceptreMods(assumptions.sceptre_mods)
+  validateAscendancy(assumptions.ascendancy)
   const iceArmourFactor = armyIceArmourDamageTakenFactor(units, assumptions)
   return units.map(unit => unitCapacity(unit, mageLevel, assumptions, supportProfiles, extraShield, iceArmourFactor, trace))
 }

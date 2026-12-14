@@ -1,5 +1,5 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, derivedArmourBreakUptime, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, normalizeMinionPresence, poisonMaxStacks, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateSceptreMods } from './minion-budget.ts'
-import type { ArmyMetricBound, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, derivedArmourBreakUptime, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, normalizeMinionPresence, poisonMaxStacks, resolveAscendancy, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
+import type { ArmyMetricBound, AscendancyOverrides, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
 import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory, SupportGemInventory } from './minion-planning.ts'
 import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
 
@@ -122,16 +122,30 @@ function validSkillInventory(value: unknown): value is SkillGemInventory {
 }
 
 function resolveAssumptions(snapshot: PlanningSnapshot, assumptions: DamageAssumptions): DamageAssumptions {
-  const explicit = validateSceptreMods(assumptions.sceptre_mods)
-  const fromResources = validateSceptreMods(snapshot.resources.sceptreMods ?? undefined)
-  const mods: SceptreMods | undefined = explicit ?? fromResources
+  const explicitMods = validateSceptreMods(assumptions.sceptre_mods)
+  const fromResourcesMods = validateSceptreMods(snapshot.resources.sceptreMods ?? undefined)
+  const mods: SceptreMods | undefined = explicitMods ?? fromResourcesMods
+  const explicitAsc = validateAscendancy(assumptions.ascendancy)
+  const fromResourcesAsc = validateAscendancy(snapshot.resources.ascendancy?.config ?? undefined)
+  const asc: AscendancyOverrides | undefined = explicitAsc ?? fromResourcesAsc
+  let next = assumptions
   if (mods === undefined) {
-    if (assumptions.sceptre_mods === undefined) return assumptions
-    const { sceptre_mods: _removed, ...rest } = assumptions
-    return rest
+    if (next.sceptre_mods !== undefined) {
+      const { sceptre_mods: _removed, ...rest } = next
+      next = rest
+    }
+  } else if (next.sceptre_mods !== mods) {
+    next = { ...next, sceptre_mods: mods }
   }
-  if (assumptions.sceptre_mods === mods) return assumptions
-  return { ...assumptions, sceptre_mods: mods }
+  if (asc === undefined) {
+    if (next.ascendancy !== undefined) {
+      const { ascendancy: _removed, ...rest } = next
+      next = rest
+    }
+  } else if (next.ascendancy !== asc) {
+    next = { ...next, ascendancy: asc }
+  }
+  return next
 }
 
 function prepare(snapshot: PlanningSnapshot, policy: MinionSearchPolicy) {
@@ -842,6 +856,32 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
       assumptionsUsed.push({ scope, source: sceptreModSourceUrl, patch, confidence: 'high', note: sceptreModsProvenanceNote, value: cloneValue(value) })
       continue
     }
+    if (scope === 'ascendancy') {
+      const resolved = resolveAscendancy(value as AscendancyOverrides)
+      if (resolved) {
+        for (const node of resolved.scoredNodes) {
+          assumptionsUsed.push({
+            scope: `ascendancy.${node.key}`,
+            source: ascendancyTreeSourceUrl,
+            patch: ascendancyTreePatch,
+            confidence: 'medium',
+            note: `${node.traceLabel}. Verified in GGG 1.0.0 preview passive tree export (73854d1d34, 2026-12-11), preview status until launch release confirmation.`,
+            value: true,
+          })
+        }
+        if (resolved.unscoredNodes.length) {
+          assumptionsUsed.push({
+            scope: 'ascendancy.unscored',
+            source: ascendancyTreeSourceUrl,
+            patch: ascendancyTreePatch,
+            confidence: 'medium',
+            note: `Checked unscored Infernalist nodes (${resolved.unscoredNodes.map(n => `${n.name} (${n.nodeId})`).join(', ')}). Listed for transparency with zero invented numerical bonus.`,
+            value: resolved.unscoredNodes.map(n => n.name),
+          })
+        }
+      }
+      continue
+    }
     const evidence = snapshot.assumptionEvidence[scope]
     assumptionsUsed.push({ scope, ...(evidence && JSON.stringify(evidence.value) === JSON.stringify(value) ? evidence : { source: 'Caller-supplied combat input', patch, confidence: 'low', note: 'Unverified modeling input. The declared evidence does not cover this value.' }), value: cloneValue(value) })
   }
@@ -1148,13 +1188,13 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
   let previousContext: string
   const refreshContext = () => {
     // Caller-owned inputs can change between replays; identity alone is insufficient.
-    const resourcesForCache = snapshot.resources.supportGemsByLevel || snapshot.resources.skillGemsByLevel
-      ? {
-          ...snapshot.resources,
-          ...(snapshot.resources.supportGemsByLevel ? { supportGemsByLevel: snapshot.resources.supportGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) } : {}),
-          ...(snapshot.resources.skillGemsByLevel ? { skillGemsByLevel: snapshot.resources.skillGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) } : {}),
-        }
-      : snapshot.resources
+    const { ascendancy: resourceAscendancy, ...restResources } = snapshot.resources
+    const resourcesForCache = {
+      ...restResources,
+      ...(resourceAscendancy ? { ascendancy: resourceAscendancy } : {}),
+      ...(snapshot.resources.supportGemsByLevel ? { supportGemsByLevel: snapshot.resources.supportGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) } : {}),
+      ...(snapshot.resources.skillGemsByLevel ? { skillGemsByLevel: snapshot.resources.skillGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) } : {}),
+    }
     const currentContext = cacheKey([resolveAssumptions(snapshot, assumptions), resourcesForCache, snapshot.catalog.supports])
     if (currentContext !== previousContext) { prepared.clear(); previousContext = currentContext }
   }
@@ -1279,6 +1319,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         g.id, unitFor(g, { group: g.id, count: 1, supports: [], ...gemField }, {}, context.gemLevelBonus),
         g.skill.max_count, g.skill.tags.includes('companion'), g.skill.tags.includes('minion'), isUndeadMinion(g.skill), g.skill.reservation.scope,
         groupSockets(g), context.extraShield, assumptions.sceptre_mods ?? null,
+        ...(assumptions.ascendancy ? [assumptions.ascendancy] : []),
       ])
       variants = prepared.get(base)
       if (!variants) { variants = new Map(); prepared.set(base, variants) }
