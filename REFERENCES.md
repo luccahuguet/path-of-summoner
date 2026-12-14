@@ -2276,6 +2276,15 @@ Display/UI alignment change (zero game-mechanics or scoring changes; pre-change 
   - Copy text and CLI output omit the legacy composite `Safety /100` readout while preserving `safetyScore` on the programmatic comparison row object for existing callers.
 - **Confidence / scope:** High (repository code and tests; no game-data or scoring-formula changes; golden rankings byte-identical).
 
+## Super copy full-reasoning Markdown export (`pos-5s5p.5`, checked 2026-12-14)
+
+Reporting/export feature (zero game-mechanics or scoring changes; pre-change gate verified against `main` baseline `97bc415`, implemented in `pos-5s5p.5` across [super-copy.ts](web/src/super-copy.ts), [GeneratedMinions.tsx](web/src/GeneratedMinions.tsx), [AreaPowerDrawer.tsx](web/src/AreaPowerDrawer.tsx), [minion-trace.ts](web/src/minion-trace.ts), and [vite.config.ts](web/vite.config.ts)):
+
+- **Calculator export behavior:**
+  - Adds a **Super copy** button (`name="super-copy-combination"`) beside **Copy** on every ranked lineup card, copying self-contained untruncated Markdown with all 5 sections: Header & Inputs (build commit `__APP_COMMIT__`, pinned `1.0.0.1` / `dcfa74d1` versions, `displayedShareUrl`, full ranking setup, enabled/disabled/locked minion pool, per-skill socket overrides, target/combat/pack inputs), Result Summary (matching on-screen Score, DPS, Control, Durability, Power ceilings, and active/inspected Area Power level kill, hold, and discrete cadence), Why It Beat `#<rank+1>` (adaptive-precision Score gap, weighted Priority component deltas, raw metric deltas, lineup/support diffs, and tie-break order), untruncated Formulas With Numbers Filled In (directly reusing `traceLineup`/`traceSections`), and grouped Assumptions, Evidence & Sources (`Imported`, `1.0 note`, `Your input`, `Assumption`) linked to `REFERENCES.md`.
+  - Preserves exact fractional inputs (such as supplied Enemy Armour or Enemy Life), avoids inventing a pack radius under Ideal formation, cites non-zero `added_attack_cold` overrides as `Your input` in calculation traces, and syncs with the card's currently inspected Area Power level.
+- **Confidence / scope:** High (repository code and tests; reuses existing trace and provenance with zero new game mechanics; golden rankings byte-identical).
+
 ## Maintaining references
 
 For each mechanic, record the rule, direct links, source date or patch, confidence, remaining uncertainty and the calculator's actual behavior. Prefer GGG statements and pinned game data. Label firsthand observations, calculator implementations and community advice separately. Keep speculative modeling assumptions out of confirmed mechanics, and retain known implementation mismatches rather than documenting intended behavior as shipped.

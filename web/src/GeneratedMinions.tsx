@@ -14,6 +14,7 @@ import { exportLineupToPobCode, importPobCode, type PobImportSuccess } from './p
 import type { ComparisonRequest, ComparisonResponse } from './minion-comparison.worker'
 import { CalculationTrace, type LineupIssueUrl } from './CalculationTrace'
 import { compactTraceLines } from './minion-trace'
+import { buildSuperCopyMarkdown } from './super-copy'
 import { AreaPowerDrawer } from './AreaPowerDrawer'
 import {
   comparePowerLevels,
@@ -1030,7 +1031,7 @@ function CustomArmySandbox(props: {
   </details>
 }
 
-export function GeneratedResults(props: { result: Comparison; completedProgress?: JSX.Element; lineupIssueUrl?: LineupIssueUrl; shareUrl?: () => string | undefined; importedSandbox?: { id: number; rows: readonly MinionAllocation[] }; onImportedSandboxApplied?: (id: number) => void; onDisableFullSupports?: () => void }) {
+export function GeneratedResults(props: { result: Comparison; completedProgress?: JSX.Element; lineupIssueUrl?: LineupIssueUrl; shareUrl?: () => string | undefined; displayedShareUrl?: () => string | undefined; importedSandbox?: { id: number; rows: readonly MinionAllocation[] }; onImportedSandboxApplied?: (id: number) => void; onDisableFullSupports?: () => void }) {
   const result = () => props.result
   const downloadBlob = useBlobDownload()
   const groupFor = (id: string) => result().snapshot.groups.find(g => g.id === id)
@@ -1388,6 +1389,8 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         const armourBreakCopyLine = armourBreakSummary?.copyLine ?? null
         const breakpoints = formatSpiritBreakpoints(nextSpiritBreakpoints(result().snapshot, candidate.allocations, spiritRemaining))
         const [copyStatus, setCopyStatus] = createSignal('')
+        const [superCopyStatus, setSuperCopyStatus] = createSignal('')
+        const [inspectedAreaLevel, setInspectedAreaLevel] = createSignal<number | undefined>(undefined)
         const [pobCopyStatus, setPobCopyStatus] = createSignal('')
         const [buildExportStatus, setBuildExportStatus] = createSignal('')
         const [buildExportError, setBuildExportError] = createSignal(false)
@@ -1515,6 +1518,21 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
             setCopyStatus('Copied to clipboard.')
           } catch { setCopyStatus('Copy failed. Please try again.') }
         }
+        const superCopy = async () => {
+          setSuperCopyStatus('Copying…')
+          try {
+            const markdown = buildSuperCopyMarkdown({
+              result: result(),
+              rowIndex: scoreIndex(),
+              shareUrl: props.displayedShareUrl?.() ?? props.shareUrl?.(),
+              rareKillThresholdSeconds: rareKillThreshold(),
+              holdThresholdSeconds: holdThreshold(),
+              inspectedAreaLevel: inspectedAreaLevel(),
+            })
+            await navigator.clipboard.writeText(markdown)
+            setSuperCopyStatus('Super copied')
+          } catch { setSuperCopyStatus('Super copy failed. Please try again.') }
+        }
         return <article class="army-card generated-card" classList={{ 'top-scored': scoreIndex() === 0 }} data-candidate-id={candidate.id} data-score={row.fitScore}>
           <details>
             <summary class="list-heading army-heading">
@@ -1578,6 +1596,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                 onRareKillThresholdChange={setRareKillThreshold}
                 holdThresholdSeconds={holdThreshold()}
                 onHoldThresholdChange={setHoldThreshold}
+                onInspectedLevelChange={setInspectedAreaLevel}
               />
               <details class="theorycrafter-details"><summary>Details for theorycrafters</summary>
                 <div class="theorycrafter-body">
@@ -1650,9 +1669,11 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
             </dl>
             <div class="combination-actions">
               <span role="status" aria-live="polite" classList={{ 'sr-only': copyStatus() !== 'Copy failed. Please try again.' }}>{copyStatus()}</span>
+              <span role="status" aria-live="polite" classList={{ 'sr-only': superCopyStatus() !== 'Super copy failed. Please try again.' }}>{superCopyStatus()}</span>
               <span role="status" aria-live="polite" classList={{ 'sr-only': pobCopyStatus() !== 'PoB2 copy failed. Please try again.' }}>{pobCopyStatus()}</span>
               <Show when={spectreIncluded}><button type="button" name="spectre-estimate" class="spectre-estimate-chip" title={spectreEstimateDetail} aria-expanded={spectreNoteOpen()} aria-controls={spectreNoteId} onClick={() => setSpectreNoteOpen(open => !open)}>{spectreEstimateChipLabel}</button></Show>
               <button type="button" name="copy-combination" class="journal-button" aria-label={`Copy combination ${scoreRank()}`} title="Copy combination summary" disabled={copyStatus() === 'Copying…'} onClick={copy}><StatIcon path={copyStatus() === 'Copied to clipboard.' ? 'M5 12l4 4L19 6' : 'M9 9h12v12H9V9ZM5 15H3V3h12v2'} /><span class="copy-label">{copyStatus() === 'Copied to clipboard.' ? 'Copied' : 'Copy'}</span></button>
+              <button type="button" name="super-copy-combination" class="journal-button" aria-label={`Super copy full reasoning for combination ${scoreRank()}`} title="Copy full Markdown reasoning with inputs, formulas with numbers, assumptions, and sources" disabled={superCopyStatus() === 'Copying…'} onClick={superCopy}><StatIcon path={superCopyStatus() === 'Super copied' ? 'M5 12l4 4L19 6' : 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6ZM14 2v6h6M8 13h8M8 17h6M8 9h2'} /><span class="copy-label">{superCopyStatus() === 'Super copied' ? 'Super copied' : 'Super copy'}</span></button>
               <button type="button" name="copy-pob-code" class="journal-button" aria-label={`Copy PoB2 code for combination ${scoreRank()}`} title="Copy minimal Path of Building PoE2 code for this lineup" disabled={pobCopyStatus() === 'Copying…'} onClick={copyPob}><StatIcon path={pobCopyStatus() === 'PoB2 code copied.' ? 'M5 12l4 4L19 6' : 'M16 18l6-6-6-6M8 6l-6 6 6 6'} /><span class="copy-label">{pobCopyStatus() === 'PoB2 code copied.' ? 'PoB copied' : 'Copy PoB'}</span></button>
               <button type="button" name="download-ggg-build" class="journal-button" aria-label={`Download .build for combination ${scoreRank()}`} title="Download .build for PoE2 in-game Build Planner (place in Documents/My Games/Path of Exile 2/BuildPlanner or upload at pathofexile2.com/my-account/builds)" onClick={downloadGggBuild}><StatIcon path="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6ZM14 2v6h6M12 18v-6M9.5 15.5 12 18l2.5-2.5" /><span class="copy-label">Download .build</span></button>
               <button type="button" name="load-into-sandbox" class="journal-button" aria-label={`Load combination ${scoreRank()} into sandbox`} title="Load into Check my current army to tweak counts or supports" onClick={() => loadSandbox(candidate.allocations)}><StatIcon path="M12 3v12M7 10l5 5 5-5M5 21h14" /><span class="copy-label">Load into sandbox</span></button>
@@ -4139,7 +4160,7 @@ export default function GeneratedMinions(props: {
           </div>
           </Show>
           <Show when={error()}><p class="generated-limit" role="alert">{error()}</p></Show>
-          <Show when={result()}>{value => <GeneratedResults result={value()} lineupIssueUrl={configuredIssuesUrl() ? lineupIssueUrl : undefined} shareUrl={appliedShareUrl} importedSandbox={importedSandbox()} onImportedSandboxApplied={id => setImportedSandbox(previous => previous?.id === id ? undefined : previous)} onDisableFullSupports={disableFullSupports} completedProgress={
+          <Show when={result()}>{value => <GeneratedResults result={value()} lineupIssueUrl={configuredIssuesUrl() ? lineupIssueUrl : undefined} shareUrl={appliedShareUrl} displayedShareUrl={displayedShareUrl} importedSandbox={importedSandbox()} onImportedSandboxApplied={id => setImportedSandbox(previous => previous?.id === id ? undefined : previous)} onDisableFullSupports={disableFullSupports} completedProgress={
             <Show when={showCompletedProgress()}>
               <div class="search-progress">
                 <div class="search-progress-heading"><strong role="status">Search complete</strong><span>100%</span></div>

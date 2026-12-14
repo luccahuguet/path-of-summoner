@@ -423,8 +423,26 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
         note: 'Allies in your Presence added Attack damage (ModItem.lua L577-L612) enters Attack Spectres at ×1 (times skill base multiplier) without the pre-1.0 Spectre base-attack fixup or unverified SummonSpectrePlayer hidden +25% final-damage scaling. Assumes minions stay in your Presence.',
       }
     : src.sceptreMod('L577-L612', 'Sceptre added Attack damage', 'Allies in your Presence deal added Attack Physical, Fire, Cold or Lightning Damage (ModItem.lua L577-L612). Applies to Attack minions only before skill conversion and support multipliers. Assumes minions stay in your Presence.')
+  const addedAttackColdRange = assumptions.added_attack_cold
+  const addedAttackColdApplied = Boolean(
+    addedAttackColdRange
+    && (addedAttackColdRange[0] > 0 || addedAttackColdRange[1] > 0)
+    && !spectreProfiles.includes(t.profile)
+    && !['mage_current', 'storm_mage', 'cleric'].includes(t.profile)
+    && (t.base.cold[0] > 0 || t.base.cold[1] > 0),
+  )
+  const addedAttackColdSource: TraceSource | null = addedAttackColdApplied
+    ? {
+        kind: 'Your input',
+        title: `Added Cold damage to Attacks (${traceNumber(addedAttackColdRange![0])}–${traceNumber(addedAttackColdRange![1])})`,
+        source: 'Planning / caller override: added_attack_cold',
+        patch: src.model.patch,
+        confidence: 'high',
+        note: 'User-supplied flat added Cold damage range applied to modeled non-Spectre attack base hits.',
+      }
+    : null
   const lines: TraceLine[] = [
-    { label: t.gemLevel === null ? 'Base hit' : `Base hit at gem level ${t.gemLevel}`, value: hitText(t.base), sources: [src.base(t.profile)] },
+    { label: t.gemLevel === null ? 'Base hit' : `Base hit at gem level ${t.gemLevel}`, value: hitText(t.base), sources: known([src.base(t.profile), addedAttackColdSource ?? undefined]) },
     ...(addedAttackDetail ? [{ label: 'Sceptre added Attack damage', value: addedAttackDetail, sources: [addedAttackSource] }] : []),
     ...t.supportSteps.map(step => ({ label: step.label, value: `${step.effect} → ${hitText(step.hit)}`, sources: step.kind === 'unholy_might' && t.unholyMight ? src.lichUnholyMight(t.unholyMight) : [src.support(step.label)] })),
     ...t.factors.map(f => {

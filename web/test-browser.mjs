@@ -5495,6 +5495,121 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Super copy exports full Markdown reasoning alongside short Copy with zero overflow across 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-pos-5s5p5-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `cards settled at ${viewport.width}px`)
+        const report = await cdp.evaluate(page.sessionId, `(async () => {
+          const writes = []
+          Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: async text => { writes.push(text) } },
+          })
+          const cards = [...document.querySelectorAll('.generated-card')]
+          const first = cards[0]
+          const actions = first.querySelector('.combination-actions')
+          const copyBtn = first.querySelector('button[name="copy-combination"]')
+          const superBtn = first.querySelector('button[name="super-copy-combination"]')
+          const measureAllCards = () => cards.map((card, idx) => {
+            const cRect = card.getBoundingClientRect()
+            const act = card.querySelector('.combination-actions')
+            const buttons = [...act.querySelectorAll('button')].map(btn => {
+              const r = btn.getBoundingClientRect()
+              return {
+                name: btn.getAttribute('name'),
+                insideCard: r.left >= cRect.left - 1 && r.right <= cRect.right + 1,
+                width: r.width,
+                height: r.height,
+              }
+            })
+            return {
+              idx,
+              cardOverflow: card.scrollWidth - card.clientWidth,
+              actionsOverflow: act.scrollWidth - act.clientWidth,
+              buttons,
+            }
+          })
+          const beforeCards = measureAllCards()
+          const renderedScore = first.querySelector('.army-score strong')?.textContent?.trim() ?? ''
+          const renderedDps = first.querySelector('.generated-stats strong')?.textContent?.trim() ?? ''
+          const renderedPower = first.querySelector('.power-headline-main strong')?.textContent?.trim() ?? ''
+          superBtn.click()
+          await new Promise(resolve => setTimeout(resolve, 30))
+          const superText = writes[writes.length - 1] ?? ''
+          const superLabelAfter = superBtn.querySelector('.copy-label')?.textContent ?? ''
+          const afterSuperCards = measureAllCards()
+          const afterSuperPageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+          copyBtn.click()
+          await new Promise(resolve => setTimeout(resolve, 30))
+          const shortText = writes[writes.length - 1] ?? ''
+          const afterCopyCards = measureAllCards()
+          return {
+            cardCount: cards.length,
+            allCardsHaveBoth: cards.every(c => Boolean(c.querySelector('button[name="copy-combination"]')) && Boolean(c.querySelector('button[name="super-copy-combination"]'))),
+            superAriaLabel: superBtn.getAttribute('aria-label'),
+            superTitle: superBtn.getAttribute('title'),
+            superLabelAfter,
+            renderedScore,
+            renderedDps,
+            renderedPower,
+            superText,
+            shortText,
+            beforeCards,
+            afterSuperCards,
+            afterCopyCards,
+            afterSuperPageOverflow,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+
+        assert.equal(report.allCardsHaveBoth, true, `${viewport.width}px: every card renders both Copy and Super copy`)
+        assert.equal(report.superAriaLabel, 'Super copy full reasoning for combination 1')
+        assert.match(report.superTitle, /Markdown.*inputs.*formulas.*assumptions.*sources/i)
+        assert.equal(report.superLabelAfter, 'Super copied')
+        assert.equal(report.afterSuperPageOverflow, 0, `${viewport.width}px: zero page overflow after Super copied feedback`)
+        assert.equal(report.pageOverflow, 0, `${viewport.width}px: zero page horizontal overflow`)
+        for (const [phase, list] of [['before', report.beforeCards], ['afterSuper', report.afterSuperCards], ['afterCopy', report.afterCopyCards]]) {
+          for (const c of list) {
+            assert.equal(c.cardOverflow, 0, `${viewport.width}px ${phase} card ${c.idx + 1}: zero card overflow`)
+            assert.equal(c.actionsOverflow, 0, `${viewport.width}px ${phase} card ${c.idx + 1}: zero combination-actions overflow`)
+            for (const btn of c.buttons) {
+              assert.equal(btn.insideCard, true, `${viewport.width}px ${phase} card ${c.idx + 1}: button ${btn.name} fits inside card`)
+            }
+          }
+        }
+        assert.ok(report.renderedScore && report.superText.includes(`**Relative Score**: ${report.renderedScore} / 100`), `${viewport.width}px: Super copy matches rendered Score (${report.renderedScore})`)
+        assert.ok(report.renderedDps && report.superText.includes(`Active DPS (Average DPS (Boss/pack average))**: ${report.renderedDps}`), `${viewport.width}px: Super copy matches rendered Avg DPS (${report.renderedDps})`)
+        assert.ok(report.renderedPower && report.superText.includes(`**Absolute Power level**: ${report.renderedPower}`), `${viewport.width}px: Super copy matches rendered Power headline (${report.renderedPower})`)
+        assert.match(report.superText, /^# Summoner of Exile — Lineup #1 \(/)
+        assert.ok(report.superText.includes('## 1. Header & Inputs'))
+        assert.ok(report.superText.includes('## 2. Result Summary'))
+        assert.ok(report.superText.includes('## 3. Why It Beat Lineup #2'))
+        assert.ok(report.superText.includes('## 4. Formulas With Numbers Filled In'))
+        assert.ok(report.superText.includes('## 5. Assumptions, Evidence & Sources'))
+        assert.match(report.superText, /site commit `[0-9a-zA-Z_-]+`/)
+        assert.ok(report.superText.includes('pinned game patch `1.0.0.1`'))
+        assert.ok(report.superText.includes('REFERENCES.md'))
+        assert.doesNotMatch(report.superText, /;/, `${viewport.width}px: Super copy Markdown has zero semicolons`)
+        assert.match(report.shortText, /^PoE2 minion combination #1 \(/, `${viewport.width}px: existing short Copy still works`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

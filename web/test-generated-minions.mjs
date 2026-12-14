@@ -23,6 +23,7 @@ import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, rave
 import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
 import { buildWrongNumberIssueUrl, DEFAULT_ISSUES_URL, formatBrowserContext, maxIssueUrlLength, readConfiguredIssuesUrl, REPO_URL, resolveIssuesUrl, shareLinkTrimmedNote, traceTrimmedNote, traceTrimmedWithoutShareNote, WRONG_NUMBER_ISSUE_TEMPLATE } from './src/issue-link.ts'
 import { compactTraceLines } from './src/minion-trace.ts'
+import { buildSuperCopyMarkdown } from './src/super-copy.ts'
 import { encodeXmlToPobCode, importPobCode } from './src/pob-code.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
@@ -8780,5 +8781,137 @@ test('CustomArmySandbox aligns First Freeze with active Encounter metric and ren
     assert.doesNotMatch(text(previewTile), /;/)
     assert.doesNotMatch(text(previewDetail), /;/)
     client.dispose()
+  }
+})
+
+test('Super copy button exports exact full Markdown, preserves short Copy, handles failures, and respects displayedShareUrl during held Compare transitions', async t => {
+  const workers = []
+  class CapturingWorker {
+    constructor() { workers.push(this) }
+    postMessage() {}
+    terminate() {}
+  }
+
+  const prevLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  const prevHistory = Object.getOwnPropertyDescriptor(globalThis, 'history')
+  const prevClipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard')
+  const copied = []
+  let shouldReject = false
+
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true,
+    value: { origin: 'https://summoner-of-exile.vercel.app', pathname: '/', search: '', hash: '' },
+  })
+  Object.defineProperty(globalThis, 'history', {
+    configurable: true,
+    value: {
+      replaceState: (_state, _title, next) => {
+        const parsedNext = new URL(String(next), globalThis.location.origin)
+        globalThis.location.pathname = parsedNext.pathname
+        globalThis.location.search = parsedNext.search
+        globalThis.location.hash = parsedNext.hash
+      },
+    },
+  })
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: async value => {
+        if (shouldReject) throw new Error('Clipboard denied')
+        copied.push(value)
+      },
+    },
+  })
+
+  try {
+    const view = await clientView(t, CapturingWorker, 'default', { compareFeedbackMinMs: 250 })
+    const initialResult = compareMinionOptions(defaultPublicJournal, research, { overrides: publicDefaultInputs })
+    workers.at(-1).onmessage({ data: { result: initialResult } })
+
+    const superBtn = () => view.nodes().find(n => n.type === 'button' && n.props?.name === 'super-copy-combination')
+    const shortBtn = () => view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination')
+    assert.ok(Boolean(superBtn()), 'Super copy button renders on ranked lineup cards')
+    assert.ok(Boolean(shortBtn()), 'Existing short Copy button stays rendered alongside Super copy')
+    assert.equal(superBtn().props['aria-label'], 'Super copy full reasoning for combination 1')
+    assert.match(superBtn().props.title, /Markdown.*inputs.*formulas.*assumptions.*sources/i)
+
+    // 1. Click Super copy and verify direct parity with rendered card DOM numbers
+    await superBtn().props.onClick()
+    const firstCard = view.nodes().find(n => n.type === 'article' && n.props?.class?.includes('generated-card'))
+    const cardScoreText = text(firstCard.children.find(n => n.type === 'details').children.find(n => n.type === 'summary')).match(/Score\s*([\d.]+)/)?.[1]
+    const cardDpsText = text(firstCard).match(/([\d,]+)\s*Avg DPS/)?.[1]
+    const cardPowerText = text(firstCard).match(/Power:\s*area level\s*\d+\+?/)?.[0]
+    assert.ok(cardScoreText && copied.at(-1).includes(`**Relative Score**: ${cardScoreText} / 100`), 'Super copy matches rendered card Score')
+    assert.ok(cardDpsText && copied.at(-1).includes(`Active DPS (Average DPS (Boss/pack average))**: ${cardDpsText}`), 'Super copy matches rendered card Avg DPS')
+    assert.ok(cardPowerText && copied.at(-1).includes(`**Absolute Power level**: ${cardPowerText}`), 'Super copy matches rendered Power headline')
+    assert.equal(text(superBtn()), 'Super copied', 'Super copy button updates to Super copied')
+    assert.doesNotMatch(copied.at(-1), /;/, 'Super copy output has zero semicolons')
+
+    // 1b. Change inspected Area Power level inside card #1 drawer (L24 -> L35) and verify Super copy matches L35 drawer values
+    const areaDrawer = firstCard.children.find(n => n.type === 'details').children.find(n => n.props?.class === 'generated-detail').children.find(n => n.type === 'details' && n.props?.class?.includes('area-power-drawer'))
+    assert.ok(Boolean(areaDrawer), 'Card #1 includes AreaPowerDrawer')
+    areaDrawer.props.onToggle({ currentTarget: { open: true } })
+    const levelInput = view.nodes().find(n => n.type === 'input' && n.props?.name === 'area-power-level')
+    assert.ok(Boolean(levelInput), 'AreaPowerDrawer level input renders when opened')
+    levelInput.props.onInput(inputEvent('35'))
+    const inspectedBox = view.nodes().find(n => n.props?.class === 'area-power-inspected')
+    assert.ok(Boolean(inspectedBox), 'Inspected Area level panel renders inside opened AreaPowerDrawer')
+    const inspectedText = text(inspectedBox)
+    const l35RareMatch = inspectedText.match(/Rare \(8×\)\s*([\d.]+s|< 0\.1s|—)/)?.[1]
+    const l35HoldMatch = inspectedText.match(/Baseline minion hold\s*([\d.]+s|< 0\.1s|—)/)?.[1]
+    assert.ok(Boolean(l35RareMatch) && Boolean(l35HoldMatch), `Inspected L35 panel displays Rare kill and hold (${inspectedText})`)
+    await superBtn().props.onClick()
+    assert.ok(copied.at(-1).includes('Evaluated area level L35 (inspected in Area Power drawer · target base level L24)'), 'Super copy tracks inspected L35 area level')
+    assert.ok(copied.at(-1).includes('**Active area L35 continuous kill & hold**:'), 'Super copy exports L35 kill and hold row')
+    assert.ok(copied.at(-1).includes(`Rare ${l35RareMatch}`), `Super copy matches inspected L35 Rare kill (${l35RareMatch})`)
+    assert.ok(copied.at(-1).includes(`Baseline hold ${l35HoldMatch}`), `Super copy matches inspected L35 hold (${l35HoldMatch})`)
+
+    // 2. Existing short Copy button still works intact
+    await shortBtn().props.onClick()
+    assert.match(copied.at(-1), /^PoE2 minion combination #1 \(/, 'Existing short Copy remains intact')
+
+    // 3. Clipboard failure updates polite live status
+    shouldReject = true
+    await superBtn().props.onClick()
+    const failStatus = view.nodes().find(n => n.type === 'span' && n.props?.role === 'status' && text(n) === 'Super copy failed. Please try again.')
+    assert.ok(Boolean(failStatus), 'Clipboard rejection announces Super copy failure')
+    shouldReject = false
+
+    // 4. Held Compare transition keeps displayedShareUrl until the new result commits (pos-e3kt invariant)
+    view.control('spirit').props.onInput(inputEvent('240'))
+    const form = view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning')
+    form.props.onSubmit({ preventDefault() {}, submitter: null })
+    assert.equal(globalThis.location.search, '?v=1&spirit=240', 'Address bar updates to applied setup')
+
+    await superBtn().props.onClick()
+    assert.ok(
+      copied.at(-1).includes('**Share link**: https://summoner-of-exile.vercel.app/\n'),
+      'During held Compare transition, Super copy stays pinned to the displayed result share URL',
+    )
+
+    const nextResult = compareMinionOptions(defaultPublicJournal, research, { overrides: { spirit: 240 } })
+    workers.at(-1).onmessage({ data: { result: nextResult } })
+    // Still held during compareFeedbackMinMs
+    await superBtn().props.onClick()
+    assert.ok(
+      copied.at(-1).includes('**Share link**: https://summoner-of-exile.vercel.app/\n'),
+      'Super copy keeps previous displayed share URL while new result is held',
+    )
+
+    await new Promise(resolve => setTimeout(resolve, 300))
+    await superBtn().props.onClick()
+    assert.ok(
+      copied.at(-1).includes('**Share link**: https://summoner-of-exile.vercel.app/?v=1&spirit=240\n'),
+      'Super copy updates to new share URL once the new result reveals',
+    )
+
+    view.dispose()
+  } finally {
+    if (prevClipboard) Object.defineProperty(globalThis.navigator, 'clipboard', prevClipboard)
+    else delete globalThis.navigator.clipboard
+    if (prevHistory) Object.defineProperty(globalThis, 'history', prevHistory)
+    else delete globalThis.history
+    if (prevLocation) Object.defineProperty(globalThis, 'location', prevLocation)
+    else delete globalThis.location
   }
 })

@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import solid from 'vite-plugin-solid'
@@ -58,7 +60,36 @@ export function rewriteShareMetaHtml(html: string, siteUrl: string | null): stri
   )
 }
 
+export function resolveAppCommit(
+  env: Record<string, string | undefined> = process.env,
+  cwd: string = import.meta.dirname,
+): string {
+  const vercelSha = env.VERCEL_GIT_COMMIT_SHA?.trim()
+  if (vercelSha) return vercelSha.slice(0, 7)
+  const viteCommit = env.VITE_APP_COMMIT?.trim()
+  if (viteCommit) return viteCommit.slice(0, 12)
+  const repoRoot = resolve(cwd, '..')
+  if (!existsSync(resolve(cwd, '.git')) && !existsSync(resolve(repoRoot, '.git'))) {
+    return 'dev'
+  }
+  try {
+    const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+      cwd,
+      env: { ...process.env, GIT_CEILING_DIRECTORIES: resolve(repoRoot, '..') },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+    if (sha) return sha
+  } catch {
+    // Clean archive builds without git fall back safely.
+  }
+  return 'dev'
+}
+
 export default defineConfig({
+  define: {
+    __APP_COMMIT__: JSON.stringify(resolveAppCommit()),
+  },
   plugins: [
     solid(),
     yamlJsonPlugin(),

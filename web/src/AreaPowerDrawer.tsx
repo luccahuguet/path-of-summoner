@@ -33,6 +33,7 @@ export function AreaPowerDrawer(props: {
   onRareKillThresholdChange?: (value: number) => void
   holdThresholdSeconds?: number
   onHoldThresholdChange?: (value: number) => void
+  onInspectedLevelChange?: (level: number) => void
 }) {
   const [open, setOpen] = createSignal(false)
   const [localThreshold, setLocalThreshold] = createSignal(defaultRareKillThresholdSeconds)
@@ -74,6 +75,9 @@ export function AreaPowerDrawer(props: {
     const base = resolvedBaseLevel()
     setInspectedLevel(base)
     setLevelText(String(base))
+  })
+  createEffect(() => {
+    props.onInspectedLevelChange?.(inspectedLevel())
   })
 
   const thresholdId = createUniqueId()

@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 
+declare const __APP_COMMIT__: string | undefined
+
 interface ImportMetaEnv {
   readonly VITE_ISSUES_URL?: string
 }
