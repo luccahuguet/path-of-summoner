@@ -162,6 +162,12 @@ model_assumptions:
     patch: '1.0.0'
     confidence: high
     note: Elemental Armament I (Tier 1, Strength) grants 20% more Elemental damage with Attacks (×1.20) and Elemental Armament II (Tier 2, Strength) grants 25% more Elemental damage with Attacks (×1.25). Both share the Elemental Armament family and cannot be socketed together on one skill.
+  elemental_penetration_support:
+    value: { elemental_penetration_percent: { $ref: 'supports.Elemental Penetration.stat_sets.0.constant_stats.base_penetrate_elemental_resistances_%' }, minimum_effective_resistance_percent: 0 }
+    source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_int.lua#L10367-L10395
+    patch: '1.0.0'
+    confidence: high
+    note: Elemental Penetration (Tier 2, Intelligence) penetrates 30% of positive enemy Cold, Fire and Lightning resistances on Hits (CalcOffence.lua#L471-L480, #L4429-L4440, #L4514-L4550). In PoE2, penetration cannot lower enemy resistance below 0% (positive resistances drop to max(resist - 30%, 0%), while 0% or negative resistances stay unchanged). Physical, Chaos (including Lich Unholy Might Extra Chaos) and Poison are unaffected, while Cold Freeze buildup scales automatically from the post-mitigation Cold hit (CalcOffence.lua#L5418-L5451).
   rapid_casting_supports:
     value: { rapid_casting_i_increased_percent: { $ref: 'supports.Rapid Casting I.stat_sets.0.constant_stats.base_cast_speed_+%' }, rapid_casting_ii_increased_percent: { $ref: 'supports.Rapid Casting II.stat_sets.0.constant_stats.base_cast_speed_+%' } }
     source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/sup_int.lua#L7849-L7910
@@ -222,7 +228,7 @@ model_assumptions:
     patch: '1.0.0'
     confidence: medium
     note: Configurable 2 to 5 support sockets per active skill, defaulting to 4. Uncut gems start at 2 and upgrade to 3, 4 or 5 via Jeweller's Orbs. Granted-skill socket upgrade rules are unverified and not inferred. Utility joins full sets before ranking in full mode and fills spare slots after ranking in partial mode. Optional Skill gems by level constrains Uncut Skill Gem minions and Bind Spectre species (one Level 7+ gem per Spectre species) to owned gems, while Ravenous Swarm, Wolf Pack, Rhoa Companion (Spirit gems), sceptre Warriors and Infernal Hound do not use them. Optional Support gems by level constrains support tiers to owned uncut gems (Level N cuts Tier N or lower), and optional Support attribute limits enforce cumulative +5 Strength, Dexterity or Intelligence per socketed support across the lineup. Active skill and equipment attribute requirements, and supports on non-minion skills are ignored.
-damage_note: The modeled pool contains 34 supports across 24 gem families, including Heavy Swing, Heft, Brutality I and II, Elemental Armament I and II, Rapid Casting I and II, Rapid Attacks I and II, Meat Shield I and II, Feeding Frenzy I and II, Pierce I and II, Magnified Area I and II, Multishot I and II, Rage I, Corrosion and Armour Demolisher I and II. Estimated base hit DPS uses each generated proposal's supports, after target resistance and hit-size armour (or Fully Broken Armour with 0 Armour and +25% Physical hit damage taken when an active Armour Breaker is present, using derived uptime max(0, 1 - break time / fight horizon) over a default 15 s horizon or an explicit manual uptime override), before unrecorded passives, with the selected melee and ranged uptime inputs. Meat Shield I applies a 35% damage penalty and Meat Shield II applies a 40% damage penalty when selected. Feeding Frenzy I gives 30% more Minion Damage with 20% more Minion Damage Taken and Feeding Frenzy II gives 35% more Minion Damage with 30% more Minion Damage Taken across all 19 damageable minions (excluding untargetable Ravenous Swarm). Rage I is scored at sustained-combat steady state (30 Rage, 30% more Attack Damage after 10 melee hits to cap). Rapid Attacks I grants 15% and Rapid Attacks II grants 20% increased Attack Speed (0% on Vaal Guard's cooldown-bound Explosive Grenade). Corrosion and Armour Demolisher I or II add 0 direct flat DPS and score only by speeding up Armour Break to raise derived Fully Broken Armour uptime when target Armour > 0. Utility supports do not add direct hit DPS. Single target counts one hit per damage component on one enemy. Multiple mobs is combined damage across the configured nearby targets, counting each component once per enemy and excluding repeated explosion overlap. Every combat assumption and model simplification has source, patch and confidence metadata. Sensitivity presets rerun the full exact search. They override saved uptime inputs for that preset. See docs/minion-options.md and run npm run estimate in web/.
+damage_note: The modeled pool contains 35 supports across 25 gem families, including Heavy Swing, Heft, Brutality I and II, Elemental Armament I and II, Elemental Penetration, Rapid Casting I and II, Rapid Attacks I and II, Meat Shield I and II, Feeding Frenzy I and II, Pierce I and II, Magnified Area I and II, Multishot I and II, Rage I, Corrosion and Armour Demolisher I and II. Estimated base hit DPS uses each generated proposal's supports, after target resistance and hit-size armour (or Fully Broken Armour with 0 Armour and +25% Physical hit damage taken when an active Armour Breaker is present, using derived uptime max(0, 1 - break time / fight horizon) over a default 15 s horizon or an explicit manual uptime override), before unrecorded passives, with the selected melee and ranged uptime inputs. Elemental Penetration (Tier 2, +5 Int) penetrates 30% of positive enemy Cold, Fire and Lightning resistances down to a 0% floor on Hits (leaving 0% or negative resistances, Physical, Chaos and Poison unchanged, while speeding up post-mitigation Cold Freeze buildup). Meat Shield I applies a 35% damage penalty and Meat Shield II applies a 40% damage penalty when selected. Feeding Frenzy I gives 30% more Minion Damage with 20% more Minion Damage Taken and Feeding Frenzy II gives 35% more Minion Damage with 30% more Minion Damage Taken across all 19 damageable minions (excluding untargetable Ravenous Swarm). Rage I is scored at sustained-combat steady state (30 Rage, 30% more Attack Damage after 10 melee hits to cap). Rapid Attacks I grants 15% and Rapid Attacks II grants 20% increased Attack Speed (0% on Vaal Guard's cooldown-bound Explosive Grenade). Corrosion and Armour Demolisher I or II add 0 direct flat DPS and score only by speeding up Armour Break to raise derived Fully Broken Armour uptime when target Armour > 0. Utility supports do not add direct hit DPS. Single target counts one hit per damage component on one enemy. Multiple mobs is combined damage across the configured nearby targets, counting each component once per enemy and excluding repeated explosion overlap. Every combat assumption and model simplification has source, patch and confidence metadata. Sensitivity presets rerun the full exact search. They override saved uptime inputs for that preset. See docs/minion-options.md and run npm run estimate in web/.
 sources:
   - label: Official PoE2 Content Update 1.0.0 patch notes announcement (2026-12-07, Stacey_GGG)
     url: https://www.pathofexile.com/forum/view-thread/4023062
@@ -1414,6 +1420,32 @@ planning_catalog:
       unscored_effects: []
       context: null
       source: sup_str
+    - name: Elemental Penetration
+      aliases: []
+      tier: { $ref: 'supports.Elemental Penetration.gem.tier' }
+      attribute: intelligence
+      attribute_cost: 5
+      family: Elemental Penetration
+      compatible_groups:
+        [
+          warrior,
+          sniper,
+          frost-mage,
+          frost-wraith,
+          lightning-wraith,
+          storm-mage,
+          arsonist,
+          reaver,
+          brute,
+          hound, wolf-pack, rhoa-companion, ravenous-swarm, vaal-guard, gargantuan-wasp, plague-harvester, powered-zealot, unearthed-runecaster, faridun-impaler
+        ]
+      requires: [ Hit ]
+      excludes: []
+      model_exclusion_group: null
+      coverage: { damage: scored, freeze: scored, durability: none }
+      unscored_effects: []
+      context: null
+      source: sup_int
     - name: Meat Shield I
       aliases: []
       tier: { $ref: 'supports.Meat Shield I.gem.tier' }

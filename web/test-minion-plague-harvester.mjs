@@ -58,6 +58,7 @@ const expectedLegalSupports = [
   'Fire Attunement',
   'Elemental Armament I',
   'Elemental Armament II',
+  'Elemental Penetration',
   'Meat Shield I',
   'Meat Shield II',
   'Feeding Frenzy I',

@@ -1,4 +1,4 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, formatAscendancyScoredSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, infernalistNodes, lichNodes, pobUnholyMightSourceUrl, rankingObjectiveWeights, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, effectiveElementalHitResistance, formatAscendancyScoredSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, infernalistNodes, lichNodes, pobUnholyMightSourceUrl, rankingObjectiveWeights, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
@@ -133,6 +133,9 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     }
     if (name === 'Feeding Frenzy II') {
       return { kind: 'Imported', title: 'Feeding Frenzy II (+35% more Damage · +30% more Damage Taken)', source: catalog.source.files.sup_int ? `${catalog.source.files.sup_int}#L4818-L4855` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportFeedingFrenzyPlayerTwo (Tier 4, +5 Int): supported damageable minions deal 35% more Damage (×1.35 across all hit damage types, Poison and Cold Freeze buildup) and take 30% more Damage (×1.30 damage taken, dividing effective Durability by 1.30). Excludes untargetable Ravenous Swarm and has no Aggressive AI mechanic in 1.0.0.' }
+    }
+    if (name === 'Elemental Penetration') {
+      return { kind: 'Imported', title: 'Elemental Penetration (30% Elemental Penetration, 0% floor)', source: catalog.source.files.sup_int ? `${catalog.source.files.sup_int}#L10367-L10395` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportElementalPenetrationPlayer (Tier 2, +5 Int): Hits penetrate 30% of positive enemy Cold, Fire and Lightning resistances down to a 0% floor (CalcOffence.lua#L471-L480, #L4429-L4440, #L4514-L4550). Leaves 0% or negative resistances, Physical, Chaos and Poison unchanged, while speeding up post-mitigation Cold Freeze buildup (CalcOffence.lua#L5418-L5451).' }
     }
     const attribute = catalog.supports.find(s => s.name === name)?.attribute ?? ''
     return { kind: 'Imported', title: name, source: catalog.source.files[supportFiles[attribute] ?? 'gems'] ?? model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 support stats from PoB2.' }
@@ -442,7 +445,28 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
         : `${traceNumber(assumptions.enemy_armour ?? 0)} → ${pct(t.mitigation.nonCritical.physicalReduction)} less Physical · ${pct(t.mitigation.critical.physicalReduction)} on crits`,
       sources: known([src.scope('enemy_armour', 'Enemy armour'), ...(t.mitigation.nonCritical.armourBreakApplied ? [assumptions.armour_break_uptime !== undefined ? src.scope('armour_break_uptime', 'Armour Break uptime override') : src.scope('armour_break_horizon_seconds', 'Armour Break fight horizon')] : [])]),
     }] : []),
-    ...types.filter(type => type !== 'physical').map(type => ({ label: `Enemy ${typeLabels[type]} resistance`, value: `${fine.format(resistance(type))}% → ${factor(t.mitigation.nonCritical.factor[type])}`, sources: known([src.scope(`enemy_${type}_resistance`, `Enemy ${typeLabels[type]} resistance`)]) })),
+    ...types.filter(type => type !== 'physical').map(type => {
+      const baseRes = resistance(type)
+      const pen = type !== 'chaos' ? (t.mitigation.nonCritical.elementalPenetration ?? 0) : 0
+      if (pen > 0) {
+        const effRes = effectiveElementalHitResistance(baseRes, pen)
+        const value = baseRes <= 0
+          ? `${fine.format(baseRes)}% (Elemental Penetration ${fine.format(pen)}% cannot lower resistance below 0%) → ${factor(t.mitigation.nonCritical.factor[type])}`
+          : baseRes < pen
+            ? `${fine.format(baseRes)}% − ${fine.format(pen)}% Elemental Penetration = ${fine.format(effRes)}% effective (0% floor) → ${factor(t.mitigation.nonCritical.factor[type])}`
+            : `${fine.format(baseRes)}% − ${fine.format(pen)}% Elemental Penetration = ${fine.format(effRes)}% effective → ${factor(t.mitigation.nonCritical.factor[type])}`
+        return {
+          label: `Enemy ${typeLabels[type]} resistance`,
+          value,
+          sources: known([src.scope(`enemy_${type}_resistance`, `Enemy ${typeLabels[type]} resistance`), src.support('Elemental Penetration')]),
+        }
+      }
+      return {
+        label: `Enemy ${typeLabels[type]} resistance`,
+        value: `${fine.format(baseRes)}% → ${factor(t.mitigation.nonCritical.factor[type])}`,
+        sources: known([src.scope(`enemy_${type}_resistance`, `Enemy ${typeLabels[type]} resistance`)]),
+      }
+    }),
     { label: 'Average hit after defenses', value: `${traceNumber(average(hit.nonCritical.mitigated))} · crit ${traceNumber(average(hit.critical.mitigated))}` },
     // Freeze reads only the mitigated Cold part, so mixed hits show it on its own.
     ...(mixedCold ? [{ label: 'Cold hit after defenses', value: `${traceNumber(mean(hit.nonCritical.mitigated.cold))} · crit ${traceNumber(mean(hit.critical.mitigated.cold))}` }] : []),

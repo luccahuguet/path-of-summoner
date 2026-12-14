@@ -57,6 +57,7 @@ const legalSupports = [
   'Corrosion',
   'Deep Freeze',
   'Elemental Army',
+  'Elemental Penetration',
   'Feeding Frenzy I',
   'Feeding Frenzy II',
   'Fire Attunement',
@@ -205,7 +206,7 @@ test('Unearthed Runecaster catalog metadata, opt-in default, reservation, Muster
 
   const catalogLegal = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('unearthed-runecaster')).map(s => s.name).sort()
   assert.deepEqual(catalogLegal, legalSupports)
-  assert.equal(catalogLegal.length, 24)
+  assert.equal(catalogLegal.length, 25)
 
   // Coverage warning covers all required disclosures and contains zero semicolons.
   assert.equal(spectreCoverageWarnings['unearthed-runecaster'], unearthedRunecasterCoverageWarning)

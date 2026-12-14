@@ -11391,6 +11391,127 @@
         }
       ]
     },
+    "Elemental Penetration": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 1461,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemElementalPenetration",
+        "base_item_name": "Elemental Penetration",
+        "base_item_row": 5668,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 1299,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 1299,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 1299,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 1299,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "skill_gem_row": 1299,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 1299,
+          "table": "SkillGems",
+          "value": 2
+        }
+      },
+      "granted_effect_id": "SupportElementalPenetrationPlayer",
+      "granted_effect_row": 1461,
+      "is_support": true,
+      "levels": {
+        "1": {
+          "cost_multiplier": {
+            "column": "CostMultiplier",
+            "patch": "1.0.0.1",
+            "row": 33197,
+            "table": "GrantedEffectsPerLevel",
+            "value": 120
+          },
+          "mana_multiplier": {
+            "column": "CostMultiplier",
+            "patch": "1.0.0.1",
+            "row": 33197,
+            "table": "GrantedEffectsPerLevel",
+            "value": 20
+          }
+        }
+      },
+      "name": "Elemental Penetration",
+      "pob_skill_file": "src/Data/Skills/sup_int.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1687,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "base_penetrate_elemental_resistances_%": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1687,
+              "table": "GrantedEffectStatSets",
+              "value": 30
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1687,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1687,
+            "table": "GrantedEffectStatSets",
+            "value": 0.09272000193595886
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 41278,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportElementalPenetrationPlayer",
+          "stat_set_row": 1687
+        }
+      ]
+    },
     "Feeding Frenzy I": {
       "active_skill_id": null,
       "cast_time": {

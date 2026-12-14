@@ -656,6 +656,7 @@ const modeledSupports = new Set([
   'Controlled Destruction',
   'Multishot I', 'Multishot II',
   'Elemental Armament I', 'Elemental Armament II',
+  'Elemental Penetration',
   'Meat Shield I', 'Meat Shield II',
   'Feeding Frenzy I', 'Feeding Frenzy II',
   'Deep Freeze',
@@ -710,7 +711,7 @@ export interface HitComponent {
   trace?: HitTrace
 }
 export interface TraceFactor { label: string; value: number }
-export interface MitigationTrace { physicalReduction: number; factor: Record<keyof TypedHit, number>; shock: number; armourBreakApplied?: boolean; armourBreakUptime?: number }
+export interface MitigationTrace { physicalReduction: number; factor: Record<keyof TypedHit, number>; shock: number; armourBreakApplied?: boolean; armourBreakUptime?: number; elementalPenetration?: number }
 export interface IncreasedSpeedTrace {
   kind: 'attack' | 'cast'
   supportLabel?: string
@@ -781,6 +782,7 @@ export const supportValues = Object.freeze({
   brutalityElemental: 0.5,
   elementalArmamentI: 1.2,
   elementalArmament: 1.25,
+  elementalPenetrationPercent: 30,
   heftMaximum: 1.3,
   heavySwing: 1.35,
   meatShieldIDamage: 0.65,
@@ -849,6 +851,7 @@ const multiTierSupportFamilies: readonly (readonly [family: string, tiers: reado
 ]
 function assertNoDuplicateSupportFamilies(normalized: readonly string[]) {
   if (normalized.filter(name => name === 'Rage I').length > 1) throw new Error('Duplicate Rage support')
+  if (normalized.filter(name => name === 'Elemental Penetration').length > 1) throw new Error('Duplicate Elemental Penetration support')
   for (const [family, tiers] of multiTierSupportFamilies) {
     if (normalized.filter(name => tiers.includes(name)).length > 1) {
       throw new Error(`Duplicate ${family} support: ${tiers.join(' and ')} share a gem family and cannot be socketed together`)
@@ -1099,7 +1102,15 @@ export function campaignTarget(level: number) {
   return { enemy_level: level, enemy_armour: monsterArmourTable[level], freeze_threshold: enemyPoise[level] * uniquePoiseMultiplier, pack_freeze_threshold: enemyPoise[level] }
 }
 
-function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: number, record?: (trace: MitigationTrace) => void, armourBreakUptime = 0): TypedHit {
+// PoE2 1.0.0 elemental penetration (PoB2 dcfa74d1 CalcOffence.lua:471-480, 4429-4440, 4514-4550):
+// Penetration lowers positive enemy elemental resistance down to a 0% floor and never reduces
+// resistance below 0%. Resistances already <= 0% are left unchanged.
+export function effectiveElementalHitResistance(resistancePercent: number, penetrationPercent: number): number {
+  if (penetrationPercent <= 0 || resistancePercent <= 0) return resistancePercent
+  return Math.max(resistancePercent - penetrationPercent, 0)
+}
+
+function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: number, record?: (trace: MitigationTrace) => void, armourBreakUptime = 0, elementalPenetration = 0): TypedHit {
   const physicalMean = (hit.physical[0] + hit.physical[1]) / 2
   const armour = assumptions.enemy_armour ?? 0
   // Pinned CalcDefence/CalcOffence: A / (A + 10 × hit), capped at 75% for enemies.
@@ -1110,9 +1121,20 @@ function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: numbe
   const physicalFactor = armourBreakApplied
     ? (1 - armourBreakUptime) * unbrokenPhysicalFactor + armourBreakUptime * (1 + fullyBrokenArmourPhysicalDamageTakenIncrease)
     : unbrokenPhysicalFactor
-  const factor = { physical: physicalFactor, cold: 1 - (assumptions.enemy_cold_resistance ?? 0) / 100,
-    fire: 1 - (assumptions.enemy_fire_resistance ?? 0) / 100, lightning: 1 - (assumptions.enemy_lightning_resistance ?? 0) / 100, chaos: 1 - (assumptions.enemy_chaos_resistance ?? 0) / 100 }
-  record?.({ physicalReduction, factor, shock, ...(armourBreakApplied ? { armourBreakApplied: true, armourBreakUptime } : {}) })
+  const factor = {
+    physical: physicalFactor,
+    cold: 1 - effectiveElementalHitResistance(assumptions.enemy_cold_resistance ?? 0, elementalPenetration) / 100,
+    fire: 1 - effectiveElementalHitResistance(assumptions.enemy_fire_resistance ?? 0, elementalPenetration) / 100,
+    lightning: 1 - effectiveElementalHitResistance(assumptions.enemy_lightning_resistance ?? 0, elementalPenetration) / 100,
+    chaos: 1 - (assumptions.enemy_chaos_resistance ?? 0) / 100,
+  }
+  record?.({
+    physicalReduction,
+    factor,
+    shock,
+    ...(armourBreakApplied ? { armourBreakApplied: true, armourBreakUptime } : {}),
+    ...(elementalPenetration > 0 ? { elementalPenetration } : {}),
+  })
   return mapHit(hit, (type, value) => value * factor[type] * shock)
 }
 
@@ -1252,6 +1274,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     const uptime = minionFiringUptime(profile, assumptions, unit.presence)
     const timing = minionActionTiming(profile, supports, sceptreMods)
     const rate = timing.rate * uptime * actors
+    const elementalPenetration = supports.includes('Elemental Penetration') ? supportValues.elementalPenetrationPercent : 0
     let gemLevel: number | null = null
     const actorFor = (gem: number) => { gemLevel = gem; return actorLevel(gem) }
     const add = (component: string, parts: TypedHit, critChance: number, spell: boolean, packTargets: number, qualityMultiplier = 1, freezeMultiplier = 1, delivery: { packOnly?: boolean; damage?: number; radius?: number; addedAttackScale?: number } = {}) => {
@@ -1267,8 +1290,8 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const chance = supports.includes('Controlled Destruction') ? 0 : critChance
       const mitigation = {} as HitTrace['mitigation']
       hits.push({ unit: unit.name, component, packTargets, freezeMultiplier, ...(delivery.packOnly ? { packOnly: true } : {}), ...(delivery.radius === undefined ? {} : { impactRadiusMetres: delivery.radius }), ...(poison ? { poison } : {}),
-        nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock, trace ? record => { mitigation.nonCritical = record } : undefined, appliedArmourBreakUptime), rate: rate * (1 - chance) },
-        critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock, trace ? record => { mitigation.critical = record } : undefined, appliedArmourBreakUptime), rate: rate * chance },
+        nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock, trace ? record => { mitigation.nonCritical = record } : undefined, appliedArmourBreakUptime, elementalPenetration), rate: rate * (1 - chance) },
+        critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock, trace ? record => { mitigation.critical = record } : undefined, appliedArmourBreakUptime, elementalPenetration), rate: rate * chance },
         ...(trace ? { trace: { profile, gemLevel, base: structuredClone(parts), ...(!spell && smAddedMap ? { sceptreAddedAttack: structuredClone(smAddedMap), ...(delivery.addedAttackScale !== undefined && delivery.addedAttackScale !== 1 ? { sceptreAddedAttackScale: delivery.addedAttackScale } : {}) } : {}), supportSteps: supported.steps, ...(unholyMightTrace ? { unholyMight: unholyMightTrace } : {}), ...(increasedDamageTrace ? { increasedDamage: increasedDamageTrace } : {}), baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
           factors: [...supported.factors, ...(allyDamageFactor === 1 ? [] : [{ label: increasedDamageLabel, value: allyDamageFactor }]), ...(multiplier === 1 ? [] : [{ label: supports.includes('Muster') ? 'Muster' : 'Damage multiplier', value: multiplier }]),
             ...(qualityMultiplier === 1 ? [] : [{ label: 'Gem quality', value: qualityMultiplier }]), ...(delivery.damage === undefined ? [] : [{ label: 'After Pierce', value: delivery.damage }]),
@@ -1743,6 +1766,7 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   assertNoDuplicateSupportFamilies(supports.map(normalizeSupportName))
   if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
   if ((supports.includes('Feeding Frenzy I') || supports.includes('Feeding Frenzy II')) && profile === 'ravenous_swarm') throw new Error('Feeding Frenzy requires a damageable minion profile')
+  if (hasNoModeledHits(profile) && supports.some(name => !noHitProfiles[profile].has(name))) throw new Error(`Support is not legal on ${unit.name}`)
   if (unit.quality !== undefined && (!Number.isFinite(unit.quality) || unit.quality < 0)) throw new Error('Minion quality must be a nonnegative percentage')
   if (lifeMultiplier === 0) {
     trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier: 0, basePool: 0, pool: 0, poolRule: 'Untargetable minion (0 defensive capacity)', extraShield: 0, damageTaken: 1, actors, raw: 0, present, available: 0 })

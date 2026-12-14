@@ -320,7 +320,7 @@ test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every m
         { group: 'vaal-guard', count: 1, level: 14, quality: 10, supports: ['Fire Attunement', 'Elemental Armament I', 'Magnified Area II', 'Feeding Frenzy I'] },
         { group: 'gargantuan-wasp', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Brutality II', 'Feeding Frenzy II'] },
         { group: 'plague-harvester', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Armour Demolisher II', 'Muster'] },
-        { group: 'powered-zealot', count: 1, level: 14, quality: 10, supports: ['Lightning Attunement', 'Rapid Casting II', 'Controlled Destruction', 'Muster'] },
+        { group: 'powered-zealot', count: 1, level: 14, quality: 10, supports: ['Lightning Attunement', 'Rapid Casting II', 'Controlled Destruction', 'Elemental Penetration'] },
         { group: 'unearthed-runecaster', count: 1, level: 14, quality: 10, supports: ['Cold Attunement', 'Rapid Casting I', 'Multishot II', 'Pierce II'] },
         { group: 'faridun-impaler', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Rage I', 'Rapid Attacks II', 'Muster'] },
         { group: 'wolf-pack', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Meat Shield II'] },

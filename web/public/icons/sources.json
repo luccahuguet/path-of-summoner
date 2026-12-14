@@ -231,6 +231,11 @@
       "file": "feeding-frenzy-i.webp",
       "page": "https://poe2db.tw/us/Feeding_Frenzy_I",
       "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/feedingfrenzysupport.webp"
+    },
+    "Elemental Penetration": {
+      "file": "elemental-penetration.webp",
+      "page": "https://poe2db.tw/us/Elemental_Penetration",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/coldpenetrationsupport.webp"
     }
   }
 }

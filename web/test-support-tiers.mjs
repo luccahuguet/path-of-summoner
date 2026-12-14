@@ -384,7 +384,7 @@ test('support_gems_by_level gates Level 1, 2 (Lucca Brutality II case), 3, and 4
       free_warriors_from_sceptre: 0,
       support_sockets: 2,
       support_gems_by_level: { 1: 'unlimited', 4: 1 },
-      excluded_supports: ['Muster', 'Feeding Frenzy I', 'Feeding Frenzy II'],
+      excluded_supports: ['Muster', 'Feeding Frenzy I', 'Feeding Frenzy II', 'Elemental Penetration'],
       groups: onlyGroups(['frost-mage']),
     },
   })

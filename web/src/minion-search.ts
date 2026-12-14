@@ -428,6 +428,10 @@ const DOMINATED_SUPPORT_TIERS: readonly (readonly [lower: string, higher: string
 const ALL_DOMINATED_LOWER_TIERS: ReadonlySet<string> = new Set(DOMINATED_SUPPORT_TIERS.map(([lower]) => lower))
 const EMPTY_DOMINATED_TIERS: ReadonlySet<string> = new Set()
 const isArmourDemolisherSupport = (name: string) => name === 'Armour Demolisher I' || name === 'Armour Demolisher II'
+const purePhysicalBaseProfiles: ReadonlySet<string> = new Set([
+  'warrior', 'sniper', 'reaver', 'brute', 'hound', 'wolf_pack', 'rhoa_companion',
+  'ravenous_swarm', 'gargantuan_wasp', 'plague_harvester', 'faridun_impaler',
+])
 
 interface PreparedGroupOrdering {
   sets: string[][]
@@ -453,7 +457,7 @@ interface PreparedLoadoutsResult {
   musterOnlyLoadouts?: Map<string[], PreparedLoadout>
 }
 
-function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, context: ReturnType<typeof prepare>, g: Group, cache: Map<string, Metrics>, musterMultiplier?: number, fullSupportSets = false, skillGemLevel?: number, skipDominatedLowerTiers: ReadonlySet<string> = EMPTY_DOMINATED_TIERS, computeBroken = false, baseGroup?: PreparedLoadoutsResult): PreparedLoadoutsResult {
+function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, context: ReturnType<typeof prepare>, g: Group, cache: Map<string, Metrics>, musterMultiplier?: number, fullSupportSets = false, skillGemLevel?: number, skipDominatedLowerTiers: ReadonlySet<string> = EMPTY_DOMINATED_TIERS, computeBroken = false, baseGroup?: PreparedLoadoutsResult, skipZeroPenetration = false): PreparedLoadoutsResult {
   const sockets = groupSockets(g)
   const required = context.fixed.get(g.id) ?? []
   const loadouts = baseGroup ? new Map(baseGroup.loadouts) : new Map<string[], PreparedLoadout>()
@@ -490,6 +494,15 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
     const groupCanUseDemolisher = fullSupportSets
       ? groupHasNativeBreak || (groupHasPoison && corrosionAvailable)
       : canPotentiallyBreak && derivedMode && (groupHasNativeBreak || (groupHasPoison && chaosNotImmune && corrosionAvailable))
+    const anyPositiveElemRes = (assumptions.enemy_cold_resistance ?? 0) > 0
+      || (assumptions.enemy_fire_resistance ?? 0) > 0
+      || (assumptions.enemy_lightning_resistance ?? 0) > 0
+    const hasFlatAddedElem = (assumptions.added_attack_cold?.[1] ?? 0) > 0
+      || (assumptions.sceptre_mods?.ally_added_attack_cold?.[1] ?? 0) > 0
+      || (assumptions.sceptre_mods?.ally_added_attack_fire?.[1] ?? 0) > 0
+      || (assumptions.sceptre_mods?.ally_added_attack_lightning?.[1] ?? 0) > 0
+    const penAlwaysZero = skipZeroPenetration && !fullSupportSets && !anyPositiveElemRes
+    const needsAttunementForPen = skipZeroPenetration && !fullSupportSets && anyPositiveElemRes && !hasFlatAddedElem && purePhysicalBaseProfiles.has(g.skill.profiles[0])
     const rawOptional = snapshot.catalog.supports.filter(s =>
       context.supportAllowed(s)
       && context.supportFitsAttribute(s)
@@ -498,8 +511,16 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
       && !required.includes(s.name)
       && (context.inventorySuffixes === null || context.inventorySuffixes[s.tier - 1] > 0)
       && (s.name !== 'Corrosion' || groupCanUseCorrosion)
-      && (!isArmourDemolisherSupport(s.name) || groupCanUseDemolisher),
-    ).sort((a, b) => a.name.localeCompare(b.name))
+      && (!isArmourDemolisherSupport(s.name) || groupCanUseDemolisher)
+      && (!penAlwaysZero || s.name !== 'Elemental Penetration'),
+    ).sort((a, b) => {
+      if (needsAttunementForPen) {
+        const aPen = a.name === 'Elemental Penetration' ? 1 : 0
+        const bPen = b.name === 'Elemental Penetration' ? 1 : 0
+        if (aPen !== bPen) return aPen - bPen
+      }
+      return a.name.localeCompare(b.name)
+    })
     let optional = rawOptional
     if (skipDominatedLowerTiers.size > 0) {
       const optionalNames = new Set(rawOptional.map(s => s.name))
@@ -570,6 +591,7 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
       if (chosen.length === sockets) return
       for (let i = index; i < optional.length; i++) {
         const s = optional[i]
+        if (needsAttunementForPen && s.name === 'Elemental Penetration' && !usedExclusions.has('attunement')) continue
         if (usedFamilies.has(s.family)) continue
         if (s.model_exclusion_group !== null && usedExclusions.has(s.model_exclusion_group)) continue
         usedFamilies.add(s.family)
@@ -593,7 +615,7 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
       contextual: (grp, s) => s.context === null || (grp.id === g.id && s.name === 'Muster'),
       required: new Set([...(policy.requiredGroups ?? []), g.id]),
     }
-    const musterPrepared = prepareLoadouts(snapshot, assumptions, resolved, musterContext, g, cache, undefined, fullSupportSets, skillGemLevel, skipDominatedLowerTiers, computeBroken)
+    const musterPrepared = prepareLoadouts(snapshot, assumptions, resolved, musterContext, g, cache, undefined, fullSupportSets, skillGemLevel, skipDominatedLowerTiers, computeBroken, undefined, skipZeroPenetration)
     musterOnlyLoadouts = musterPrepared.loadouts
     for (const [supports, loadout] of musterOnlyLoadouts) loadouts.set(supports, loadout)
   } else if (baseGroup) {
@@ -1468,7 +1490,9 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       }
       return skipped
     })()
+    const skipZeroPenetration = !fullSupportSets && (referenceMetric !== undefined || shareEquivalentLoadouts)
     const skipMask = DOMINATED_SUPPORT_TIERS.reduce((mask, [lower], idx) => mask | (skipDominatedLowerTiers.has(lower) ? (1 << idx) : 0), 0)
+      | (skipZeroPenetration ? (1 << DOMINATED_SUPPORT_TIERS.length) : 0)
     const dmgMult = policy.damageMultipliers?.[g.id]
     const fixedSupports = context.fixed.get(g.id)
     const effectiveMuster = isUndeadMinion(g.skill) ? musterMultiplier : undefined
@@ -1483,11 +1507,11 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         const baseKey = variantKey(undefined)
         baseGroup = variants.get(baseKey)
         if (!baseGroup) {
-          baseGroup = prepareLoadouts(snapshot, assumptions, policy, context, g, cache, undefined, fullSupportSets, skillGemLevel, skipDominatedLowerTiers, potentialArmourBreak)
+          baseGroup = prepareLoadouts(snapshot, assumptions, policy, context, g, cache, undefined, fullSupportSets, skillGemLevel, skipDominatedLowerTiers, potentialArmourBreak, undefined, skipZeroPenetration)
           variants.set(baseKey, baseGroup)
         }
       }
-      group = prepareLoadouts(snapshot, assumptions, policy, context, g, cache, effectiveMuster, fullSupportSets, skillGemLevel, skipDominatedLowerTiers, potentialArmourBreak, baseGroup)
+      group = prepareLoadouts(snapshot, assumptions, policy, context, g, cache, effectiveMuster, fullSupportSets, skillGemLevel, skipDominatedLowerTiers, potentialArmourBreak, baseGroup, skipZeroPenetration)
       variants.set(key, group)
     }
     const computeOrderingFor = (targetGroup: PreparedLoadoutsResult, targetLoadouts: Map<string[], PreparedLoadout>, includeMusterTag: boolean): PreparedGroupOrdering => {
@@ -2517,6 +2541,31 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       }
       const usedSuffixes: [number, number, number, number, number] = [0, 0, 0, 0, 0]
       const usedAttr: [number, number, number] = [0, 0, 0]
+      // When Target Life (enemy_life) is set, useful Freeze window is bounded above by enemy_life / lowerDamage.
+      // Using unbroken direct damage (ignoring Poison cap and Armour Break gains) with locked shock >= 1 gives a
+      // strictly admissible lower bound on army damage, tightening controlFitUpper without dropping any valid army.
+      const directDmgSt = (c: Metrics) => c.poison ? c.poison.direct.singleTarget : c.damage.singleTarget
+      const directDmgMm = (c: Metrics) => c.poison ? c.poison.direct.multipleMobs : c.damage.multipleMobs
+      const minDirectSt = assumptions.enemy_life !== undefined
+        ? activePrepared.map((prep, idx) => {
+            let min = Infinity
+            for (const s of activeLoadoutSets[idx]) {
+              const v = directDmgSt(prep.loadouts.get(s)!.contribution)
+              if (v < min) min = v
+            }
+            return Number.isFinite(min) ? min : 0
+          })
+        : null
+      const minDirectMm = assumptions.enemy_life !== undefined
+        ? activePrepared.map((prep, idx) => {
+            let min = Infinity
+            for (const s of activeLoadoutSets[idx]) {
+              const v = directDmgMm(prep.loadouts.get(s)!.contribution)
+              if (v < min) min = v
+            }
+            return Number.isFinite(min) ? min : 0
+          })
+        : null
       // When a flat support gem cap can bind across the active groups, precompute:
       // 1. setsByMaxLen[i][len]: loadouts of length <= len in exact Fit-descending order.
       // 2. suffixFitUpper(buffKey)[index][rem]: exact DP upper bound on the remaining groups'
@@ -2641,7 +2690,39 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
             }
           }
         }
-        upper.fitScoreUpper = (100 * fit + controlFitUpper(upper, boundMetric!, optimisticCalibration, weights)) * (1 + 1e-12)
+        let controlUpper: number
+        if (minDirectSt !== null && minDirectMm !== null && weights.timelyControl > 0) {
+          let lowerSt = 0
+          let lowerMm = 0
+          for (let i = 0; i < activePrepared.length; i++) {
+            if (orderPos[i] < index) {
+              lowerSt += fixedCounts[i] * directDmgSt(contributions[i])
+              lowerMm += fixedCounts[i] * directDmgMm(contributions[i])
+            } else {
+              lowerSt += fixedCounts[i] * minDirectSt[i]
+              lowerMm += fixedCounts[i] * minDirectMm[i]
+            }
+          }
+          const lowerScale = shock * (1 - 1e-12)
+          const freezeSlack = 1 + 1e-12
+          const controlMetrics = {
+            damage: {
+              singleTarget: Math.max(0, lowerSt * lowerScale),
+              multipleMobs: Math.max(0, lowerMm * lowerScale),
+              averageDps: Math.max(0, (lowerSt + lowerMm) * 0.5 * lowerScale),
+            },
+            freezePressure: {
+              singleTarget: upper.freezePressure.singleTarget * freezeSlack,
+              multipleMobs: upper.freezePressure.multipleMobs * freezeSlack,
+              averageDps: upper.freezePressure.averageDps * freezeSlack,
+            },
+            durability: upper.durability,
+          }
+          controlUpper = controlFitUpper(controlMetrics, boundMetric!, assumptions, weights)
+        } else {
+          controlUpper = controlFitUpper(upper, boundMetric!, optimisticCalibration, weights)
+        }
+        upper.fitScoreUpper = (100 * fit + controlUpper) * (1 + 1e-12)
         upper.composition = composition
         for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
           upper.damage[key] *= 1 + 1e-12

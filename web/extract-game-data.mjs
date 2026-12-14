@@ -120,6 +120,7 @@ export const MODELED_SUPPORTS = [
   { name: 'Multishot II', grantedEffectId: 'SupportMultishotPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemScattershotTwo', pobSkillFile: 'src/Data/Skills/sup_dex.lua' },
   { name: 'Elemental Armament I', grantedEffectId: 'SupportElementalArmamentPlayer', gemId: 'Metadata/Items/Gems/SupportGemPrimalArmament', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
   { name: 'Elemental Armament II', grantedEffectId: 'SupportElementalArmamentPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemPrimalArmamentTwo', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
+  { name: 'Elemental Penetration', grantedEffectId: 'SupportElementalPenetrationPlayer', gemId: 'Metadata/Items/Gems/SupportGemElementalPenetration', pobSkillFile: 'src/Data/Skills/sup_int.lua' },
   { name: 'Meat Shield I', grantedEffectId: 'SupportMeatShieldPlayer', gemId: 'Metadata/Items/Gems/SupportGemMeatShield', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
   { name: 'Meat Shield II', grantedEffectId: 'SupportMeatShieldPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemMeatShieldTwo', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
   { name: 'Feeding Frenzy I', grantedEffectId: 'SupportFeedingFrenzyPlayer', gemId: 'Metadata/Items/Gems/SupportGemFeedingFrenzy', pobSkillFile: 'src/Data/Skills/sup_int.lua' },

@@ -209,7 +209,7 @@ test('Lucca exact sceptre (+7% AS, +24% minion Life) scales targetable Life only
     objective: 'dps',
     overrides: {
       ...twoGroupOverrides,
-      sceptre_mods: { ally_attack_speed_percent: 16, ally_added_attack_physical: [10, 18] },
+      sceptre_mods: { ally_attack_speed_percent: 25, ally_added_attack_physical: [20, 35] },
     },
   })
   assert.equal(baseSingle.rows[0].candidate.allocations[0].group, 'frost-mage', 'Without sceptre attack mods, Frost Mage leads single-target Boss DPS at 50 Spirit Lv 7')

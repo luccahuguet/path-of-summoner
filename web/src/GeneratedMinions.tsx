@@ -343,6 +343,7 @@ const icons: Record<string, string> = {
   'Multishot II': 'multishot-ii',
   'Elemental Armament I': 'elemental-armament-ii',
   'Elemental Armament II': 'elemental-armament-ii',
+  'Elemental Penetration': 'elemental-penetration',
   'Meat Shield I': 'meat-shield-i',
   'Meat Shield II': 'meat-shield-i',
   'Feeding Frenzy I': 'feeding-frenzy-i',

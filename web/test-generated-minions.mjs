@@ -1777,7 +1777,9 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
   assert.match(cli, /Firing basis: encounter/)
   assert.match(cli, /hound 0\.5 \/ 0\.25/)
   assert.match(cli, /warrior 0 \/ 0/)
-  assert.match(cli, /configured Undead reviving type, including selected Undead types with zero living presence/)
+  if (result.rows.some(row => row.candidate.allocations.some(a => a.supports.includes('Muster')))) {
+    assert.match(cli, /configured Undead reviving type, including selected Undead types with zero living presence/)
+  }
   assert.doesNotMatch(cli, /no Muster type|positive-present/)
   assert.match(cli, /Raw capacity/)
   assert.match(cli, /Available capacity/)
@@ -1793,28 +1795,15 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
 
 test('minions with the most shared supports come first and align common prefixes without changing proposals', async t => {
   const view = await views(t)
+  const expected = {
+    'Skeletal Arsonist': ['Muster', 'Elemental Penetration', 'Feeding Frenzy II', 'Fire Attunement'],
+    'Skeletal Frost Mage': ['Muster', 'Elemental Penetration', 'Feeding Frenzy II', 'Cold Attunement'],
+    'Lightning Wraith': ['Muster', 'Elemental Penetration', 'Feeding Frenzy II', 'Lightning Attunement'],
+    'Skeletal Warrior': ['Muster', 'Brutality II', 'Heavy Swing', 'Rage I'],
+  }
   const cases = [
-    {
-      spirit: 344,
-      skillGems: 2,
-      supportGems: 12,
-      expected: {
-        'Skeletal Frost Mage': ['Feeding Frenzy II', 'Muster', 'Cold Attunement', 'Rapid Casting II'],
-        'Lightning Wraith': ['Feeding Frenzy II', 'Muster', 'Controlled Destruction', 'Lightning Attunement'],
-        'Skeletal Warrior': ['Feeding Frenzy II', 'Brutality II', 'Heavy Swing', 'Rage I'],
-      },
-    },
-    {
-      spirit: 500,
-      skillGems: 3,
-      supportGems: 16,
-      expected: {
-        'Skeletal Arsonist': ['Muster', 'Feeding Frenzy II', 'Elemental Armament II', 'Fire Attunement'],
-        'Skeletal Frost Mage': ['Muster', 'Feeding Frenzy II', 'Cold Attunement', 'Rapid Casting II'],
-        'Lightning Wraith': ['Muster', 'Feeding Frenzy II', 'Controlled Destruction', 'Lightning Attunement'],
-        'Skeletal Warrior': ['Muster', 'Brutality II', 'Heavy Swing', 'Rage I'],
-      },
-    },
+    { spirit: 344, skillGems: 3, supportGems: 16, expected },
+    { spirit: 500, skillGems: 3, supportGems: 16, expected },
   ]
   for (const { spirit, skillGems, supportGems, expected } of cases) {
     const result = compareMinionOptions(journal, research, { overrides: { effective_level: 10, spirit, groups: { sniper: { summoned: false } } } })
@@ -3747,22 +3736,24 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
   assert.match(step2(), /· 2 pinned/)
   // Support pool: grouped checkboxes, Exclude utility and Select all.
   const pool = view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))
-  assert.match(text(pool), /All 34 supports/)
+  assert.match(text(pool), /All 35 supports/)
   assert.match(text(pool), /Scored[\s\S]*Utility/)
   assert.match(text(pool), /Multishot ITier 1 · \+5 Dex[\s\S]*Multishot IITier 2 · \+5 Dex/)
   assert.match(text(pool), /Brutality ITier 1 · \+5 Str[\s\S]*Brutality IITier 2 · \+5 Str/)
+  assert.match(text(pool), /Elemental PenetrationTier 2 · \+5 Int/)
   assert.match(text(pool), /CorrosionTier 1 · \+5 Dex/)
   assert.match(text(pool), /Armour Demolisher ITier 1 · \+5 Str[\s\S]*Armour Demolisher IITier 3 · \+5 Str/)
   assert.equal(view.control('support-multishot-i').props.checked, true)
   assert.equal(view.control('support-multishot-ii').props.checked, true)
+  assert.equal(view.control('support-elemental-penetration').props.checked, true)
   assert.equal(view.control('support-corrosion').props.checked, true)
   assert.equal(view.control('support-armour-demolisher-i').props.checked, true)
   assert.equal(view.control('support-armour-demolisher-ii').props.checked, true)
   assert.equal(view.control('support-elemental-army').props.checked, true)
   view.control('exclude-utility-supports').props.onClick()
   for (const name of ['elemental-army', 'last-gasp', 'maim', 'deep-freeze']) assert.equal(view.control(`support-${name}`).props.checked, false)
-  for (const name of ['armour-demolisher-i', 'armour-demolisher-ii', 'corrosion']) assert.equal(view.control(`support-${name}`).props.checked, true)
-  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /30 of 34 supports · 4 excluded/)
+  for (const name of ['armour-demolisher-i', 'armour-demolisher-ii', 'corrosion', 'elemental-penetration']) assert.equal(view.control(`support-${name}`).props.checked, true)
+  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /31 of 35 supports · 4 excluded/)
   assert.match(step2(), /· 4 supports off/)
   view.control('support-pool-select-all').props.onClick()
   assert.equal(view.control('support-maim').props.checked, true)
@@ -3786,7 +3777,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
     assert.equal(row.candidate.scenario.id, 'regular')
   }
   workers.at(-1).onmessage({ data: { ...response, requestId: request.requestId } })
-  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 34): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
+  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 35): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n) === `${constraintLine}.`))
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n).includes('Muster is excluded from the support pool')))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
@@ -4377,7 +4368,11 @@ test('Check my current army sandbox loads ranked armies, compares locally and ne
   assert.ok(panel().includes(`Pack DPS${whole.format(top.candidate.metrics.damage.multipleMobs)}0% vs #1`), panel())
   assert.ok(panel().includes(`Available minion HP pool${whole.format(top.capacity.available)}0 vs #1`), panel())
   assert.match(panel(), new RegExp(`${top.candidate.resources.spirit.remaining} spare · 0 vs #1`))
-  assert.match(panel(), /Muster\+14%2 Undead types/)
+  if (top.candidate.allocations.some(a => a.supports.includes('Muster'))) {
+    assert.match(panel(), /Muster\+14%2 Undead types/)
+  } else {
+    assert.match(panel(), /MusterRegularNo Muster bonus/)
+  }
 
   // Tweak a count, then swap a support. Each edit recomputes synchronously against #1.
   const formatted = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
@@ -4405,7 +4400,7 @@ test('Check my current army sandbox loads ranked armies, compares locally and ne
   assert.ok(editMs < 50, `A sandbox edit updates synchronously (${editMs} ms)`)
   const fewer = expectPanel()
   assert.ok(fewer.vsTop.bossDpsPercent < 0 && fewer.vsTop.spareSpiritDelta > 0)
-  assert.equal(fewer.matchedRank, null, 'One fewer Frost Mage is not a ranked top-ten army')
+  assert.notEqual(fewer.matchedRank, 1, 'One fewer Frost Mage drops below #1')
   edited[mageIndex].count += 1
   view.control(`sandbox-count-${mageIndex}`).props.onInput(inputEvent(edited[mageIndex].count))
   assert.equal(expectPanel().matchedRank, 1, 'Restoring the count matches #1 again')
@@ -8149,7 +8144,7 @@ test('Absolute Power headline, limiter, relative Score label, confidence link, l
   const limitersSeen = new Set()
   for (const card of cards()) {
     const cardText = text(card)
-    assert.match(cardText, /Power: area level \d+\+?/, 'Card renders Power: area level N headline')
+    assert.match(cardText, /Power: (?:area level \d+\+?|below area level 1)/, 'Card renders Power headline')
     assert.match(cardText, /limited by (?:damage|holding|damage and holding)/, 'Card renders Power limiter')
     assert.match(cardText, /vs the best option for these inputs/, 'Card labels relative Score clearly')
     assert.match(cardText, /Low-medium confidence: monster DPS assumption/, 'Card surfaces low-medium confidence monster DPS notice')

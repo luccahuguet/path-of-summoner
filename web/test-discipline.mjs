@@ -208,8 +208,10 @@ test('exact search, fixed evaluation, custom army comparison, attribution, and c
   // Brute-force exhaustive regular search matches exact ranked #1 durability/metrics when Muster is excluded.
   const noMusterOverrides = { ...discOverrides, excluded_supports: ['Muster'] }
   const noMusterRanked = compareMinionOptions(defaultPublicJournal, research, { overrides: noMusterOverrides, objective: 'defensive' })
-  const exhaustive = searchRegularMinions(noMusterRanked.snapshot, noMusterRanked.assumptions, { allowedSupports: noMusterRanked.snapshot.resources.allowedSupports })
-  const maxExhaustiveDurability = Math.max(...exhaustive.candidates.map(c => c.metrics.durability))
+  let maxExhaustiveDurability = 0
+  searchRegularMinions(noMusterRanked.snapshot, noMusterRanked.assumptions, { allowedSupports: noMusterRanked.snapshot.resources.allowedSupports }, c => {
+    if (c.metrics.durability > maxExhaustiveDurability) maxExhaustiveDurability = c.metrics.durability
+  })
   assert.ok(Math.abs(maxExhaustiveDurability - noMusterRanked.reference.durability) < 1e-9, 'Brute-force exhaustive search matches exact ranking durability maximum with Discipline')
 
   // Custom army comparison (feasible + infeasible preview) includes Discipline ES.
