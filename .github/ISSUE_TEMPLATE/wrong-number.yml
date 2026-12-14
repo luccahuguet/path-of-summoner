@@ -8,7 +8,7 @@ body:
       value: |
         Use this form to report a minion stat, Spirit cost, support interaction, or ranking mismatch in Summoner of Exile.
         Fields prefilled from the calculator link can be left as-is or edited before submitting.
-        The Report link inside a lineup's calculation trace also fills in the lineup and its key trace lines.
+        The Report a problem link on a lineup card or inside its calculation trace also fills in the lineup and its key trace lines.
   - type: input
     id: share-link
     attributes:

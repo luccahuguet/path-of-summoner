@@ -395,6 +395,11 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .spectre-estimate-note[hidden] { display: none; }
 .build-export-status { flex: 1 0 100%; margin: 0; color: #aed6b3; font-size: 0.75rem; text-align: right; overflow-wrap: anywhere; }
 .build-export-status.is-error { color: #e9b59b; }
+.card-issue-row { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0.25rem 0.4rem; padding-top: 0.45rem; border-top: 1px solid #242420; font-size: 0.74rem; line-height: 1.4; }
+.card-issue-link { color: #b8a782; text-decoration: underline; text-decoration-color: rgba(184, 167, 130, 0.45); text-underline-offset: 0.2em; overflow-wrap: anywhere; }
+.card-issue-link:hover, .card-issue-link:focus-visible { color: #ead099; text-decoration-color: #ead099; }
+.card-issue-link:focus-visible { outline: 2px solid #ead099; outline-offset: 2px; border-radius: 2px; }
+.card-issue-hint { color: #989d96; font-size: 0.7rem; }
 .generated-mechanic { color: #aed6b3; font-size: 0.75rem; }
 .generated-lineup, .generated-inputs { margin: 0 0 1rem; padding: 0; list-style: none; }
 .generated-lineup > li { padding: 0.9rem 0.65rem; border-bottom: 1px solid color-mix(in srgb, var(--card-tint, #9b9282) 30%, #393630); background: color-mix(in srgb, var(--card-tint, #9b9282) 5%, #111416); }
@@ -648,6 +653,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
   .generated-detail { padding: 1rem 1.1rem; }
   .generated-supports, .generated-supports[data-slots] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .combination-bar { padding-left: 1.1rem; padding-right: 1.1rem; }
+  .card-issue-row { justify-content: flex-start; }
   .army-heading { grid-template-columns: 5.5rem minmax(0, 1fr) 0.55rem; gap: 0.7rem; padding: 1.1rem; }
   .army-heading::after { grid-column: 3; grid-row: 1; align-self: start; margin-top: 0.4rem; }
   .army-position { gap: 0.55rem; }

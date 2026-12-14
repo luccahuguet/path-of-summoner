@@ -13,6 +13,7 @@ import { exportGggBuild } from './ggg-build'
 import { exportLineupToPobCode, importPobCode, type PobImportSuccess } from './pob-code'
 import type { ComparisonRequest, ComparisonResponse } from './minion-comparison.worker'
 import { CalculationTrace, type LineupIssueUrl } from './CalculationTrace'
+import { compactTraceLines } from './minion-trace'
 import { AreaPowerDrawer } from './AreaPowerDrawer'
 import {
   comparePowerLevels,
@@ -1330,6 +1331,14 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         const [buildExportError, setBuildExportError] = createSignal(false)
         const [spectreNoteOpen, setSpectreNoteOpen] = createSignal(false)
         const spectreNoteId = createUniqueId()
+        const lineupCode = armyCode(candidate.units)
+        const compactTrace = createMemo(() => props.lineupIssueUrl
+          ? compactTraceLines(result(), candidate, scoreRank(), lineupCode)
+          : undefined)
+        const cardIssueHref = createMemo(() => {
+          const trace = compactTrace()
+          return trace ? props.lineupIssueUrl?.(`#${scoreRank()} (${lineupCode})`, trace) ?? null : null
+        })
         const downloadGggBuild = () => {
           try {
             const exported = exportGggBuild(
@@ -1522,7 +1531,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
                       return <li><strong>{skill.name} action timing:</strong> {minionActionSummary(skill, a.supports)}</li>
                     }}</For>
                   </ul>
-                  <CalculationTrace context={result()} candidate={candidate} rank={scoreRank()} code={armyCode(candidate.units)} issueUrl={props.lineupIssueUrl} />
+                  <CalculationTrace context={result()} candidate={candidate} rank={scoreRank()} code={lineupCode} issueUrl={props.lineupIssueUrl} />
                 </div>
               </details>
             </div>
@@ -1576,6 +1585,19 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
             </div>
             <p class="build-export-status" classList={{ 'sr-only': !buildExportStatus(), 'is-error': buildExportError() }} role="status" aria-live="polite">{buildExportStatus()}</p>
             <Show when={spectreIncluded}><p id={spectreNoteId} class="spectre-estimate-note" hidden={!spectreNoteOpen()}>{spectreEstimateDetail}</p></Show>
+            <Show when={cardIssueHref()}>{href =>
+              <div class="card-issue-row">
+                <a
+                  class="card-issue-link"
+                  href={href()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Report a problem with lineup #${scoreRank()} on GitHub (free GitHub account required)`}
+                  title="Opens a prefilled GitHub issue form for this lineup (free GitHub account required)"
+                >Report a problem</a>
+                <span class="card-issue-hint">(opens GitHub · free account required)</span>
+              </div>
+            }</Show>
           </div>
         </article>
       }}</For>
@@ -1687,6 +1709,7 @@ export default function GeneratedMinions(props: {
     inputsChanged: boolean
     previousResult: Comparison | undefined
     pendingResult: Comparison | undefined
+    pendingShare: ShareState | undefined
     pendingError: string | undefined
     hasPendingResult: boolean
   }
@@ -2493,6 +2516,7 @@ export default function GeneratedMinions(props: {
       const nextResult = pending.hasPendingResult ? pending.pendingResult : result()
       if (pending.hasPendingResult) {
         setResult(pending.pendingResult)
+        if (pending.pendingShare) setDisplayedShare(pending.pendingShare)
         setError('')
         setCancelled(false)
         setProgress(undefined)
@@ -2528,6 +2552,7 @@ export default function GeneratedMinions(props: {
           inputsChanged,
           previousResult,
           pendingResult: undefined,
+          pendingShare: undefined,
           pendingError: undefined,
           hasPendingResult: false,
         }
@@ -2695,6 +2720,7 @@ export default function GeneratedMinions(props: {
     }
   })
   const appliedShare = (): ShareState => ({ overrides: overrides(), metric: props.metric, objective: objective(), case: props.case, includeSupportVariants: includeSupportVariants() })
+  const [displayedShare, setDisplayedShare] = createSignal<ShareState>(appliedShare())
   const appliedShareUrl = () => {
     try {
       return globalThis.location ? shareLink(encodeShareUrl(appliedShare())) : undefined
@@ -2702,6 +2728,7 @@ export default function GeneratedMinions(props: {
       return undefined
     }
   }
+  const displayedShareUrl = createMemo(() => activeShareLink(encodeShareUrl(displayedShare())))
   const configuredIssuesUrl = createMemo(() => resolveIssuesUrl(props.issuesUrl === undefined ? readConfiguredIssuesUrl() : props.issuesUrl))
   const readViewport = () => ({
     width: typeof globalThis.innerWidth === 'number' ? globalThis.innerWidth : undefined,
@@ -2728,7 +2755,7 @@ export default function GeneratedMinions(props: {
     const base = configuredIssuesUrl()
     if (!base) return null
     return buildWrongNumberIssueUrl(base, {
-      shareLink: activeShareLink(encodeShareUrl(appliedShare())),
+      shareLink: displayedShareUrl(),
       gamePatch: minions.planning_catalog.source.game_patch,
       browser: formatBrowserContext(globalThis.navigator, viewport()),
       lineup, trace,
@@ -2742,10 +2769,15 @@ export default function GeneratedMinions(props: {
   }, true)
   const copyShareLink = async () => {
     try {
-      const query = encodeShareUrl(appliedShare())
-      replaceShareUrl(query)
+      const shareState = result() ? displayedShare() : appliedShare()
+      const query = encodeShareUrl(shareState)
+      if (!comparing()) replaceShareUrl(query)
       await navigator.clipboard.writeText(shareLink(query))
-      setShareStatus(hasUnapplied() ? 'Share link copied for the last compared inputs. Compare to include your edits.' : 'Share link copied.')
+      setShareStatus(hasUnapplied()
+        ? 'Share link copied for the last compared inputs. Compare to include your edits.'
+        : comparing()
+          ? 'Share link copied for the displayed lineup.'
+          : 'Share link copied.')
     } catch { setShareStatus('Could not copy share link.') }
   }
   let warmWorker: Worker | undefined
@@ -2782,6 +2814,7 @@ export default function GeneratedMinions(props: {
     const bypassCache = run !== lastSearchRun
     lastSearchRun = run
     const options: MinionComparisonOptions = { metric: props.metric, objective: objective(), case: props.case, includeSupportVariants: includeSupportVariants(), overrides: overrides() }
+    const requestShare: ShareState = { overrides: options.overrides ?? {}, metric: props.metric, objective: options.objective!, case: props.case, includeSupportVariants: Boolean(options.includeSupportVariants) }
     const cacheKey = comparisonCacheKey(options, defaultPublicJournal, minions)
     const fromExplicitCompare = compareEffectPending
     compareEffectPending = false
@@ -2795,17 +2828,21 @@ export default function GeneratedMinions(props: {
         cancelSearch = () => {}
         if (fromExplicitCompare && pendingCompare) {
           pendingCompare.pendingResult = cached
+          pendingCompare.pendingShare = requestShare
           pendingCompare.hasPendingResult = true
           pendingCompare.searchDone = true
           tryCompletePendingCompare(pendingCompare)
           return
         }
-        setResult(cached)
-        setError('')
-        setCancelled(false)
-        setProgress(undefined)
-        setElapsedMs(0)
-        setLoading(false)
+        batch(() => {
+          setResult(cached)
+          setDisplayedShare(requestShare)
+          setError('')
+          setCancelled(false)
+          setProgress(undefined)
+          setElapsedMs(0)
+          setLoading(false)
+        })
         return
       }
     }
@@ -2839,12 +2876,16 @@ export default function GeneratedMinions(props: {
         resultCache.set(cacheKey, data.result)
         if (fromExplicitCompare && pendingCompare) {
           pendingCompare.pendingResult = data.result
+          pendingCompare.pendingShare = requestShare
           pendingCompare.hasPendingResult = true
           pendingCompare.searchDone = true
           if (pendingCompare.minElapsed) tryCompletePendingCompare(pendingCompare)
           return
         }
-        setResult(data.result)
+        batch(() => {
+          setResult(data.result)
+          setDisplayedShare(requestShare)
+        })
       } else {
         activeRequestId = 0
         abortWorker()
@@ -3727,7 +3768,7 @@ export default function GeneratedMinions(props: {
           </div>
           </Show>
           <Show when={error()}><p class="generated-limit" role="alert">{error()}</p></Show>
-          <Show when={result()}>{value => <GeneratedResults result={value()} lineupIssueUrl={lineupIssueUrl} shareUrl={appliedShareUrl} importedSandbox={importedSandbox()} onImportedSandboxApplied={id => setImportedSandbox(previous => previous?.id === id ? undefined : previous)} onDisableFullSupports={disableFullSupports} completedProgress={
+          <Show when={result()}>{value => <GeneratedResults result={value()} lineupIssueUrl={configuredIssuesUrl() ? lineupIssueUrl : undefined} shareUrl={appliedShareUrl} importedSandbox={importedSandbox()} onImportedSandboxApplied={id => setImportedSandbox(previous => previous?.id === id ? undefined : previous)} onDisableFullSupports={disableFullSupports} completedProgress={
             <Show when={showCompletedProgress()}>
               <div class="search-progress">
                 <div class="search-progress-heading"><strong role="status">Search complete</strong><span>100%</span></div>

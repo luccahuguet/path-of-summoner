@@ -3681,7 +3681,7 @@ if (!hasSmokeUrlFlag) {
     const cdp = await openCdpChrome(directory)
     t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
 
-    const repoUrl = 'https://github.com/luccahuguet/path-of-summoner'
+    const repoUrl = 'https://github.com/luccahuguet/summoner-of-exile'
     const issuesChooseUrl = `${repoUrl}/issues/new/choose`
     const referencesUrl = `${repoUrl}/blob/main/REFERENCES.md`
 
@@ -3774,11 +3774,16 @@ if (!hasSmokeUrlFlag) {
           return {
             open: Boolean(el?.open),
             answerVisible: Boolean(el?.querySelector('.faq-answer')?.checkVisibility()),
+            answerText: el?.querySelector('.faq-answer')?.innerText.trim() ?? '',
             pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           }
         })()`)
         assert.equal(hashOpen.open, true, `${viewport.width}px: hashchange opens #faq-report`)
         assert.equal(hashOpen.answerVisible, true, `${viewport.width}px: opened FAQ answer is visible`)
+        assert.match(hashOpen.answerText, /Report a problem/i, `${viewport.width}px: #faq-report mentions Report a problem link`)
+        assert.match(hashOpen.answerText, /free GitHub account/i, `${viewport.width}px: #faq-report mentions free GitHub account requirement`)
+        assert.match(hashOpen.answerText, /YouTube/i, `${viewport.width}px: #faq-report mentions YouTube comments no-account route`)
+        assert.match(hashOpen.answerText, /share link/i, `${viewport.width}px: #faq-report mentions copied share link for no-account route`)
         assert.equal(hashOpen.pageOverflow, 0, `${viewport.width}px: zero overflow when FAQ item is open`)
       } finally {
         await page.close()
@@ -3796,13 +3801,103 @@ if (!hasSmokeUrlFlag) {
     }
   })
 
+  test('Every lineup card shows a visible prefilled Report a problem link across 390px, 1279px, 1280px, and 1607px without opening theorycrafter details', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-card-report-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const defaultIssuesUrl = 'https://github.com/luccahuguet/summoner-of-exile/issues/new'
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `card report links settled at ${viewport.width}px`)
+        const state = await cdp.evaluate(page.sessionId, `(async () => {
+          const cards = [...document.querySelectorAll('.generated-card')]
+          const openTheorycrafterCount = document.querySelectorAll('.theorycrafter-details[open]').length
+          const firstLink = cards[0]?.querySelector('.card-issue-link')
+          if (firstLink) {
+            firstLink.scrollIntoView({ block: 'center', inline: 'nearest' })
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          }
+          const firstRect = firstLink?.getBoundingClientRect()
+          const firstHit = firstRect && firstRect.width > 0 && firstRect.height > 0
+            ? document.elementFromPoint(firstRect.left + firstRect.width / 2, firstRect.top + firstRect.height / 2)
+            : null
+          const faqReport = document.querySelector('#faq-report')
+          if (faqReport) faqReport.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const faqReportText = faqReport?.querySelector('.faq-answer')?.innerText.trim() ?? ''
+          if (faqReport) faqReport.open = false
+          return {
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            openTheorycrafterCount,
+            faqReportText,
+            firstReachable: Boolean(firstLink && firstHit && (firstHit === firstLink || firstLink.contains(firstHit))),
+            cards: cards.map(card => {
+              const link = card.querySelector('.card-issue-link')
+              const row = card.querySelector('.card-issue-row')
+              return {
+                cardOverflow: card.scrollWidth - card.clientWidth,
+                linkVisible: Boolean(link?.checkVisibility()),
+                linkText: link?.innerText.trim() ?? '',
+                rowText: row?.innerText.trim() ?? '',
+                href: link?.href ?? '',
+                target: link?.target ?? '',
+                rel: link?.rel ?? '',
+                ariaLabel: link?.getAttribute('aria-label') ?? '',
+              }
+            }),
+          }
+        })()`)
+
+        assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal page overflow`)
+        assert.equal(state.openTheorycrafterCount, 0, `${viewport.width}px: Details for theorycrafters remains closed`)
+        assert.ok(state.cards.length > 0, `${viewport.width}px: ranked lineup cards rendered`)
+        assert.equal(state.firstReachable, true, `${viewport.width}px: first card Report a problem link is unobstructed and clickable`)
+        assert.match(state.faqReportText, /free GitHub account/i, `${viewport.width}px: #faq-report mentions free GitHub account`)
+        assert.match(state.faqReportText, /YouTube/i, `${viewport.width}px: #faq-report mentions YouTube comments no-account route`)
+
+        state.cards.forEach((card, index) => {
+          const rank = index + 1
+          assert.ok(card.cardOverflow <= 1, `${viewport.width}px card #${rank}: zero horizontal card overflow (got ${card.cardOverflow})`)
+          assert.equal(card.linkVisible, true, `${viewport.width}px card #${rank}: Report a problem link is visible without opening details`)
+          assert.equal(card.linkText, 'Report a problem', `${viewport.width}px card #${rank}: concise link label`)
+          assert.match(card.rowText, /GitHub/i, `${viewport.width}px card #${rank}: row notes GitHub`)
+          assert.match(card.rowText, /free account/i, `${viewport.width}px card #${rank}: row notes free account requirement`)
+          assert.equal(card.target, '_blank', `${viewport.width}px card #${rank}: opens in new tab`)
+          assert.equal(card.rel, 'noopener noreferrer', `${viewport.width}px card #${rank}: safe rel attribute`)
+          assert.ok(card.href.length > 0 && card.href.length <= 8000, `${viewport.width}px card #${rank}: prefilled href fits <= 8000 (${card.href.length})`)
+          const parsed = new URL(card.href)
+          assert.equal(parsed.origin + parsed.pathname, defaultIssuesUrl, `${viewport.width}px card #${rank}: defaults to REPO_URL/issues/new`)
+          assert.equal(parsed.searchParams.get('template'), 'wrong-number.yml', `${viewport.width}px card #${rank}: uses wrong-number.yml template`)
+          assert.match(parsed.searchParams.get('lineup') ?? '', new RegExp(`^#${rank} \\(`), `${viewport.width}px card #${rank}: prefills lineup rank and code`)
+          assert.ok((parsed.searchParams.get('share-link') ?? '').startsWith(server.origin), `${viewport.width}px card #${rank}: prefills active share-link`)
+          assert.ok((parsed.searchParams.get('game-patch') ?? '').length > 0, `${viewport.width}px card #${rank}: prefills game-patch`)
+          assert.ok((parsed.searchParams.get('browser') ?? '').includes(`${viewport.width}x${viewport.height}`), `${viewport.width}px card #${rank}: prefills browser and viewport`)
+          assert.match(parsed.searchParams.get('calculation-trace') ?? '', new RegExp(`^Lineup #${rank} \\(`), `${viewport.width}px card #${rank}: prefills compact calculation trace`)
+        })
+      } finally {
+        await page.close()
+      }
+    }
+  })
+
   test('Number looks wrong link renders once in the setup sidebar and stays visible and reachable at 1280px and 390px when VITE_ISSUES_URL is configured', { timeout: 120000 }, async t => {
     if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
     const directory = mkdtempSync(join(tmpdir(), 'poe2-issue-link-'))
     let server, cdp
     t.after(async () => { await cdp?.close(); await server?.close(); rmSync(directory, { recursive: true, force: true }) })
     const buildDir = join(directory, 'dist')
-    const configuredUrl = 'https://github.com/example/path-of-summoner/issues/new'
+    const configuredUrl = 'https://github.com/example/summoner-of-exile/issues/new'
     const viteBin = fileURLToPath(new URL('./node_modules/vite/bin/vite.js', import.meta.url))
     const webDir = fileURLToPath(new URL('.', import.meta.url))
     const built = spawnSync(process.execPath, [viteBin, 'build', '--outDir', buildDir, '--logLevel', 'warn'], {
@@ -3844,6 +3939,7 @@ if (!hasSmokeUrlFlag) {
             href: link?.href ?? '',
             target: link?.target ?? '',
             rel: link?.rel ?? '',
+            firstCardIssueHref: document.querySelector('.generated-card .card-issue-link')?.href ?? '',
           }
         })()`)
         assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow`)
@@ -3855,6 +3951,7 @@ if (!hasSmokeUrlFlag) {
         assert.equal(state.inViewport, true, `${viewport.width}px: sidebar issue link scrolls cleanly into viewport`)
         assert.equal(state.reachable, true, `${viewport.width}px: sidebar issue link is unobstructed and clickable`)
         assert.ok(state.href.startsWith(`${configuredUrl}?template=wrong-number.yml&`), `${viewport.width}px: sidebar issue link carries prefilled template URL`)
+        assert.ok(state.firstCardIssueHref.startsWith(`${configuredUrl}?template=wrong-number.yml&`), `${viewport.width}px: card Report a problem link honors VITE_ISSUES_URL override`)
         assert.equal(state.target, '_blank')
         assert.equal(state.rel, 'noopener noreferrer')
       } finally {

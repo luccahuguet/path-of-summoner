@@ -1,6 +1,7 @@
 import { For, onCleanup, onMount, type JSX } from 'solid-js'
+import { REPO_URL } from './issue-link'
 
-export const REPO_URL = 'https://github.com/luccahuguet/path-of-summoner'
+export { REPO_URL }
 export const ISSUES_CHOOSE_URL = `${REPO_URL}/issues/new/choose`
 export const REFERENCES_URL = `${REPO_URL}/blob/main/REFERENCES.md`
 
@@ -116,9 +117,9 @@ const faqItems: readonly FaqItem[] = [
     question: 'How do I report a wrong number or suggest something?',
     answer: () => (
       <p>
-        You need a GitHub account to open an issue. Use{' '}
+        Every ranked lineup card has a prefilled Report a problem link that opens GitHub with your setup, lineup and calculation trace filled in, and you can also use{' '}
         <a href={ISSUES_CHOOSE_URL} target="_blank" rel="noopener noreferrer">Report a problem</a>{' '}
-        in the footer to pick a template, or open a lineup's Details for theorycrafters → Calculation trace and use its Report link to prefill that lineup. Fill in what you saw and submit.
+        in the footer to pick a template (a free GitHub account is required). No GitHub account? Copy your share link and leave a comment on the YouTube channel videos with the link and what looks wrong.
       </p>
     ),
   },

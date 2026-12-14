@@ -4,7 +4,7 @@ import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { compareCustomArmy, compareMinionOptions } from './src/minion-comparison.ts'
 import { defaultPublicJournal } from './src/minion-planning.ts'
 import { collectTraceSources, compactTraceLines, traceLineup, traceSections } from './src/minion-trace.ts'
-import { buildWrongNumberIssueUrl, maxIssueUrlLength, traceTrimmedNote } from './src/issue-link.ts'
+import { buildWrongNumberIssueUrl, maxIssueUrlLength, shareLinkTrimmedNote, traceTrimmedNote } from './src/issue-link.ts'
 
 const research = loadResolvedMinionCatalog()
 const journal = defaultPublicJournal
@@ -109,11 +109,21 @@ test('lineup issue link carries rank and compact trace within the URL budget', (
   assert.equal(kept.at(-1), traceTrimmedNote)
   assert.equal(new URL(trimmed).searchParams.get('share-link'), longShare)
 
-  // A share link that alone exceeds the budget drops the trace rather than the reproduction link.
+  // When a share link fits near the budget, the trace is dropped first so the full reproduction link survives.
+  const tightShare = `https://pathofsummoner.example/?v=1&x=${'a'.repeat(maxIssueUrlLength - 260)}`
+  const droppedTraceUrl = buildWrongNumberIssueUrl(issueBase, { shareLink: tightShare, gamePatch: '1.0.0', browser: 'Test', trace })
+  assert.ok(droppedTraceUrl.length <= maxIssueUrlLength, `${droppedTraceUrl.length} <= ${maxIssueUrlLength}`)
+  const droppedTrace = new URL(droppedTraceUrl)
+  assert.equal(droppedTrace.searchParams.get('calculation-trace'), null)
+  assert.equal(droppedTrace.searchParams.get('share-link'), tightShare)
+
+  // When a share link alone exceeds the budget, fall back to shareLinkTrimmedNote so the GitHub URL stays <= 8,000 chars.
   const hugeShare = `https://pathofsummoner.example/?v=1&x=${'a'.repeat(maxIssueUrlLength)}`
-  const dropped = new URL(buildWrongNumberIssueUrl(issueBase, { shareLink: hugeShare, gamePatch: '1.0.0', browser: 'Test', trace }))
-  assert.equal(dropped.searchParams.get('calculation-trace'), null)
-  assert.equal(dropped.searchParams.get('share-link'), hugeShare)
+  const fallbackUrl = buildWrongNumberIssueUrl(issueBase, { shareLink: hugeShare, gamePatch: '1.0.0', browser: 'Test', trace })
+  assert.ok(fallbackUrl.length <= maxIssueUrlLength, `${fallbackUrl.length} <= ${maxIssueUrlLength}`)
+  const fallback = new URL(fallbackUrl)
+  assert.equal(fallback.searchParams.get('share-link'), shareLinkTrimmedNote)
+  assert.equal(fallback.searchParams.get('calculation-trace'), trace.join('\n'))
 })
 
 test('trace footnotes keep distinct inputs that share evidence, and name every support step', () => {

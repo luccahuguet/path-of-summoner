@@ -121,10 +121,10 @@ test('web/index.html defines OpenGraph and Twitter share preview metadata and 12
 
 test('Vite HTML transform resolves absolute og:image, twitter:image, and og:url from deploy env', () => {
   assert.equal(resolvePublicSiteUrl({}), null)
-  assert.equal(resolvePublicSiteUrl({ VITE_SITE_URL: 'https://pathofsummoner.com/' }), 'https://pathofsummoner.com')
+  assert.equal(resolvePublicSiteUrl({ VITE_SITE_URL: 'https://summoner-of-exile.vercel.app/' }), 'https://summoner-of-exile.vercel.app')
   assert.equal(
-    resolvePublicSiteUrl({ VERCEL_PROJECT_PRODUCTION_URL: 'path-of-summoner.vercel.app', VERCEL_URL: 'preview-123.vercel.app' }),
-    'https://path-of-summoner.vercel.app',
+    resolvePublicSiteUrl({ VERCEL_PROJECT_PRODUCTION_URL: 'summoner-of-exile.vercel.app', VERCEL_URL: 'preview-123.vercel.app' }),
+    'https://summoner-of-exile.vercel.app',
   )
   assert.equal(
     resolvePublicSiteUrl({ VERCEL_URL: 'preview-123.vercel.app' }),
@@ -132,9 +132,9 @@ test('Vite HTML transform resolves absolute og:image, twitter:image, and og:url 
   )
 
   const indexHtml = readFileSync(join(webDir, 'index.html'), 'utf8')
-  const siteUrl = resolvePublicSiteUrl({ VERCEL_PROJECT_PRODUCTION_URL: 'path-of-summoner.vercel.app' })
+  const siteUrl = resolvePublicSiteUrl({ VERCEL_PROJECT_PRODUCTION_URL: 'summoner-of-exile.vercel.app' })
   const transformed = rewriteShareMetaHtml(indexHtml, siteUrl)
-  assertShareMetadata(transformed, 'transformed index.html', 'https://path-of-summoner.vercel.app')
+  assertShareMetadata(transformed, 'transformed index.html', 'https://summoner-of-exile.vercel.app')
   assert.equal(rewriteShareMetaHtml(indexHtml, null), indexHtml)
 })
 

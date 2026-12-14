@@ -21,7 +21,8 @@ import { estimateAreaCadence } from './src/cadence-kill-time.ts'
 import { defaultPublicJournal, formatSpiritBreakpoints, nextSpiritBreakpoints, normalizeMinionPlanning, reservationSummary, reservationGroupSummary } from './src/minion-planning.ts'
 import { clericCoverageWarning, minionActionSummary, minionDeliveryDetails, ravenousSwarmCoverageWarning, rhoaCoverageWarning } from './src/minion-delivery.ts'
 import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
-import { buildWrongNumberIssueUrl, formatBrowserContext, resolveIssuesUrl, WRONG_NUMBER_ISSUE_TEMPLATE } from './src/issue-link.ts'
+import { buildWrongNumberIssueUrl, DEFAULT_ISSUES_URL, formatBrowserContext, maxIssueUrlLength, readConfiguredIssuesUrl, REPO_URL, resolveIssuesUrl, shareLinkTrimmedNote, traceTrimmedNote, traceTrimmedWithoutShareNote, WRONG_NUMBER_ISSUE_TEMPLATE } from './src/issue-link.ts'
+import { compactTraceLines } from './src/minion-trace.ts'
 import { encodeXmlToPobCode, importPobCode } from './src/pob-code.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
@@ -6044,21 +6045,31 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   assert.equal(baseSpiritFieldCaption('frost-mage'), 'Blank uses 1.0 table cost')
 })
 
-test('issue-link helpers validate GitHub issue URLs and format prefilled query parameters safely', () => {
+test('issue-link helpers validate GitHub issue URLs, default to REPO_URL, and keep large 5-socket lineups within URL budget', () => {
+  assert.equal(REPO_URL, 'https://github.com/luccahuguet/summoner-of-exile')
+  assert.equal(DEFAULT_ISSUES_URL, 'https://github.com/luccahuguet/summoner-of-exile/issues/new')
+  assert.equal(readConfiguredIssuesUrl(), DEFAULT_ISSUES_URL)
+  assert.equal(readConfiguredIssuesUrl(undefined), DEFAULT_ISSUES_URL)
+  assert.equal(readConfiguredIssuesUrl(''), DEFAULT_ISSUES_URL)
+  assert.equal(readConfiguredIssuesUrl('   '), DEFAULT_ISSUES_URL)
+  assert.equal(readConfiguredIssuesUrl('https://github.com/example/summoner-of-exile/issues/new/'), 'https://github.com/example/summoner-of-exile/issues/new')
+  assert.equal(readConfiguredIssuesUrl('javascript:alert(1)'), null)
+  assert.equal(readConfiguredIssuesUrl('https://evil.example/a/b/issues/new'), null)
+
   assert.equal(resolveIssuesUrl(undefined), null)
   assert.equal(resolveIssuesUrl(null), null)
   assert.equal(resolveIssuesUrl(''), null)
   assert.equal(resolveIssuesUrl('   '), null)
   assert.equal(resolveIssuesUrl('javascript:alert(1)'), null)
-  assert.equal(resolveIssuesUrl('http://github.com/example/path-of-summoner/issues/new'), null)
-  assert.equal(resolveIssuesUrl('https://evil.example/example/path-of-summoner/issues/new'), null)
-  assert.equal(resolveIssuesUrl('https://github.com/example/path-of-summoner/issues'), null)
+  assert.equal(resolveIssuesUrl('http://github.com/example/summoner-of-exile/issues/new'), null)
+  assert.equal(resolveIssuesUrl('https://evil.example/example/summoner-of-exile/issues/new'), null)
+  assert.equal(resolveIssuesUrl('https://github.com/example/summoner-of-exile/issues'), null)
   assert.equal(resolveIssuesUrl('https://github.com/example/../issues/new'), null)
   assert.equal(resolveIssuesUrl('https://github.com/example/repo/issues/new?foo=bar'), null)
   assert.equal(resolveIssuesUrl('https://github.com/example/repo/issues/new#frag'), null)
   assert.equal(
-    resolveIssuesUrl('  https://github.com/example/path-of-summoner/issues/new/  '),
-    'https://github.com/example/path-of-summoner/issues/new',
+    resolveIssuesUrl('  https://github.com/example/summoner-of-exile/issues/new/  '),
+    'https://github.com/example/summoner-of-exile/issues/new',
   )
 
   assert.equal(formatBrowserContext({ userAgent: 'TestBrowser/1.0' }, { width: 1280, height: 900 }), 'TestBrowser/1.0 (1280x900)')
@@ -6070,21 +6081,166 @@ test('issue-link helpers validate GitHub issue URLs and format prefilled query p
     buildWrongNumberIssueUrl('javascript:alert(1)', { shareLink: 'https://example.com/', gamePatch: '1.0.0', browser: 'Test' }),
     null,
   )
-  const built = buildWrongNumberIssueUrl('https://github.com/example/path-of-summoner/issues/new', {
-    shareLink: 'https://pathofsummoner.example/?v=1&spirit=150',
+  const built = buildWrongNumberIssueUrl('https://github.com/example/summoner-of-exile/issues/new', {
+    shareLink: 'https://summoner-of-exile.vercel.app/?v=1&spirit=150',
     gamePatch: '1.0.0 notes (0.5.5 base tables)',
     browser: 'TestBrowser/1.0 (1280x900)',
   })
   assert.ok(typeof built === 'string')
   const parsed = new URL(built)
-  assert.equal(parsed.origin + parsed.pathname, 'https://github.com/example/path-of-summoner/issues/new')
+  assert.equal(parsed.origin + parsed.pathname, 'https://github.com/example/summoner-of-exile/issues/new')
   assert.equal(parsed.searchParams.get('template'), WRONG_NUMBER_ISSUE_TEMPLATE)
-  assert.equal(parsed.searchParams.get('share-link'), 'https://pathofsummoner.example/?v=1&spirit=150')
+  assert.equal(parsed.searchParams.get('share-link'), 'https://summoner-of-exile.vercel.app/?v=1&spirit=150')
   assert.equal(parsed.searchParams.get('game-patch'), '1.0.0 notes (0.5.5 base tables)')
   assert.equal(parsed.searchParams.get('browser'), 'TestBrowser/1.0 (1280x900)')
+
+  // Large multi-group 5-socket lineup with full assumptions + long share URL stays <= maxIssueUrlLength
+  // and preserves share-link, game-patch, browser, and lineup.
+  const allGroups = Object.fromEntries(research.planning_catalog.skills.map(skill => [
+    skill.id,
+    { summoned: true, effective_level: 20, quality: 20, support_sockets: 5 },
+  ]))
+  const bigOverrides = {
+    spirit: 1200,
+    free_warriors_from_sceptre: 0,
+    discipline_level: 20,
+    sceptre_mods: {
+      ally_damage_percent: 120,
+      ally_attack_speed_percent: 30,
+      ally_cast_speed_percent: 25,
+      ally_added_attack_physical: [20, 40],
+      ally_added_attack_fire: [15, 30],
+      ally_added_attack_cold: [12, 24],
+      ally_added_attack_lightning: [5, 50],
+      minion_life_percent: 45,
+    },
+    effective_level: 20,
+    gem_level_bonus: 4,
+    quality: 20,
+    support_sockets: 5,
+    loyal_pack: true,
+    combat: { ice_armour_uptime: 0.667, armour_break_horizon_seconds: 15 },
+    groups: allGroups,
+  }
+  const bigResult = compareMinionOptions(defaultPublicJournal, research, {
+    overrides: {
+      ...bigOverrides,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(skill => [
+        skill.id,
+        { summoned: ['warrior', 'frost-mage'].includes(skill.id), effective_level: 20, quality: 20, support_sockets: 5 },
+      ])),
+    },
+  })
+  const bigContext = {
+    ...bigResult,
+    snapshot: compareMinionOptions(defaultPublicJournal, research, {
+      overrides: {
+        ...bigOverrides,
+        spirit: 25,
+        groups: allGroups,
+      },
+    }).snapshot,
+  }
+  const bigArmy = compareCustomArmy(
+    { ...bigContext, snapshot: { ...bigContext.snapshot, resources: { ...bigContext.snapshot.resources, spirit: { ...bigContext.snapshot.resources.spirit, value: 1200 } } } },
+    [
+      { group: 'warrior', count: 2, supports: ['Muster', 'Brutality II', 'Rage I', 'Rapid Attacks II', 'Heavy Swing'] },
+      { group: 'sniper', count: 2, supports: ['Muster', 'Brutality II', 'Rapid Attacks II', 'Heft', 'Multishot II'] },
+      { group: 'frost-mage', count: 2, supports: ['Muster', 'Cold Attunement', 'Rapid Casting II', 'Controlled Destruction', 'Multishot II'] },
+      { group: 'storm-mage', count: 2, supports: ['Muster', 'Lightning Attunement', 'Rapid Casting II', 'Controlled Destruction', 'Elemental Army'] },
+      { group: 'arsonist', count: 2, supports: ['Muster', 'Fire Attunement', 'Elemental Armament II', 'Rapid Attacks II', 'Multishot II'] },
+      { group: 'reaver', count: 2, supports: ['Muster', 'Brutality II', 'Rage I', 'Rapid Attacks II', 'Heavy Swing'] },
+      { group: 'brute', count: 1, supports: ['Muster', 'Brutality II', 'Rage I', 'Rapid Attacks II', 'Heavy Swing'] },
+      { group: 'cleric', count: 1, supports: ['Meat Shield II', 'Elemental Army', 'Last Gasp'] },
+      { group: 'ravenous-swarm', count: 1, supports: ['Armour Demolisher II', 'Corrosion', 'Rapid Attacks II', 'Brutality II', 'Rage I'] },
+      { group: 'hound', count: 1, supports: ['Meat Shield II', 'Elemental Army', 'Last Gasp', 'Brutality II', 'Rapid Attacks II'] },
+      { group: 'wolf-pack', count: 1, supports: ['Brutality II', 'Rage I', 'Rapid Attacks II', 'Heavy Swing', 'Loyalty'] },
+      { group: 'vaal-guard', count: 1, supports: ['Muster', 'Fire Attunement', 'Elemental Armament II', 'Multishot II', 'Heft'] },
+    ],
+  )
+  assert.equal(bigArmy.status, 'feasible', bigArmy.messages.join(' · '))
+  const bigTrace = compactTraceLines(bigContext, bigArmy.candidate, 10, 'BIG5')
+  assert.ok(bigTrace.length >= 16, 'Large 12-group 5-socket lineup produces a multi-line compact trace')
+  const bigShare = `https://summoner-of-exile.vercel.app/${encodeShareUrl({ overrides: bigOverrides, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: true })}`
+  const bigUrl = buildWrongNumberIssueUrl(DEFAULT_ISSUES_URL, {
+    shareLink: bigShare,
+    gamePatch: research.planning_catalog.source.game_patch,
+    browser: 'Mozilla/5.0 Chrome/130 (1607x900)',
+    lineup: '#10 (BIG5)',
+    trace: bigTrace,
+  })
+  assert.ok(typeof bigUrl === 'string' && bigUrl.length <= maxIssueUrlLength, `Large 12-group 5-socket URL fits budget (${bigUrl?.length} <= ${maxIssueUrlLength})`)
+  const bigParsed = new URL(bigUrl)
+  assert.equal(bigParsed.searchParams.get('template'), WRONG_NUMBER_ISSUE_TEMPLATE)
+  assert.equal(bigParsed.searchParams.get('share-link'), bigShare)
+  assert.equal(bigParsed.searchParams.get('game-patch'), research.planning_catalog.source.game_patch)
+  assert.equal(bigParsed.searchParams.get('browser'), 'Mozilla/5.0 Chrome/130 (1607x900)')
+  assert.equal(bigParsed.searchParams.get('lineup'), '#10 (BIG5)')
+
+  // Even when a huge share link forces trimming on that 12-group 5-socket trace, URL stays <= 8000 and keeps core fields intact.
+  const paddedShare = `${bigShare}&note=${'x'.repeat(3500)}`
+  const trimmedBigUrl = buildWrongNumberIssueUrl(DEFAULT_ISSUES_URL, {
+    shareLink: paddedShare,
+    gamePatch: research.planning_catalog.source.game_patch,
+    browser: 'Mozilla/5.0 Chrome/130 (1607x900)',
+    lineup: '#10 (BIG5)',
+    trace: bigTrace,
+  })
+  assert.ok(typeof trimmedBigUrl === 'string' && trimmedBigUrl.length <= maxIssueUrlLength, `Trimmed large lineup URL fits budget (${trimmedBigUrl?.length} <= ${maxIssueUrlLength})`)
+  const trimmedParsed = new URL(trimmedBigUrl)
+  assert.equal(trimmedParsed.searchParams.get('share-link'), paddedShare)
+  assert.equal(trimmedParsed.searchParams.get('game-patch'), research.planning_catalog.source.game_patch)
+  assert.equal(trimmedParsed.searchParams.get('browser'), 'Mozilla/5.0 Chrome/130 (1607x900)')
+  assert.equal(trimmedParsed.searchParams.get('lineup'), '#10 (BIG5)')
+  assert.ok(trimmedParsed.searchParams.get('calculation-trace')?.endsWith(traceTrimmedNote), 'Trimmed trace appends traceTrimmedNote')
+
+  // When a valid setup carries a huge custom reservation source name so the share link alone exceeds 8,000 chars,
+  // buildWrongNumberIssueUrl falls back to shareLinkTrimmedNote and stays strictly within maxIssueUrlLength.
+  const hugeCustomResOverrides = {
+    spirit: 200,
+    reservation_efficiency: {
+      custom: [
+        { source: `Custom reservation ${'A'.repeat(8150)}`, scope: 'minion_skills', efficiency_percent: 10 },
+      ],
+    },
+  }
+  const hugeShare = `https://summoner-of-exile.vercel.app/${encodeShareUrl({ overrides: hugeCustomResOverrides, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false })}`
+  assert.ok(hugeShare.length > maxIssueUrlLength, 'Encoded share link alone exceeds 8,000 chars')
+  const fallbackUrl = buildWrongNumberIssueUrl(DEFAULT_ISSUES_URL, {
+    shareLink: hugeShare,
+    gamePatch: research.planning_catalog.source.game_patch,
+    browser: 'Mozilla/5.0 Chrome/130 (1607x900)',
+    lineup: '#10 (BIG5)',
+    trace: bigTrace,
+  })
+  assert.ok(typeof fallbackUrl === 'string' && fallbackUrl.length <= maxIssueUrlLength, `Oversized share-link fallback stays within budget (${fallbackUrl?.length} <= ${maxIssueUrlLength})`)
+  const fallbackParsed = new URL(fallbackUrl)
+  assert.equal(fallbackParsed.searchParams.get('template'), WRONG_NUMBER_ISSUE_TEMPLATE)
+  assert.equal(fallbackParsed.searchParams.get('share-link'), shareLinkTrimmedNote)
+  assert.equal(fallbackParsed.searchParams.get('game-patch'), research.planning_catalog.source.game_patch)
+  assert.equal(fallbackParsed.searchParams.get('lineup'), '#10 (BIG5)')
+  assert.ok(Boolean(fallbackParsed.searchParams.get('calculation-trace')), 'Fallback URL still carries the compact trace within budget')
+
+  // When both share-link AND trace exceed the budget, the trace uses traceTrimmedWithoutShareNote (no conflicting instruction).
+  const hugeTrace = Array.from({ length: 40 }, () => bigTrace).flat()
+  const bothTrimmedUrl = buildWrongNumberIssueUrl(DEFAULT_ISSUES_URL, {
+    shareLink: hugeShare,
+    gamePatch: research.planning_catalog.source.game_patch,
+    browser: 'Mozilla/5.0 Chrome/130 (1607x900)',
+    lineup: '#10 (BIG5)',
+    trace: hugeTrace,
+  })
+  assert.ok(typeof bothTrimmedUrl === 'string' && bothTrimmedUrl.length <= maxIssueUrlLength, `Both-trimmed URL fits budget (${bothTrimmedUrl?.length} <= ${maxIssueUrlLength})`)
+  const bothTrimmedParsed = new URL(bothTrimmedUrl)
+  assert.equal(bothTrimmedParsed.searchParams.get('share-link'), shareLinkTrimmedNote)
+  assert.ok(bothTrimmedParsed.searchParams.get('calculation-trace')?.endsWith(traceTrimmedWithoutShareNote), 'Both-trimmed URL uses non-conflicting traceTrimmedWithoutShareNote')
+
+  // An oversized base URL that cannot even fit the minimal template URL within maxIssueUrlLength returns null.
+  const oversizedBase = `https://github.com/example/${'r'.repeat(maxIssueUrlLength)}/issues/new`
+  assert.equal(buildWrongNumberIssueUrl(oversizedBase, { shareLink: 'https://summoner-of-exile.vercel.app/', gamePatch: '1.0.0', browser: 'Test' }), null)
 })
 
-test('Number looks wrong link is hidden by default and renders once in the setup sidebar with live prefilled params when issuesUrl is configured', async t => {
+test('issue links default to REPO_URL/issues/new on sidebar and every lineup card, hide for issuesUrl=null or unsafe URLs, and update live', async t => {
   const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
   const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   const originalInnerWidth = Object.getOwnPropertyDescriptor(globalThis, 'innerWidth')
@@ -6101,7 +6257,7 @@ test('Number looks wrong link is hidden by default and renders once in the setup
   })
   Object.defineProperty(globalThis, 'location', {
     configurable: true,
-    value: { origin: 'https://pathofsummoner.example', pathname: '/', search: '', hash: '' },
+    value: { origin: 'https://summoner-of-exile.vercel.app', pathname: '/', search: '', hash: '' },
   })
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
@@ -6110,36 +6266,76 @@ test('Number looks wrong link is hidden by default and renders once in the setup
   Object.defineProperty(globalThis, 'innerWidth', { configurable: true, value: 1607 })
   Object.defineProperty(globalThis, 'innerHeight', { configurable: true, value: 900 })
 
-  class IdleWorker {
-    postMessage() {}
+  const sampleResult = compareMinionOptions(defaultPublicJournal, research, { overrides: { spirit: 120 } })
+  const workers = []
+  class CapturingWorker {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request }
     terminate() {}
   }
+  const descendants = root => root ? [root, ...(root.children ?? []).flatMap(descendants)] : []
 
-  // Default public mode (issuesUrl unset): hidden everywhere, zero account/email strings.
-  const defaultView = await clientView(t, IdleWorker, 'default')
-  assertAbsent(defaultView.nodes().find(n => n.type === 'a' && n.props?.class === 'issue-report-link'), 'Step 3 issue link never renders')
-  assertAbsent(defaultView.nodes().find(n => n.type === 'a' && n.props?.class === 'setup-sidebar-issue-link'), 'Sidebar issue link hidden when issuesUrl is unset')
+  // Default public mode (issuesUrl unset): falls back to DEFAULT_ISSUES_URL (REPO_URL/issues/new) on sidebar AND every lineup card.
+  const defaultView = await clientView(t, CapturingWorker, 'default')
+  workers.at(-1).onmessage({ data: { result: sampleResult } })
+  assertAbsent(defaultView.nodes().find(n => n.type === 'a' && n.props?.class === 'issue-report-link'), 'Step 3 toolbar omits duplicate issue link')
+  const defaultSidebarLink = defaultView.nodes().find(n => n.type === 'a' && n.props?.class === 'setup-sidebar-issue-link')
+  assert.ok(Boolean(defaultSidebarLink), 'Sidebar issue link renders by default using REPO_URL/issues/new')
+  const defaultSidebarParsed = new URL(defaultSidebarLink.props.href)
+  assert.equal(defaultSidebarParsed.origin + defaultSidebarParsed.pathname, DEFAULT_ISSUES_URL)
+  assert.equal(defaultSidebarParsed.searchParams.get('template'), 'wrong-number.yml')
+
+  const defaultCards = defaultView.nodes().filter(n => n.type === 'article' && n.props?.class === 'army-card generated-card')
+  assert.equal(defaultCards.length, sampleResult.rows.length, 'Every ranked lineup card renders')
+  const defaultCardLinks = defaultView.nodes().filter(n => n.type === 'a' && n.props?.class === 'card-issue-link')
+  assert.equal(defaultCardLinks.length, sampleResult.rows.length, 'Every ranked lineup card shows a Report a problem link without opening theorycrafter details')
+  defaultCardLinks.forEach((link, idx) => {
+    assert.equal(text(link), 'Report a problem')
+    assert.equal(link.props.target, '_blank')
+    assert.equal(link.props.rel, 'noopener noreferrer')
+    assert.match(link.props['aria-label'], new RegExp(`#${idx + 1}.*GitHub.*free GitHub account`, 'i'))
+    assert.ok(link.props.href.length <= maxIssueUrlLength, `Card #${idx + 1} issue URL fits budget`)
+    const parsed = new URL(link.props.href)
+    assert.equal(parsed.origin + parsed.pathname, DEFAULT_ISSUES_URL)
+    assert.equal(parsed.searchParams.get('template'), 'wrong-number.yml')
+    assert.equal(parsed.searchParams.get('share-link'), 'https://summoner-of-exile.vercel.app/')
+    assert.equal(parsed.searchParams.get('game-patch'), research.planning_catalog.source.game_patch)
+    assert.equal(parsed.searchParams.get('browser'), 'MockChrome/130 (1607x900)')
+    assert.match(parsed.searchParams.get('lineup'), new RegExp(`^#${idx + 1} \\(`))
+    assert.match(parsed.searchParams.get('calculation-trace'), new RegExp(`^Lineup #${idx + 1} \\(`))
+  })
   const defaultPageText = text(defaultView.nodes()[0])
-  assert.equal(defaultPageText.includes('Number looks wrong'), false)
   assert.equal(defaultPageText.includes('@'), false, 'Default page contains no email address')
+  assert.equal(defaultPageText.includes('github.com'), false, 'Visible page text does not print repository URL or account name')
   defaultView.dispose()
 
-  // Non-https / unsafe issuesUrl is rejected safely.
-  for (const unsafeUrl of ['javascript:alert(1)', 'http://github.com/example/path-of-summoner/issues/new', 'https://evil.example/a/b/issues/new']) {
-    const unsafeView = await clientView(t, IdleWorker, 'default', { issuesUrl: unsafeUrl })
+  // Explicit issuesUrl={null}: hides sidebar and per-card issue links cleanly.
+  const nullView = await clientView(t, CapturingWorker, 'default', { issuesUrl: null })
+  workers.at(-1).onmessage({ data: { result: sampleResult } })
+  assertAbsent(nullView.nodes().find(n => n.type === 'a' && n.props?.class === 'issue-report-link'), 'Step 3 omits issue link when issuesUrl is null')
+  assertAbsent(nullView.nodes().find(n => n.type === 'a' && n.props?.class === 'setup-sidebar-issue-link'), 'Sidebar hides issue link when issuesUrl is null')
+  assert.equal(nullView.nodes().filter(n => n.type === 'a' && n.props?.class === 'card-issue-link').length, 0, 'Cards hide Report a problem link when issuesUrl is null')
+  nullView.dispose()
+
+  // Non-https / unsafe issuesUrl is rejected safely on both sidebar and lineup cards.
+  for (const unsafeUrl of ['javascript:alert(1)', 'http://github.com/example/summoner-of-exile/issues/new', 'https://evil.example/a/b/issues/new']) {
+    const unsafeView = await clientView(t, CapturingWorker, 'default', { issuesUrl: unsafeUrl })
+    workers.at(-1).onmessage({ data: { result: sampleResult } })
     assertAbsent(unsafeView.nodes().find(n => n.type === 'a' && n.props?.class === 'issue-report-link'), `Step 3 omits issue link for unsafe issuesUrl: ${unsafeUrl}`)
     assertAbsent(unsafeView.nodes().find(n => n.type === 'a' && n.props?.class === 'setup-sidebar-issue-link'), `Sidebar rejects unsafe issuesUrl: ${unsafeUrl}`)
+    assert.equal(unsafeView.nodes().filter(n => n.type === 'a' && n.props?.class === 'card-issue-link').length, 0, `Cards reject unsafe issuesUrl: ${unsafeUrl}`)
     unsafeView.dispose()
   }
 
-  // Valid GitHub issuesUrl: rendered once in the setup sidebar (omitted from Step 3 toolbar) with dynamic prefilled params.
-  const configuredUrl = 'https://github.com/example/path-of-summoner/issues/new'
-  const view = await clientView(t, IdleWorker, 'default', { issuesUrl: configuredUrl })
-  const descendants = root => root ? [root, ...(root.children ?? []).flatMap(descendants)] : []
+  // Valid custom GitHub issuesUrl override: rendered on sidebar and lineup cards with live prefilled params.
+  const configuredUrl = 'https://github.com/example/summoner-of-exile/issues/new'
+  const view = await clientView(t, CapturingWorker, 'default', { issuesUrl: configuredUrl })
+  workers.at(-1).onmessage({ data: { result: sampleResult } })
   const step3Section = view.nodes().find(n => n.type === 'section' && n.props?.class === 'planner-step planner-results')
   const sidebarSection = view.nodes().find(n => n.type === 'aside' && n.props?.class === 'setup-sidebar')
   const step3Link = () => descendants(step3Section).find(n => n.type === 'a' && n.props?.class === 'issue-report-link')
   const sidebarLink = () => descendants(sidebarSection).find(n => n.type === 'a' && n.props?.class === 'setup-sidebar-issue-link')
+  const firstCardLink = () => view.nodes().find(n => n.type === 'a' && n.props?.class === 'card-issue-link')
 
   assertAbsent(step3Link(), 'Step 3 toolbar omits duplicate Number looks wrong link')
   assert.equal(text(sidebarLink()), 'Number looks wrong')
@@ -6154,23 +6350,103 @@ test('Number looks wrong link is hidden by default and renders once in the setup
   const initialParsed = new URL(initialHref)
   assert.equal(initialParsed.origin + initialParsed.pathname, configuredUrl)
   assert.equal(initialParsed.searchParams.get('template'), 'wrong-number.yml')
-  assert.equal(initialParsed.searchParams.get('share-link'), 'https://pathofsummoner.example/')
+  assert.equal(initialParsed.searchParams.get('share-link'), 'https://summoner-of-exile.vercel.app/')
   assert.equal(initialParsed.searchParams.get('game-patch'), research.planning_catalog.source.game_patch)
   assert.equal(initialParsed.searchParams.get('browser'), 'MockChrome/130 (1607x900)')
+  assert.equal(new URL(firstCardLink().props.href).origin + new URL(firstCardLink().props.href).pathname, configuredUrl)
 
-  // Updating applied inputs (Spirit=150 via Compare + toggling support variants) dynamically updates the sidebar link.
+  // Updating applied inputs (Spirit=150 via Compare + toggling support variants) dynamically updates both sidebar and card links.
   const spiritControl = view.control('spirit')
   spiritControl.props.onInput(inputEvent('150'))
   const form = view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning')
   form.props.onSubmit({ preventDefault() {}, submitter: null })
   view.control('support-variants').props.onChange({ currentTarget: { checked: true } })
+  workers.at(-1).onmessage({ data: { result: sampleResult } })
 
   const updatedHref = sidebarLink().props.href
   const updatedParsed = new URL(updatedHref)
   assert.equal(updatedParsed.searchParams.get('template'), 'wrong-number.yml')
-  assert.equal(updatedParsed.searchParams.get('share-link'), 'https://pathofsummoner.example/?v=1&spirit=150&variants=1')
+  assert.equal(updatedParsed.searchParams.get('share-link'), 'https://summoner-of-exile.vercel.app/?v=1&spirit=150&variants=1')
   assert.equal(updatedParsed.searchParams.get('game-patch'), research.planning_catalog.source.game_patch)
   assert.equal(updatedParsed.searchParams.get('browser'), 'MockChrome/130 (1607x900)')
+
+  const updatedCardParsed = new URL(firstCardLink().props.href)
+  assert.equal(updatedCardParsed.searchParams.get('template'), 'wrong-number.yml')
+  assert.equal(updatedCardParsed.searchParams.get('share-link'), 'https://summoner-of-exile.vercel.app/?v=1&spirit=150&variants=1')
+  assert.match(updatedCardParsed.searchParams.get('lineup'), /^#1 \(/)
+  assert.match(updatedCardParsed.searchParams.get('calculation-trace'), /^Lineup #1 \(/)
+
+  // Held-worker Compare transition: while the previous cards remain visible during Compare feedback,
+  // their Report a problem link must keep the share link of the displayed result instead of the pending setup.
+  const holdView = await clientView(t, CapturingWorker, 'default', { issuesUrl: configuredUrl, compareFeedbackMinMs: 250 })
+  workers.at(-1).onmessage({ data: { result: sampleResult } })
+  const holdCardLink = () => holdView.nodes().find(n => n.type === 'a' && n.props?.class === 'card-issue-link')
+  assert.equal(new URL(holdCardLink().props.href).searchParams.get('share-link'), 'https://summoner-of-exile.vercel.app/')
+
+  const copiedLinks = []
+  const replacedUrls = []
+  const prevClipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard')
+  const prevHistory = Object.getOwnPropertyDescriptor(globalThis, 'history')
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async text => { copiedLinks.push(text) } },
+  })
+  Object.defineProperty(globalThis, 'history', {
+    configurable: true,
+    value: {
+      replaceState: (_state, _title, next) => {
+        const parsedNext = new URL(String(next), globalThis.location.origin)
+        globalThis.location.pathname = parsedNext.pathname
+        globalThis.location.search = parsedNext.search
+        globalThis.location.hash = parsedNext.hash
+        replacedUrls.push(parsedNext.pathname + parsedNext.search + parsedNext.hash)
+      },
+    },
+  })
+  try {
+    holdView.control('spirit').props.onInput(inputEvent('240'))
+    const holdForm = holdView.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning')
+    holdForm.props.onSubmit({ preventDefault() {}, submitter: null })
+    assert.equal(globalThis.location.search, '?v=1&spirit=240', 'Applying Compare updates the browser address bar to the new applied setup')
+    // Previous cards stay visible while worker is pending and compareFeedbackMinMs has not elapsed.
+    assert.ok(Boolean(holdCardLink()), 'Previous cards remain visible during held Compare transition')
+    assert.equal(
+      new URL(holdCardLink().props.href).searchParams.get('share-link'),
+      'https://summoner-of-exile.vercel.app/',
+      'Card report link stays pinned to the displayed result setup until the new search result commits',
+    )
+    // Copy share link copies the displayed lineup's setup while Compare is still pending,
+    // without rewinding the browser address bar away from ?v=1&spirit=240.
+    const replaceCountBeforeCopy = replacedUrls.length
+    const copyShareBtn = holdView.nodes().find(n => n.type === 'button' && text(n) === 'Copy share link')
+    assert.ok(Boolean(copyShareBtn), 'Copy share link button exists')
+    await copyShareBtn.props.onClick()
+    assert.equal(copiedLinks.at(-1), 'https://summoner-of-exile.vercel.app/', 'Copy share link matches the displayed lineup during held Compare')
+    assert.equal(replacedUrls.length, replaceCountBeforeCopy, 'Copy share link during held Compare does not call replaceState')
+    assert.equal(globalThis.location.search, '?v=1&spirit=240', 'Address bar stays on ?v=1&spirit=240 after Copy share link during held Compare')
+
+    const nextResult = compareMinionOptions(defaultPublicJournal, research, { overrides: { spirit: 240 } })
+    workers.at(-1).onmessage({ data: { result: nextResult } })
+    // Still held until compareFeedbackMinMs elapses: card report link still matches the still-displayed previous result.
+    assert.equal(
+      new URL(holdCardLink().props.href).searchParams.get('share-link'),
+      'https://summoner-of-exile.vercel.app/',
+      'Card report link remains on previous result while new result is held for compareFeedbackMinMs',
+    )
+    await new Promise(resolve => setTimeout(resolve, 300))
+    assert.equal(
+      new URL(holdCardLink().props.href).searchParams.get('share-link'),
+      'https://summoner-of-exile.vercel.app/?v=1&spirit=240',
+      'Card report link updates to the new setup once the new result is revealed',
+    )
+    assert.equal(globalThis.location.search, '?v=1&spirit=240', 'Address bar remains synced to ?v=1&spirit=240 after held Compare completes')
+  } finally {
+    if (prevClipboard) Object.defineProperty(globalThis.navigator, 'clipboard', prevClipboard)
+    else delete globalThis.navigator.clipboard
+    if (prevHistory) Object.defineProperty(globalThis, 'history', prevHistory)
+    else delete globalThis.history
+  }
+  holdView.dispose()
 })
 
 test('static guard: no strict assert in web/test-*.mjs receives a mock renderer DOM node', () => {
