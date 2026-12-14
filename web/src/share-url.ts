@@ -180,7 +180,7 @@ const isExactDecimalFractionInUnitInterval = (percentStr: string): boolean => {
 const encodeUptimeToken = (fraction: number) => `u${shiftDecimalString(String(fraction), 2).replace('.', '_')}`
 const pairs = (entries: [string, string][]) => entries.map(([key, value]) => `${key}:${value}`).join(',')
 
-export function encodeShareUrl(state: ShareState) {
+export function encodeShareUrl(state: ShareState, research?: Pick<MinionComparisonResearch, 'planning_catalog'>) {
   const o = canonicalShareOverrides(state.overrides)
   const values: Partial<Record<Param, string>> = {}
   const number = (param: Param, value: number | undefined, neutral?: number) => { if (value !== undefined && value !== neutral) values[param] = formatNumber(value) }
@@ -253,7 +253,18 @@ export function encodeShareUrl(state: ShareState) {
   if (pool(true)) values.on = pool(true)
   if (pool(false)) values.off = pool(false)
   if (o.required_groups) values.pin = o.required_groups.join(',')
-  if (o.excluded_supports) values.nosup = o.excluded_supports.map(supportToken).sort().join(',')
+  if (o.excluded_supports) {
+    const tokens = o.excluded_supports.map(supportToken).sort()
+    const catalogSupports = research?.planning_catalog.supports
+    const tokenSet = new Set(tokens)
+    const allExcluded = Boolean(
+      catalogSupports?.length
+      && tokens.length === catalogSupports.length
+      && tokenSet.size === catalogSupports.length
+      && catalogSupports.every(support => tokenSet.has(supportToken(support.name))),
+    )
+    values.nosup = allExcluded ? 'all' : tokens.join(',')
+  }
   if (o.reservation_efficiency?.custom) values.custom = stableJson(o.reservation_efficiency.custom)
   if (o.target) values.target = pairs(Object.keys(o.target).sort().map(key => [key, formatNumber(o.target![key as keyof typeof o.target]!)]))
   if (o.combat) values.combat = pairs(Object.keys(o.combat).sort().map(key => {
@@ -470,8 +481,15 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
       if (overrides.required_groups.some(id => !groupIds.includes(id))) fail('Pinned minions name an unknown minion.')
     }
     if (raw('nosup') !== undefined) {
-      const supports = new Map(research.planning_catalog.supports.map(support => [supportToken(support.name), support.name]))
-      overrides.excluded_supports = parseList(raw('nosup')!, 'Excluded supports').map(token => supports.get(token) ?? fail('Excluded supports name an unknown support.'))
+      const nosupRaw = raw('nosup')!
+      if (nosupRaw === 'all') {
+        overrides.excluded_supports = research.planning_catalog.supports.map(support => support.name)
+      } else {
+        const supports = new Map(research.planning_catalog.supports.map(support => [supportToken(support.name), support.name]))
+        const tokens = parseList(nosupRaw, 'Excluded supports')
+        if (tokens.includes('all')) fail('Excluded supports cannot combine all with individual supports.')
+        overrides.excluded_supports = tokens.map(token => supports.get(token) ?? fail('Excluded supports name an unknown support.'))
+      }
     }
     overrides.groups = groups as PlanningOverrides['groups']
 

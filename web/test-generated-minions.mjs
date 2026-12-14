@@ -8482,3 +8482,158 @@ test('Ascendancy (optional) Lich drawer, explicit uptime presets, Blackened Hear
   assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
   view.dispose()
 })
+
+test('Support pool Exclude all, bare-lineup note, require_full_supports diagnostic, 2-support pick, localStorage, nosup=all share URL, and Minion pool Enable/Disable all', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t, '')
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request; requests.push(request) } terminate() {} }
+  let view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  const submit = save => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const supportPool = () => view.nodes().find(n => n.type === 'details' && n.props?.class?.includes('support-pool'))
+  const step2Summary = () => text(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step2').children[0])
+  const allSupports = research.planning_catalog.supports.map(s => s.name).sort()
+  const supportCheckboxNames = new Set(allSupports.map(name => `support-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`))
+  const supportCheckboxes = () => view.nodes().filter(n => n.type === 'input' && n.props?.type === 'checkbox' && supportCheckboxNames.has(n.props?.name))
+
+  // Verify MinionPool already provides Enable all and Disable all.
+  assert.ok(view.control('minion-pool-enable-all'), 'MinionPool already provides Enable all')
+  assert.ok(view.control('minion-pool-disable-all'), 'MinionPool already provides Disable all')
+
+  // Verify Exclude all sits right beside Select all in SupportPool actions.
+  const actionsDiv = view.nodes().find(n => n.type === 'div' && n.props?.class === 'support-pool-actions')
+  const actionButtonNames = actionsDiv.children.filter(c => c?.type === 'button').map(c => c.props.name)
+  assert.equal(actionButtonNames[0], 'support-pool-select-all')
+  assert.equal(actionButtonNames[1], 'support-pool-exclude-all')
+  assert.equal(view.control('support-pool-select-all').props.disabled, true)
+  assert.equal(view.control('support-pool-exclude-all').props.disabled, false)
+  assert.equal(supportCheckboxes().length, allSupports.length)
+  assert.ok(supportCheckboxes().every(cb => cb.props.checked === true))
+
+  // Click Exclude all: disables Exclude all and Exclude utility, enables Select all, unchecks every checkbox, updates summaries.
+  view.control('support-pool-exclude-all').props.onClick()
+  assert.equal(view.control('support-pool-exclude-all').props.disabled, true)
+  assert.equal(view.control('exclude-utility-supports').props.disabled, true)
+  assert.equal(view.control('support-pool-select-all').props.disabled, false)
+  assert.ok(supportCheckboxes().every(cb => cb.props.checked === false))
+  assert.match(text(supportPool()), /0 of 35 supports · all excluded/)
+  assert.match(step2Summary(), /all supports off/)
+  assert.doesNotMatch(text(supportPool()), /;/)
+
+  // Save + Compare: encodes compact nosup=all, saves all 35 excluded supports, and ranks bare lineups with bare note.
+  submit(true)
+  assert.deepEqual(requests.at(-1).options.overrides.excluded_supports, allSupports)
+  assert.equal(address.location.search, '?v=1&nosup=all')
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).excluded_supports, allSupports)
+
+  const bareReq = workers.at(-1).request
+  const bareResult = compareMinionOptions(bareReq.journal, bareReq.research, bareReq.options)
+  assert.ok(bareResult.rows.length > 0, 'Partial mode with 0 allowed supports still ranks bare lineups')
+  for (const row of bareResult.rows) {
+    assert.ok(row.candidate.allocations.every(a => a.supports.length === 0), 'Every ranked bare lineup uses 0 supports')
+  }
+  workers.at(-1).onmessage({ data: { result: bareResult, requestId: bareReq.requestId } })
+  const bareNoteNode = view.nodes().find(n => n.type === 'p' && text(n) === 'All supports are excluded. Lineups are ranked bare with no support gems.')
+  assert.ok(bareNoteNode, 'Step 3 shows plain-English bare-lineup note when all supports are excluded')
+  assert.doesNotMatch(text(bareNoteNode), /;/)
+
+  // Turning on Require full support sets with all 35 supports excluded shows full-supports-pool diagnostic and hides bare note.
+  view.control('require-full-supports').props.onChange({ currentTarget: { checked: true } })
+  submit(false)
+  const fullReq = workers.at(-1).request
+  const fullResult = compareMinionOptions(fullReq.journal, fullReq.research, fullReq.options)
+  assert.equal(fullResult.rows.length, 0)
+  assert.ok(fullResult.diagnostics.some(d => d.code === 'full-supports-pool'))
+  workers.at(-1).onmessage({ data: { result: fullResult, requestId: fullReq.requestId } })
+  assert.equal(view.nodes().some(n => n.type === 'p' && text(n) === 'All supports are excluded. Lineups are ranked bare with no support gems.'), false)
+  assert.ok(view.nodes().some(n => n.type === 'p' && n.props?.class?.includes('no-lineup-fix') && text(n).includes('too few supports are available in the support pool')))
+  assert.ok(view.control('disable-full-supports'))
+
+  // Turn off Require full support sets and tick 2 supports: re-enables Exclude all and ranks using only those 2 supports.
+  view.control('require-full-supports').props.onChange({ currentTarget: { checked: false } })
+  view.control('support-cold-attunement').props.onChange({ currentTarget: { checked: true } })
+  view.control('support-rapid-casting-i').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(view.control('support-pool-exclude-all').props.disabled, false)
+  assert.equal(view.control('support-pool-select-all').props.disabled, false)
+  assert.match(text(supportPool()), /2 of 35 supports · 33 excluded/)
+  submit(true)
+  const twoAllowed = new Set(['Cold Attunement', 'Rapid Casting I'])
+  const expectedExcluded33 = allSupports.filter(name => !twoAllowed.has(name))
+  assert.deepEqual(requests.at(-1).options.overrides.excluded_supports, expectedExcluded33)
+  assert.ok(!address.location.search.includes('nosup=all'))
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).excluded_supports, expectedExcluded33)
+  const twoReq = workers.at(-1).request
+  const twoResult = compareMinionOptions(twoReq.journal, twoReq.research, twoReq.options)
+  assert.ok(twoResult.rows.length > 0)
+  assert.ok(twoResult.rows.some(row => row.candidate.allocations.some(a => a.supports.length > 0)), 'Ticked supports are used in ranked lineups')
+  for (const row of twoResult.rows) {
+    assert.ok(row.candidate.allocations.every(a => a.supports.every(name => twoAllowed.has(name))), 'Only the 2 ticked supports may appear')
+  }
+  workers.at(-1).onmessage({ data: { result: twoResult, requestId: twoReq.requestId } })
+  assert.equal(view.nodes().some(n => n.type === 'p' && text(n) === 'All supports are excluded. Lineups are ranked bare with no support gems.'), false)
+
+  // Reload from localStorage restores the 33-excluded / 2-allowed setup cleanly.
+  view.dispose()
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(view.control('support-cold-attunement').props.checked, true)
+  assert.equal(view.control('support-rapid-casting-i').props.checked, true)
+  assert.equal(supportCheckboxes().filter(cb => cb.props.checked).length, 2)
+  assert.match(text(supportPool()), /2 of 35 supports · 33 excluded/)
+
+  // Exclude all again, Save, and reload from localStorage: restores all 35 excluded cleanly.
+  view.control('support-pool-exclude-all').props.onClick()
+  submit(true)
+  assert.equal(address.location.search, '?v=1&nosup=all')
+  view.dispose()
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(view.control('support-pool-exclude-all').props.disabled, true)
+  assert.equal(view.control('support-pool-select-all').props.disabled, false)
+  assert.ok(supportCheckboxes().every(cb => cb.props.checked === false))
+  assert.match(text(supportPool()), /0 of 35 supports · all excluded/)
+
+  // Load ?v=1&nosup=all share URL: restores all 35 excluded, then Select all restores all 35.
+  view.dispose()
+  address.location.search = '?v=1&nosup=all'
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(view.control('support-pool-exclude-all').props.disabled, true)
+  assert.equal(view.control('support-pool-select-all').props.disabled, false)
+  assert.ok(supportCheckboxes().every(cb => cb.props.checked === false))
+  assert.match(text(supportPool()), /0 of 35 supports · all excluded/)
+  view.control('support-pool-select-all').props.onClick()
+  assert.equal(view.control('support-pool-select-all').props.disabled, true)
+  assert.equal(view.control('support-pool-exclude-all').props.disabled, false)
+  assert.ok(supportCheckboxes().every(cb => cb.props.checked === true))
+  assert.match(text(supportPool()), /All 35 supports/)
+  submit(false)
+  assert.equal(requests.at(-1).options.overrides.excluded_supports, undefined)
+  assert.equal(address.location.search, '')
+
+  // Pin-preservation parity: Exclude all preserves pinned minions and matches unticking all 35 individually.
+  const warriorPin = view.control('warrior-pin')
+  warriorPin.props.onClick()
+  assert.equal(warriorPin.props['aria-pressed'], true)
+  view.control('support-pool-exclude-all').props.onClick()
+  assert.equal(warriorPin.props['aria-pressed'], true, 'Exclude all does not clear pinned minions')
+  submit(true)
+  const bulkWithPin = JSON.parse(items.get(savedInputsKey))
+  assert.deepEqual(bulkWithPin.required_groups, ['warrior'])
+  assert.equal(bulkWithPin.excluded_supports.length, allSupports.length)
+  assert.equal(address.location.search, '?v=1&pin=warrior&nosup=all')
+
+  view.control('support-pool-select-all').props.onClick()
+  submit(true)
+  assert.equal(address.location.search, '?v=1&pin=warrior')
+  assert.equal(JSON.parse(items.get(savedInputsKey)).excluded_supports, undefined)
+  for (const name of allSupports) {
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    view.control(`support-${slug}`).props.onChange({ currentTarget: { checked: false } })
+  }
+  submit(true)
+  assert.equal(address.location.search, '?v=1&pin=warrior&nosup=all', 'Unticking all 35 individually produces the same compact URL as Exclude all')
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)), bulkWithPin, 'Exclude all matches unticking every support one by one')
+  assert.equal(warriorPin.props['aria-pressed'], true)
+  assert.equal(view.control('support-pool-exclude-all').props.disabled, true)
+  view.dispose()
+})

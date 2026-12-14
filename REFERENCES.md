@@ -2255,6 +2255,17 @@ Mandatory references gate for **`pos-yds7`** (**PASSED 2026-12-13**), verified d
   - **Scenario 3 (Endgame Level 20 with opt-in Spectres, Spirit 300, Balanced):** `#1` stays `1× Frost Mage + 1× Storm Mage + 4× Vaal Guard + 1× Warrior` (`fitScore 64.5029`, Frost Mage and Storm Mage adopting `Elemental Penetration` while Vaal Guard keeps its Physical loadout and Warrior keeps `Meat Shield II`), `#2` rises to `1× Cleric + 1× Frost Mage + 1× Storm Mage + 4× Vaal Guard` (`fitScore 63.799`), and `#3` is `1× Storm Mage + 5× Vaal Guard` (`fitScore 63.0218`).
   - **Scenario 4 (Attribute-limited Level 10, Spirit 180, Lv 1/2/3 gem caps + Str 10 / Dex 10 / Int 20):** `#1` stays `4× Frost Mage` (`fitScore 73.0103`, Tier 2 `Elemental Penetration` fits inside Level 2 gem cap and `20 Int`, boosting boss DPS `440.79 → 563.50` and boss Freeze `6.7833 s → 5.3062 s`), while `3× Frost Mage + 2× Warrior` (`63.8118`) moves to `#2` ahead of `1× Arsonist + 3× Frost Mage` (`63.6844`) at `#3`.
 
+## Support pool bulk Exclude all and compact `nosup=all` share URL (`pos-c83t`, checked 2026-12-14)
+
+UI/state-only change (zero game-mechanics or scoring changes; pre-change gate verified against `main` baseline `66cc000`, implemented in `pos-c83t` across [GeneratedMinions.tsx](web/src/GeneratedMinions.tsx) and [share-url.ts](web/src/share-url.ts)):
+
+- **Calculator behavior ([GeneratedMinions.tsx](web/src/GeneratedMinions.tsx), [share-url.ts](web/src/share-url.ts)):**
+  - `SupportPool` now includes an **Exclude all** (`name="support-pool-exclude-all"`) action beside **Select all**, disabled when all `35` modeled supports are excluded. It follows the exact `onExcluded` state path used by single-support toggles (preserving minion pins identically to unticking all supports one by one).
+  - `MinionPool` already provides the matching bulk pair (**Enable all** / **Disable all**, clearing pins on **Disable all** with empty-pool messaging) and remains intact.
+  - Excluding all supports in partial mode (`require_full_supports: false`) continues to rank bare minion lineups (`0` supports) and displays a plain-English bare-lineup note in Step 3 results. Under `require_full_supports: true`, the existing `full-supports-pool` diagnostic remains active.
+  - `encodeShareUrl` emits compact `nosup=all` when every modeled catalog support is excluded; `decodeShareUrl` expands `nosup=all` back to all modeled supports while retaining backward compatibility with explicit full-list `nosup=...` links and rejecting mixed `all` + token combinations.
+- **Confidence / scope:** High (repository code and tests; no game-data claims added).
+
 ## Maintaining references
 
 For each mechanic, record the rule, direct links, source date or patch, confidence, remaining uncertainty and the calculator's actual behavior. Prefer GGG statements and pinned game data. Label firsthand observations, calculator implementations and community advice separately. Keep speculative modeling assumptions out of confirmed mechanics, and retain known implementation mismatches rather than documenting intended behavior as shipped.

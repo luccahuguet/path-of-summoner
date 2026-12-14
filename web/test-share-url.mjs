@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
-import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
+import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultInputs, supportToken } from './src/share-url.ts'
 import { defaultPublicJournal, normalizeMinionPlanning, reservationEfficiency } from './src/minion-planning.ts'
 
 const research = loadResolvedMinionCatalog()
 const base = { metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }
 const state = (overrides, extra = {}) => ({ ...base, ...extra, overrides })
 const roundTrip = (shared) => {
-  const query = encodeShareUrl(shared)
+  const query = encodeShareUrl(shared, research)
   const decoded = decodeShareUrl(query, research)
   assert.equal(decoded.error, undefined, `${query} decodes without error`)
   assert.equal(decoded.hasParams, true)
   assert.deepEqual(decoded.state, { ...shared, overrides: canonicalShareOverrides(shared.overrides) }, `${query} round-trips`)
-  assert.equal(encodeShareUrl(decoded.state), query, 'Re-encoding a decoded link reproduces the same query')
+  assert.equal(encodeShareUrl(decoded.state, research), query, 'Re-encoding a decoded link reproduces the same query')
   return query
 }
 
@@ -145,6 +145,7 @@ test('malformed, truncated, out-of-range and unknown-version links fail with a p
     '?v=1&metric=maxDps', '?v=1&case=nightmare', '?v=1&case=toString', '?v=1&case=constructor',
     '?v=1&passives=1', '?v=1&passives=33240,33240', '?v=1&passives=52971,52971', '?v=1&passives=33240,',
     '?v=1&on=ghost', '?v=1&on=hound&off=hound', '?v=1&off=,',
+    '?v=1&nosup=', '?v=1&nosup=all,maim', '?v=1&nosup=maim,all', '?v=1&nosup=all,all', '?v=1&nosup=all,', '?v=1&nosup=ALL', '?v=1&nosup=unknown-gem',
     '?v=1&target=level:90', '?v=1&target=level', '?v=1&target=speed:3', '?v=1&target=level:70,level:71', '?v=1&target=armour:abc', '?v=1&target=constructor:1',
     '?v=1&combat=pack_formation:diamond', '?v=1&combat=shock_uptime:2', '?v=1&combat=pierce_followthrough:yes', '?v=1&combat=pack_targets:0', '?v=1&combat=constructor:1',
     '?v=1&groups={"ghost":{}}', '?v=1&groups={"sniper":{"summoned":true}}', '?v=1&groups={"warrior":{"effective_level":3}}', '?v=1&groups=[1]', '?v=1&groups={"sniper":', '?v=1&groups={"sniper":{"support_sockets":7}}', '?v=1&groups={"__proto__":{}}', '?v=1&groups={"constructor":{}}',
@@ -183,4 +184,38 @@ test('legacy share links with retired The Soul Meridian (52971) load cleanly wit
     assert.equal(reservationEfficiency(wolf.skill, snapshot.resources.reservationModifiers), expectedEfficiency)
     assert.ok(snapshot.diagnostics.some(d => d.code === 'retired-reservation-passive' && /The Soul Meridian.*52971.*0%/.test(d.message)))
   }
+})
+
+test('support exclusions encode compactly as nosup=all when every catalog support is excluded and keep full-list compatibility', () => {
+  const allSupports = research.planning_catalog.supports.map(s => s.name).sort()
+  assert.equal(allSupports.length, 35)
+  const allExcludedState = state({ ...publicDefaultInputs, excluded_supports: allSupports })
+  const compactQuery = roundTrip(allExcludedState)
+  assert.equal(compactQuery, '?v=1&nosup=all', 'Excluding every modeled support encodes as compact nosup=all')
+
+  const decodedCompact = decodeShareUrl('?v=1&nosup=all', research)
+  assert.equal(decodedCompact.error, undefined)
+  assert.deepEqual(decodedCompact.state.overrides.excluded_supports, allSupports)
+
+  // Legacy full 35-token comma list still decodes cleanly and compacts on re-encode.
+  const legacyFullList = `?v=1&nosup=${allSupports.map(supportToken).sort().join(',')}`
+  const decodedLegacy = decodeShareUrl(legacyFullList, research)
+  assert.equal(decodedLegacy.error, undefined)
+  assert.deepEqual(decodedLegacy.state.overrides.excluded_supports, allSupports)
+  assert.equal(encodeShareUrl(decodedLegacy.state, research), '?v=1&nosup=all')
+
+  // 33 excluded / 2 allowed setup round-trips losslessly.
+  const allowedTwo = ['Cold Attunement', 'Rapid Casting I']
+  const excluded33 = allSupports.filter(name => !allowedTwo.includes(name))
+  const twoAllowedQuery = roundTrip(state({ ...publicDefaultInputs, excluded_supports: excluded33 }))
+  assert.ok(!twoAllowedQuery.includes('nosup=all'), 'Partial exclusion uses explicit support tokens')
+  const twoAllowedTokens = new URLSearchParams(twoAllowedQuery).get('nosup').split(',')
+  assert.equal(twoAllowedTokens.length, 33)
+  assert.ok(!twoAllowedTokens.includes('cold-attunement') && !twoAllowedTokens.includes('rapid-casting-i'))
+  const decodedTwoAllowed = decodeShareUrl(twoAllowedQuery, research)
+  assert.deepEqual(decodedTwoAllowed.state.overrides.excluded_supports, excluded33)
+
+  // Combining all with individual tokens fails with a clear error.
+  assert.equal(decodeShareUrl('?v=1&nosup=all,maim', research).error, 'Excluded supports cannot combine all with individual supports.')
+  assert.equal(decodeShareUrl('?v=1&nosup=maim,all', research).error, 'Excluded supports cannot combine all with individual supports.')
 })

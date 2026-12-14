@@ -668,16 +668,23 @@ const supportGroups = [
   { label: 'Scored', supports: minions.planning_catalog.supports.filter(s => Object.values(s.coverage).includes('scored')).map(s => s.name) },
   { label: 'Utility', supports: minions.planning_catalog.supports.filter(s => !Object.values(s.coverage).includes('scored')).map(s => s.name) },
 ]
-const supportTotal = minions.planning_catalog.supports.length
+const allSupportNames = minions.planning_catalog.supports.map(s => s.name)
+const supportTotal = allSupportNames.length
 const supportByName = new Map(minions.planning_catalog.supports.map(s => [s.name, s]))
 const attributeCostRange = Object.fromEntries(supportAttributes.map(attr => {
   const costs = minions.planning_catalog.supports.filter(s => s.attribute === attr).map(s => s.attribute_cost)
   return [attr, { min: Math.min(...costs), max: Math.max(...costs) }]
 })) as Record<Attribute, { min: number; max: number }>
-export const supportPoolSummary = (excluded: number) => excluded ? `${supportTotal - excluded} of ${supportTotal} supports · ${excluded} excluded` : `All ${supportTotal} supports`
+export const supportPoolSummary = (excluded: number) =>
+  excluded >= supportTotal
+    ? `0 of ${supportTotal} supports · all excluded`
+    : excluded
+      ? `${supportTotal - excluded} of ${supportTotal} supports · ${excluded} excluded`
+      : `All ${supportTotal} supports`
 function SupportPool(props: { excluded: string[]; pinned: number; attributeLimits?: AttributeLimitTuple | null; onExcluded: (excluded: string[]) => void; onClearPins: () => void }) {
   const toggle = (name: string, allowed: boolean) => props.onExcluded(allowed ? props.excluded.filter(n => n !== name) : [...props.excluded, name])
   const utility = supportGroups[1].supports
+  const allExcluded = () => allSupportNames.length > 0 && allSupportNames.every(name => props.excluded.includes(name))
   const unmetAttributeNote = (name: string) => {
     const limits = props.attributeLimits
     if (!limits) return null
@@ -691,6 +698,7 @@ function SupportPool(props: { excluded: string[]; pinned: number; attributeLimit
     <p class="army-score-note">Unchecked supports never appear in ranked lineups or utility fills. Excluding Muster skips every Muster scenario.</p>
     <div class="support-pool-actions">
       <button type="button" name="support-pool-select-all" class="journal-button" disabled={!props.excluded.length} onClick={() => props.onExcluded([])}>Select all</button>
+      <button type="button" name="support-pool-exclude-all" class="journal-button" disabled={allExcluded()} onClick={() => props.onExcluded(allSupportNames)}>Exclude all</button>
       <button type="button" name="exclude-utility-supports" class="journal-button" disabled={utility.every(name => props.excluded.includes(name))} onClick={() => props.onExcluded([...new Set([...props.excluded, ...utility])])}>Exclude utility</button>
       <Show when={props.pinned}><button type="button" name="clear-pins" class="journal-button" onClick={() => props.onClearPins()}>Clear pins ({props.pinned})</button></Show>
     </div>
@@ -1011,9 +1019,16 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
     const summary = sockets()
     const socketText = summary.mixed ? `${summary.min}–${summary.max} support sockets per active skill (per-skill overrides).` : `${summary.max} support sockets per active skill.`
     const excludedCount = result().snapshot.resources.excludedSupports.length
-    const poolText = excludedCount ? `${supportTotal - excludedCount} of ${supportTotal} modeled supports are available.` : 'All supports in the modeled pool are available.'
+    const poolText = excludedCount >= supportTotal
+      ? `0 of ${supportTotal} modeled supports are available (all excluded).`
+      : excludedCount
+        ? `${supportTotal - excludedCount} of ${supportTotal} modeled supports are available.`
+        : 'All supports in the modeled pool are available.'
     return `${socketText} Partial support sets are allowed by default (0–${summary.max} per skill). Turn on Require full support sets to fill every socket on each active skill. Copies of the same minion share one set. The support gem limit counts filled slots across all skills, or enter owned uncut gems under Support gems by level to match support tiers (a Level N gem cuts any support of Tier N or lower). Optional Strength, Dexterity and Intelligence limits enforce the cumulative +5 per socketed support rule across the lineup (blank leaves attributes unconstrained). ${poolText} Optional Skill gems by level matches Uncut Skill Gem minions and Bind Spectre species (one Level 7+ gem per Spectre species) to your owned gems (blank uses Gem level). Active skill gem and equipment requirements, and supports on non-minion skills are ignored.`
   }
+  const allSupportsExcludedBareNote = () => result().completion === 'complete'
+    && result().rows.length > 0
+    && result().snapshot.resources.allowedSupports.length === 0
   const pinDiagnostics = () => result().diagnostics.filter(d => d.scope === 'pins')
   const retiredReservationDiagnostics = () => result().diagnostics.filter(d => d.code === 'retired-reservation-passive')
   const fullSupportsDiagnostics = () => result().completion === 'complete' && !result().rows.length
@@ -1159,6 +1174,9 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         <span class="results-preset-badge">Preset: {comparisonCaseLabels[result().case]}</span>
       </Show>
     </p>
+    <Show when={allSupportsExcludedBareNote()}>
+      <p class="generated-limit" role="status">All supports are excluded. Lineups are ranked bare with no support gems.</p>
+    </Show>
     <For each={pinDiagnostics()}>{d => <p class="generated-limit">{d.message}</p>}</For>
     <For each={retiredReservationDiagnostics()}>{d => <p class="generated-limit" role="status">{d.message}</p>}</For>
     <For each={fullSupportsDiagnostics()}>{d => <p class="generated-limit no-lineup-fix" role="status">
@@ -2314,7 +2332,7 @@ export default function GeneratedMinions(props: {
     const count = enabledMinionCount()
     if (count !== null) parts.push(`${count} ${count === 1 ? 'minion' : 'minions'} enabled`)
     if (pinnedGroups().length) parts.push(`${pinnedGroups().length} pinned`)
-    if (excludedSupports().length) parts.push(`${excludedSupports().length} ${excludedSupports().length === 1 ? 'support' : 'supports'} off`)
+    if (excludedSupports().length) parts.push(excludedSupports().length >= supportTotal ? 'all supports off' : `${excludedSupports().length} ${excludedSupports().length === 1 ? 'support' : 'supports'} off`)
     return parts.join(' · ')
   })
   const sidebarSpirit = createMemo(() => {
@@ -2818,16 +2836,17 @@ export default function GeneratedMinions(props: {
       if (stored != null) setCorruptSavedInputs(true)
     }
   })
+  const encodeShare = (state: ShareState) => encodeShareUrl(state, minions)
   const appliedShare = (): ShareState => ({ overrides: overrides(), metric: props.metric, objective: objective(), case: props.case, includeSupportVariants: includeSupportVariants() })
   const [displayedShare, setDisplayedShare] = createSignal<ShareState>(appliedShare())
   const appliedShareUrl = () => {
     try {
-      return globalThis.location ? shareLink(encodeShareUrl(appliedShare())) : undefined
+      return globalThis.location ? shareLink(encodeShare(appliedShare())) : undefined
     } catch {
       return undefined
     }
   }
-  const displayedShareUrl = createMemo(() => activeShareLink(encodeShareUrl(displayedShare())))
+  const displayedShareUrl = createMemo(() => activeShareLink(encodeShare(displayedShare())))
   const configuredIssuesUrl = createMemo(() => resolveIssuesUrl(props.issuesUrl === undefined ? readConfiguredIssuesUrl() : props.issuesUrl))
   const readViewport = () => ({
     width: typeof globalThis.innerWidth === 'number' ? globalThis.innerWidth : undefined,
@@ -2843,7 +2862,7 @@ export default function GeneratedMinions(props: {
   const wrongNumberIssueUrl = createMemo(() => {
     const base = configuredIssuesUrl()
     if (!base) return null
-    const query = encodeShareUrl(appliedShare())
+    const query = encodeShare(appliedShare())
     return buildWrongNumberIssueUrl(base, {
       shareLink: activeShareLink(query),
       gamePatch: minions.planning_catalog.source.game_patch,
@@ -2862,14 +2881,14 @@ export default function GeneratedMinions(props: {
   }
   // Initial render leaves the arriving URL alone. Later applied changes (never unapplied drafts) replace it.
   createEffect((initial: boolean) => {
-    const query = encodeShareUrl(appliedShare())
+    const query = encodeShare(appliedShare())
     if (!initial) { replaceShareUrl(query); setShareStatus(''); setShareError('') }
     return false
   }, true)
   const copyShareLink = async () => {
     try {
       const shareState = result() ? displayedShare() : appliedShare()
-      const query = encodeShareUrl(shareState)
+      const query = encodeShare(shareState)
       if (!comparing()) replaceShareUrl(query)
       await navigator.clipboard.writeText(shareLink(query))
       setShareStatus(hasUnapplied()

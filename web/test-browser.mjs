@@ -5220,6 +5220,152 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Support pool Exclude all, bare-lineup note, 2-support pick, nosup=all share URL round-trip, and zero overflow work in real Chrome at 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-support-exclude-all-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `initial default search settled at ${viewport.width}px`)
+
+        // Open Step 2 and Support pool, click Exclude all, and Compare.
+        const excludeClickState = await cdp.evaluate(page.sessionId, `(async () => {
+          const step2 = document.querySelector('details[data-step="step2"]')
+          if (step2) step2.open = true
+          const pool = document.querySelector('.support-pool')
+          if (pool) pool.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const selectAll = document.querySelector('button[name="support-pool-select-all"]')
+          const excludeAll = document.querySelector('button[name="support-pool-exclude-all"]')
+          const beforeDisabled = { selectAll: Boolean(selectAll?.disabled), excludeAll: Boolean(excludeAll?.disabled) }
+          excludeAll?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const checkboxes = [...(pool?.querySelectorAll('input[type="checkbox"]') ?? [])]
+          const afterDisabled = { selectAll: Boolean(selectAll?.disabled), excludeAll: Boolean(excludeAll?.disabled) }
+          const compareBtn = Array.from(document.querySelectorAll('button[type="submit"]')).find(b => /Compare/i.test(b.innerText))
+          compareBtn?.click()
+          return {
+            hasExcludeAll: Boolean(excludeAll),
+            beforeDisabled,
+            afterDisabled,
+            totalBoxes: checkboxes.length,
+            checkedBoxes: checkboxes.filter(cb => cb.checked).length,
+            summaryText: pool?.querySelector('summary')?.innerText?.trim() ?? '',
+            poolOverflow: pool ? pool.scrollWidth - pool.clientWidth : -1,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(excludeClickState.hasExcludeAll, true, `${viewport.width}px: Exclude all button renders`)
+        assert.deepEqual(excludeClickState.beforeDisabled, { selectAll: true, excludeAll: false })
+        assert.deepEqual(excludeClickState.afterDisabled, { selectAll: false, excludeAll: true })
+        assert.equal(excludeClickState.totalBoxes, 35)
+        assert.equal(excludeClickState.checkedBoxes, 0)
+        assert.match(excludeClickState.summaryText, /0 of 35 supports · all excluded/)
+        assert.equal(excludeClickState.poolOverflow, 0, `${viewport.width}px: zero overflow inside Support pool`)
+        assert.equal(excludeClickState.pageOverflow, 0, `${viewport.width}px: zero page overflow after Exclude all`)
+
+        await cdp.until(page.sessionId, `location.search === '?v=1&nosup=all' && (${searchSettled})`, `bare-lineup search settled at ${viewport.width}px`)
+
+        const bareState = await cdp.evaluate(page.sessionId, `(() => {
+          const cards = [...document.querySelectorAll('.generated-card')]
+          const bareNote = [...document.querySelectorAll('.generated-limit')].map(el => el.innerText.trim()).find(t => t.includes('All supports are excluded.')) ?? ''
+          const filledSupports = [...document.querySelectorAll('.generated-card .generated-supports li:not(.empty-support)')]
+          return {
+            cardCount: cards.length,
+            bareNote,
+            filledSupportCount: filledSupports.length,
+            urlSearch: location.search,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.ok(bareState.cardCount > 0, `${viewport.width}px: bare search produces ranked cards`)
+        assert.equal(bareState.bareNote, 'All supports are excluded. Lineups are ranked bare with no support gems.')
+        assert.equal(bareState.filledSupportCount, 0, `${viewport.width}px: bare lineups have 0 filled support slots`)
+        assert.equal(bareState.urlSearch, '?v=1&nosup=all')
+        assert.equal(bareState.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow on bare results`)
+
+        // Tick 2 supports and re-rank: Exclude all re-enables and bare note disappears.
+        await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('input[name="support-cold-attunement"]')?.click()
+          document.querySelector('input[name="support-rapid-casting-i"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const compareBtn = Array.from(document.querySelectorAll('button[type="submit"]')).find(b => /Compare/i.test(b.innerText))
+          compareBtn?.click()
+        })()`)
+        await cdp.until(page.sessionId, `location.search.includes('nosup=') && !location.search.includes('nosup=all') && (${searchSettled})`, `2-support search settled at ${viewport.width}px`)
+
+        const twoState = await cdp.evaluate(page.sessionId, `(() => {
+          const pool = document.querySelector('.support-pool')
+          const excludeAll = document.querySelector('button[name="support-pool-exclude-all"]')
+          const bareNote = [...document.querySelectorAll('.generated-limit')].some(el => el.innerText.includes('All supports are excluded.'))
+          const filledSupportNames = [...document.querySelectorAll('.generated-card .generated-supports li:not(.empty-support)')].map(el => el.textContent.trim())
+          return {
+            excludeAllDisabled: Boolean(excludeAll?.disabled),
+            summaryText: pool?.querySelector('summary')?.innerText?.trim() ?? '',
+            cardCount: document.querySelectorAll('.generated-card').length,
+            bareNote,
+            filledSupportNames,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(twoState.excludeAllDisabled, false)
+        assert.match(twoState.summaryText, /2 of 35 supports · 33 excluded/)
+        assert.ok(twoState.cardCount > 0)
+        assert.equal(twoState.bareNote, false)
+        assert.ok(twoState.filledSupportNames.length > 0, `${viewport.width}px: ticked supports appear in ranked cards`)
+        assert.ok(twoState.filledSupportNames.every(name => name === 'Cold Attunement' || name === 'Rapid Casting I'), `${viewport.width}px: only ticked supports appear (${twoState.filledSupportNames.join(', ')})`)
+        assert.equal(twoState.pageOverflow, 0)
+
+        // Fresh page loaded with ?v=1&nosup=all restores all-excluded state cleanly and Select all restores all 35.
+        const sharedPage = await cdp.openPage(`${server.origin}/?v=1&nosup=all`, viewport)
+        try {
+          await cdp.until(sharedPage.sessionId, searchSettled, `shared nosup=all URL settled at ${viewport.width}px`)
+          const sharedState = await cdp.evaluate(sharedPage.sessionId, `(async () => {
+            const step2 = document.querySelector('details[data-step="step2"]')
+            if (step2) step2.open = true
+            const pool = document.querySelector('.support-pool')
+            if (pool) pool.open = true
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const checkboxes = [...(pool?.querySelectorAll('input[type="checkbox"]') ?? [])]
+            const checkedBefore = checkboxes.filter(cb => cb.checked).length
+            const excludeAllDisabled = Boolean(document.querySelector('button[name="support-pool-exclude-all"]')?.disabled)
+            const bareNote = [...document.querySelectorAll('.generated-limit')].map(el => el.innerText.trim()).find(t => t.includes('All supports are excluded.')) ?? ''
+            const overflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+            document.querySelector('button[name="support-pool-select-all"]')?.click()
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const afterSelectAllChecked = [...(pool?.querySelectorAll('input[type="checkbox"]') ?? [])].filter(cb => cb.checked).length
+            return {
+              checkedBefore,
+              excludeAllDisabled,
+              bareNote,
+              overflow,
+              afterSelectAllChecked,
+            }
+          })()`)
+          assert.equal(sharedState.checkedBefore, 0)
+          assert.equal(sharedState.excludeAllDisabled, true)
+          assert.equal(sharedState.bareNote, 'All supports are excluded. Lineups are ranked bare with no support gems.')
+          assert.equal(sharedState.overflow, 0, `${viewport.width}px: zero overflow on shared nosup=all URL`)
+          assert.equal(sharedState.afterSelectAllChecked, 35)
+        } finally {
+          await sharedPage.close()
+        }
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()
