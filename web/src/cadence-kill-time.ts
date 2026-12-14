@@ -1,4 +1,4 @@
-import { calculateArmyHits, campaignTarget, poisonDps as computePoisonDps, summarizePoison } from './minion-budget.ts'
+import { calculateArmyHits, campaignTarget, mapLifeMultiplier, normalizeMapModifiers, poisonDps as computePoisonDps, summarizePoison } from './minion-budget.ts'
 import type { DamageAssumptions, HitComponent, HitRange, TypedHit } from './minion-budget.ts'
 import { assertMonsterLevel, monsterLifeAtLevel, monsterRarities } from './monster-tables.ts'
 import type { MonsterRarity } from './monster-tables.ts'
@@ -427,19 +427,24 @@ export function estimateDiscreteKillTime(
   targetLife: number,
   level?: number,
 ): DiscreteKillTimeResult {
+  if (typeof targetLife !== 'number' || !Number.isFinite(targetLife) || targetLife <= 0) {
+    throw new Error('Target Life must be a positive finite number')
+  }
   const { assumptions } = levelAdjustedAssumptions(options.assumptions, level, options.overrideArmour)
+  const lifeMult = mapLifeMultiplier(normalizeMapModifiers(assumptions.map_mods))
   const hits = calculateArmyHits([...options.units], options.mageLevel ?? 1, assumptions, options.supportProfiles ?? {})
-  return estimateDiscreteKillTimeFromHits(hits, targetLife)
+  return estimateDiscreteKillTimeFromHits(hits, targetLife * lifeMult)
 }
 
 export function estimateAreaCadence(options: AreaLevelEvalOptions, level: number): AreaCadenceEstimate {
   const checkedLevel = assertMonsterLevel(level)
   const { assumptions, enemyArmour, armourSource } = levelAdjustedAssumptions(options.assumptions, checkedLevel, options.overrideArmour)
+  const lifeMult = mapLifeMultiplier(normalizeMapModifiers(assumptions.map_mods))
   const hits = calculateArmyHits([...options.units], options.mageLevel ?? 1, assumptions, options.supportProfiles ?? {})
   const model = extractHitModel(hits)
   const byRarity = {} as Record<MonsterRarity, DiscreteKillTimeResult>
   for (const rarity of monsterRarities) {
-    byRarity[rarity] = solveFromHitModel(model, monsterLifeAtLevel(checkedLevel, rarity))
+    byRarity[rarity] = solveFromHitModel(model, monsterLifeAtLevel(checkedLevel, rarity) * lifeMult)
   }
   return {
     level: checkedLevel,

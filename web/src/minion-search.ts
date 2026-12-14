@@ -1,5 +1,5 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, derivedArmourBreakUptime, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, normalizeMinionPresence, pobUnholyMightSourceUrl, poisonMaxStacks, resolveAscendancy, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
-import type { ArmyMetricBound, AscendancyOverrides, LichAscendancyOverrides, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, derivedArmourBreakUptime, effectiveMapElementalResistance, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, mapModifiersProvenanceNote, normalizeMinionPresence, pobUnholyMightSourceUrl, poisonMaxStacks, resolveAscendancy, resolveEffectiveMapModifiers, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
+import type { ArmyMetricBound, AscendancyOverrides, LichAscendancyOverrides, MapModifiers, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
 import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory, SupportGemInventory } from './minion-planning.ts'
 import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
 
@@ -121,13 +121,19 @@ function validSkillInventory(value: unknown): value is SkillGemInventory {
   return Number.isSafeInteger(finiteSum)
 }
 
-function resolveAssumptions(snapshot: PlanningSnapshot, assumptions: DamageAssumptions): DamageAssumptions {
+function resolveSnapshotAndAssumptions(snapshot: PlanningSnapshot, assumptions: DamageAssumptions): { snapshot: PlanningSnapshot; assumptions: DamageAssumptions } {
   const explicitMods = validateSceptreMods(assumptions.sceptre_mods)
   const fromResourcesMods = validateSceptreMods(snapshot.resources.sceptreMods ?? undefined)
   const mods: SceptreMods | undefined = explicitMods ?? fromResourcesMods
   const explicitAsc = validateAscendancy(assumptions.ascendancy)
   const fromResourcesAsc = validateAscendancy(snapshot.resources.ascendancy?.config ?? undefined)
   const asc: AscendancyOverrides | undefined = explicitAsc ?? fromResourcesAsc
+  const mapMods: MapModifiers | undefined = resolveEffectiveMapModifiers(assumptions, snapshot.resources.mapMods)
+  let nextSnapshot = snapshot
+  const nextResourceMapMods = mapMods ?? null
+  if ((nextSnapshot.resources.mapMods ?? null) !== nextResourceMapMods) {
+    nextSnapshot = { ...nextSnapshot, resources: { ...nextSnapshot.resources, mapMods: nextResourceMapMods } }
+  }
   let next = assumptions
   if (mods === undefined) {
     if (next.sceptre_mods !== undefined) {
@@ -145,7 +151,15 @@ function resolveAssumptions(snapshot: PlanningSnapshot, assumptions: DamageAssum
   } else if (next.ascendancy !== asc) {
     next = { ...next, ascendancy: asc }
   }
-  return next
+  if (mapMods === undefined) {
+    if (next.map_mods !== undefined) {
+      const { map_mods: _removed, ...rest } = next
+      next = rest
+    }
+  } else if (next.map_mods !== mapMods) {
+    next = { ...next, map_mods: mapMods }
+  }
+  return { snapshot: nextSnapshot, assumptions: next }
 }
 
 function prepare(snapshot: PlanningSnapshot, policy: MinionSearchPolicy) {
@@ -494,9 +508,9 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
     const groupCanUseDemolisher = fullSupportSets
       ? groupHasNativeBreak || (groupHasPoison && corrosionAvailable)
       : canPotentiallyBreak && derivedMode && (groupHasNativeBreak || (groupHasPoison && chaosNotImmune && corrosionAvailable))
-    const anyPositiveElemRes = (assumptions.enemy_cold_resistance ?? 0) > 0
-      || (assumptions.enemy_fire_resistance ?? 0) > 0
-      || (assumptions.enemy_lightning_resistance ?? 0) > 0
+    const anyPositiveElemRes = effectiveMapElementalResistance(assumptions.enemy_cold_resistance ?? 0, assumptions.map_mods) > 0
+      || effectiveMapElementalResistance(assumptions.enemy_fire_resistance ?? 0, assumptions.map_mods) > 0
+      || effectiveMapElementalResistance(assumptions.enemy_lightning_resistance ?? 0, assumptions.map_mods) > 0
     const hasFlatAddedElem = (assumptions.added_attack_cold?.[1] ?? 0) > 0
       || (assumptions.sceptre_mods?.ally_added_attack_cold?.[1] ?? 0) > 0
       || (assumptions.sceptre_mods?.ally_added_attack_fire?.[1] ?? 0) > 0
@@ -868,7 +882,9 @@ function prepareCountUpper(contributions: Metrics[], costs: number[], free: numb
 }
 
 function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, allocations: MinionAllocation[], policy: MinionSearchPolicy, use: ResourceUse, cache: Map<string, Metrics>, measured?: Metrics, objective: RankingObjective = defaultRankingObjective): MinionCandidate {
-  assumptions = resolveAssumptions(snapshot, assumptions)
+  const resolvedInputs = resolveSnapshotAndAssumptions(snapshot, assumptions)
+  snapshot = resolvedInputs.snapshot
+  assumptions = resolvedInputs.assumptions
   // Returned allocations/resources belong to the candidate, not the traversal.
   allocations = allocations.map(a => a.skillGemLevel === undefined ? { group: a.group, count: a.count, supports: [...a.supports] } : { group: a.group, count: a.count, supports: [...a.supports], skillGemLevel: a.skillGemLevel })
   const groups = allocations.map(a => snapshot.groups.find(g => g.id === a.group)!)
@@ -943,6 +959,10 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
   for (const [scope, value] of Object.entries(assumptions).filter(([key]) => !key.endsWith('_effective_level') && !key.endsWith('_quality'))) {
     if (scope === 'sceptre_mods') {
       assumptionsUsed.push({ scope, source: sceptreModSourceUrl, patch, confidence: 'high', note: sceptreModsProvenanceNote, value: cloneValue(value) })
+      continue
+    }
+    if (scope === 'map_mods') {
+      assumptionsUsed.push({ scope, source: 'Planning / caller override (pinned 1.0.0.1 Waystone Mods table)', patch: '1.0.0.1', confidence: 'high', note: mapModifiersProvenanceNote, value: cloneValue(value) })
       continue
     }
     if (scope === 'ascendancy') {
@@ -1152,7 +1172,9 @@ export function evaluateMinionCandidate(
   scoring?: { metric: DamageMetric; reference: ArmyScoreReference },
 ) {
   rankingObjectiveWeights(objective)
-  assumptions = resolveAssumptions(snapshot, assumptions)
+  const resolvedInputs = resolveSnapshotAndAssumptions(snapshot, assumptions)
+  snapshot = resolvedInputs.snapshot
+  assumptions = resolvedInputs.assumptions
   calculateArmyMetrics([], 1, assumptions, {}, snapshot.resources.extraShield ?? 0) // Validate shared combat inputs without requiring absent skill levels.
   const context = prepare(snapshot, policy)
   ensure(Array.isArray(allocations), 'Candidate allocations must be an array')
@@ -1302,14 +1324,15 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
   let previousContext: string
   const refreshContext = () => {
     // Caller-owned inputs can change between replays; identity alone is insufficient.
-    const { ascendancy: resourceAscendancy, ...restResources } = snapshot.resources
+    const resolvedContext = resolveSnapshotAndAssumptions(snapshot, assumptions)
+    const { ascendancy: resourceAscendancy, ...restResources } = resolvedContext.snapshot.resources
     const resourcesForCache = {
       ...restResources,
       ...(resourceAscendancy ? { ascendancy: resourceAscendancy } : {}),
-      ...(snapshot.resources.supportGemsByLevel ? { supportGemsByLevel: snapshot.resources.supportGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) } : {}),
-      ...(snapshot.resources.skillGemsByLevel ? { skillGemsByLevel: snapshot.resources.skillGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) } : {}),
+      ...(resolvedContext.snapshot.resources.supportGemsByLevel ? { supportGemsByLevel: resolvedContext.snapshot.resources.supportGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) } : {}),
+      ...(resolvedContext.snapshot.resources.skillGemsByLevel ? { skillGemsByLevel: resolvedContext.snapshot.resources.skillGemsByLevel.map(v => v === Infinity ? 'unlimited' : v) } : {}),
     }
-    const currentContext = cacheKey([resolveAssumptions(snapshot, assumptions), resourcesForCache, snapshot.catalog.supports])
+    const currentContext = cacheKey([resolvedContext.assumptions, resourcesForCache, resolvedContext.snapshot.catalog.supports])
     if (currentContext !== previousContext) { prepared.clear(); previousContext = currentContext }
   }
   const replay = (batchCache?: BatchCache, musterContext = false) => (policy: MinionSearchPolicy, onCandidate: (candidate: MinionCandidate) => void, onProgress?: (fraction: number) => void, canImprove?: (upper: Metrics) => boolean, referenceMetric?: DamageMetric, scoreReference?: ArmyScoreReference) =>
@@ -1332,7 +1355,9 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
 }
 
 function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, onCandidate: ((candidate: MinionCandidate) => void) | undefined, onProgress: ((fraction: number) => void) | undefined, cache: Map<string, Metrics>, canImprove?: (upper: Metrics) => boolean, referenceMetric?: DamageMetric, boundMetric?: DamageMetric, scoreReference?: ArmyScoreReference, shareEquivalentLoadouts = false, prepared = new Map<string, PreparedVariants>(), batchCache?: BatchCache, musterContext = false, fullSupportSets = false, variantLimit?: number, objective: RankingObjective = defaultRankingObjective) {
-  assumptions = resolveAssumptions(snapshot, assumptions)
+  const resolvedInputs = resolveSnapshotAndAssumptions(snapshot, assumptions)
+  snapshot = resolvedInputs.snapshot
+  assumptions = resolvedInputs.assumptions
   calculateArmyMetrics([], 1, assumptions, {}, snapshot.resources.extraShield ?? 0)
   const weights = rankingObjectiveWeights(objective)
   ensure(onCandidate === undefined || typeof onCandidate === 'function', 'Candidate consumer must be a function')
@@ -1434,6 +1459,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         g.skill.max_count, g.skill.tags.includes('companion'), g.skill.tags.includes('minion'), isUndeadMinion(g.skill), g.skill.reservation.scope,
         groupSockets(g), context.extraShield, assumptions.sceptre_mods ?? null,
         ...(assumptions.ascendancy ? [assumptions.ascendancy] : []),
+        ...(assumptions.map_mods ? [assumptions.map_mods] : []),
       ])
       variants = prepared.get(base)
       if (!variants) { variants = new Map(); prepared.set(base, variants) }
@@ -1464,7 +1490,9 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const profile = g.skill.profiles[0]
       const firing = !hasNoModeledHits(profile) && minionFiringUptime(profile, assumptions, g.inputs.presence.value!) > 0
       if (!firing) return EMPTY_DOMINATED_TIERS
-      const allResBelow100 = (assumptions.enemy_cold_resistance ?? 0) < 100 && (assumptions.enemy_fire_resistance ?? 0) < 100 && (assumptions.enemy_lightning_resistance ?? 0) < 100
+      const allResBelow100 = effectiveMapElementalResistance(assumptions.enemy_cold_resistance ?? 0, assumptions.map_mods) < 100
+        && effectiveMapElementalResistance(assumptions.enemy_fire_resistance ?? 0, assumptions.map_mods) < 100
+        && effectiveMapElementalResistance(assumptions.enemy_lightning_resistance ?? 0, assumptions.map_mods) < 100
       const skipped = new Set<string>()
       if (!g.skill.poison && allResBelow100) skipped.add('Multishot I')
       if (singleOrNoPoison) skipped.add('Brutality I')

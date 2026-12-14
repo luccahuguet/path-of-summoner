@@ -5713,6 +5713,99 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Map modifiers drawer, T4 presets, mmods share URL, AreaPowerDrawer multipliers, Clear, and zero overflow work in real Chrome at 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-mmods-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/?v=1&mmods=ele:40,life:30,ail:79,crit:30,dmg:24,spd:15,extra:24`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `mmods search settled at ${viewport.width}px`)
+        const state = await cdp.evaluate(page.sessionId, `(async () => {
+          const drawer = document.querySelector('.map-mods-drawer')
+          const summaryBefore = drawer?.querySelector('summary')?.innerText?.trim() ?? ''
+          if (drawer) drawer.open = true
+          const firstCard = document.querySelector('.generated-card')
+          const cardDetails = firstCard?.querySelector(':scope > details')
+          if (cardDetails) cardDetails.open = true
+          const areaDrawer = firstCard?.querySelector('.area-power-drawer')
+          const areaSummary = areaDrawer?.querySelector('summary')?.innerText?.trim() ?? ''
+          if (areaDrawer) areaDrawer.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const detailText = firstCard?.querySelector('.map-mods-detail')?.innerText?.trim() ?? ''
+          const areaBanner = firstCard?.querySelector('.area-power-map-banner')?.innerText?.trim() ?? ''
+          return {
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            drawerOverflow: drawer ? drawer.scrollWidth - drawer.clientWidth : -1,
+            areaOverflow: areaDrawer ? areaDrawer.scrollWidth - areaDrawer.clientWidth : -1,
+            summaryBefore,
+            detailText,
+            areaSummary,
+            areaBanner,
+            eleVal: document.querySelector('input[name="map-mod-ele-res"]')?.value ?? '',
+            lifeVal: document.querySelector('input[name="map-mod-life"]')?.value ?? '',
+            ailVal: document.querySelector('input[name="map-mod-ailment"]')?.value ?? '',
+            critVal: document.querySelector('input[name="map-mod-crit-red"]')?.value ?? '',
+            dmgVal: document.querySelector('input[name="map-mod-dmg"]')?.value ?? '',
+            spdVal: document.querySelector('input[name="map-mod-speed"]')?.value ?? '',
+            extraVal: document.querySelector('input[name="map-mod-extra-dmg"]')?.value ?? '',
+            urlSearch: location.search,
+          }
+        })()`)
+        assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal page overflow with Map modifiers and Area Power drawers open`)
+        assert.equal(state.drawerOverflow, 0, `${viewport.width}px: zero internal overflow inside Map modifiers drawer`)
+        assert.equal(state.areaOverflow, 0, `${viewport.width}px: zero internal overflow inside AreaPowerDrawer`)
+        assert.match(state.summaryBefore, /Map modifiers \(optional\) · 7 active · \+40% Ele Res/)
+        assert.match(state.detailText, /Map modifiers: \+40% Ele Res · \+30% Life · \+79% Ailment Threshold · 30% less Extra Crit/)
+        assert.match(state.areaSummary, /Map mods: Life ×1\.3 · Incoming DPS ×1\.8/)
+        assert.match(state.areaBanner, /Active map modifiers: \+40% Ele Res/)
+        assert.equal(state.eleVal, '40')
+        assert.equal(state.lifeVal, '30')
+        assert.equal(state.ailVal, '79')
+        assert.equal(state.critVal, '30')
+        assert.equal(state.dmgVal, '24')
+        assert.equal(state.spdVal, '15')
+        assert.equal(state.extraVal, '24')
+        assert.match(state.urlSearch, /mmods=ele:40,life:30,ail:79,crit:30,dmg:24,spd:15,extra:24/)
+
+        // Clear map mods, click a preset, and confirm zero overflow throughout.
+        const cleared = await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="clear-map-mods"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const afterClearSummary = document.querySelector('.map-mods-drawer summary')?.innerText?.trim() ?? ''
+          const afterClearEle = document.querySelector('input[name="map-mod-ele-res"]')?.value ?? ''
+          document.querySelector('button[name="map-mod-preset-rippy-t15"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          return {
+            afterClearSummary,
+            afterClearEle,
+            rippyDmg: document.querySelector('input[name="map-mod-dmg"]')?.value ?? '',
+            rippySpd: document.querySelector('input[name="map-mod-speed"]')?.value ?? '',
+            rippyExtra: document.querySelector('input[name="map-mod-extra-dmg"]')?.value ?? '',
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(cleared.afterClearSummary, 'Map modifiers (optional)')
+        assert.equal(cleared.afterClearEle, '')
+        assert.equal(cleared.rippyDmg, '24')
+        assert.equal(cleared.rippySpd, '15')
+        assert.equal(cleared.rippyExtra, '24')
+        assert.equal(cleared.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow after Clear and Rippy T15 preset`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

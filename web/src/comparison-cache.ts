@@ -1,4 +1,4 @@
-import { defaultRankingObjective } from './minion-budget.ts'
+import { defaultRankingObjective, normalizeMapModifiers } from './minion-budget.ts'
 import type { MinionComparisonOptions } from './minion-comparison.ts'
 
 export const defaultComparisonCacheSize = 16
@@ -29,11 +29,35 @@ function canonicalize(value: unknown): unknown {
   return value
 }
 
+function normalizeMapModsField<T extends { map_mods?: unknown } | undefined>(
+  value: T,
+  preserveExplicitClear = false,
+): T {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'map_mods') || value.map_mods === undefined) return value
+  try {
+    const normalized = normalizeMapModifiers(value.map_mods)
+    if (normalized === undefined) {
+      if (preserveExplicitClear) return { ...value, map_mods: null }
+      const { map_mods: _removed, ...rest } = value
+      return rest as T
+    }
+    return { ...value, map_mods: normalized }
+  } catch {
+    return value
+  }
+}
+
 export function comparisonCacheKey(
   options: MinionComparisonOptions,
   journal?: object,
   research?: object,
 ): string {
+  const normalizedOverrides = normalizeMapModsField(options.overrides, false)
+  const overridesHasMapMods = Boolean(
+    normalizedOverrides && typeof normalizedOverrides === 'object' && !Array.isArray(normalizedOverrides)
+    && Object.hasOwn(normalizedOverrides, 'map_mods') && normalizedOverrides.map_mods !== undefined,
+  )
+  const normalizedDamageOverrides = normalizeMapModsField(options.damageOverrides, overridesHasMapMods)
   return JSON.stringify({
     journalId: objectId(journal),
     researchId: objectId(research),
@@ -41,8 +65,8 @@ export function comparisonCacheKey(
     objective: options.objective ?? defaultRankingObjective,
     case: options.case ?? 'default',
     includeSupportVariants: options.includeSupportVariants ?? false,
-    overrides: canonicalize(options.overrides ?? {}),
-    damageOverrides: canonicalize(options.damageOverrides ?? {}),
+    overrides: canonicalize(normalizedOverrides ?? {}),
+    damageOverrides: canonicalize(normalizedDamageOverrides ?? {}),
   })
 }
 

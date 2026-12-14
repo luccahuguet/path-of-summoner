@@ -9118,3 +9118,123 @@ test('async stability pass renders near-tie and stability badges, cancels cleanl
     else delete globalThis.navigator.clipboard
   }
 })
+
+test('Map modifiers drawer in Step 1 supports T4 presets, manual inputs, localStorage, mmods URL, Copy, Super copy, AreaPowerDrawer, sandbox, Clear, and Reset', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t, '')
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request; requests.push(request) } terminate() {} }
+  let view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const submit = save => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const drawer = () => view.nodes().find(n => n.type === 'details' && n.props?.class?.includes('map-mods-drawer'))
+  const step1Summary = () => text(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step1').children[0].children[0].children.find(c => c.props?.class === 'step-collapsed-summary'))
+
+  // Collapsed by default with no badge, no Clear button, clean default URL, whole-integer inputs,
+  // and transparent individual-stat preset + Monster Effectiveness / Toughness caveat.
+  assert.ok(drawer(), 'Map modifiers drawer renders in Step 1')
+  assert.equal(drawer().props.open, undefined, 'Map modifiers drawer starts collapsed')
+  assert.equal(text(drawer().children[0]), 'Map modifiers (optional)')
+  assert.match(text(drawer()), /T4 Waystone stat presets:/)
+  assert.match(text(drawer()), /Monster Effectiveness \/ Toughness/)
+  for (const name of ['map-mod-ele-res', 'map-mod-life', 'map-mod-ailment', 'map-mod-crit-red', 'map-mod-dmg', 'map-mod-speed', 'map-mod-extra-dmg']) {
+    const ctrl = view.control(name)
+    assert.equal(ctrl.props.step, '1', `${name} uses whole-integer step="1"`)
+    assert.equal(ctrl.props.inputmode, 'numeric', `${name} uses inputmode="numeric"`)
+  }
+  assertAbsent(view.control('clear-map-mods'))
+  assert.equal(requests.at(-1).options.overrides.map_mods, undefined)
+  assert.equal(address.location.search, '')
+
+  // Click T4 Waystone presets (+40% Ele Res, +30% Life, Rippy T15) and verify live summary and badges.
+  view.control('map-mod-preset-ele-res').props.onClick()
+  view.control('map-mod-preset-more-life').props.onClick()
+  view.control('map-mod-preset-rippy-t15').props.onClick()
+  assert.match(text(drawer().children[0]), /Map modifiers \(optional\) · 5 active · \+40% Ele Res · \+30% Life · \+24% Monster Dmg · \+15% Monster Speed · \+24% Extra Dmg/)
+  assert.match(step1Summary(), /Map: \+40% Ele Res · \+30% Life/)
+  assert.ok(view.control('clear-map-mods'), 'Clear map mods button appears when active')
+  const liveSummary = view.nodes().find(n => n.props?.class === 'map-mods-live-summary')
+  assert.ok(liveSummary)
+  assert.match(text(liveSummary), /Life ×1\.3 · Incoming monster DPS ×1\.77/)
+
+  // Save + Compare sends normalized map_mods, updates URL with mmods, and persists to localStorage.
+  submit(true)
+  assert.deepEqual(requests.at(-1).options.overrides.map_mods, {
+    monster_elemental_resistance_pct: 40,
+    monster_more_life_pct: 30,
+    monster_damage_pct: 24,
+    monster_speed_pct: 15,
+    monster_extra_damage_pct: 24,
+  })
+  assert.equal(address.location.search, '?v=1&mmods=ele:40,life:30,dmg:24,spd:15,extra:24')
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).map_mods, {
+    monster_elemental_resistance_pct: 40,
+    monster_more_life_pct: 30,
+    monster_damage_pct: 24,
+    monster_speed_pct: 15,
+    monster_extra_damage_pct: 24,
+  })
+
+  // Render worker result and check card detail, AreaPowerDrawer header/body, Sandbox, Copy, and Super copy.
+  const req = workers.at(-1).request
+  const result = compareMinionOptions(req.journal, req.research, req.options)
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+
+  const cardDetailNodes = view.nodes().filter(n => n.props?.class === 'map-mods-detail')
+  assert.equal(cardDetailNodes.length, result.rows.length)
+  assert.match(text(cardDetailNodes[0]), /Map modifiers: \+40% Ele Res · \+30% Life/)
+
+  const areaDrawers = view.nodes().filter(n => n.type === 'details' && n.props?.class === 'area-power-drawer')
+  assert.ok(areaDrawers.length > 0)
+  const firstAreaSummary = text(areaDrawers[0].children[0])
+  assert.match(firstAreaSummary, /Map mods: Life ×1\.3 · Incoming DPS ×1\.8/)
+  areaDrawers[0].props.onToggle({ currentTarget: { open: true } })
+  const areaMapBanner = view.nodes().find(n => n.props?.class === 'area-power-map-banner')
+  assert.ok(areaMapBanner)
+  assert.match(text(areaMapBanner), /Active map modifiers: \+40% Ele Res · \+30% Life/)
+  assert.match(text(areaMapBanner), /Life ×1\.3 · Incoming monster DPS ×1\.8/)
+
+  // Load #1 into CustomArmySandbox and check map-mods-detail shows there too.
+  view.control('sandbox-load-top').props.onClick()
+  const sandboxDetails = view.nodes().filter(n => n.props?.class?.includes('map-mods-detail'))
+  assert.ok(sandboxDetails.length > result.rows.length, 'CustomArmySandbox displays active Map modifiers')
+
+  let copied = ''
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async value => { copied = value } } } })
+  t.after(() => { if (clipboardDescriptor) Object.defineProperty(globalThis, 'navigator', clipboardDescriptor); else delete globalThis.navigator })
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied, /Map modifiers: \+40% Ele Res · \+30% Life/)
+  assert.match(copied, /Cold \/ Fire \/ Lightning 70% \/ 70% \/ 70%/)
+  assert.doesNotMatch(copied, /;/)
+
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'super-copy-combination').props.onClick()
+  assert.match(copied, /\*\*Map modifiers\*\*: \+40% Ele Res · \+30% Life/)
+  assert.match(copied, /Waystone Mods table/)
+  assert.doesNotMatch(copied, /;/)
+
+  // Reload from localStorage restores map_mods cleanly.
+  view.dispose()
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  assert.equal(valueOf(view.control('map-mod-ele-res')), 40)
+  assert.equal(valueOf(view.control('map-mod-life')), 30)
+  assert.equal(valueOf(view.control('map-mod-dmg')), 24)
+  assert.equal(valueOf(view.control('map-mod-speed')), 15)
+  assert.equal(valueOf(view.control('map-mod-extra-dmg')), 24)
+
+  // Clear map mods removes all fields and badge cleanly.
+  view.control('clear-map-mods').props.onClick()
+  assert.equal(valueOf(view.control('map-mod-ele-res')), '')
+  assert.equal(valueOf(view.control('map-mod-life')), '')
+  assert.equal(text(drawer().children[0]), 'Map modifiers (optional)')
+  assertAbsent(view.control('clear-map-mods'))
+
+  // Re-apply a preset, then Reset default assumptions clears map_mods completely.
+  view.control('map-mod-preset-ailment').props.onClick()
+  assert.equal(valueOf(view.control('map-mod-ailment')), 79)
+  view.nodes().find(n => n.type === 'button' && n.props?.class?.includes('setup-sidebar-reset')).props.onClick()
+  assert.equal(valueOf(view.control('map-mod-ailment')), '')
+  assert.equal(requests.at(-1).options.overrides.map_mods, undefined)
+  assert.equal(address.location.search, '')
+  view.dispose()
+})

@@ -1,7 +1,7 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
-import { defaultArmourBreakHorizonSeconds, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isRankingObjective, lichMaxManaLimit, lichNodeKeys, lichNodes, lichUnscoredNodeKeys, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type RankingObjective, type SceptreMods } from './minion-budget.ts'
+import { defaultArmourBreakHorizonSeconds, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isRankingObjective, lichMaxManaLimit, lichNodeKeys, lichNodes, lichUnscoredNodeKeys, mapModifierLimits, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifiers, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
-import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
+import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
 
 export interface ShareState {
   overrides: PlanningOverrides
@@ -22,7 +22,7 @@ const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'disc', 'smods', 'asc', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
+const params = ['v', 'spirit', 'fw', 'disc', 'smods', 'asc', 'mmods', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
 type Param = typeof params[number]
 const infernalistTokenToKey: Record<string, InfernalistNodeKey> = Object.fromEntries(
   infernalistNodeKeys.map(key => [infernalistNodes[key].token, key]),
@@ -42,6 +42,16 @@ const sceptreModRangeParams = {
   fire: 'ally_added_attack_fire',
   cold: 'ally_added_attack_cold',
   ltng: 'ally_added_attack_lightning',
+} as const
+const mapModParamKeys = ['ele', 'life', 'ail', 'crit', 'dmg', 'spd', 'extra'] as const
+const mapModParams = {
+  ele: 'monster_elemental_resistance_pct',
+  life: 'monster_more_life_pct',
+  ail: 'monster_ailment_threshold_pct',
+  crit: 'monster_reduced_extra_crit_pct',
+  dmg: 'monster_damage_pct',
+  spd: 'monster_speed_pct',
+  extra: 'monster_extra_damage_pct',
 } as const
 const supportLevelKeys = ['1', '2', '3', '4', '5'] as const
 const skillLevelKeys = skillGemLevels.map(String)
@@ -86,6 +96,8 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
   if (sceptreMods) result.sceptre_mods = sceptreMods
   const ascendancy = canonicalAscendancy(overrides.ascendancy)
   if (ascendancy) result.ascendancy = ascendancy
+  const mapMods = canonicalMapModifiers(overrides.map_mods)
+  if (mapMods) result.map_mods = mapMods
   if (overrides.quality !== undefined && overrides.quality !== defaultGemQuality) result.quality = overrides.quality
   const skillByLevel = canonicalSkillGemsByLevel(overrides.skill_gems_by_level)
   if (skillByLevel) result.skill_gems_by_level = skillByLevel
@@ -223,6 +235,14 @@ export function encodeShareUrl(state: ShareState, research?: Pick<MinionComparis
       if (o.ascendancy[key]) tokens.push(lichNodes[key].token)
     }
     values.asc = tokens.join('.')
+  }
+  if (o.map_mods) {
+    const mmEntries: [string, string][] = []
+    for (const [shortKey, field] of Object.entries(mapModParams) as [keyof typeof mapModParams, keyof MapModifiers][]) {
+      const value = o.map_mods[field]
+      if (value !== undefined && Number.isInteger(value) && value > 0) mmEntries.push([shortKey, String(value)])
+    }
+    if (mmEntries.length) values.mmods = pairs(mmEntries)
   }
   number('lvl', o.effective_level, defaultGemLevel)
   number('bonus', o.gem_level_bonus, publicDefaultBudget.gem_level_bonus)
@@ -418,6 +438,15 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
       } else {
         fail('Ascendancy class is not a known option.')
       }
+    }
+    if (raw('mmods') !== undefined) {
+      const mods: MapModifiers = {}
+      for (const [key, value] of parsePairs(raw('mmods')!, mapModParamKeys, 'Map modifiers')) {
+        const field = mapModParams[key as keyof typeof mapModParams]
+        const max = mapModifierLimits[field]
+        mods[field] = parseInteger(value, `Map modifier ${key}`, 0, max)
+      }
+      overrides.map_mods = mods
     }
     overrides.effective_level = integerParam('lvl', 'Common gem level', 1)
     overrides.gem_level_bonus = integerParam('bonus', 'Gem level bonus')

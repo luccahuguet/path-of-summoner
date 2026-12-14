@@ -1,4 +1,4 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, effectiveElementalHitResistance, formatAscendancyScoredSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, infernalistNodes, lichNodes, pobUnholyMightSourceUrl, rankingObjectiveWeights, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, effectiveElementalHitResistance, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, infernalistNodes, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifiersProvenanceNote, monsterBaseMaxResistancePercent, normalizeMapModifiers, pobUnholyMightSourceUrl, rankingObjectiveWeights, resolveEffectiveMapModifiers, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
@@ -12,7 +12,7 @@ export interface TraceSource { kind: TraceSourceKind; title: string; source: str
 export interface TraceLine { label: string; value: string; sources?: TraceSource[] }
 export interface TraceSection { title: string; summary?: string; lines: TraceLine[]; sections?: TraceSection[] }
 export interface TraceContext {
-  snapshot: Pick<PlanningSnapshot, 'catalog' | 'groups'> & { resources?: Partial<Pick<PlanningSnapshot['resources'], 'disciplineLevel' | 'extraShield' | 'sceptreMods' | 'ascendancy'>> }
+  snapshot: Pick<PlanningSnapshot, 'catalog' | 'groups'> & { resources?: Partial<Pick<PlanningSnapshot['resources'], 'disciplineLevel' | 'extraShield' | 'sceptreMods' | 'ascendancy' | 'mapMods'>> }
   assumptions: DamageAssumptions
   reference: ArmyScoreReference
   metric: DamageMetric
@@ -24,13 +24,23 @@ type Metrics = ReturnType<typeof calculateArmyMetrics>
 export function traceLineup(context: TraceContext, candidate: TraceCandidate) {
   const sceptreMods = context.assumptions.sceptre_mods ?? context.snapshot.resources?.sceptreMods ?? undefined
   const ascendancy = context.assumptions.ascendancy ?? context.snapshot.resources?.ascendancy?.config ?? undefined
-  const assumptions = (sceptreMods && context.assumptions.sceptre_mods === undefined) || (ascendancy && context.assumptions.ascendancy === undefined)
+  const mapMods = resolveEffectiveMapModifiers(context.assumptions, context.snapshot.resources?.mapMods)
+  const needsMapModSync = mapMods === undefined
+    ? context.assumptions.map_mods !== undefined
+    : context.assumptions.map_mods !== mapMods
+  const baseAssumptions = (sceptreMods && context.assumptions.sceptre_mods === undefined)
+    || (ascendancy && context.assumptions.ascendancy === undefined)
+    || needsMapModSync
     ? {
         ...context.assumptions,
         ...(sceptreMods && context.assumptions.sceptre_mods === undefined ? { sceptre_mods: sceptreMods } : {}),
         ...(ascendancy && context.assumptions.ascendancy === undefined ? { ascendancy } : {}),
+        ...(mapMods ? { map_mods: mapMods } : {}),
       }
     : context.assumptions
+  const assumptions = mapMods === undefined && baseAssumptions.map_mods !== undefined
+    ? (({ map_mods: _removed, ...rest }) => rest)(baseAssumptions)
+    : baseAssumptions
   const extraShield = context.snapshot.resources?.extraShield ?? 0
   const armourBreak = calculateArmyArmourBreak(candidate.units, 1, assumptions, {})
   const appliedArmourBreakUptime = armourBreak.active ? armourBreak.uptime : 0
@@ -225,12 +235,34 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     }
     return sources
   }
-  return { scope, model, group, support, base, actors, sceptreMod, ascendancyNode, ascendancyUnscored, lichUnholyMight }
+  const mapMod = (title: string, note: string): TraceSource => ({
+    kind: 'Your input',
+    title,
+    source: 'Planning / caller override (pinned 1.0.0.1 Waystone Mods table)',
+    patch: '1.0.0.1',
+    confidence: 'high',
+    note,
+  })
+  return { scope, model, group, support, base, actors, sceptreMod, ascendancyNode, ascendancyUnscored, lichUnholyMight, mapMod }
 }
 
 function freezeThresholdLine(assumptions: DamageAssumptions, threshold: number | null, pack: boolean) {
   if (threshold === null) return 'Unknown, no control credit'
+  const mapMods = normalizeMapModifiers(assumptions.map_mods)
+  const ailmentPct = mapMods?.monster_ailment_threshold_pct ?? 0
+  const baseThreshold = pack ? assumptions.pack_freeze_threshold ?? assumptions.freeze_threshold : assumptions.freeze_threshold
   const level = assumptions.enemy_level
+  const baseDesc = (() => {
+    if (baseThreshold === undefined) return traceNumber(threshold)
+    if (level === undefined) return traceNumber(baseThreshold)
+    const target = campaignTarget(level)
+    if (!pack && baseThreshold === target.freeze_threshold) return `level ${level} base Poise ${traceNumber(target.pack_freeze_threshold)} × ${uniquePoiseMultiplier} Unique (${traceNumber(baseThreshold)})`
+    if (pack && baseThreshold === target.pack_freeze_threshold) return `level ${level} base Poise, Normal monsters (${traceNumber(baseThreshold)})`
+    return traceNumber(baseThreshold)
+  })()
+  if (ailmentPct > 0) {
+    return `${traceNumber(threshold)} = ${baseDesc} × ${tiny.format(1 + ailmentPct / 100)} (+${traceNumber(ailmentPct)}% Ailment Threshold map mod)`
+  }
   if (level === undefined) return traceNumber(threshold)
   const target = campaignTarget(level)
   if (!pack && threshold === target.freeze_threshold) return `${traceNumber(threshold)} = level ${level} base Poise ${traceNumber(target.pack_freeze_threshold)} × ${uniquePoiseMultiplier} Unique`
@@ -239,7 +271,13 @@ function freezeThresholdLine(assumptions: DamageAssumptions, threshold: number |
 }
 
 export function traceSections(context: TraceContext, candidate: TraceCandidate, trace: LineupTrace = traceLineup(context, candidate)): TraceSection[] {
-  const { assumptions, metric } = context
+  const activeMapMods = resolveEffectiveMapModifiers(context.assumptions, context.snapshot.resources?.mapMods)
+  const assumptions = activeMapMods === undefined
+    ? (context.assumptions.map_mods !== undefined ? (({ map_mods: _removed, ...rest }) => rest)(context.assumptions) : context.assumptions)
+    : context.assumptions.map_mods === activeMapMods
+      ? context.assumptions
+      : { ...context.assumptions, map_mods: activeMapMods }
+  const { metric } = context
   const src = traceSources(context, candidate)
   const one = (source: TraceSource | undefined) => source ? [source] : []
   const unitSections: TraceSection[] = trace.units.map(entry => {
@@ -308,7 +346,16 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
   })() : []
   const activeAscendancy = assumptions.ascendancy ?? context.snapshot.resources?.ascendancy?.config
   const unscoredAscNotes = unscoredAscendancyNotes(activeAscendancy)
+  const mapModsSummary = formatMapModifiersSummary(activeMapMods)
+  const mapLifeMult = mapLifeMultiplier(activeMapMods)
+  const mapIncomingMult = mapIncomingDpsMultiplier(activeMapMods)
+  const mapModMultipliers = [
+    ...(mapLifeMult > 1 ? [`Life ${factor(mapLifeMult)}`] : []),
+    ...(mapIncomingMult > 1 ? [`Incoming monster DPS ${factor(mapIncomingMult)}`] : []),
+  ]
+  const mapModsTraceSource = activeMapMods ? src.mapMod('Map modifiers (1.0.0.1 Waystone)', mapModifiersProvenanceNote) : undefined
   const army: TraceSection = { title: 'Army damage', summary: `Boss ${traceNumber(metrics.damage.singleTarget)} · Pack ${traceNumber(metrics.damage.multipleMobs)}`, lines: [
+    ...(mapModsSummary ? [{ label: 'Map modifiers', value: `${mapModsSummary}${mapModMultipliers.length ? ` (${mapModMultipliers.join(' · ')})` : ''}`, sources: one(mapModsTraceSource) }] : []),
     ...armourBreakLines,
     { label: 'Sum before Shock', value: `Boss ${traceNumber(beforeShock.damage.singleTarget)} · Pack ${traceNumber(beforeShock.damage.multipleMobs)}` },
     { label: 'Assumed Shock', value: shock > 1 ? `${factor(shock)} = 1 + ${pct(shockDamageTaken)} × ${pct(assumptions.shock_uptime)} uptime` : '×1 (no firing native Lightning hit or zero uptime)', sources: one(src.scope('shock_uptime', 'Assumed Shock uptime')) },
@@ -317,18 +364,24 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     { label: 'Average DPS', value: `(Boss + Pack) / 2 = ${traceNumber(metrics.damage.averageDps)}` },
     ...(unscoredAscNotes.length && activeAscendancy ? [{ label: `Unscored ${ascendancyClassLabels[activeAscendancy.class]} nodes`, value: unscoredAscNotes.join(' · '), sources: [src.ascendancyUnscored(activeAscendancy.class)] }] : []),
   ] }
+  const ailmentMapSource = activeMapMods?.monster_ailment_threshold_pct
+    ? src.mapMod('Map modifier: Increased Ailment Threshold', 'Pinned 1.0.0.1 Waystone Mods table rows 5693–5696 (MapMonsterStunAilmentThreshold1..4 of the Unwavering: T1 30–39%, T2 50–59%, T3–T4 70–79%) and PoB2 CalcOffence.lua:5923. Multiplies Boss and Pack Freeze threshold by (1 + pct/100).')
+    : undefined
+  const lifeMapSource = activeMapMods?.monster_more_life_pct
+    ? src.mapMod('Map modifier: More Monster Life', 'Pinned 1.0.0.1 Waystone Mods table rows 5674–5677 (MapMonsterLifeIncrease1..4 Tough: T1 10–14%, T2 15–19%, T3 20–25%, T4 26–30%). Multiplies monster Life by (1 + pct/100) without scaling Freeze Poise threshold.')
+    : undefined
   const freezeLines = (key: 'singleTarget' | 'multipleMobs'): TraceLine[] => {
     const p = freeze[key], label = key === 'singleTarget' ? 'boss' : 'pack target'
     const pressure = metrics.freezePressure[key] / p.targets
     const shocked = `${traceNumber(beforeShock.freezePressure[key])} before Shock ${factor(shock)} = ${traceNumber(metrics.freezePressure[key])}`
     return [
       { label: `Freeze pressure · ${label}`, value: p.targets > 1 ? `${shocked} / ${p.targets} targets = ${traceNumber(pressure)}` : shocked, sources: known([src.scope('freeze_formula', 'Freeze formula'), shock > 1 ? src.scope('shock_uptime', 'Assumed Shock uptime') : undefined]) },
-      { label: `Freeze threshold · ${label}`, value: freezeThresholdLine(assumptions, p.threshold, key === 'multipleMobs'), sources: one(src.scope(key === 'multipleMobs' && assumptions.pack_freeze_threshold !== undefined ? 'pack_freeze_threshold' : 'freeze_threshold', key === 'multipleMobs' ? 'Pack Freeze threshold' : 'Boss Freeze threshold')) },
+      { label: `Freeze threshold · ${label}`, value: freezeThresholdLine(assumptions, p.threshold, key === 'multipleMobs'), sources: known([src.scope(key === 'multipleMobs' && assumptions.pack_freeze_threshold !== undefined ? 'pack_freeze_threshold' : 'freeze_threshold', key === 'multipleMobs' ? 'Pack Freeze threshold' : 'Boss Freeze threshold'), ailmentMapSource]) },
       ...(p.firstFreeze ? [
         { label: `Buildup per second · ${label}`, value: `100% × ${freezeDamageScale} × ${traceNumber(pressure)} / ${traceNumber(p.threshold!)} = ${traceNumber(p.firstFreeze.buildupPerSecond)}%`, sources: one(src.scope('freeze_formula', 'Freeze formula')) },
         { label: `First Freeze · ${label}`, value: p.firstFreeze.seconds === null ? 'No modeled buildup' : `100% / ${traceNumber(p.firstFreeze.buildupPerSecond)}% per second = ${traceNumber(p.firstFreeze.seconds)}s`, sources: one(src.scope('first_freeze_model', 'First Freeze projection')) },
       ] : []),
-      { label: `Useful window · ${label}`, value: p.killSeconds === null ? `${traceNumber(p.window)}s` : `min(${traceNumber(p.declaredWindow)}s, kill time ${traceNumber(p.killSeconds)}s) = ${traceNumber(p.window)}s`, sources: known([src.scope('freeze_window', 'Freeze usefulness window'), p.killSeconds === null ? undefined : src.scope('enemy_life', 'Enemy Life')]) },
+      { label: `Useful window · ${label}`, value: p.killSeconds === null ? `${traceNumber(p.window)}s` : `min(${traceNumber(p.declaredWindow)}s, kill time ${traceNumber(p.killSeconds)}s${mapLifeMult > 1 && assumptions.enemy_life !== undefined ? ` at ${traceNumber(assumptions.enemy_life * mapLifeMult)} effective Life` : ''}) = ${traceNumber(p.window)}s`, sources: known([src.scope('freeze_window', 'Freeze usefulness window'), p.killSeconds === null ? undefined : src.scope('enemy_life', 'Enemy Life'), p.killSeconds === null ? undefined : lifeMapSource]) },
       { label: `Control · ${label}`, value: p.firstFreeze?.seconds == null ? `${traceNumber(p.score)} (no Freeze in the model)` : `100 × clamp(2 × (1 − ${traceNumber(p.firstFreeze.seconds)} / ${traceNumber(p.window)}), 0, 1) = ${traceNumber(p.score)}`, sources: one(src.scope('first_freeze_timeliness', 'Timely control preference')) },
     ]
   }
@@ -377,7 +430,19 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     },
     { label: 'Available minion HP pool', value: `${traceNumber(beforeShock.durability)} ${factor(trace.iceArmour)} = ${traceNumber(metrics.durability)}` },
   ] : [{ label: 'Available minion HP pool', value: traceNumber(metrics.durability) }]
-  const durability: TraceSection = { title: 'Durability', summary: `Available minion HP pool ${traceNumber(metrics.durability)}`, lines: [...poolLines, ...iceArmourLines] }
+  const incomingMapLines: TraceLine[] = mapIncomingMult > 1 && activeMapMods ? (() => {
+    const parts = [
+      ...(activeMapMods.monster_damage_pct ? [`${factor(1 + activeMapMods.monster_damage_pct / 100)} (+${traceNumber(activeMapMods.monster_damage_pct)}% Monster Dmg)`] : []),
+      ...(activeMapMods.monster_speed_pct ? [`${factor(1 + activeMapMods.monster_speed_pct / 100)} (+${traceNumber(activeMapMods.monster_speed_pct)}% Monster Speed)`] : []),
+      ...(activeMapMods.monster_extra_damage_pct ? [`${factor(1 + activeMapMods.monster_extra_damage_pct / 100)} (+${traceNumber(activeMapMods.monster_extra_damage_pct)}% Extra Dmg)`] : []),
+    ]
+    return [{
+      label: 'Map incoming monster DPS',
+      value: `${factor(mapIncomingMult)} baseline attacker DPS (${parts.join(' × ')}) — shortens Area Power holding time and Power level (scales generic unmitigated attacker DPS, minion elemental and chaos resistances remain unmodeled)`,
+      sources: [src.mapMod('Map modifier: Incoming Monster DPS', 'Pinned 1.0.0.1 Waystone Mods table rows 5662–5665 (Painful Damage T1–T4 5–24%), 5668–5669 (Fleeting Speed T3–T4 10–15%) and 5650–5661/5705–5708 (Extra Elemental/Chaos T1–T4 5–24% each, stacked additively). Multiplies generic unmitigated baseline attacker DPS for Area Power holding time while leaving minion elemental and chaos resistances unmodeled.')],
+    }]
+  })() : []
+  const durability: TraceSection = { title: 'Durability', summary: `Available minion HP pool ${traceNumber(metrics.durability)}`, lines: [...poolLines, ...iceArmourLines, ...incomingMapLines] }
   const weights = rankingObjectiveWeights(context.objective)
   const fit: TraceSection = { title: 'Score', summary: `Score ${fine.format(scores.fitScore)}`, lines: [
     { label: 'DPS score', value: `100 × ${traceNumber(metrics.damage[metric])} / best ${traceNumber(context.reference.damage)} (capped at 100) = ${traceNumber(scores.dpsScore)}` },
@@ -455,7 +520,25 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
       return { label: f.label, value, sources: factorSources(f.label) }
     }),
     { label: 'Hit before defenses', value: `${hitText(raw)} · average ${traceNumber(average(raw))}` },
-    { label: 'Critical strikes', value: t.baseCritChance === t.critChance ? `${pct(t.critChance)} chance · ${factor(t.critMultiplier)} damage` : `${pct(t.baseCritChance)} base chance → ${pct(t.critChance)} with Controlled Destruction · ${factor(t.critMultiplier)} damage`, sources: t.baseCritChance === t.critChance ? [src.model] : [src.model, src.support('Controlled Destruction')] },
+    {
+      label: 'Critical strikes',
+      value: (() => {
+        const critRed = assumptions.map_mods?.monster_reduced_extra_crit_pct ?? 0
+        const multText = critRed > 0
+          ? `${factor(t.critMultiplier)} damage (×2 base with ${traceNumber(critRed)}% reduced Extra Crit Damage map mod)`
+          : `${factor(t.critMultiplier)} damage`
+        return t.baseCritChance === t.critChance
+          ? `${pct(t.critChance)} chance · ${multText}`
+          : `${pct(t.baseCritChance)} base chance → ${pct(t.critChance)} with Controlled Destruction · ${multText}`
+      })(),
+      sources: known([
+        src.model,
+        t.baseCritChance === t.critChance ? undefined : src.support('Controlled Destruction'),
+        (assumptions.map_mods?.monster_reduced_extra_crit_pct ?? 0) > 0
+          ? src.mapMod('Map modifier: Reduced Extra Critical Damage', 'Pinned 1.0.0.1 Waystone Mods table rows 5756–5759 (MapMonstersBaseSelfCriticalMultiplier1..4 of Obstruction: T1 15–19%, T2 20–25%, T3–T4 26–30%). Scales crit extra damage bonus (critMultiplier − 1) by (1 − pct/100).')
+          : undefined,
+      ]),
+    },
     ...(types.includes('physical') ? [{
       label: 'Enemy armour',
       value: t.mitigation.nonCritical.armourBreakApplied
@@ -465,24 +548,36 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
     }] : []),
     ...types.filter(type => type !== 'physical').map(type => {
       const baseRes = resistance(type)
+      const mapEleRes = type !== 'chaos' ? (assumptions.map_mods?.monster_elemental_resistance_pct ?? 0) : 0
+      const postMapRes = type !== 'chaos' ? effectiveMapElementalResistance(baseRes, assumptions.map_mods) : baseRes
       const pen = type !== 'chaos' ? (t.mitigation.nonCritical.elementalPenetration ?? 0) : 0
+      const mapResSource = mapEleRes > 0
+        ? src.mapMod('Map modifier: Monster Elemental Resistances', 'Pinned 1.0.0.1 Waystone Mods table rows 5678–5681 (MapMonsterElementalResistances1..4 of the Prism: T1 20–24%, T2 25–29%, T3 30–34%, T4 35–40%). Adds to enemy Cold, Fire and Lightning resistance up to the 75% monster base max cap before Elemental Penetration without lowering explicit overrides above 75%.')
+        : undefined
+      const resPrefix = mapEleRes > 0
+        ? (baseRes > monsterBaseMaxResistancePercent
+            ? `${fine.format(baseRes)}% (preserved above ${monsterBaseMaxResistancePercent}% cap with +${fine.format(mapEleRes)}% map mod)`
+            : baseRes + mapEleRes > monsterBaseMaxResistancePercent
+              ? `${fine.format(baseRes)}% + ${fine.format(mapEleRes)}% map mod = ${fine.format(postMapRes)}% (${monsterBaseMaxResistancePercent}% cap)`
+              : `${fine.format(baseRes)}% + ${fine.format(mapEleRes)}% map mod = ${fine.format(postMapRes)}%`)
+        : `${fine.format(baseRes)}%`
       if (pen > 0) {
-        const effRes = effectiveElementalHitResistance(baseRes, pen)
-        const value = baseRes <= 0
-          ? `${fine.format(baseRes)}% (Elemental Penetration ${fine.format(pen)}% cannot lower resistance below 0%) → ${factor(t.mitigation.nonCritical.factor[type])}`
-          : baseRes < pen
-            ? `${fine.format(baseRes)}% − ${fine.format(pen)}% Elemental Penetration = ${fine.format(effRes)}% effective (0% floor) → ${factor(t.mitigation.nonCritical.factor[type])}`
-            : `${fine.format(baseRes)}% − ${fine.format(pen)}% Elemental Penetration = ${fine.format(effRes)}% effective → ${factor(t.mitigation.nonCritical.factor[type])}`
+        const effRes = effectiveElementalHitResistance(postMapRes, pen)
+        const value = postMapRes <= 0
+          ? `${resPrefix} (Elemental Penetration ${fine.format(pen)}% cannot lower resistance below 0%) → ${factor(t.mitigation.nonCritical.factor[type])}`
+          : postMapRes < pen
+            ? `${resPrefix} − ${fine.format(pen)}% Elemental Penetration = ${fine.format(effRes)}% effective (0% floor) → ${factor(t.mitigation.nonCritical.factor[type])}`
+            : `${resPrefix} − ${fine.format(pen)}% Elemental Penetration = ${fine.format(effRes)}% effective → ${factor(t.mitigation.nonCritical.factor[type])}`
         return {
           label: `Enemy ${typeLabels[type]} resistance`,
           value,
-          sources: known([src.scope(`enemy_${type}_resistance`, `Enemy ${typeLabels[type]} resistance`), src.support('Elemental Penetration')]),
+          sources: known([src.scope(`enemy_${type}_resistance`, `Enemy ${typeLabels[type]} resistance`), mapResSource, src.support('Elemental Penetration')]),
         }
       }
       return {
         label: `Enemy ${typeLabels[type]} resistance`,
-        value: `${fine.format(baseRes)}% → ${factor(t.mitigation.nonCritical.factor[type])}`,
-        sources: known([src.scope(`enemy_${type}_resistance`, `Enemy ${typeLabels[type]} resistance`)]),
+        value: `${resPrefix} → ${factor(t.mitigation.nonCritical.factor[type])}`,
+        sources: known([src.scope(`enemy_${type}_resistance`, `Enemy ${typeLabels[type]} resistance`), mapResSource]),
       }
     }),
     { label: 'Average hit after defenses', value: `${traceNumber(average(hit.nonCritical.mitigated))} · crit ${traceNumber(average(hit.critical.mitigated))}` },
@@ -553,6 +648,11 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
     ? ` · Ice Armour ${factor(iceArmour)} (${pct(context.assumptions.ice_armour_uptime ?? 0)} uptime, 40% less Hit damage, Durability only)`
     : ''
   const sceptreModsText = formatSceptreMods(context.assumptions.sceptre_mods ?? context.snapshot.resources?.sceptreMods)
+  const activeMapMods = resolveEffectiveMapModifiers(context.assumptions, context.snapshot.resources?.mapMods)
+  const mapModsText = formatMapModifiersSummary(activeMapMods)
+  const effColdRes = effectiveMapElementalResistance(context.assumptions.enemy_cold_resistance ?? 0, activeMapMods)
+  const effFireRes = effectiveMapElementalResistance(context.assumptions.enemy_fire_resistance ?? 0, activeMapMods)
+  const effLightningRes = effectiveMapElementalResistance(context.assumptions.enemy_lightning_resistance ?? 0, activeMapMods)
   const activeAscendancy = context.assumptions.ascendancy ?? context.snapshot.resources?.ascendancy?.config
   const ascendancyScoredText = formatAscendancyScoredSummary(activeAscendancy)
   const ascendancyUnscoredNotes = unscoredAscendancyNotes(activeAscendancy)
@@ -567,6 +667,7 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
     ...(sceptreModsText ? [`Sceptre ally mods: ${sceptreModsText}`] : []),
     ...(ascendancyScoredText ? [`Ascendancy: ${ascendancyScoredText}`] : []),
     ...(ascendancyUnscoredNotes.length && activeAscendancy ? [`Unscored ${ascendancyClassLabels[activeAscendancy.class]} nodes: ${ascendancyUnscoredNotes.join(' · ')}`] : []),
+    ...(mapModsText ? [`Map modifiers: ${mapModsText}`] : []),
     `Boss DPS ${traceNumber(metrics.damage.singleTarget)} · Pack DPS ${traceNumber(metrics.damage.multipleMobs)} · Average ${traceNumber(metrics.damage.averageDps)} · Shock ${factor(shock)}${armourBreakNote}`,
     `Score ${fine.format(scores.fitScore)} = DPS ${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + Durability ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + Control ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)}`,
     `First Freeze boss ${seconds(freeze.singleTarget.firstFreeze?.seconds)} vs threshold ${freeze.singleTarget.threshold === null ? 'unknown' : traceNumber(freeze.singleTarget.threshold)} · pack ${seconds(freeze.multipleMobs.firstFreeze?.seconds)} vs ${freeze.multipleMobs.threshold === null ? 'unknown' : traceNumber(freeze.multipleMobs.threshold)}`,
@@ -575,7 +676,7 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
       const muster = unit.supports?.includes('Muster') && unit.damage_multiplier !== undefined && unit.damage_multiplier !== 1 ? ` · Muster ${factor(unit.damage_multiplier)}` : ''
       return `${unit.count} × ${unit.name} · level ${unit.effective_level ?? 'unknown'}${muster} · per summon boss ${traceNumber(contribution.damage.singleTarget)}, pack ${traceNumber(contribution.damage.multipleMobs)}, Freeze ${traceNumber(contribution.freezePressure.singleTarget)} · supports ${unit.supports?.length ? unit.supports.join(', ') : 'none'}`
     }),
-    `Target · level ${context.assumptions.enemy_level ?? 'unknown'} · armour ${traceNumber(context.assumptions.enemy_armour ?? 0)} · Cold / Fire / Lightning ${context.assumptions.enemy_cold_resistance ?? 0}% / ${context.assumptions.enemy_fire_resistance ?? 0}% / ${context.assumptions.enemy_lightning_resistance ?? 0}%`,
+    `Target · level ${context.assumptions.enemy_level ?? 'unknown'} · armour ${traceNumber(context.assumptions.enemy_armour ?? 0)} · Cold / Fire / Lightning ${effColdRes}% / ${effFireRes}% / ${effLightningRes}%`,
   ]
 }
 

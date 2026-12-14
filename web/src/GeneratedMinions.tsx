@@ -1,10 +1,10 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
-import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels, blackenedHeartMagnitudePer100Mana, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, lichMaxManaLimit, lichNodes, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unholyMightBaseGainPercent, unscoredAscendancyNotes, type ArmyArmourBreak, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
+import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels, blackenedHeartMagnitudePer100Mana, calculateArmyArmourBreak, countActiveMapModifiers, defaultArmourBreakHorizonSeconds, effectiveMapElementalResistance, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatMapModifiersSummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, lichMaxManaLimit, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifierLimits, mapModifierPresets, mapModifierTierHints, normalizeMapModifiers, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unholyMightBaseGainPercent, unscoredAscendancyNotes, type ArmyArmourBreak, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifierKey, type MapModifiers, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache, stabilityCacheKey } from './comparison-cache'
-import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAscendancy, canonicalAttributeLimits, canonicalSceptreMods, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAscendancy, normalizeAttributeLimits, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel } from './minion-planning'
+import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalSceptreMods, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAscendancy, normalizeAttributeLimits, normalizePlanningMapModifiers, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
@@ -131,14 +131,16 @@ const shareLink = (query: string) => `${globalThis.location.origin}${globalThis.
 const activeShareLink = (query: string) => globalThis.location ? `${globalThis.location.origin}${globalThis.location.pathname}${query}` : (query || '/')
 const inputKey = (inputs: PlanningOverrides) => JSON.stringify(inputs, (_key, value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))) : value)
-const currentOverrides = ({ attributes, sceptre_mods, ascendancy, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
+const currentOverrides = ({ attributes, sceptre_mods, ascendancy, map_mods, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
   const cleanedGroups = Object.fromEntries(Object.entries(groups ?? {}).map(([id, { base_level, quality, ...settings }]) => [id, settings]))
   const cleanedAttributes = canonicalAttributeLimits(attributes)
   let cleanedSceptreMods: SceptreMods | undefined = sceptre_mods
   try { cleanedSceptreMods = canonicalSceptreMods(sceptre_mods) } catch { cleanedSceptreMods = sceptre_mods }
   let cleanedAscendancy: AscendancyOverrides | undefined = ascendancy
   try { cleanedAscendancy = canonicalAscendancy(ascendancy) } catch { cleanedAscendancy = ascendancy }
-  const extra = { ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), ...(cleanedSceptreMods ? { sceptre_mods: cleanedSceptreMods } : {}), ...(cleanedAscendancy ? { ascendancy: cleanedAscendancy } : {}) }
+  let cleanedMapMods: MapModifiers | undefined = map_mods
+  try { cleanedMapMods = canonicalMapModifiers(map_mods) } catch { cleanedMapMods = map_mods }
+  const extra = { ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), ...(cleanedSceptreMods ? { sceptre_mods: cleanedSceptreMods } : {}), ...(cleanedAscendancy ? { ascendancy: cleanedAscendancy } : {}), ...(cleanedMapMods ? { map_mods: cleanedMapMods } : {}) }
   if (rest.warrior_follows_common_level !== true && rest.warrior_sceptre_level !== undefined) {
     const { effective_level: _ignored, ...restWarrior } = cleanedGroups.warrior ?? {}
     if (Object.keys(restWarrior).length) cleanedGroups.warrior = restWarrior
@@ -166,7 +168,7 @@ function migrateLegacyWarriorLevel(inputs: PlanningOverrides): PlanningOverrides
   return next
 }
 const planningLabels: Record<string, string> = {
-  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', discipline_level: 'Discipline aura (Stoic Sceptre)', sceptre_mods: 'Sceptre ally mods', ascendancy: 'Ascendancy', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
+  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', discipline_level: 'Discipline aura (Stoic Sceptre)', sceptre_mods: 'Sceptre ally mods', ascendancy: 'Ascendancy', map_mods: 'Map modifiers', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
   gem_level_bonus: '+ Minion skill levels',
   warrior_follows_common_level: 'Warrior follows Gem level + Minion skill levels',
   warrior_sceptre_level: 'Warrior sceptre level',
@@ -215,6 +217,14 @@ function planningValues(inputs: object, path: string[] = []): { label: string; v
         return normalized ? [{ label: planningLabels.ascendancy, value: formatAscendancySummary(normalized) }] : []
       } catch {
         return [{ label: planningLabels.ascendancy, value: 'Invalid value' }]
+      }
+    }
+    if (key === 'map_mods') {
+      try {
+        const normalized = normalizePlanningMapModifiers(value)
+        return normalized ? [{ label: planningLabels.map_mods, value: formatMapModifiersSummary(normalized) }] : []
+      } catch {
+        return [{ label: planningLabels.map_mods, value: 'Invalid value' }]
       }
     }
     if (key === 'max_support_gems' && !path.length) {
@@ -998,6 +1008,9 @@ function CustomArmySandbox(props: {
           <Show when={c().armourBreak.armourBreakPerSecond > 0}>
             <p class="army-score-note sandbox-armour-break-detail"><strong>Armour Break:</strong> {formatArmourBreak(c().armourBreak).detailText}</p>
           </Show>
+          <Show when={props.result.snapshot.resources.mapMods}>{mods => (
+            <p class="army-score-note map-mods-detail"><strong>Map modifiers:</strong> {formatMapModifiersSummary(mods())}</p>
+          )}</Show>
           <AreaPowerDrawer
             units={c().candidate.units}
             assumptions={props.result.assumptions}
@@ -1042,7 +1055,20 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
   const groupName = (id: string) => groupFor(id)?.skill.name ?? id
   const supportAttribute = (name: string | undefined) => result().snapshot.catalog.supports.find(s => s.name === name)?.attribute
   const damageExplanation = () => `${encounterLabels[result().metric]}: Estimated damage per second ${result().metric === 'averageDps' ? `averaged between one boss and a pack of ${result().assumptions.pack_targets} enemies` : result().metric === 'singleTarget' ? 'against one boss' : `combined across ${result().assumptions.pack_targets} pack enemies`}. Includes target defenses, assumed Shock and declared minion activity.`
-  const targetSummary = () => `${result().target.name} · enemy level ${result().target.level ?? 'unknown'} (${result().target.levelSource}) · armour ${result().assumptions.enemy_armour ?? 'unknown'} · Cold / Fire / Lightning ${result().assumptions.enemy_cold_resistance}% / ${result().assumptions.enemy_fire_resistance}% / ${result().assumptions.enemy_lightning_resistance}% · Life ${result().assumptions.enemy_life ?? 'unknown'}`
+  const targetSummary = () => {
+    const mapMods = result().assumptions.map_mods ?? result().snapshot.resources.mapMods ?? undefined
+    const cold = effectiveMapElementalResistance(result().assumptions.enemy_cold_resistance ?? 0, mapMods)
+    const fire = effectiveMapElementalResistance(result().assumptions.enemy_fire_resistance ?? 0, mapMods)
+    const lightning = effectiveMapElementalResistance(result().assumptions.enemy_lightning_resistance ?? 0, mapMods)
+    const baseLife = result().assumptions.enemy_life
+    const lifeMult = mapLifeMultiplier(mapMods)
+    const lifeText = baseLife === undefined
+      ? 'unknown'
+      : lifeMult > 1
+        ? `${baseLife} (effective ${decimal.format(baseLife * lifeMult)} with +${mapMods!.monster_more_life_pct}% map Life)`
+        : String(baseLife)
+    return `${result().target.name} · enemy level ${result().target.level ?? 'unknown'} (${result().target.levelSource}) · armour ${result().assumptions.enemy_armour ?? 'unknown'} · Cold / Fire / Lightning ${cold}% / ${fire}% / ${lightning}% · Life ${lifeText}`
+  }
   const combatSummary = () => {
     const abUptime = result().assumptions.armour_break_uptime
     const abHorizon = result().assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds
@@ -1483,6 +1509,7 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
               ...(activeSceptreMods ? [`Sceptre ally mods: ${formatSceptreMods(activeSceptreMods)}`] : []),
               ...(activeAscendancyScored ? [`Ascendancy: ${activeAscendancyScored}`] : []),
               ...(activeAscendancyUnscored.length && activeAscendancy ? [`Unscored ${ascendancyClassLabels[activeAscendancy.class]} nodes: ${activeAscendancyUnscored.join(' · ')}`] : []),
+              ...(result().snapshot.resources.mapMods ? [`Map modifiers: ${formatMapModifiersSummary(result().snapshot.resources.mapMods)}`] : []),
               ...(armourBreakCopyLine ? [armourBreakCopyLine] : []),
               ...reservationSummary(result().snapshot),
               `Gems: ${skillPart} · ${supportPart}`,
@@ -1615,6 +1642,7 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
               <Show when={result().snapshot.resources.sceptreMods}>{mods => <p class="sceptre-mods-detail"><strong>Sceptre ally mods:</strong> {formatSceptreMods(mods())} · Presence mods assume minions stay in your Presence</p>}</Show>
               <Show when={result().snapshot.resources.ascendancy && formatAscendancyScoredSummary(result().snapshot.resources.ascendancy!.config)}>{summary => <p class="ascendancy-detail"><strong>Ascendancy:</strong> {summary()}{result().snapshot.resources.ascendancy!.class === 'lich' ? ' · additive Gain as Extra · user uptime' : ' · stacks additively with sceptre mods'}</p>}</Show>
               <Show when={result().snapshot.resources.ascendancy && unscoredAscendancyNotes(result().snapshot.resources.ascendancy!.config).length > 0}><p class="ascendancy-unscored-detail"><strong>Unscored {ascendancyClassLabels[result().snapshot.resources.ascendancy!.class]} nodes:</strong> {unscoredAscendancyNotes(result().snapshot.resources.ascendancy!.config).join(' · ')}</p></Show>
+              <Show when={result().snapshot.resources.mapMods}>{mods => <p class="map-mods-detail"><strong>Map modifiers:</strong> {formatMapModifiersSummary(mods())}</p>}</Show>
               <Show when={armourBreakSummary}>{ab => <p class="armour-break-detail"><strong>Armour Break:</strong> {ab().detailText}</p>}</Show>
               <Show when={skillInventoryUsage}>{usage => <p class="skill-inventory-detail"><strong>Skill gems used:</strong> {formatSkillInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`}){usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</p>}</Show>
               <Show when={inventoryUsage}>{usage => <p class="support-inventory-detail"><strong>Support gems used:</strong> {formatSupportInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`})</p>}</Show>
@@ -2114,6 +2142,57 @@ export default function GeneratedMinions(props: {
   const lichFullChaosPercent = () => Math.round(unholyMightBaseGainPercent * (1 + lichMagnitudePercent() / 100) * 100) / 100
   const lichEffectiveChaosPercent = () => Math.round(lichFullChaosPercent() * lichUptimeFraction() * 100) / 100
   const clearAscendancy = () => selectAscendancyClass('none')
+  const mapModsDraft = () => draft().map_mods
+  const mapModsNormalized = createMemo(() => {
+    const raw = mapModsDraft()
+    if (!raw) return { valid: true as const, mods: undefined }
+    try { return { valid: true as const, mods: normalizeMapModifiers(raw) } } catch { return { valid: false as const, mods: undefined } }
+  })
+  const mapModsActiveCount = createMemo(() => {
+    const state = mapModsNormalized()
+    return state.valid ? countActiveMapModifiers(state.mods) : -1
+  })
+  const mapModsBadgeText = createMemo(() => {
+    const state = mapModsNormalized()
+    if (!state.valid) return 'Invalid'
+    const count = countActiveMapModifiers(state.mods)
+    if (count === 0) return ''
+    return `${count} active · ${formatMapModifiersSummary(state.mods)}`
+  })
+  const mapModsStep1Badge = createMemo(() => {
+    const state = mapModsNormalized()
+    if (!state.valid) return 'Invalid map mods'
+    const summary = formatMapModifiersSummary(state.mods)
+    return summary ? `Map: ${summary}` : ''
+  })
+  const hasAnyMapModInput = () => {
+    const raw = mapModsDraft()
+    return Boolean(raw && Object.keys(raw).length > 0)
+  }
+  const setMapModField = (key: MapModifierKey, value: number | undefined) => {
+    setDraft(previous => {
+      const next: MapModifiers = { ...(previous.map_mods ?? {}) }
+      if (value === undefined || value === 0) delete next[key]
+      else next[key] = value
+      if (!Object.keys(next).length) {
+        const { map_mods: _removed, ...rest } = previous
+        return rest
+      }
+      return { ...previous, map_mods: next }
+    })
+  }
+  const applyMapModPreset = (presetMods: Readonly<MapModifiers>) => {
+    setDraft(previous => ({
+      ...previous,
+      map_mods: { ...(previous.map_mods ?? {}), ...presetMods },
+    }))
+  }
+  const clearMapMods = () => {
+    setDraft(previous => {
+      const { map_mods: _removed, ...rest } = previous
+      return rest
+    })
+  }
   const ullrEfficiency = () => currentInputs().bones_of_ullr_efficiency_percent ?? defaultBudget.bones_of_ullr_efficiency_percent
   let cancelSearch = () => {}
   const setGroup = (id: string, change: GroupOverride) => setDraft(previous => ({ ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], ...change } } }))
@@ -2363,7 +2442,7 @@ export default function GeneratedMinions(props: {
     }, autoCompareDelayMs)
   }, { defer: true }))
   const step2SignatureOf = (inputs: PlanningOverrides) => {
-    const { spirit: _spirit, free_warriors_from_sceptre: _free, discipline_level: _disc, sceptre_mods: _smods, ascendancy: _asc, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
+    const { spirit: _spirit, free_warriors_from_sceptre: _free, discipline_level: _disc, sceptre_mods: _smods, ascendancy: _asc, map_mods: _mmods, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
     return inputKey(step2Fields)
   }
   const step2DraftSignature = createMemo(() => step2SignatureOf(draft()))
@@ -2428,6 +2507,8 @@ export default function GeneratedMinions(props: {
     if (smodsBadge) parts.push(smodsBadge)
     const ascBadge = ascendancyBadgeText()
     if (ascBadge) parts.push(ascBadge)
+    const mapBadge = mapModsStep1Badge()
+    if (mapBadge) parts.push(mapBadge)
     const ullr = ullrEfficiency()
     if (Number.isFinite(ullr) && ullr > 0) parts.push(`${decimal.format(ullr)}% Ullr`)
     return parts.join(' · ')
@@ -3725,6 +3806,66 @@ export default function GeneratedMinions(props: {
                       <button type="button" name="clear-ascendancy" class="journal-button" onClick={clearAscendancy}>Clear ascendancy</button>
                     </div>
                   </Show>
+                </div>
+              </details>
+              <details class="map-mods-drawer army-guidance">
+                <summary>Map modifiers (optional)<Show when={mapModsBadgeText()}><span class="per-skill-count"> · {mapModsBadgeText()}</span></Show></summary>
+                <div class="generated-detail">
+                  <div class="map-mods-presets" role="group" aria-label="T15 / T4 Waystone individual stat presets">
+                    <span class="map-mods-presets-label">T4 Waystone stat presets:</span>
+                    <For each={mapModifierPresets}>{preset => (
+                      <button
+                        type="button"
+                        name={`map-mod-preset-${preset.id}`}
+                        class="journal-button map-mod-preset"
+                        onClick={() => applyMapModPreset(preset.mods)}
+                      >{preset.label}</button>
+                    )}</For>
+                    <Show when={hasAnyMapModInput()}>
+                      <button type="button" name="clear-map-mods" class="journal-button map-mod-clear" onClick={clearMapMods}>Clear map mods</button>
+                    </Show>
+                  </div>
+                  <div class="planning-fields map-mods-grid">
+                    <label>Monster Elemental Resistances %
+                      <NumberInput name="map-mod-ele-res" waitOnClear min="0" max={String(mapModifierLimits.monster_elemental_resistance_pct)} step="1" inputmode="numeric" placeholder="0" value={mapModsDraft()?.monster_elemental_resistance_pct ?? ''} onValue={value => setMapModField('monster_elemental_resistance_pct', value)} />
+                      <small>{mapModifierTierHints.monster_elemental_resistance_pct}</small>
+                    </label>
+                    <label>More Monster Life %
+                      <NumberInput name="map-mod-life" waitOnClear min="0" max={String(mapModifierLimits.monster_more_life_pct)} step="1" inputmode="numeric" placeholder="0" value={mapModsDraft()?.monster_more_life_pct ?? ''} onValue={value => setMapModField('monster_more_life_pct', value)} />
+                      <small>{mapModifierTierHints.monster_more_life_pct}</small>
+                    </label>
+                    <label>Increased Ailment Threshold %
+                      <NumberInput name="map-mod-ailment" waitOnClear min="0" max={String(mapModifierLimits.monster_ailment_threshold_pct)} step="1" inputmode="numeric" placeholder="0" value={mapModsDraft()?.monster_ailment_threshold_pct ?? ''} onValue={value => setMapModField('monster_ailment_threshold_pct', value)} />
+                      <small>{mapModifierTierHints.monster_ailment_threshold_pct}</small>
+                    </label>
+                    <label>Reduced Extra Crit Damage %
+                      <NumberInput name="map-mod-crit-red" waitOnClear min="0" max={String(mapModifierLimits.monster_reduced_extra_crit_pct)} step="1" inputmode="numeric" placeholder="0" value={mapModsDraft()?.monster_reduced_extra_crit_pct ?? ''} onValue={value => setMapModField('monster_reduced_extra_crit_pct', value)} />
+                      <small>{mapModifierTierHints.monster_reduced_extra_crit_pct}</small>
+                    </label>
+                    <label>Increased Monster Damage %
+                      <NumberInput name="map-mod-dmg" waitOnClear min="0" max={String(mapModifierLimits.monster_damage_pct)} step="1" inputmode="numeric" placeholder="0" value={mapModsDraft()?.monster_damage_pct ?? ''} onValue={value => setMapModField('monster_damage_pct', value)} />
+                      <small>{mapModifierTierHints.monster_damage_pct}</small>
+                    </label>
+                    <label>Monster Attack & Cast Speed %
+                      <NumberInput name="map-mod-speed" waitOnClear min="0" max={String(mapModifierLimits.monster_speed_pct)} step="1" inputmode="numeric" placeholder="0" value={mapModsDraft()?.monster_speed_pct ?? ''} onValue={value => setMapModField('monster_speed_pct', value)} />
+                      <small>{mapModifierTierHints.monster_speed_pct}</small>
+                    </label>
+                    <label>Extra Damage as Element / Chaos %
+                      <NumberInput name="map-mod-extra-dmg" waitOnClear min="0" max={String(mapModifierLimits.monster_extra_damage_pct)} step="1" inputmode="numeric" placeholder="0" value={mapModsDraft()?.monster_extra_damage_pct ?? ''} onValue={value => setMapModField('monster_extra_damage_pct', value)} />
+                      <small>{mapModifierTierHints.monster_extra_damage_pct}</small>
+                    </label>
+                  </div>
+                  <Show when={mapModsActiveCount() > 0 && mapModsNormalized().mods}>{mods => (
+                    <p class="map-mods-live-summary">
+                      <strong>Active multipliers:</strong> Life ×{decimal.format(mapLifeMultiplier(mods()))} · Incoming monster DPS ×{decimal.format(mapIncomingDpsMultiplier(mods()))}
+                    </p>
+                  )}</Show>
+                  <div class="sceptre-mods-footer">
+                    <p class="sceptre-note">Individual combat stats from pinned 1.0.0.1 Waystone affixes (whole percentages, all default 0). PoE2 1.0.0.1 Waystones have no damage reflect or ailment immunity. Unmodeled: Monster Effectiveness / Toughness on Waystone affixes (such as of the Unwavering and Infernal, which also reduce damage taken), Monsters are Armoured (enter exact Target armour under Advanced assumptions), Extra Energy Shield, Curse zones, Ground effects and monster Elemental Penetration. Incoming DPS mods scale generic unmitigated baseline attacker DPS (minion elemental and chaos resistances remain unmodeled).</p>
+                    <Show when={hasAnyMapModInput()}>
+                      <button type="button" name="clear-map-mods-footer" class="journal-button" onClick={clearMapMods}>Clear map mods</button>
+                    </Show>
+                  </div>
                 </div>
               </details>
               <details class="gear-reservation army-guidance">

@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, Show, untrack } from 'solid-js'
-import type { DamageAssumptions, MinionUnit } from './minion-budget'
+import { formatMapModifiersSummary, mapIncomingDpsMultiplier, mapLifeMultiplier, normalizeMapModifiers, type DamageAssumptions, type MinionUnit } from './minion-budget'
 import {
   defaultHoldThresholdSeconds,
   defaultRareKillThresholdSeconds,
@@ -84,6 +84,21 @@ export function AreaPowerDrawer(props: {
   const holdThresholdId = createUniqueId()
   const levelId = createUniqueId()
   const sliderId = createUniqueId()
+
+  const activeMapMods = createMemo(() => {
+    try { return normalizeMapModifiers(props.assumptions.map_mods) } catch { return undefined }
+  })
+  const mapModsSummary = createMemo(() => formatMapModifiersSummary(activeMapMods()))
+  const mapLifeMult = createMemo(() => mapLifeMultiplier(activeMapMods()))
+  const mapIncomingMult = createMemo(() => mapIncomingDpsMultiplier(activeMapMods()))
+  const mapHeaderBadge = createMemo(() => {
+    const mods = activeMapMods()
+    if (!mods) return ''
+    const mults: string[] = []
+    if (mapLifeMult() > 1) mults.push(`Life ×${oneDecimal.format(mapLifeMult())}`)
+    if (mapIncomingMult() > 1) mults.push(`Incoming DPS ×${oneDecimal.format(mapIncomingMult())}`)
+    return mults.length ? `Map mods: ${mults.join(' · ')}` : `Map mods: ${mapModsSummary()}`
+  })
 
   const estimate = createMemo(() => {
     if (!open()) return null
@@ -205,12 +220,18 @@ export function AreaPowerDrawer(props: {
     <details class="area-power-drawer" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary class="area-power-summary">
         <span class="area-power-title">Area-level kill and hold estimate</span>
+        <Show when={mapHeaderBadge()}>{badge => <span class="area-power-map-badge">{badge()}</span>}</Show>
         <span class="area-power-badge">{formatRareKillBadge(summary())}</span>
       </summary>
       <Show when={open() && estimate()}>{est => (
         <div class="area-power-body">
+          <Show when={mapModsSummary()}>{summaryText => (
+            <p class="area-power-map-banner">
+              <strong>Active map modifiers:</strong> {summaryText()} · Life ×{oneDecimal.format(est().mapLifeMultiplier)} · Incoming monster DPS ×{oneDecimal.format(est().mapIncomingDpsMultiplier)}
+            </p>
+          )}</Show>
           <p class="area-power-scope">
-            <strong>Offence and minion-pool estimate only</strong> — not a survival verdict. The level table uses continuous average DPS while the inspected level also compares discrete-hit cadence and overkill, updating monster Life, Armour and single-attacker baseline DPS by area level while keeping your active enemy resistances (Cold {est().resistances.cold}% · Fire {est().resistances.fire}% · Lightning {est().resistances.lightning}% · Chaos {est().resistances.chaos}%). Generic Unique uses the 29× rarity Life multiplier while real bosses and bespoke boss skills vary widely. Excludes player defences, minion resistances, monster variety multipliers, multi-attacker packs and AoE, Cleric heals and revives, aggro, body-blocking, map mods and player damage.
+            <strong>Offence and minion-pool estimate only</strong> — not a survival verdict. The level table uses continuous average DPS while the inspected level also compares discrete-hit cadence and overkill, updating monster Life, Armour and single-attacker baseline DPS by area level while keeping your active enemy resistances (Cold {est().resistances.cold}% · Fire {est().resistances.fire}% · Lightning {est().resistances.lightning}% · Chaos {est().resistances.chaos}%). Generic Unique uses the 29× rarity Life multiplier while real bosses and bespoke boss skills vary widely. Excludes player defences, minion resistances, monster variety multipliers, multi-attacker packs and AoE, Cleric heals and revives, aggro, body-blocking, unmodeled map mods and player damage.
           </p>
           <p class="area-power-summary-line">
             <strong>{formatPowerHeadline(est().powerLevel)} ({formatPowerLimiter(est().powerLevel)})</strong>

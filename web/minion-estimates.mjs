@@ -4,7 +4,7 @@ import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
-import { armyIceArmourMultiplier, ascendancyClassLabels, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, formatAscendancyScoredSummary, formatSceptreMods, freezeThresholdSummary, isRankingObjective, minionActorCount, packCoverageSummary, rankingObjectives, unscoredAscendancyNotes } from './src/minion-budget.ts'
+import { armyIceArmourMultiplier, ascendancyClassLabels, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeThresholdSummary, isRankingObjective, mapIncomingDpsMultiplier, mapLifeMultiplier, minionActorCount, normalizeMapModifiers, packCoverageSummary, rankingObjectives, unscoredAscendancyNotes } from './src/minion-budget.ts'
 import {
   defaultHoldThresholdSeconds,
   defaultRareKillThresholdSeconds,
@@ -25,11 +25,51 @@ import { candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupport
 
 const build = createDefaultPlanningJournal()
 const research = loadResolvedMinionCatalog()
-const { positionals, values } = parseArgs({ allowPositionals: true, options: { planning: { type: 'string' }, objective: { type: 'string', default: 'balanced' }, 'support-variants': { type: 'boolean', default: false }, 'area-levels': { type: 'boolean', default: false }, 'rare-kill-seconds': { type: 'string' }, 'hold-seconds': { type: 'string' } } })
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    planning: { type: 'string' },
+    objective: { type: 'string', default: 'balanced' },
+    'support-variants': { type: 'boolean', default: false },
+    'area-levels': { type: 'boolean', default: false },
+    'rare-kill-seconds': { type: 'string' },
+    'hold-seconds': { type: 'string' },
+    'map-ele-res': { type: 'string' },
+    'map-life': { type: 'string' },
+    'map-ailment': { type: 'string' },
+    'map-crit-red': { type: 'string' },
+    'map-dmg': { type: 'string' },
+    'map-speed': { type: 'string' },
+    'map-extra-dmg': { type: 'string' },
+  },
+})
 assert.ok(positionals.length <= 4, 'Expected at most Spectre level, Shock uptime, metric, and case')
 const rareKillThreshold = values['rare-kill-seconds'] === undefined ? defaultRareKillThresholdSeconds : validateRareKillThreshold(Number(values['rare-kill-seconds']))
 const holdThreshold = values['hold-seconds'] === undefined ? defaultHoldThresholdSeconds : validateHoldThreshold(Number(values['hold-seconds']))
-const overrides = values.planning === undefined ? {} : parse(readFileSync(values.planning, 'utf8'))
+const rawOverrides = values.planning === undefined ? {} : parse(readFileSync(values.planning, 'utf8'))
+const cliMapModFlags = [
+  ['map-ele-res', 'monster_elemental_resistance_pct'],
+  ['map-life', 'monster_more_life_pct'],
+  ['map-ailment', 'monster_ailment_threshold_pct'],
+  ['map-crit-red', 'monster_reduced_extra_crit_pct'],
+  ['map-dmg', 'monster_damage_pct'],
+  ['map-speed', 'monster_speed_pct'],
+  ['map-extra-dmg', 'monster_extra_damage_pct'],
+]
+const cliMapMods = {}
+let hasCliMapMods = false
+for (const [flag, field] of cliMapModFlags) {
+  if (values[flag] === undefined) continue
+  hasCliMapMods = true
+  cliMapMods[field] = Number(values[flag])
+}
+if (hasCliMapMods) {
+  assert.ok(rawOverrides && typeof rawOverrides === 'object' && !Array.isArray(rawOverrides), 'Planning overrides must be a mapping object')
+  if (rawOverrides.map_mods !== undefined) normalizeMapModifiers(rawOverrides.map_mods)
+}
+const overrides = hasCliMapMods
+  ? { ...rawOverrides, map_mods: { ...(rawOverrides.map_mods ?? {}), ...cliMapMods } }
+  : rawOverrides
 const metric = positionals[2] ?? 'averageDps'
 const selectedCase = positionals[3] ?? 'default'
 assert.ok(Object.hasOwn(comparisonCaseLabels, selectedCase), `Case must be ${Object.keys(comparisonCaseLabels).join(', ')}`)
@@ -65,6 +105,17 @@ if (generated.snapshot.resources.ascendancy) {
   const unscoredNotes = unscoredAscendancyNotes(asc.config)
   if (unscoredNotes.length) console.log(`Unscored ${ascendancyClassLabels[asc.class]} nodes: ${unscoredNotes.join(' · ')}.`)
 }
+const activeMapMods = normalizeMapModifiers(generated.assumptions.map_mods ?? generated.snapshot.resources.mapMods ?? undefined)
+const activeMapSummary = formatMapModifiersSummary(activeMapMods)
+const activeMapLifeMult = mapLifeMultiplier(activeMapMods)
+const activeMapIncomingMult = mapIncomingDpsMultiplier(activeMapMods)
+if (activeMapSummary) {
+  const multParts = [
+    ...(activeMapLifeMult > 1 ? [`Life ×${Math.round(activeMapLifeMult * 100) / 100}`] : []),
+    ...(activeMapIncomingMult > 1 ? [`Incoming monster DPS ×${Math.round(activeMapIncomingMult * 100) / 100}`] : []),
+  ]
+  console.log(`Map modifiers (1.0.0.1 Waystone): ${activeMapSummary}${multParts.length ? ` (${multParts.join(' · ')})` : ''}.`)
+}
 if (generated.snapshot.resources.loyalPack && generated.snapshot.eligibleGroups.some(g => g.id === 'hound' && g.inputs.summoned.value === true)) console.log('Loyal Pack: allocated (3 Infernal Hounds total sharing one skill setup at 0 Spirit).')
 for (const summary of reservationSummary(generated.snapshot)) console.log(summary)
 for (const g of generated.snapshot.groups) console.log(reservationGroupSummary(generated.snapshot, g))
@@ -90,8 +141,16 @@ const armourBreakCombatPart = armourBreakUptime !== undefined
     : ''
 console.log(`Generated combat inputs: ${generated.assumptions.warrior_attack_uptime * 100}% melee, ${(generated.assumptions.ranged_firing_uptime ?? 1) * 100}% ranged, ${(generated.assumptions.lightning_firing_uptime ?? 1) * 100}% Lightning Wraith firing, ${generated.assumptions.shock_uptime * 100}% assumed Shock${iceArmourUptime > 0 ? `, ${Number((iceArmourUptime * 100).toPrecision(15))}% opt-in Ice Armour (Durability only, active Frost Mage required, 4 m area assumed, retaliation and cast time unscored)` : ''}${armourBreakCombatPart}; ${generated.assumptions.pack_targets} pack targets. Firing basis: ${generated.assumptions.uptime_basis}. Levels/quality come from the normalized per-group inputs.`)
 console.log(`Pack coverage: ${packCoverageSummary(generated.assumptions)}. Boss/pack average mixes one-target DPS and combined pack DPS equally.`)
-console.log(`Target: ${generated.target.name}; enemy level ${generated.target.level ?? 'unknown'} (${generated.target.levelSource}); armour ${generated.assumptions.enemy_armour}; Cold / Fire / Lightning ${generated.assumptions.enemy_cold_resistance}% / ${generated.assumptions.enemy_fire_resistance}% / ${generated.assumptions.enemy_lightning_resistance}%; Life ${generated.assumptions.enemy_life ?? 'unknown (kill-before-Freeze unmodeled)'}. Pack targets share these assumed defenses. DPS includes resistance, hit-size armour and assumed Shock.`)
-console.log(`Freeze calibration: ${freezeThresholdSummary(generated.assumptions)}, ${generated.assumptions.enemy_cold_resistance ?? 0}% Cold resistance; ${generated.assumptions.freeze_window ?? defaultFreezeWindow}s declared window. Full control credit in the first half, linearly fading to zero at the end; known Life shortens the window to per-target kill time. Pack uses combined DPS/buildup divided by targets; Average mixes boss/pack control equally. Constant average buildup, first Freeze only; excludes hit timing, decay, immunity and repeat-Freeze resistance. Raw Freeze maximum is diagnostic, not a control denominator. Case scores are not directly comparable.`)
+const effColdRes = effectiveMapElementalResistance(generated.assumptions.enemy_cold_resistance ?? 0, activeMapMods)
+const effFireRes = effectiveMapElementalResistance(generated.assumptions.enemy_fire_resistance ?? 0, activeMapMods)
+const effLightningRes = effectiveMapElementalResistance(generated.assumptions.enemy_lightning_resistance ?? 0, activeMapMods)
+const targetLifeText = generated.assumptions.enemy_life === undefined
+  ? 'unknown (kill-before-Freeze unmodeled)'
+  : activeMapLifeMult > 1
+    ? `${generated.assumptions.enemy_life} (effective ${Math.round(generated.assumptions.enemy_life * activeMapLifeMult * 100) / 100} with +${activeMapMods.monster_more_life_pct}% map Life)`
+    : String(generated.assumptions.enemy_life)
+console.log(`Target: ${generated.target.name}; enemy level ${generated.target.level ?? 'unknown'} (${generated.target.levelSource}); armour ${generated.assumptions.enemy_armour}; Cold / Fire / Lightning ${effColdRes}% / ${effFireRes}% / ${effLightningRes}%; Life ${targetLifeText}. Pack targets share these assumed defenses. DPS includes resistance, hit-size armour and assumed Shock.`)
+console.log(`Freeze calibration: ${freezeThresholdSummary(generated.assumptions)}, ${effColdRes}% Cold resistance; ${generated.assumptions.freeze_window ?? defaultFreezeWindow}s declared window. Full control credit in the first half, linearly fading to zero at the end; known Life shortens the window to per-target kill time. Pack uses combined DPS/buildup divided by targets; Average mixes boss/pack control equally. Constant average buildup, first Freeze only; excludes hit timing, decay, immunity and repeat-Freeze resistance. Raw Freeze maximum is diagnostic, not a control denominator. Case scores are not directly comparable.`)
 for (const diagnostic of generated.diagnostics) console.log(`${diagnostic.scope}: ${diagnostic.message}`)
 console.log(`Reach and action timing metadata: patch ${generated.snapshot.catalog.source.game_patch}, source ${generated.snapshot.catalog.source.commit}. Actor range, firing distance, AI acquisition and impact radius are separate. Known impact radii affect pack coverage. Firing distance and travel remain unscored. Unknown reach uses the declared sensitivity bound. Action rates are per minion while acting, before uptime. First-hit windup and travel remain unknown.`)
 for (const { skill } of generated.snapshot.groups) {
@@ -163,7 +222,10 @@ for (const [index, row] of generated.rows.entries()) {
       overrideArmour: customTargetArmour,
     })
     console.log(`#${index + 1} ${formatPowerHeadline(areaPower.powerLevel)} (${formatPowerLimiter(areaPower.powerLevel)}): ${formatPowerDetail(areaPower.powerLevel)}`)
-    console.log(`#${index + 1} Area-level kill and hold estimate (offence and minion pool only, active resistances Cold ${areaPower.resistances.cold}% / Fire ${areaPower.resistances.fire}% / Lightning ${areaPower.resistances.lightning}% / Chaos ${areaPower.resistances.chaos}%): ${formatRareKillSummaryLine(areaPower.rareKillSummary)}. ${formatHoldingSummaryLine(areaPower.holdingSummary)}.`)
+    const areaMapPart = activeMapSummary
+      ? `, map mods: ${activeMapSummary} (Life ×${Math.round(areaPower.mapLifeMultiplier * 100) / 100}, incoming DPS ×${Math.round(areaPower.mapIncomingDpsMultiplier * 100) / 100})`
+      : ''
+    console.log(`#${index + 1} Area-level kill and hold estimate (offence and minion pool only, active resistances Cold ${areaPower.resistances.cold}% / Fire ${areaPower.resistances.fire}% / Lightning ${areaPower.resistances.lightning}% / Chaos ${areaPower.resistances.chaos}%${areaMapPart}): ${formatRareKillSummaryLine(areaPower.rareKillSummary)}. ${formatHoldingSummaryLine(areaPower.holdingSummary)}.`)
     if (customTargetArmour !== undefined) {
       console.log(`#${index + 1} Active area level L${areaPower.baseLevel} uses custom Target armour ${customTargetArmour} to match Boss DPS. Other area levels and the L1-85 Rare summary use table Armour.`)
     }

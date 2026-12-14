@@ -591,6 +591,156 @@ export function formatSceptreModsBadge(mods: SceptreMods | null | undefined): st
   return parts.join(' · ')
 }
 
+export interface MapModifiers {
+  monster_elemental_resistance_pct?: number
+  monster_more_life_pct?: number
+  monster_ailment_threshold_pct?: number
+  monster_reduced_extra_crit_pct?: number
+  monster_damage_pct?: number
+  monster_speed_pct?: number
+  monster_extra_damage_pct?: number
+}
+
+export const monsterBaseMaxResistancePercent = 75
+export const mapModifierKeys = [
+  'monster_elemental_resistance_pct',
+  'monster_more_life_pct',
+  'monster_ailment_threshold_pct',
+  'monster_reduced_extra_crit_pct',
+  'monster_damage_pct',
+  'monster_speed_pct',
+  'monster_extra_damage_pct',
+] as const
+export type MapModifierKey = typeof mapModifierKeys[number]
+
+export const mapModifierLimits: Readonly<Record<MapModifierKey, number>> = Object.freeze({
+  monster_elemental_resistance_pct: 75,
+  monster_more_life_pct: 200,
+  monster_ailment_threshold_pct: 200,
+  monster_reduced_extra_crit_pct: 100,
+  monster_damage_pct: 200,
+  monster_speed_pct: 100,
+  monster_extra_damage_pct: 200,
+})
+
+export const mapModifierLabels: Readonly<Record<MapModifierKey, string>> = Object.freeze({
+  monster_elemental_resistance_pct: 'Monster Elemental Resistances %',
+  monster_more_life_pct: 'More Monster Life %',
+  monster_ailment_threshold_pct: 'Increased Ailment Threshold %',
+  monster_reduced_extra_crit_pct: 'Reduced Extra Crit Damage %',
+  monster_damage_pct: 'Increased Monster Damage %',
+  monster_speed_pct: 'Monster Attack & Cast Speed %',
+  monster_extra_damage_pct: 'Extra Damage as Element / Chaos %',
+})
+
+export const mapModifierTierHints: Readonly<Record<MapModifierKey, string>> = Object.freeze({
+  monster_elemental_resistance_pct: 'of the Prism (T1 20–24%, T2 25–29%, T3 30–34%, T4 35–40%). Adds to Cold, Fire and Lightning res up to 75% base monster cap before Elemental Penetration.',
+  monster_more_life_pct: 'Tough (T1 10–14%, T2 15–19%, T3 20–25%, T4 26–30%). Scales monster Life for Area Power kill time, discrete cadence and explicit Target Life without scaling Freeze Poise.',
+  monster_ailment_threshold_pct: 'of the Unwavering (T1 30–39%, T2 50–59%, T3–T4 70–79%). Scales Boss and Pack Freeze threshold for First Freeze and Control score.',
+  monster_reduced_extra_crit_pct: 'of Obstruction (T1 15–19%, T2 20–25%, T3–T4 26–30%). Reduces crit extra damage bonus (for example ×2.0 becomes ×1.7 at 30%).',
+  monster_damage_pct: 'Painful (T1 5–9%, T2 10–14%, T3 15–19%, T4 20–24%). Multiplies baseline incoming monster DPS for holding time and Power level.',
+  monster_speed_pct: 'Fleeting (T3–T4 10–15%). Multiplies baseline incoming monster DPS alongside Monster Damage for holding time and Power level.',
+  monster_extra_damage_pct: 'Infernal / Frostbitten / Thunderous / Profane (T1 5–9% to T4 20–24% each, stacked additively). Multiplies generic unmitigated baseline attacker DPS (minion resistances remain unmodeled).',
+})
+
+export const mapModifierPresets: readonly {
+  readonly id: string
+  readonly label: string
+  readonly mods: Readonly<MapModifiers>
+}[] = Object.freeze([
+  Object.freeze({ id: 'ele-res', label: '+40% Ele Res', mods: Object.freeze({ monster_elemental_resistance_pct: 40 }) }),
+  Object.freeze({ id: 'more-life', label: '+30% Life', mods: Object.freeze({ monster_more_life_pct: 30 }) }),
+  Object.freeze({ id: 'ailment', label: '+79% Ailment Threshold', mods: Object.freeze({ monster_ailment_threshold_pct: 79 }) }),
+  Object.freeze({ id: 'less-crit', label: '30% Less Extra Crit', mods: Object.freeze({ monster_reduced_extra_crit_pct: 30 }) }),
+  Object.freeze({ id: 'rippy-t15', label: 'Rippy T15 (+24% Dmg · +15% Speed · +24% Extra)', mods: Object.freeze({ monster_damage_pct: 24, monster_speed_pct: 15, monster_extra_damage_pct: 24 }) }),
+])
+
+export const mapModifiersProvenanceNote = 'Optional PoE2 1.0.0.1 Waystone combat modifiers verified against pinned 1.0.0.1 Waystone Mods table (Domain 6 rows 5650–5759), stat descriptions and PoB2 dcfa74d1 (CalcOffence.lua:5923, Data.lua, Misc.lua). Presets represent individual combat stats from Waystone affixes and omit Monster Effectiveness / Toughness (map_monster_potency_+%_final_from_map). Elemental Resistance adds to Cold, Fire and Lightning resistance up to the 75% monster base max resistance cap before Elemental Penetration without lowering explicit overrides above 75%. More Monster Life scales Area Power Life, discrete cadence and explicit Target Life without scaling Freeze Poise threshold. Ailment Threshold scales Boss and Pack Freeze threshold. Reduced Extra Crit scales the bonus above ×1. Damage, Speed and Extra Damage multiply generic unmitigated baseline attacker DPS for holding time (minion elemental and chaos resistances remain unmodeled). No damage reflect or ailment immunity exists in PoE2 1.0.0.1 Waystones.'
+
+export function normalizeMapModifiers(raw: unknown): MapModifiers | undefined {
+  if (raw === undefined) return undefined
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Map modifiers must be an object')
+  const record = raw as Record<string, unknown>
+  for (const key of Object.keys(record)) {
+    if (!(mapModifierKeys as readonly string[]).includes(key)) throw new Error(`Unsupported map modifier field: ${key}`)
+  }
+  const clean: MapModifiers = {}
+  for (const key of mapModifierKeys) {
+    const val = record[key]
+    if (val === undefined) continue
+    const max = mapModifierLimits[key]
+    if (typeof val !== 'number' || !Number.isInteger(val) || val < 0 || val > max) {
+      throw new Error(`${mapModifierLabels[key]} must be a whole number from 0 to ${max}`)
+    }
+    const normalized = val === 0 ? 0 : val
+    if (normalized > 0) clean[key] = normalized
+  }
+  return Object.keys(clean).length ? clean : undefined
+}
+
+export function resolveEffectiveMapModifiers(
+  assumptions: Pick<DamageAssumptions, 'map_mods'> | undefined,
+  fallbackMapMods?: MapModifiers | null,
+): MapModifiers | undefined {
+  if (assumptions && Object.hasOwn(assumptions, 'map_mods') && assumptions.map_mods !== undefined) {
+    return normalizeMapModifiers(assumptions.map_mods)
+  }
+  return normalizeMapModifiers(fallbackMapMods ?? undefined)
+}
+
+export function effectiveMapElementalResistance(baseRes: number, mapMods?: MapModifiers | null): number {
+  const mapEleRes = mapMods?.monster_elemental_resistance_pct ?? 0
+  if (mapEleRes <= 0) return baseRes
+  return Math.max(baseRes, Math.min(monsterBaseMaxResistancePercent, baseRes + mapEleRes))
+}
+
+export function effectiveMapFreezeThreshold(baseThreshold: number, mapMods?: MapModifiers | null): number {
+  const pct = mapMods?.monster_ailment_threshold_pct ?? 0
+  return pct > 0 ? baseThreshold * (1 + pct / 100) : baseThreshold
+}
+
+export function effectiveMapCritMultiplier(baseCritMultiplier: number, mapMods?: MapModifiers | null): number {
+  const pct = mapMods?.monster_reduced_extra_crit_pct ?? 0
+  return pct > 0 ? 1 + (baseCritMultiplier - 1) * (1 - pct / 100) : baseCritMultiplier
+}
+
+export function mapLifeMultiplier(mapMods?: MapModifiers | null): number {
+  const pct = mapMods?.monster_more_life_pct ?? 0
+  return pct > 0 ? 1 + pct / 100 : 1
+}
+
+export function mapIncomingDpsMultiplier(mapMods?: MapModifiers | null): number {
+  if (!mapMods) return 1
+  const dmg = mapMods.monster_damage_pct ?? 0
+  const speed = mapMods.monster_speed_pct ?? 0
+  const extra = mapMods.monster_extra_damage_pct ?? 0
+  if (dmg <= 0 && speed <= 0 && extra <= 0) return 1
+  return (1 + dmg / 100) * (1 + speed / 100) * (1 + extra / 100)
+}
+
+export function countActiveMapModifiers(mapMods?: MapModifiers | null): number {
+  if (!mapMods) return 0
+  let count = 0
+  for (const key of mapModifierKeys) {
+    const val = mapMods[key]
+    if (typeof val === 'number' && Number.isFinite(val) && val > 0) count++
+  }
+  return count
+}
+
+export function formatMapModifiersSummary(mapMods?: MapModifiers | null): string {
+  if (!mapMods) return ''
+  const parts: string[] = []
+  if (mapMods.monster_elemental_resistance_pct) parts.push(`+${modNum(mapMods.monster_elemental_resistance_pct)}% Ele Res`)
+  if (mapMods.monster_more_life_pct) parts.push(`+${modNum(mapMods.monster_more_life_pct)}% Life`)
+  if (mapMods.monster_ailment_threshold_pct) parts.push(`+${modNum(mapMods.monster_ailment_threshold_pct)}% Ailment Threshold`)
+  if (mapMods.monster_reduced_extra_crit_pct) parts.push(`${modNum(mapMods.monster_reduced_extra_crit_pct)}% less Extra Crit`)
+  if (mapMods.monster_damage_pct) parts.push(`+${modNum(mapMods.monster_damage_pct)}% Monster Dmg`)
+  if (mapMods.monster_speed_pct) parts.push(`+${modNum(mapMods.monster_speed_pct)}% Monster Speed`)
+  if (mapMods.monster_extra_damage_pct) parts.push(`+${modNum(mapMods.monster_extra_damage_pct)}% Extra Dmg`)
+  return parts.join(' · ')
+}
+
 export interface DamageAssumptions {
   frost_mage_quality?: number
   bind_spectre_quality?: number
@@ -624,9 +774,10 @@ export interface DamageAssumptions {
   added_attack_cold?: HitRange
   sceptre_mods?: SceptreMods
   ascendancy?: AscendancyOverrides
+  map_mods?: MapModifiers
 }
 
-export type FreezeCalibration = Partial<Pick<DamageAssumptions, 'freeze_threshold' | 'pack_freeze_threshold' | 'freeze_window' | 'enemy_life' | 'pack_targets'>>
+export type FreezeCalibration = Partial<Pick<DamageAssumptions, 'freeze_threshold' | 'pack_freeze_threshold' | 'freeze_window' | 'enemy_life' | 'pack_targets' | 'map_mods'>>
 export const defaultFreezeWindow = 5
 export function validateFreezeCalibration(calibration: FreezeCalibration) {
   if (!calibration || typeof calibration !== 'object' || Array.isArray(calibration)) throw new Error('Freeze calibration must be an object')
@@ -634,6 +785,7 @@ export function validateFreezeCalibration(calibration: FreezeCalibration) {
     if (value !== undefined && (!Number.isFinite(value) || value <= 0)) throw new Error(`${label} must be positive`)
   }
   if (calibration.pack_targets !== undefined && (!Number.isSafeInteger(calibration.pack_targets) || calibration.pack_targets < 1)) throw new Error('Pack targets must be a positive integer')
+  normalizeMapModifiers(calibration.map_mods)
 }
 
 export interface AssumptionEvidence {
@@ -1005,8 +1157,15 @@ function packCoverageInputs(assumptions: DamageAssumptions) {
 }
 
 // One wording for the page, Copy and CLI. Shows the exact calibration values.
-export function freezeThresholdSummary(assumptions: Pick<DamageAssumptions, 'freeze_threshold' | 'pack_freeze_threshold'>) {
-  const show = (value: number | undefined) => value === undefined ? 'unknown' : String(value)
+export function freezeThresholdSummary(assumptions: Pick<DamageAssumptions, 'freeze_threshold' | 'pack_freeze_threshold' | 'map_mods'>) {
+  const mapMods = normalizeMapModifiers(assumptions.map_mods)
+  const ailmentPct = mapMods?.monster_ailment_threshold_pct ?? 0
+  const show = (value: number | undefined) => {
+    if (value === undefined) return 'unknown'
+    if (ailmentPct <= 0) return String(value)
+    const effective = effectiveMapFreezeThreshold(value, mapMods)
+    return `${modNum(effective)} (${value} × ${modNum(1 + ailmentPct / 100)})`
+  }
   return assumptions.pack_freeze_threshold === undefined
     ? `Freeze threshold ${show(assumptions.freeze_threshold)} for boss and pack`
     : `Boss Freeze threshold ${show(assumptions.freeze_threshold)} · pack ${show(assumptions.pack_freeze_threshold)} (Normal monsters, Magic ×1.26 and Rare ×2.25 Poise unmodeled)`
@@ -1121,11 +1280,14 @@ function mitigateHit(hit: TypedHit, assumptions: DamageAssumptions, shock: numbe
   const physicalFactor = armourBreakApplied
     ? (1 - armourBreakUptime) * unbrokenPhysicalFactor + armourBreakUptime * (1 + fullyBrokenArmourPhysicalDamageTakenIncrease)
     : unbrokenPhysicalFactor
+  const coldRes = effectiveMapElementalResistance(assumptions.enemy_cold_resistance ?? 0, assumptions.map_mods)
+  const fireRes = effectiveMapElementalResistance(assumptions.enemy_fire_resistance ?? 0, assumptions.map_mods)
+  const lightningRes = effectiveMapElementalResistance(assumptions.enemy_lightning_resistance ?? 0, assumptions.map_mods)
   const factor = {
     physical: physicalFactor,
-    cold: 1 - effectiveElementalHitResistance(assumptions.enemy_cold_resistance ?? 0, elementalPenetration) / 100,
-    fire: 1 - effectiveElementalHitResistance(assumptions.enemy_fire_resistance ?? 0, elementalPenetration) / 100,
-    lightning: 1 - effectiveElementalHitResistance(assumptions.enemy_lightning_resistance ?? 0, elementalPenetration) / 100,
+    cold: 1 - effectiveElementalHitResistance(coldRes, elementalPenetration) / 100,
+    fire: 1 - effectiveElementalHitResistance(fireRes, elementalPenetration) / 100,
+    lightning: 1 - effectiveElementalHitResistance(lightningRes, elementalPenetration) / 100,
     chaos: 1 - (assumptions.enemy_chaos_resistance ?? 0) / 100,
   }
   record?.({
@@ -1189,6 +1351,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
   }
   const sceptreMods = validateSceptreMods(assumptions.sceptre_mods)
   const ascendancy = validateAscendancy(assumptions.ascendancy)
+  const mapMods = normalizeMapModifiers(assumptions.map_mods)
   const resolvedAscendancy = resolveAscendancy(ascendancy)
   const sceptreDamagePercent = sceptreMods?.ally_damage_percent ?? 0
   const ascendancyDamagePercent = resolvedAscendancy?.minionDamagePercent ?? 0
@@ -1285,7 +1448,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
         ? supported.damage * multiplier * qualityMultiplier * (delivery.damage ?? 1) * (unit.spectre ? 1 + quality / 100 : 1)
         : supported.damage * allyDamageFactor * multiplier * qualityMultiplier * (delivery.damage ?? 1) * (unit.spectre ? 1 + quality / 100 : 1)
       const raw = scale(supported.hit, totalFactor)
-      const critMultiplier = 2 // +100% crit damage: monster + player-minion intrinsic constants.
+      const critMultiplier = effectiveMapCritMultiplier(2, mapMods) // +100% base crit damage: monster + player-minion intrinsic constants, scaled by Reduced Extra Crit Damage map mod.
       const critical = scale(raw, critMultiplier)
       const chance = supports.includes('Controlled Destruction') ? 0 : critChance
       const mitigation = {} as HitTrace['mitigation']
@@ -1602,6 +1765,7 @@ export function calculateArmyArmourBreak(units: readonly MinionUnit[], mageLevel
   if (!Number.isFinite(enemyArmour) || enemyArmour < 0) throw new Error('Enemy armour must be nonnegative')
   const sceptreMods = validateSceptreMods(assumptions.sceptre_mods)
   validateAscendancy(assumptions.ascendancy)
+  normalizeMapModifiers(assumptions.map_mods)
   const unitSupports = units.map(unit => {
     const profile = unit.damage_profile ?? ''
     const supports = unit.supports ?? supportProfiles[profile] ?? []
@@ -1847,6 +2011,7 @@ export function calculateArmyCapacityByUnit(units: MinionUnit[], mageLevel: numb
   if (!Number.isFinite(extraShield) || extraShield < 0) throw new Error('Extra shield must be a nonnegative finite number')
   validateSceptreMods(assumptions.sceptre_mods)
   validateAscendancy(assumptions.ascendancy)
+  normalizeMapModifiers(assumptions.map_mods)
   const iceArmourFactor = armyIceArmourDamageTakenFactor(units, assumptions)
   return units.map(unit => unitCapacity(unit, mageLevel, assumptions, supportProfiles, extraShield, iceArmourFactor, trace))
 }
@@ -1894,11 +2059,15 @@ export function calculateFirstFreeze(pressure: number, threshold: number) {
 // The pack case uses pack_freeze_threshold when set (Normal monsters), otherwise the shared target threshold.
 export function calculateFreezeControl(metrics: Pick<ReturnType<typeof calculateArmyMetrics>, 'damage' | 'freezePressure'>, calibration: FreezeCalibration = {}) {
   validateFreezeCalibration(calibration)
+  const mapMods = normalizeMapModifiers(calibration.map_mods)
+  const lifeMult = mapLifeMultiplier(mapMods)
   const targets = calibration.pack_targets ?? 1
   const project = (metric: 'singleTarget' | 'multipleMobs', targets: number) => {
-    const threshold = metric === 'multipleMobs' ? calibration.pack_freeze_threshold ?? calibration.freeze_threshold : calibration.freeze_threshold
+    const baseThreshold = metric === 'multipleMobs' ? calibration.pack_freeze_threshold ?? calibration.freeze_threshold : calibration.freeze_threshold
+    const threshold = baseThreshold === undefined ? undefined : effectiveMapFreezeThreshold(baseThreshold, mapMods)
     const firstFreeze = threshold === undefined ? null : calculateFirstFreeze(metrics.freezePressure[metric] / targets, threshold)
-    const killSeconds = calibration.enemy_life === undefined || metrics.damage[metric] <= 0 ? null : calibration.enemy_life / (metrics.damage[metric] / targets)
+    const effectiveLife = calibration.enemy_life === undefined ? undefined : calibration.enemy_life * lifeMult
+    const killSeconds = effectiveLife === undefined || metrics.damage[metric] <= 0 ? null : effectiveLife / (metrics.damage[metric] / targets)
     const declaredWindow = calibration.freeze_window ?? defaultFreezeWindow
     const window = Math.min(declaredWindow, killSeconds ?? Infinity)
     // Preference: full credit in the first half, linearly fading to zero at the end.

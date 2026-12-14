@@ -1,4 +1,4 @@
-import { calculateArmyCapacity, calculateArmyDamage, campaignTarget } from './minion-budget.ts'
+import { calculateArmyCapacity, calculateArmyDamage, campaignTarget, effectiveMapElementalResistance, mapIncomingDpsMultiplier, mapLifeMultiplier, normalizeMapModifiers } from './minion-budget.ts'
 import type { DamageAssumptions, MinionUnit, SupportProfiles } from './minion-budget.ts'
 import { assertMonsterLevel, monsterBaselineDpsAtLevel, monsterLifeAtLevel, monsterTableLevelRange } from './monster-tables.ts'
 
@@ -95,6 +95,8 @@ export interface AreaPowerEstimate {
     lightning: number
     chaos: number
   }
+  mapLifeMultiplier: number
+  mapIncomingDpsMultiplier: number
   rows: AreaPowerRow[]
   rareKillSummary: RareKillSummary
   holdingSummary: HoldingHorizonSummary
@@ -164,16 +166,19 @@ export function evaluateAreaLevel(
     enemy_level: checkedLevel,
     enemy_armour: enemyArmour,
   }
+  const mapMods = normalizeMapModifiers(levelAssumptions.map_mods)
+  const lifeMult = mapLifeMultiplier(mapMods)
+  const incomingDpsMult = mapIncomingDpsMultiplier(mapMods)
   const singleTargetDps = calculateArmyDamage(units, mageLevel, levelAssumptions, supportProfiles).singleTarget
   const availableCapacity = resolveAvailableCapacity(options, levelAssumptions, precomputedAvailableCapacity)
   const monsterLife = {
-    normal: monsterLifeAtLevel(checkedLevel, 'normal'),
-    magic: monsterLifeAtLevel(checkedLevel, 'magic'),
-    rare: monsterLifeAtLevel(checkedLevel, 'rare'),
-    unique: monsterLifeAtLevel(checkedLevel, 'unique'),
+    normal: monsterLifeAtLevel(checkedLevel, 'normal') * lifeMult,
+    magic: monsterLifeAtLevel(checkedLevel, 'magic') * lifeMult,
+    rare: monsterLifeAtLevel(checkedLevel, 'rare') * lifeMult,
+    unique: monsterLifeAtLevel(checkedLevel, 'unique') * lifeMult,
   }
   const killTime = (life: number) => singleTargetDps > 0 ? life / singleTargetDps : null
-  const baselineMonsterDps = monsterBaselineDpsAtLevel(checkedLevel)
+  const baselineMonsterDps = monsterBaselineDpsAtLevel(checkedLevel) * incomingDpsMult
   const baselineHoldSeconds = availableCapacity > 0 ? availableCapacity / baselineMonsterDps : 0
   return {
     level: checkedLevel,
@@ -272,7 +277,8 @@ export function summarizeHoldingHorizon(
     }
   }
   const [minCap, maxCap] = monsterTableLevelRange
-  const holdAt = (level: number) => availableCapacity / monsterBaselineDpsAtLevel(level)
+  const incomingDpsMult = mapIncomingDpsMultiplier(normalizeMapModifiers(options.assumptions.map_mods))
+  const holdAt = (level: number) => availableCapacity / (monsterBaselineDpsAtLevel(level) * incomingDpsMult)
   const firstHold = holdAt(minCap)
   if (firstHold < threshold) {
     return {
@@ -378,6 +384,7 @@ export function estimateAreaPower(options: AreaPowerOptions): AreaPowerEstimate 
   for (let level = minLevel; level <= maxLevel; level++) {
     rows.push(evaluateAreaLevel(level === baseLevel && overrideArmour !== undefined ? { ...options, overrideArmour } : tableOptions, level, availableCapacity))
   }
+  const mapMods = normalizeMapModifiers(options.assumptions.map_mods)
   const rareKillSummary = summarizeRareKillHorizon(tableOptions, threshold, availableCapacity)
   const holdingSummary = summarizeHoldingHorizon(tableOptions, holdThreshold, availableCapacity)
   const powerLevel = resolvePowerLevel(rareKillSummary, holdingSummary)
@@ -387,11 +394,13 @@ export function estimateAreaPower(options: AreaPowerOptions): AreaPowerEstimate 
     maxLevel,
     availableCapacity,
     resistances: {
-      cold: options.assumptions.enemy_cold_resistance ?? 0,
-      fire: options.assumptions.enemy_fire_resistance ?? 0,
-      lightning: options.assumptions.enemy_lightning_resistance ?? 0,
+      cold: effectiveMapElementalResistance(options.assumptions.enemy_cold_resistance ?? 0, mapMods),
+      fire: effectiveMapElementalResistance(options.assumptions.enemy_fire_resistance ?? 0, mapMods),
+      lightning: effectiveMapElementalResistance(options.assumptions.enemy_lightning_resistance ?? 0, mapMods),
       chaos: options.assumptions.enemy_chaos_resistance ?? 0,
     },
+    mapLifeMultiplier: mapLifeMultiplier(mapMods),
+    mapIncomingDpsMultiplier: mapIncomingDpsMultiplier(mapMods),
     rows,
     rareKillSummary,
     holdingSummary,

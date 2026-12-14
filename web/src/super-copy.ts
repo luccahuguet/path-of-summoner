@@ -22,11 +22,17 @@ import {
   defaultArmourBreakHorizonSeconds,
   defaultFreezeWindow,
   defaultRankingObjective,
+  effectiveMapCritMultiplier,
+  effectiveMapElementalResistance,
   formatAscendancyScoredSummary,
   formatAscendancySummary,
+  formatMapModifiersSummary,
   formatSceptreMods,
   freezeThresholdSummary,
+  mapIncomingDpsMultiplier,
+  mapLifeMultiplier,
   minionActorCount,
+  normalizeMapModifiers,
   packCoverageSummary,
   packFormationLabels,
   rankingObjectiveWeights,
@@ -530,6 +536,11 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
   const attributeUsage = candidateAttributeUsage(snapshot, candidate.allocations)
   const commonQuality = snapshot.groups[0]?.inputs.quality.value ?? defaultGemQuality
   const activeSceptreMods = assumptions.sceptre_mods ?? snapshot.resources.sceptreMods
+  const activeMapMods = normalizeMapModifiers(assumptions.map_mods ?? snapshot.resources.mapMods ?? undefined)
+  const mapModsSummary = formatMapModifiersSummary(activeMapMods)
+  const mapLifeMult = mapLifeMultiplier(activeMapMods)
+  const mapIncomingMult = mapIncomingDpsMultiplier(activeMapMods)
+  const mapCritMult = effectiveMapCritMultiplier(2, activeMapMods)
   const totalSpirit = snapshot.resources.spirit.value ?? 0
   const spiritUsedText = `${formatRange(candidate.resources.spirit.min, candidate.resources.spirit.max)} / ${wholeFormat.format(totalSpirit)} Spirit (${wholeFormat.format(candidate.resources.spirit.remaining)} spare)`
   const abUptime = assumptions.armour_break_uptime
@@ -603,8 +614,23 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
   lines.push('### Target, Combat & Area Power Settings')
   lines.push(`- **Target enemy**: ${result.target.name} · Enemy level ${result.target.level ?? 'unknown'} (${result.target.levelSource})`)
   lines.push(`- **Enemy Armour**: ${exactInputFormat.format(assumptions.enemy_armour ?? 0)} (${result.target.armourSource === 'supplied' ? 'user override' : result.target.armourSource})`)
-  lines.push(`- **Enemy Resistances**: Cold ${assumptions.enemy_cold_resistance ?? 0}% · Fire ${assumptions.enemy_fire_resistance ?? 0}% · Lightning ${assumptions.enemy_lightning_resistance ?? 0}% · Chaos ${assumptions.enemy_chaos_resistance ?? 0}%`)
-  lines.push(`- **Enemy Life**: ${assumptions.enemy_life !== undefined ? exactInputFormat.format(assumptions.enemy_life) : 'Not set (kill-before-Freeze unmodeled)'}`)
+  const effColdRes = effectiveMapElementalResistance(assumptions.enemy_cold_resistance ?? 0, activeMapMods)
+  const effFireRes = effectiveMapElementalResistance(assumptions.enemy_fire_resistance ?? 0, activeMapMods)
+  const effLightningRes = effectiveMapElementalResistance(assumptions.enemy_lightning_resistance ?? 0, activeMapMods)
+  const mapResSuffix = activeMapMods?.monster_elemental_resistance_pct
+    ? ` (includes +${exactInputFormat.format(activeMapMods.monster_elemental_resistance_pct)}% map mod, 75% base monster cap)`
+    : ''
+  lines.push(`- **Enemy Resistances**: Cold ${effColdRes}% · Fire ${effFireRes}% · Lightning ${effLightningRes}% · Chaos ${assumptions.enemy_chaos_resistance ?? 0}%${mapResSuffix}`)
+  const mapModDetails = activeMapMods
+    ? [
+        ...(mapLifeMult > 1 ? [`Life ×${twoDecimalFormat.format(mapLifeMult)}`] : []),
+        ...(activeMapMods.monster_ailment_threshold_pct ? [`Ailment Threshold ×${twoDecimalFormat.format(1 + activeMapMods.monster_ailment_threshold_pct / 100)}`] : []),
+        ...(activeMapMods.monster_reduced_extra_crit_pct ? [`Crit multiplier ×${twoDecimalFormat.format(mapCritMult)}`] : []),
+        ...(mapIncomingMult > 1 ? [`Incoming monster DPS ×${twoDecimalFormat.format(mapIncomingMult)}`] : []),
+      ]
+    : []
+  lines.push(`- **Map modifiers**: ${mapModsSummary ? `${mapModsSummary}${mapModDetails.length ? ` (${mapModDetails.join(' · ')})` : ''}` : 'None'}`)
+  lines.push(`- **Enemy Life**: ${assumptions.enemy_life !== undefined ? `${exactInputFormat.format(assumptions.enemy_life)}${mapLifeMult > 1 ? ` (${exactInputFormat.format(assumptions.enemy_life * mapLifeMult)} after ×${twoDecimalFormat.format(mapLifeMult)} map Life)` : ''}` : 'Not set (kill-before-Freeze unmodeled)'}`)
   lines.push(`- **Freeze thresholds & window**: ${freezeThresholdSummary(assumptions)} · Declared window ${assumptions.freeze_window ?? defaultFreezeWindow}s`)
   lines.push(`- **Combat uptimes**: Melee ${formatPercentValue(assumptions.warrior_attack_uptime)} · Ranged ${formatPercentValue(assumptions.ranged_firing_uptime ?? 1)} · Lightning Wraith firing ${formatPercentValue(assumptions.lightning_firing_uptime ?? 1)} · Assumed Shock ${formatPercentValue(assumptions.shock_uptime)} · Firing basis: ${assumptions.uptime_basis === 'encounter' ? 'whole encounter' : 'conditional on ability to act'}`)
   if (assumptions.added_attack_cold && (assumptions.added_attack_cold[0] > 0 || assumptions.added_attack_cold[1] > 0)) {
@@ -684,7 +710,10 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
     lines.push(`- **Muster**: Regular supports (×1.00, no Muster bonus · Undead reviving types in lineup: ${candidate.scenario.revivingTypes.length ? candidate.scenario.revivingTypes.join(', ') : 'none'})`)
   }
   lines.push(`- **Absolute Power level**: ${formatPowerHeadline(areaPower.powerLevel)} (${formatPowerLimiter(areaPower.powerLevel)}) · ${formatPowerCeilings(areaPower.powerLevel)} · thresholds: Rare ≤ ${formatThresholdSeconds(rareSec)}s, Hold ≥ ${formatThresholdSeconds(holdSec)}s`)
-  lines.push(`- **Active area L${areaRow.level} continuous kill & hold**: Armour ${exactInputFormat.format(areaRow.enemyArmour)} (${areaRow.armourSource}) · Single-target DPS ${traceNumber(areaRow.singleTargetDps)} · Normal ${formatAreaSeconds(areaRow.killSeconds.normal)} · Magic ${formatAreaSeconds(areaRow.killSeconds.magic)} · Rare ${formatAreaSeconds(areaRow.killSeconds.rare)} · Generic Unique ${formatAreaSeconds(areaRow.killSeconds.unique)} · Baseline hold ${formatAreaSeconds(areaRow.baselineHoldSeconds)} (Available HP ${traceNumber(areaRow.availableCapacity)} ÷ ${traceNumber(areaRow.baselineMonsterDps)} baseline attacker DPS)`)
+  const areaMapMultNote = mapLifeMult > 1 || mapIncomingMult > 1
+    ? ` · Map multipliers: ${[...(mapLifeMult > 1 ? [`Life ×${twoDecimalFormat.format(mapLifeMult)}`] : []), ...(mapIncomingMult > 1 ? [`Incoming DPS ×${twoDecimalFormat.format(mapIncomingMult)}`] : [])].join(' · ')}`
+    : ''
+  lines.push(`- **Active area L${areaRow.level} continuous kill & hold**: Armour ${exactInputFormat.format(areaRow.enemyArmour)} (${areaRow.armourSource})${areaMapMultNote} · Single-target DPS ${traceNumber(areaRow.singleTargetDps)} · Normal ${formatAreaSeconds(areaRow.killSeconds.normal)} · Magic ${formatAreaSeconds(areaRow.killSeconds.magic)} · Rare ${formatAreaSeconds(areaRow.killSeconds.rare)} · Generic Unique ${formatAreaSeconds(areaRow.killSeconds.unique)} · Baseline hold ${formatAreaSeconds(areaRow.baselineHoldSeconds)} (Available HP ${traceNumber(areaRow.availableCapacity)} ÷ ${traceNumber(areaRow.baselineMonsterDps)} baseline attacker DPS)`)
 
   const firstHitSummary = areaCadence.totalHitRate > 0
     ? `${twoDecimalFormat.format(areaCadence.totalHitRate)} hits/s · expected first-hit wait ${formatAreaSeconds(0.5 / areaCadence.totalHitRate)}`
