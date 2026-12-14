@@ -9238,3 +9238,110 @@ test('Map modifiers drawer in Step 1 supports T4 presets, manual inputs, localSt
   assert.equal(address.location.search, '')
   view.dispose()
 })
+
+test('Endgame boss preset drawer in Step 1 updates worker overrides, preview, boss bar, AreaPowerDrawer, Sandbox, Copy, Super copy, share URL, localStorage, Clear, and Reset', async t => {
+  browserStorage(t)
+  const address = browserAddress(t, '?v=1&boss=arbiter-of-ash&mmods=ele:40,life:30')
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request; requests.push(request) } terminate() {} }
+
+  let view = await clientView(t, WorkerClass, 'singleTarget', {}, v => v.MinionOptions())
+  const submit = save => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const drawer = () => view.nodes().find(n => n.type === 'details' && n.props?.class?.includes('boss-preset-drawer'))
+  assert.ok(drawer(), 'Endgame boss preset drawer renders inside Step 1')
+  assert.match(text(drawer().children[0]), /Endgame boss preset \(optional\) · Arbiter of Ash · L82/)
+  assert.equal(valueOf(view.control('boss-preset')), 'arbiter-of-ash')
+  const preview = () => view.nodes().find(n => n.props?.['data-boss-preset-preview'] === 'arbiter-of-ash')
+  assert.ok(preview(), 'Boss preset live stat preview renders for Arbiter of Ash')
+  assert.match(text(preview()), /L82/)
+  assert.match(text(preview()), /Benchmark L82 \(WorldAreas base L74\)/)
+  assert.doesNotMatch(text(preview()), /Pinned base encounter/)
+  assert.match(text(preview()), /12,300,168/) // 9,461,668 * 1.3 map Life
+  assert.match(text(preview()), /Cold 25% · Fire 75% · Ltng 40% · Chaos 0%/)
+  assert.equal(requests.at(-1).options.overrides.target.boss_preset, 'arbiter-of-ash')
+
+  // Step 1 preview reflects explicit Advanced assumptions Target overrides cleanly (armour, resistance, freeze threshold).
+  view.control('enemy-armour').props.onInput(inputEvent('9000'))
+  view.control('enemy-cold-resistance').props.onInput(inputEvent('10'))
+  view.control('freeze-threshold').props.onInput(inputEvent('500000'))
+  assert.match(text(preview()), /9,000/)
+  assert.match(text(preview()), /Custom override \(preset 6,450\)/)
+  assert.match(text(preview()), /Cold 50% · Fire 75% · Ltng 40% · Chaos 0%/)
+  assert.match(text(preview()), /Custom override \+ map res/)
+  assert.match(text(preview()), /500,000/)
+  // Non-positive 0 Freeze threshold is rejected by comparison and must not display as a custom Freeze override in the preview.
+  view.control('freeze-threshold').props.onInput(inputEvent('0'))
+  assert.match(text(preview()), /17,554,660/)
+  assert.doesNotMatch(text(preview()), /Custom override \(preset 17,554,660\)/)
+  view.control('enemy-armour').props.onInput(inputEvent(''))
+  view.control('enemy-cold-resistance').props.onInput(inputEvent(''))
+  view.control('freeze-threshold').props.onInput(inputEvent(''))
+  assert.match(text(preview()), /Cold 25% · Fire 75% · Ltng 40% · Chaos 0%/)
+
+  // Render worker result and check BossEncounterBar, results badge, AreaPowerDrawer boss panel, Sandbox, Copy, and Super copy.
+  const req = workers.at(-1).request
+  const result = compareMinionOptions(req.journal, req.research, req.options)
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+
+  const bossBadges = view.nodes().filter(n => n.props?.class === 'results-boss-badge')
+  assert.equal(bossBadges.length, 1)
+  assert.match(text(bossBadges[0]), /Boss: The Arbiter of Ash \(L82\)/)
+
+  const bossBars = view.nodes().filter(n => n.props?.class?.includes('boss-encounter-bar'))
+  assert.equal(bossBars.length, result.rows.length)
+  assert.match(text(bossBars[0]), /The Arbiter of Ash \(L82\)/)
+  assert.match(text(bossBars[0]), /Kill /)
+  assert.match(text(bossBars[0]), /Boss hold /)
+
+  const areaDrawers = view.nodes().filter(n => n.type === 'details' && n.props?.class === 'area-power-drawer')
+  assert.ok(areaDrawers.length > 0)
+  assert.match(text(areaDrawers[0].children[0]), /Arbiter of Ash · L82/)
+  areaDrawers[0].props.onToggle({ currentTarget: { open: true } })
+  const bossPanel = view.nodes().find(n => n.props?.class === 'area-power-boss-panel')
+  assert.ok(bossPanel, 'AreaPowerDrawer renders dedicated Endgame boss encounter panel')
+  assert.match(text(bossPanel), /Endgame boss encounter: The Arbiter of Ash \(L82\)/)
+  assert.match(text(bossPanel), /12,300,168 Life/)
+
+  // Load #1 into CustomArmySandbox and check compact boss bar renders there too.
+  view.control('sandbox-load-top').props.onClick()
+  const sandboxBossBars = view.nodes().filter(n => n.props?.class?.includes('boss-encounter-bar'))
+  assert.ok(sandboxBossBars.length > result.rows.length, 'CustomArmySandbox displays BossEncounterBar')
+
+  let copied = ''
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async value => { copied = value } } } })
+  t.after(() => { if (clipboardDescriptor) Object.defineProperty(globalThis, 'navigator', clipboardDescriptor); else delete globalThis.navigator })
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied, /Boss encounter \(The Arbiter of Ash, L82\):/)
+  assert.doesNotMatch(copied, /;/)
+
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'super-copy-combination').props.onClick()
+  assert.match(copied, /\*\*Endgame boss preset \(1\.0\.0\.1\)\*\*: The Arbiter of Ash \(`arbiter-of-ash`\)/)
+  assert.match(copied, /\*\*Endgame boss kill & hold \(The Arbiter of Ash, L82\)\*\*:/)
+  assert.doesNotMatch(copied, /;/)
+
+  // Switch preset via select, Save inputs, and reload from localStorage.
+  view.control('boss-preset').props.onChange({ currentTarget: { value: 'olroth' } })
+  assert.equal(valueOf(view.control('boss-preset')), 'olroth')
+  assert.match(text(drawer().children[0]), /Olroth · L82/)
+  submit(true)
+  view.dispose()
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'singleTarget', {}, v => v.MinionOptions())
+  assert.equal(valueOf(view.control('boss-preset')), 'olroth')
+
+  // Clear boss preset removes it cleanly.
+  view.control('clear-boss-preset').props.onClick()
+  assert.equal(valueOf(view.control('boss-preset')), '')
+  assert.equal(text(drawer().children[0]), 'Endgame boss preset (optional)')
+  assertAbsent(view.control('clear-boss-preset'))
+
+  // Re-select preset, then Reset default assumptions clears boss_preset and share URL cleanly.
+  view.control('boss-preset').props.onChange({ currentTarget: { value: 'xesht' } })
+  assert.equal(valueOf(view.control('boss-preset')), 'xesht')
+  view.nodes().find(n => n.type === 'button' && n.props?.class?.includes('setup-sidebar-reset')).props.onClick()
+  assert.equal(valueOf(view.control('boss-preset')), '')
+  assert.equal(requests.at(-1).options.overrides.target?.boss_preset, undefined)
+  assert.equal(address.location.search, '')
+  view.dispose()
+})

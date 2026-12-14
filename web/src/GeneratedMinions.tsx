@@ -1,6 +1,7 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
-import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels, blackenedHeartMagnitudePer100Mana, calculateArmyArmourBreak, countActiveMapModifiers, defaultArmourBreakHorizonSeconds, effectiveMapElementalResistance, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatMapModifiersSummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, lichMaxManaLimit, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifierLimits, mapModifierPresets, mapModifierTierHints, normalizeMapModifiers, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unholyMightBaseGainPercent, unscoredAscendancyNotes, type ArmyArmourBreak, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifierKey, type MapModifiers, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
+import { bossPresetUnmodeledNote, formatBossPresetResistances, getBossPresetDefinition, isBossPresetId, mapBossPresets, pinnacleBossPresets, resolveBossPreset } from './boss-presets'
+import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels, blackenedHeartMagnitudePer100Mana, calculateArmyArmourBreak, countActiveMapModifiers, defaultArmourBreakHorizonSeconds, effectiveMapElementalResistance, effectiveMapFreezeThreshold, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatMapModifiersSummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, lichMaxManaLimit, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifierLimits, mapModifierPresets, mapModifierTierHints, normalizeMapModifiers, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unholyMightBaseGainPercent, unscoredAscendancyNotes, type ArmyArmourBreak, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifierKey, type MapModifiers, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache, stabilityCacheKey } from './comparison-cache'
@@ -32,7 +33,7 @@ import {
   summarizePowerLevel,
   type PowerLevelSummary,
 } from './area-power'
-import { estimateAreaCadence, type DiscreteKillTimeResult } from './cadence-kill-time'
+import { estimateAreaCadence, estimateBossEncounter, formatExpectedHits, formatOverkillPercent, type BossEncounterEstimate, type DiscreteKillTimeResult } from './cadence-kill-time'
 import { monsterTableLevelRange } from './monster-tables'
 
 type Comparison = ReturnType<typeof compareMinionOptions>
@@ -173,7 +174,7 @@ const planningLabels: Record<string, string> = {
   warrior_follows_common_level: 'Warrior follows Gem level + Minion skill levels',
   warrior_sceptre_level: 'Warrior sceptre level',
   bones_of_ullr_efficiency_percent: 'Bones of Ullr efficiency',
-  'target.level': 'Enemy level', 'target.armour': 'Enemy armour', 'target.life': 'Target Life',
+  'target.boss_preset': 'Endgame boss preset', 'target.level': 'Enemy level', 'target.armour': 'Enemy armour', 'target.life': 'Target Life',
   cold_resistance: 'Effective Cold resistance', fire_resistance: 'Effective Fire resistance', lightning_resistance: 'Effective Lightning resistance',
   warrior_attack_uptime: 'Melee uptime', ranged_firing_uptime: 'Ranged uptime', lightning_firing_uptime: 'Lightning Wraith firing uptime', shock_uptime: 'Assumed Shock uptime', ice_armour_uptime: 'Ice Armour uptime (opt-in)', armour_break_horizon_seconds: 'Armour Break fight horizon', armour_break_uptime: 'Armour Break uptime override',
   uptime_basis: 'Firing basis', pack_targets: 'Pack targets', freeze_threshold: 'Target Freeze threshold', pack_freeze_threshold: 'Pack Freeze threshold', freeze_window: 'Freeze usefulness window',
@@ -271,6 +272,7 @@ function planningValues(inputs: object, path: string[] = []): { label: string; v
       : Array.isArray(value) ? (value.length === 2 && value.every(v => typeof v === 'number' && Number.isFinite(v))
         ? (value[0] === value[1] ? formatBound(value[0]) : `${formatBound(value[0])}–${formatBound(value[1])}`)
         : 'Invalid value')
+      : key === 'boss_preset' ? isBossPresetId(value) ? getBossPresetDefinition(value).name : String(value)
       : key === 'uptime_basis' ? value === 'encounter' ? 'Whole encounter' : 'While able to act'
       : key === 'pack_formation' ? packFormationLabels[value as keyof typeof packFormationLabels]
       : key === 'unknown_pack_coverage' ? value === 'primary' ? 'First target only' : 'All targets within reach'
@@ -852,6 +854,40 @@ function PowerHeadlineBar(props: { power: PowerLevelSummary; compact?: boolean }
   </div>
 }
 
+function BossEncounterBar(props: { estimate: BossEncounterEstimate; compact?: boolean }) {
+  const boss = () => props.estimate.bossPreset
+  const breakPart = () => {
+    const ab = props.estimate.armourBreak
+    if (ab.armourBreakPerSecond > 0 && ab.timeToFullBreakSeconds !== null) {
+      return `Breaks ${number.format(Math.round(props.estimate.effectiveArmour))} Armour in ${decimal.format(ab.timeToFullBreakSeconds)}s`
+    }
+    return `Armour ${number.format(Math.round(props.estimate.effectiveArmour))}`
+  }
+  return <div
+    class="boss-encounter-bar"
+    classList={{ 'is-compact': Boolean(props.compact) }}
+    data-boss-preset={boss().id}
+    title={`${boss().sourceNote} ${boss().unmodeledNote}`}
+  >
+    <div class="boss-encounter-main">
+      <strong class="boss-encounter-name">{boss().name} (L{boss().level})</strong>
+      <span class="boss-encounter-kill">
+        Kill {formatAreaSeconds(props.estimate.continuousKillSeconds)}
+        <Show when={props.estimate.cadence.discreteSeconds !== null}>
+          {' '}({formatAreaSeconds(props.estimate.cadence.discreteSeconds)} discrete · {formatExpectedHits(props.estimate.cadence.expectedHits)})
+        </Show>
+      </span>
+    </div>
+    <div class="boss-encounter-meta">
+      <span>{breakPart()}</span>
+      <span aria-hidden="true"> · </span>
+      <span>
+        Boss hold {props.estimate.availableCapacity > 0 ? formatAreaSeconds(props.estimate.bossHoldSeconds) : '0s'} (low-confidence baseline · excludes boss skills & phases)
+      </span>
+    </div>
+  </div>
+}
+
 function CustomArmySandbox(props: {
   result: Comparison
   rows: SandboxRow[]
@@ -981,8 +1017,23 @@ function CustomArmySandbox(props: {
         <Show when={pobCopyStatus()}><span class="pob-copy-status" role="status" aria-live="polite" classList={{ 'sr-only': pobCopyStatus() !== 'PoB2 copy failed. Please try again.' }}>{pobCopyStatus()}</span></Show>
       </div>
       <div class="sandbox-result" role="status" aria-live="polite">
-        <Show when={feasible()}>{c => <>
+        <Show when={feasible()}>{c => {
+          const sandboxBossEncounter = createMemo(() => {
+            const bp = props.result.target.bossPreset
+            if (!bp) return null
+            return estimateBossEncounter({
+              bossPreset: bp,
+              units: c().candidate.units,
+              assumptions: props.result.assumptions,
+              extraShield: props.result.snapshot.resources.extraShield,
+              armourSource: props.result.target.armourSource === 'supplied' ? 'supplied' : 'boss preset',
+              precomputedAvailableCapacity: c().capacity.available,
+              precomputedArmourBreak: c().armourBreak,
+            })
+          })
+          return <>
           <Show when={feasiblePower()}>{power => <PowerHeadlineBar power={power()} compact />}</Show>
+          <Show when={sandboxBossEncounter()}>{bossEst => <BossEncounterBar estimate={bossEst()} compact />}</Show>
           <dl class="sandbox-stats">
             <div><dt>Score</dt><dd><strong>{roundedFit(c().fitScore)}</strong><small>{c().matchedRank ? `Matches #${c().matchedRank}` : top() ? `vs #1 ${roundedFit(top()!.fitScore)}` : 'No ranked #1'} · vs best for these inputs</small></dd></div>
             <div><dt>Boss DPS</dt><dd><strong>{number.format(c().candidate.metrics.damage.singleTarget)}</strong><small>{percentVsTop(c().vsTop?.bossDpsPercent)}</small></dd></div>
@@ -1017,12 +1068,14 @@ function CustomArmySandbox(props: {
             extraShield={props.result.snapshot.resources.extraShield}
             baseLevel={props.result.target.level}
             customTargetArmour={props.result.target.armourSource === 'supplied' ? props.result.assumptions.enemy_armour : undefined}
+            bossPreset={props.result.target.bossPreset}
+            bossArmourSource={props.result.target.armourSource === 'supplied' ? 'supplied' : 'boss preset'}
             rareKillThresholdSeconds={props.rareKillThresholdSeconds}
             onRareKillThresholdChange={props.onRareKillThresholdChange}
             holdThresholdSeconds={props.holdThresholdSeconds}
             onHoldThresholdChange={props.onHoldThresholdChange}
           />
-        </>}</Show>
+        </>}}</Show>
         <Show when={infeasible()}>{c => <div class="sandbox-infeasible">
           <p><strong>Not feasible under current inputs</strong></p>
           <ul><For each={c().messages}>{message => <li>{message}</li>}</For></ul>
@@ -1235,6 +1288,10 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
         : !result().rows.length
           ? 'No feasible lineups for these inputs'
           : `${result().rows.length} ${result().rows.length === 1 ? 'lineup' : 'lineups'} for ${number.format(result().snapshot.resources.spirit.value ?? 0)} Spirit · ${result().includeSupportVariants ? 'support variants included' : 'best supports per composition'} · exact support search`}
+      <Show when={result().target.bossPreset}>{bp => <>
+        <span aria-hidden="true"> · </span>
+        <span class="results-boss-badge">Boss: {bp().name} (L{bp().level})</span>
+      </>}</Show>
       <Show when={result().case !== 'default'}>
         <span aria-hidden="true"> · </span>
         <span class="results-preset-badge">Preset: {comparisonCaseLabels[result().case]}</span>
@@ -1417,6 +1474,18 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
         const armourBreak = calculateArmyArmourBreak(candidate.units, 1, result().assumptions)
         const armourBreakSummary = armourBreak.armourBreakPerSecond > 0 ? formatArmourBreak(armourBreak) : null
         const armourBreakCopyLine = armourBreakSummary?.copyLine ?? null
+        const bossEncounter = result().target.bossPreset
+          ? estimateBossEncounter({
+              bossPreset: result().target.bossPreset!,
+              units: candidate.units,
+              assumptions: result().assumptions,
+              extraShield: result().snapshot.resources.extraShield,
+              armourSource: result().target.armourSource === 'supplied' ? 'supplied' : 'boss preset',
+              precomputedHits: row.hitComponents,
+              precomputedAvailableCapacity: row.capacity.available,
+              precomputedArmourBreak: armourBreak,
+            })
+          : null
         const breakpoints = formatSpiritBreakpoints(nextSpiritBreakpoints(result().snapshot, candidate.allocations, spiritRemaining))
         const [copyStatus, setCopyStatus] = createSignal('')
         const [superCopyStatus, setSuperCopyStatus] = createSignal('')
@@ -1510,6 +1579,7 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
               ...(activeAscendancyScored ? [`Ascendancy: ${activeAscendancyScored}`] : []),
               ...(activeAscendancyUnscored.length && activeAscendancy ? [`Unscored ${ascendancyClassLabels[activeAscendancy.class]} nodes: ${activeAscendancyUnscored.join(' · ')}`] : []),
               ...(result().snapshot.resources.mapMods ? [`Map modifiers: ${formatMapModifiersSummary(result().snapshot.resources.mapMods)}`] : []),
+              ...(bossEncounter ? [`Boss encounter (${bossEncounter.bossPreset.name}, L${bossEncounter.bossPreset.level}): kill ${formatAreaSeconds(bossEncounter.continuousKillSeconds)} continuous / ${formatAreaSeconds(bossEncounter.cadence.discreteSeconds)} discrete (${formatExpectedHits(bossEncounter.cadence.expectedHits)}, ${formatOverkillPercent(bossEncounter.cadence.overkillWastePercent)} overkill) · low-confidence boss hold ${bossEncounter.availableCapacity > 0 ? formatAreaSeconds(bossEncounter.bossHoldSeconds) : '0s'} (excludes boss skills, phases and Atlas +1..+4 tiers)`] : []),
               ...(armourBreakCopyLine ? [armourBreakCopyLine] : []),
               ...reservationSummary(result().snapshot),
               `Gems: ${skillPart} · ${supportPart}`,
@@ -1674,6 +1744,8 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
                 extraShield={result().snapshot.resources.extraShield}
                 baseLevel={result().target.level}
                 customTargetArmour={customTargetArmour()}
+                bossPreset={result().target.bossPreset}
+                bossArmourSource={result().target.armourSource === 'supplied' ? 'supplied' : 'boss preset'}
                 rareKillThresholdSeconds={rareKillThreshold()}
                 onRareKillThresholdChange={setRareKillThreshold}
                 holdThresholdSeconds={holdThreshold()}
@@ -1707,6 +1779,7 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
             </div>
           </details>
           <PowerHeadlineBar power={power()} />
+          <Show when={bossEncounter}>{est => <BossEncounterBar estimate={est()} />}</Show>
           <div class="spirit-budget-bar" data-spirit-used={spiritUsed} data-spirit-total={totalSpirit} data-spirit-remaining={spiritRemaining}>
             <div class="spirit-budget-meta">
               <span class="spirit-budget-used">{spiritUsageText}</span>
@@ -2165,6 +2238,33 @@ export default function GeneratedMinions(props: {
     const summary = formatMapModifiersSummary(state.mods)
     return summary ? `Map: ${summary}` : ''
   })
+  const bossPresetDraft = () => draft().target?.boss_preset
+  const activeBossPresetDraft = createMemo(() => {
+    const id = bossPresetDraft()
+    if (!id || !isBossPresetId(id)) return null
+    const overrideLevel = draft().target?.level
+    const validLevel = typeof overrideLevel === 'number' && Number.isSafeInteger(overrideLevel) && overrideLevel >= 1 && overrideLevel <= 85
+      ? overrideLevel
+      : undefined
+    return resolveBossPreset(id, validLevel)
+  })
+  const bossPresetBadgeText = createMemo(() => {
+    const bp = activeBossPresetDraft()
+    return bp ? `${bp.shortName} · L${bp.level}` : ''
+  })
+  const setBossPreset = (rawId: string) => setDraft(previous => {
+    const nextTarget = { ...previous.target }
+    if (!rawId) {
+      delete nextTarget.boss_preset
+    } else if (isBossPresetId(rawId)) {
+      nextTarget.boss_preset = rawId
+    }
+    const cleanTarget = Object.fromEntries(Object.entries(nextTarget).filter(([, v]) => v !== undefined)) as NonNullable<PlanningOverrides['target']>
+    if (Object.keys(cleanTarget).length) return { ...previous, target: cleanTarget }
+    const { target: _removed, ...rest } = previous
+    return rest
+  })
+  const clearBossPreset = () => setBossPreset('')
   const hasAnyMapModInput = () => {
     const raw = mapModsDraft()
     return Boolean(raw && Object.keys(raw).length > 0)
@@ -2509,6 +2609,8 @@ export default function GeneratedMinions(props: {
     if (ascBadge) parts.push(ascBadge)
     const mapBadge = mapModsStep1Badge()
     if (mapBadge) parts.push(mapBadge)
+    const bossBadge = bossPresetBadgeText()
+    if (bossBadge) parts.push(`Boss: ${bossBadge}`)
     const ullr = ullrEfficiency()
     if (Number.isFinite(ullr) && ullr > 0) parts.push(`${decimal.format(ullr)}% Ullr`)
     return parts.join(' · ')
@@ -3808,6 +3910,115 @@ export default function GeneratedMinions(props: {
                   </Show>
                 </div>
               </details>
+              <details class="boss-preset-drawer army-guidance">
+                <summary>Endgame boss preset (optional)<Show when={bossPresetBadgeText()}><span class="per-skill-count"> · {bossPresetBadgeText()}</span></Show></summary>
+                <div class="generated-detail">
+                  <div class="planning-fields boss-preset-controls">
+                    <label>Target boss preset
+                      <select
+                        name="boss-preset"
+                        value={bossPresetDraft() ?? ''}
+                        onChange={event => setBossPreset(event.currentTarget.value)}
+                      >
+                        <option value="">Generic target (inferred from Gem level)</option>
+                        <optgroup label="Map bosses">
+                          <For each={mapBossPresets}>{preset => (
+                            <option value={preset.id}>{preset.name} (L{preset.defaultLevel})</option>
+                          )}</For>
+                        </optgroup>
+                        <optgroup label="Pinnacle bosses">
+                          <For each={pinnacleBossPresets}>{preset => (
+                            <option value={preset.id}>{preset.name} (L{preset.defaultLevel})</option>
+                          )}</For>
+                        </optgroup>
+                      </select>
+                      <small>Pinned PoE2 1.0.0.1 monster stats. Composes with Map modifiers and individual Target overrides under Advanced assumptions.</small>
+                    </label>
+                  </div>
+                  <Show when={activeBossPresetDraft()} fallback={
+                    <p class="sceptre-note">Default generic target uses inferred area level, table Armour, 30/30/30/0 elemental resistances and 6× Unique Poise. Choose a preset to rank against pinned 1.0.0.1 map or pinnacle bosses.</p>
+                  }>{bp => {
+                    const activeMap = () => mapModsNormalized().valid ? mapModsNormalized().mods : undefined
+                    const lifeMult = () => mapLifeMultiplier(activeMap())
+                    const incomingMult = () => mapIncomingDpsMultiplier(activeMap())
+                    const isFiniteNonNeg = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
+                    const isFinitePositive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
+                    const isFiniteRes = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= -100 && v <= 100
+                    const customArmour = () => {
+                      const v = draft().target?.armour
+                      return isFiniteNonNeg(v) ? v : undefined
+                    }
+                    const customCold = () => {
+                      const v = draft().target?.cold_resistance ?? draft().combat?.enemy_cold_resistance
+                      return isFiniteRes(v) ? v : undefined
+                    }
+                    const customFire = () => {
+                      const v = draft().target?.fire_resistance
+                      return isFiniteRes(v) ? v : undefined
+                    }
+                    const customLtng = () => {
+                      const v = draft().target?.lightning_resistance
+                      return isFiniteRes(v) ? v : undefined
+                    }
+                    const customPoise = () => {
+                      const v = draft().target?.freeze_threshold ?? draft().combat?.freeze_threshold
+                      return isFinitePositive(v) ? v : undefined
+                    }
+                    const effArmour = () => customArmour() ?? bp().armour
+                    const effCold = () => effectiveMapElementalResistance(customCold() ?? bp().resistances.cold, activeMap())
+                    const effFire = () => effectiveMapElementalResistance(customFire() ?? bp().resistances.fire, activeMap())
+                    const effLtng = () => effectiveMapElementalResistance(customLtng() ?? bp().resistances.lightning, activeMap())
+                    const effPoise = () => effectiveMapFreezeThreshold(customPoise() ?? bp().freezeThreshold, activeMap())
+                    const hasResOverride = () => customCold() !== undefined || customFire() !== undefined || customLtng() !== undefined
+                    const resSubtitle = () => {
+                      const hasMapRes = Boolean(activeMap()?.monster_elemental_resistance_pct)
+                      if (hasResOverride() && hasMapRes) return `Custom override + map res (preset ${formatBossPresetResistances(bp().resistances)})`
+                      if (hasResOverride()) return `Custom override (preset ${formatBossPresetResistances(bp().resistances)})`
+                      if (hasMapRes) return `Base ${formatBossPresetResistances(bp().resistances)} + map res`
+                      return bp().resistanceSource
+                    }
+                    const poiseSubtitle = () => {
+                      const hasMapAil = Boolean(activeMap()?.monster_ailment_threshold_pct)
+                      if (customPoise() !== undefined && hasMapAil) return `Custom override ${number.format(customPoise()!)} + map Ailment (preset ${number.format(bp().freezeThreshold)})`
+                      if (customPoise() !== undefined) return `Custom override (preset ${number.format(bp().freezeThreshold)})`
+                      if (hasMapAil) return `Base ${number.format(bp().freezeThreshold)} + map Ailment`
+                      return `6× Unique × ${bp().poiseMultiplierPct}% · Pack stays L${bp().level} Normal`
+                    }
+                    return <>
+                      <dl class="boss-preset-stats" data-boss-preset-preview={bp().id}>
+                        <div>
+                          <dt>Level</dt>
+                          <dd><strong>L{bp().level}</strong><small>{bp().level !== bp().defaultLevel ? `Override (benchmark L${bp().defaultLevel})` : bp().defaultLevelNote}</small></dd>
+                        </div>
+                        <div>
+                          <dt>Boss Life</dt>
+                          <dd><strong>{number.format(Math.round(bp().life * lifeMult()))}</strong><small>{lifeMult() > 1 ? `Base ${number.format(bp().life)} × ${decimal.format(lifeMult())} map Life` : `29× Unique × ${bp().lifeMultiplierPct}%`}</small></dd>
+                        </div>
+                        <div>
+                          <dt>Boss Armour</dt>
+                          <dd><strong>{number.format(effArmour())}</strong><small>{customArmour() !== undefined ? `Custom override (preset ${number.format(bp().armour)})` : `+${bp().armourBonusPct}% MonsterTypes Armour`}</small></dd>
+                        </div>
+                        <div>
+                          <dt>Effective resistances</dt>
+                          <dd><strong>Cold {effCold()}% · Fire {effFire()}% · Ltng {effLtng()}% · Chaos {bp().resistances.chaos}%</strong><small>{resSubtitle()}</small></dd>
+                        </div>
+                        <div>
+                          <dt>Boss Freeze Poise</dt>
+                          <dd><strong>{number.format(Math.round(effPoise()))}</strong><small>{poiseSubtitle()}</small></dd>
+                        </div>
+                        <div>
+                          <dt>Baseline boss DPS</dt>
+                          <dd><strong>{decimal.format(bp().baselineBossDps * incomingMult())}/s</strong><small>Low-confidence 0.65× × {bp().damageMultiplierPct}%{incomingMult() > 1 ? ` × ${decimal.format(incomingMult())} map` : ''}</small></dd>
+                        </div>
+                      </dl>
+                      <div class="sceptre-mods-footer">
+                        <p class="sceptre-note">{bp().sourceNote} {bossPresetUnmodeledNote}</p>
+                        <button type="button" name="clear-boss-preset" class="journal-button" onClick={clearBossPreset}>Clear boss preset</button>
+                      </div>
+                    </>
+                  }}</Show>
+                </div>
+              </details>
               <details class="map-mods-drawer army-guidance">
                 <summary>Map modifiers (optional)<Show when={mapModsBadgeText()}><span class="per-skill-count"> · {mapModsBadgeText()}</span></Show></summary>
                 <div class="generated-detail">
@@ -4297,7 +4508,7 @@ export default function GeneratedMinions(props: {
                 <div class="planning-fields" style={{ 'margin-top': '0.8rem' }}>
                   <label>Target Freeze threshold<NumberInput name="freeze-threshold" min="0" step="any" placeholder={String(draftTarget()?.freeze_threshold ?? 'Unknown')} value={draft().target?.freeze_threshold ?? draft().combat?.freeze_threshold ?? ''} onValue={value => setTarget({ freeze_threshold: value })} /><small>Optional calibration for your target's first Freeze. Blank uses Unique boss Poise × 6 and base Poise for Normal pack monsters. A value applies to boss and pack.</small></label>
                   <label>Enemy armour<NumberInput name="enemy-armour" min="0" step="any" placeholder={String(draftTarget()?.enemy_armour ?? 'Unknown')} value={draft().target?.armour ?? ''} onValue={value => setTarget({ armour: value })} /><small>Blank uses the target default. Reduction depends on each hit.</small></label>
-                  <label>Target Life<NumberInput name="enemy-life" min="0" step="any" placeholder="Unknown" value={draft().target?.life ?? ''} onValue={value => setTarget({ life: value })} /><small>Optional. Limits useful Freeze to estimated kill time.</small></label>
+                  <label>Target Life<NumberInput name="enemy-life" min="0" step="any" placeholder="Unknown" value={draft().target?.life ?? ''} onValue={value => setTarget({ life: value })} /><small>Optional. Limits useful Freeze to estimated kill time. Boss preset kill time uses the boss preset Life.</small></label>
                   <For each={['cold', 'fire', 'lightning'] as const}>{type => <label>Effective {type[0].toUpperCase() + type.slice(1)} resistance %<NumberInput name={`enemy-${type}-resistance`} min="-100" max="100" step="any" placeholder={String(draftTarget()?.[`enemy_${type}_resistance`] ?? 30)} value={draft().target?.[`${type}_resistance`] ?? (type === 'cold' ? draft().combat?.enemy_cold_resistance : undefined) ?? ''} onValue={value => setTarget({ [`${type}_resistance`]: value })} /><small>Blank uses the target default.{type === 'cold' ? ' Also affects Freeze.' : ''}</small></label>}</For>
                 </div>
               </details>

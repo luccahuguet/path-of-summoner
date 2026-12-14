@@ -72,6 +72,7 @@ export {
   unscoredAscendancyNotes,
 }
 export type { AscendancyClass, AscendancyOverrides, InfernalistAscendancyOverrides, InfernalistNodeKey, LichAscendancyOverrides, LichNodeKey, ResolvedAscendancy }
+import { isBossPresetId, type BossPresetId } from './boss-presets.ts'
 import { deliveryFields, type MinionDelivery } from './minion-delivery.ts'
 
 export type Attribute = 'strength' | 'dexterity' | 'intelligence'
@@ -186,7 +187,7 @@ export interface PlanningOverrides {
   bones_of_ullr_efficiency_percent?: number
   reservation_efficiency?: { passives?: number[]; custom?: CustomReservationModifier[] }
   combat?: Partial<Pick<DamageAssumptions, 'uptime_basis' | 'warrior_attack_uptime' | 'ranged_firing_uptime' | 'lightning_firing_uptime' | 'shock_uptime' | 'ice_armour_uptime' | 'armour_break_uptime' | 'armour_break_horizon_seconds' | 'pack_targets' | 'pack_formation' | 'pack_radius_metres' | 'unknown_pack_coverage' | 'pierce_followthrough' | 'freeze_threshold' | 'enemy_cold_resistance' | 'freeze_window'>>
-  target?: { level?: number; armour?: number; cold_resistance?: number; fire_resistance?: number; lightning_resistance?: number; freeze_threshold?: number; life?: number }
+  target?: { boss_preset?: BossPresetId; level?: number; armour?: number; cold_resistance?: number; fire_resistance?: number; lightning_resistance?: number; freeze_threshold?: number; life?: number }
   attributes?: AttributeLimits // Optional cumulative support attribute limits (Str/Dex/Int), blank by default.
   groups?: Record<string, {
     base_level?: number; effective_level?: number; quality?: number; summoned?: boolean // Group quality is accepted for older files; ignored.
@@ -836,9 +837,13 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   for (const key of Object.keys(research.damage_assumptions)) ensure(Object.hasOwn(research.assumption_evidence, key), `Missing assumption evidence: ${key}`)
   for (const entry of Object.values(research.model_assumptions)) ensure(Object.hasOwn(entry, 'value') && entry.value !== undefined, 'Missing model assumption value')
   keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'discipline_level', 'sceptre_mods', 'ascendancy', 'map_mods', 'support_sockets', 'max_support_gems', 'support_gems_by_level', 'skill_gems_by_level', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'warrior_sceptre_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases', 'required_groups', 'excluded_supports'], 'planning override')
-  keys(overrides.target, ['level', 'armour', 'cold_resistance', 'fire_resistance', 'lightning_resistance', 'freeze_threshold', 'life'], 'target override')
+  keys(overrides.target, ['boss_preset', 'level', 'armour', 'cold_resistance', 'fire_resistance', 'lightning_resistance', 'freeze_threshold', 'life'], 'target override')
   for (const [key, value] of Object.entries(overrides.target ?? {})) {
     if (value === undefined) continue
+    if (key === 'boss_preset') {
+      ensure(isBossPresetId(value), `Invalid target override: ${key}`)
+      continue
+    }
     ensure(typeof value === 'number' && Number.isFinite(value) && (key === 'level' ? integer(value, 1) && value <= 85 : key === 'armour' ? value >= 0 : ['freeze_threshold', 'life'].includes(key) ? value > 0 : value >= -100 && value <= 100), `Invalid target override: ${key}`)
   }
   keys(overrides.combat, ['uptime_basis', 'warrior_attack_uptime', 'ranged_firing_uptime', 'lightning_firing_uptime', 'shock_uptime', 'ice_armour_uptime', 'armour_break_uptime', 'armour_break_horizon_seconds', 'pack_targets', 'pack_formation', 'pack_radius_metres', 'unknown_pack_coverage', 'pierce_followthrough', 'freeze_threshold', 'enemy_cold_resistance', 'freeze_window'], 'combat override')
@@ -1059,7 +1064,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   return {
     catalog, assumptionEvidence: Object.fromEntries(Object.entries(research.assumption_evidence).map(([key, evidence]) => {
       const value = research.damage_assumptions[key as keyof DamageAssumptions]
-      return [key, value === undefined ? { ...evidence } : { ...evidence, value }] as [string, AssumptionEvidence & { value?: DamageAssumptions[keyof DamageAssumptions] }]
+      return [key, value === undefined ? { ...evidence } : { ...evidence, value }] as [string, AssumptionEvidence & { value?: DamageAssumptions[keyof DamageAssumptions] | BossPresetId }]
     })), modelAssumptions: research.model_assumptions, resources: { spirit, freeWarriorsFromSceptre, disciplineLevel, extraShield, sceptreMods, ascendancy, mapMods, supportSockets, maxSupportGems, supportGemsByLevel, skillGemsByLevel, gemLevelBonus, attributeLimits, requireFullSupports, loyalPack, reservationModifiers, requiredGroups, excludedSupports, allowedSupports }, groups,
     eligibleGroups: groups.filter(g => g.eligible),
     diagnostics,

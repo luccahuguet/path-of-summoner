@@ -1,3 +1,4 @@
+import { bossPresetProvenanceNote, formatBossPresetSummary, type ResolvedBossPreset } from './boss-presets.ts'
 import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, effectiveElementalHitResistance, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, infernalistNodes, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifiersProvenanceNote, monsterBaseMaxResistancePercent, normalizeMapModifiers, pobUnholyMightSourceUrl, rankingObjectiveWeights, resolveEffectiveMapModifiers, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
@@ -17,6 +18,7 @@ export interface TraceContext {
   reference: ArmyScoreReference
   metric: DamageMetric
   objective?: RankingObjective
+  target?: { name: string; level: number | null; levelSource: string; armourSource: string; bossPreset?: ResolvedBossPreset | null }
 }
 export type TraceCandidate = Pick<MinionCandidate, 'allocations' | 'units' | 'assumptions'>
 type Metrics = ReturnType<typeof calculateArmyMetrics>
@@ -98,7 +100,7 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
       : scope.endsWith('.damageMultiplier') && entry.confidence !== 'low' ? '1.0 note'
       : entry.confidence === 'low' ? 'Assumption'
       : entry.source.startsWith(patchNotes) ? '1.0 note'
-      : /PathOfBuilding/.test(entry.source) ? 'Imported' : 'Assumption'
+      : /PathOfBuilding|^Pinned 1\.0\.0\.1 /i.test(entry.source) ? 'Imported' : 'Assumption'
   const scope = (key: string, title = key): TraceSource | undefined => {
     const entry = entries.get(key)
     if (!entry) return undefined
@@ -243,10 +245,20 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     confidence: 'high',
     note,
   })
-  return { scope, model, group, support, base, actors, sceptreMod, ascendancyNode, ascendancyUnscored, lichUnholyMight, mapMod }
+  const bossPreset = (preset: ResolvedBossPreset): TraceSource => ({
+    kind: 'Imported',
+    title: `${preset.name} (1.0.0.1 boss preset)`,
+    source: preset.varietyRow !== null
+      ? `Pinned 1.0.0.1 monster variety row ${preset.varietyRow} (${preset.varietyId}) + MonsterTypes + MonsterResistances + DefaultMonsterStats`
+      : `Pinned 1.0.0.1 ${preset.name} + DefaultMonsterStats`,
+    patch: '1.0.0.1',
+    confidence: 'high',
+    note: `${preset.sourceNote} ${bossPresetProvenanceNote} ${preset.unmodeledNote}`,
+  })
+  return { scope, model, group, support, base, actors, sceptreMod, ascendancyNode, ascendancyUnscored, lichUnholyMight, mapMod, bossPreset }
 }
 
-function freezeThresholdLine(assumptions: DamageAssumptions, threshold: number | null, pack: boolean) {
+function freezeThresholdLine(assumptions: DamageAssumptions, threshold: number | null, pack: boolean, bossPreset?: ResolvedBossPreset | null) {
   if (threshold === null) return 'Unknown, no control credit'
   const mapMods = normalizeMapModifiers(assumptions.map_mods)
   const ailmentPct = mapMods?.monster_ailment_threshold_pct ?? 0
@@ -254,6 +266,9 @@ function freezeThresholdLine(assumptions: DamageAssumptions, threshold: number |
   const level = assumptions.enemy_level
   const baseDesc = (() => {
     if (baseThreshold === undefined) return traceNumber(threshold)
+    if (!pack && bossPreset && baseThreshold === bossPreset.freezeThreshold) {
+      return `level ${bossPreset.level} base Poise ${traceNumber(bossPreset.packFreezeThreshold)} × ${uniquePoiseMultiplier} Unique × ${tiny.format(bossPreset.poiseMultiplierPct / 100)} ${bossPreset.shortName} (${bossPreset.poiseMultiplierPct}%) (${traceNumber(baseThreshold)})`
+    }
     if (level === undefined) return traceNumber(baseThreshold)
     const target = campaignTarget(level)
     if (!pack && baseThreshold === target.freeze_threshold) return `level ${level} base Poise ${traceNumber(target.pack_freeze_threshold)} × ${uniquePoiseMultiplier} Unique (${traceNumber(baseThreshold)})`
@@ -262,6 +277,9 @@ function freezeThresholdLine(assumptions: DamageAssumptions, threshold: number |
   })()
   if (ailmentPct > 0) {
     return `${traceNumber(threshold)} = ${baseDesc} × ${tiny.format(1 + ailmentPct / 100)} (+${traceNumber(ailmentPct)}% Ailment Threshold map mod)`
+  }
+  if (!pack && bossPreset && threshold === bossPreset.freezeThreshold) {
+    return `${traceNumber(threshold)} = level ${bossPreset.level} base Poise ${traceNumber(bossPreset.packFreezeThreshold)} × ${uniquePoiseMultiplier} Unique × ${tiny.format(bossPreset.poiseMultiplierPct / 100)} ${bossPreset.shortName} (${bossPreset.poiseMultiplierPct}%)`
   }
   if (level === undefined) return traceNumber(threshold)
   const target = campaignTarget(level)
@@ -354,7 +372,10 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     ...(mapIncomingMult > 1 ? [`Incoming monster DPS ${factor(mapIncomingMult)}`] : []),
   ]
   const mapModsTraceSource = activeMapMods ? src.mapMod('Map modifiers (1.0.0.1 Waystone)', mapModifiersProvenanceNote) : undefined
+  const activeBossPreset = context.target?.bossPreset ?? null
+  const bossPresetTraceSource = activeBossPreset ? src.bossPreset(activeBossPreset) : undefined
   const army: TraceSection = { title: 'Army damage', summary: `Boss ${traceNumber(metrics.damage.singleTarget)} · Pack ${traceNumber(metrics.damage.multipleMobs)}`, lines: [
+    ...(activeBossPreset ? [{ label: 'Endgame boss preset', value: formatBossPresetSummary(activeBossPreset), sources: one(bossPresetTraceSource) }] : []),
     ...(mapModsSummary ? [{ label: 'Map modifiers', value: `${mapModsSummary}${mapModMultipliers.length ? ` (${mapModMultipliers.join(' · ')})` : ''}`, sources: one(mapModsTraceSource) }] : []),
     ...armourBreakLines,
     { label: 'Sum before Shock', value: `Boss ${traceNumber(beforeShock.damage.singleTarget)} · Pack ${traceNumber(beforeShock.damage.multipleMobs)}` },
@@ -376,7 +397,7 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     const shocked = `${traceNumber(beforeShock.freezePressure[key])} before Shock ${factor(shock)} = ${traceNumber(metrics.freezePressure[key])}`
     return [
       { label: `Freeze pressure · ${label}`, value: p.targets > 1 ? `${shocked} / ${p.targets} targets = ${traceNumber(pressure)}` : shocked, sources: known([src.scope('freeze_formula', 'Freeze formula'), shock > 1 ? src.scope('shock_uptime', 'Assumed Shock uptime') : undefined]) },
-      { label: `Freeze threshold · ${label}`, value: freezeThresholdLine(assumptions, p.threshold, key === 'multipleMobs'), sources: known([src.scope(key === 'multipleMobs' && assumptions.pack_freeze_threshold !== undefined ? 'pack_freeze_threshold' : 'freeze_threshold', key === 'multipleMobs' ? 'Pack Freeze threshold' : 'Boss Freeze threshold'), ailmentMapSource]) },
+      { label: `Freeze threshold · ${label}`, value: freezeThresholdLine(assumptions, p.threshold, key === 'multipleMobs', activeBossPreset), sources: known([src.scope(key === 'multipleMobs' && assumptions.pack_freeze_threshold !== undefined ? 'pack_freeze_threshold' : 'freeze_threshold', key === 'multipleMobs' ? 'Pack Freeze threshold' : 'Boss Freeze threshold'), ailmentMapSource]) },
       ...(p.firstFreeze ? [
         { label: `Buildup per second · ${label}`, value: `100% × ${freezeDamageScale} × ${traceNumber(pressure)} / ${traceNumber(p.threshold!)} = ${traceNumber(p.firstFreeze.buildupPerSecond)}%`, sources: one(src.scope('freeze_formula', 'Freeze formula')) },
         { label: `First Freeze · ${label}`, value: p.firstFreeze.seconds === null ? 'No modeled buildup' : `100% / ${traceNumber(p.firstFreeze.buildupPerSecond)}% per second = ${traceNumber(p.firstFreeze.seconds)}s`, sources: one(src.scope('first_freeze_model', 'First Freeze projection')) },
@@ -668,6 +689,7 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
     ...(ascendancyScoredText ? [`Ascendancy: ${ascendancyScoredText}`] : []),
     ...(ascendancyUnscoredNotes.length && activeAscendancy ? [`Unscored ${ascendancyClassLabels[activeAscendancy.class]} nodes: ${ascendancyUnscoredNotes.join(' · ')}`] : []),
     ...(mapModsText ? [`Map modifiers: ${mapModsText}`] : []),
+    ...(context.target?.bossPreset ? [`Boss preset: ${context.target.bossPreset.name} (L${context.target.bossPreset.level}${context.target.bossPreset.varietyRow !== null ? `, monster variety row ${context.target.bossPreset.varietyRow}` : ''})`] : []),
     `Boss DPS ${traceNumber(metrics.damage.singleTarget)} · Pack DPS ${traceNumber(metrics.damage.multipleMobs)} · Average ${traceNumber(metrics.damage.averageDps)} · Shock ${factor(shock)}${armourBreakNote}`,
     `Score ${fine.format(scores.fitScore)} = DPS ${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + Durability ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + Control ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)}`,
     `First Freeze boss ${seconds(freeze.singleTarget.firstFreeze?.seconds)} vs threshold ${freeze.singleTarget.threshold === null ? 'unknown' : traceNumber(freeze.singleTarget.threshold)} · pack ${seconds(freeze.multipleMobs.firstFreeze?.seconds)} vs ${freeze.multipleMobs.threshold === null ? 'unknown' : traceNumber(freeze.multipleMobs.threshold)}`,

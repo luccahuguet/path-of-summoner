@@ -50,6 +50,20 @@ export const monsterArmourTable: readonly number[] = Object.freeze([
   5081, 5375, 5684, 6011, 6355,
 ])
 
+// 1-indexed L1–85 base Normal monster Poise threshold at 100% variety multiplier (index 0 unused), matching Misc.lua#L14.
+export const monsterPoiseTable: readonly number[] = Object.freeze([
+  0,
+  30, 40, 48, 57, 67, 79, 93, 106, 122, 142,
+  165, 192, 220, 254, 290, 344, 390, 437, 488, 542,
+  599, 659, 724, 791, 862, 937, 1015, 1097, 1183, 1273,
+  1367, 1464, 1567, 1660, 1758, 1864, 1976, 2093, 2219, 2352,
+  2494, 2644, 2804, 2971, 3150, 3369, 3598, 3846, 4109, 4387,
+  4685, 5002, 5338, 5697, 6078, 6485, 6915, 7377, 7866, 8386,
+  8940, 9528, 10153, 10819, 26703, 28651, 30662, 32890, 35192, 53405,
+  57263, 61392, 65810, 70537, 106973, 114630, 122820, 131580, 140949, 213635,
+  225270, 236905, 248540, 260175, 271810,
+])
+
 // Exact 1.0.0.1 Mods rarity Life multipliers (before per-variety monster Life multipliers):
 // Normal 1x, Magic (MonsterMagic2 +148%) 2.48x, Rare (MonsterRare2 +700%) 8x, Generic Unique (MonsterUnique2 +2800%) 29x.
 export const monsterRarityLifeMultipliers = Object.freeze({
@@ -68,6 +82,13 @@ export const monsterRarityDamageMultipliers = Object.freeze({
   unique: 0.65,
 })
 
+// Exact 1.0.0.1 Mods rarity Poise multipliers (before per-variety boss Poise multipliers):
+// Normal 1x, Generic Unique (MonsterUnique2 +500% final Poise) 6x.
+export const monsterRarityPoiseMultipliers = Object.freeze({
+  normal: 1,
+  unique: 6,
+})
+
 export type MonsterRarity = keyof typeof monsterRarityLifeMultipliers
 export const monsterRarities: readonly MonsterRarity[] = Object.freeze(['normal', 'magic', 'rare', 'unique'])
 
@@ -76,6 +97,11 @@ export function assertMonsterLevel(level: number): number {
     throw new Error(`Area level must be an integer between ${monsterTableLevelRange[0]} and ${monsterTableLevelRange[1]}`)
   }
   return level
+}
+
+export function monsterBaseLifeAtLevel(level: number): number {
+  assertMonsterLevel(level)
+  return monsterLifeTable[level]
 }
 
 export function monsterLifeAtLevel(level: number, rarity: MonsterRarity = 'normal'): number {
@@ -95,4 +121,9 @@ export function monsterBaselineDpsAtLevel(level: number): number {
 export function monsterArmourAtLevel(level: number): number {
   assertMonsterLevel(level)
   return monsterArmourTable[level]
+}
+
+export function monsterBasePoiseAtLevel(level: number): number {
+  assertMonsterLevel(level)
+  return monsterPoiseTable[level]
 }

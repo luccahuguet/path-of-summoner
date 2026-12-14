@@ -12,6 +12,7 @@ import {
 } from './area-power.ts'
 import {
   estimateAreaCadence,
+  estimateBossEncounter,
   formatExpectedHits,
   formatOverkillPercent,
 } from './cadence-kill-time.ts'
@@ -613,6 +614,12 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
   lines.push('')
   lines.push('### Target, Combat & Area Power Settings')
   lines.push(`- **Target enemy**: ${result.target.name} · Enemy level ${result.target.level ?? 'unknown'} (${result.target.levelSource})`)
+  if (result.target.bossPreset) {
+    const bp = result.target.bossPreset
+    const varietyTag = bp.varietyRow !== null ? `monster variety row ${bp.varietyRow} (${bp.varietyId})` : bp.name
+    lines.push(`- **Endgame boss preset (1.0.0.1)**: ${bp.name} (\`${bp.id}\`) · ${varietyTag} · Base Life ${wholeFormat.format(bp.life)} (29× Unique × ${bp.lifeMultiplierPct}%) · Armour ${wholeFormat.format(bp.armour)} (+${bp.armourBonusPct}%) · Freeze Poise ${wholeFormat.format(bp.freezeThreshold)} (6× Unique × ${bp.poiseMultiplierPct}%) · Baseline boss DPS ${twoDecimalFormat.format(bp.baselineBossDps)} (low-confidence 0.65× Unique × ${bp.damageMultiplierPct}%)`)
+    lines.push(`- **Boss preset provenance & limits**: ${bp.sourceNote} ${bp.unmodeledNote}`)
+  }
   lines.push(`- **Enemy Armour**: ${exactInputFormat.format(assumptions.enemy_armour ?? 0)} (${result.target.armourSource === 'supplied' ? 'user override' : result.target.armourSource})`)
   const effColdRes = effectiveMapElementalResistance(assumptions.enemy_cold_resistance ?? 0, activeMapMods)
   const effFireRes = effectiveMapElementalResistance(assumptions.enemy_fire_resistance ?? 0, activeMapMods)
@@ -710,6 +717,25 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
     lines.push(`- **Muster**: Regular supports (×1.00, no Muster bonus · Undead reviving types in lineup: ${candidate.scenario.revivingTypes.length ? candidate.scenario.revivingTypes.join(', ') : 'none'})`)
   }
   lines.push(`- **Absolute Power level**: ${formatPowerHeadline(areaPower.powerLevel)} (${formatPowerLimiter(areaPower.powerLevel)}) · ${formatPowerCeilings(areaPower.powerLevel)} · thresholds: Rare ≤ ${formatThresholdSeconds(rareSec)}s, Hold ≥ ${formatThresholdSeconds(holdSec)}s`)
+  if (result.target.bossPreset) {
+    const bossEst = estimateBossEncounter({
+      bossPreset: result.target.bossPreset,
+      units: candidate.units,
+      assumptions,
+      extraShield: snapshot.resources.extraShield,
+      armourSource: result.target.armourSource === 'supplied' ? 'supplied' : 'boss preset',
+      precomputedHits: row.hitComponents,
+      precomputedAvailableCapacity: row.capacity.available,
+      precomputedArmourBreak: trace.armourBreak,
+    })
+    const bossBreakPart = bossEst.armourBreak.armourBreakPerSecond > 0 && bossEst.armourBreak.timeToFullBreakSeconds !== null
+      ? ` · Armour Break ${traceNumber(bossEst.armourBreak.timeToFullBreakSeconds)}s vs ${exactInputFormat.format(bossEst.effectiveArmour)} Armour`
+      : ''
+    const bossMapPart = bossEst.mapLifeMultiplier > 1 || bossEst.mapIncomingDpsMultiplier > 1
+      ? ` · Map multipliers: ${[...(bossEst.mapLifeMultiplier > 1 ? [`Life ×${twoDecimalFormat.format(bossEst.mapLifeMultiplier)}`] : []), ...(bossEst.mapIncomingDpsMultiplier > 1 ? [`Incoming DPS ×${twoDecimalFormat.format(bossEst.mapIncomingDpsMultiplier)}`] : [])].join(' · ')}`
+      : ''
+    lines.push(`- **Endgame boss kill & hold (${bossEst.bossPreset.name}, L${bossEst.bossPreset.level})**: Effective Life ${wholeFormat.format(Math.round(bossEst.effectiveLife))}${bossMapPart} · Continuous kill ${formatAreaSeconds(bossEst.continuousKillSeconds)} · Discrete ${formatAreaSeconds(bossEst.cadence.discreteSeconds)} (${formatExpectedHits(bossEst.cadence.expectedHits)}, ${formatOverkillPercent(bossEst.cadence.overkillWastePercent)} overkill)${bossBreakPart} · Low-confidence boss hold ${bossEst.availableCapacity > 0 ? formatAreaSeconds(bossEst.bossHoldSeconds) : '0s'} (Available HP ${traceNumber(bossEst.availableCapacity)} ÷ ${twoDecimalFormat.format(bossEst.baselineBossDps)} baseline boss DPS, excludes boss skill multipliers, slams, phases and Atlas +1..+4 tiers)`)
+  }
   const areaMapMultNote = mapLifeMult > 1 || mapIncomingMult > 1
     ? ` · Map multipliers: ${[...(mapLifeMult > 1 ? [`Life ×${twoDecimalFormat.format(mapLifeMult)}`] : []), ...(mapIncomingMult > 1 ? [`Incoming DPS ×${twoDecimalFormat.format(mapIncomingMult)}`] : [])].join(' · ')}`
     : ''

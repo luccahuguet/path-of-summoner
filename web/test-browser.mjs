@@ -5806,6 +5806,87 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Endgame boss preset drawer, boss share URL, BossEncounterBar, AreaPowerDrawer boss panel, Clear, and zero overflow work in real Chrome at 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-boss-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/?v=1&boss=arbiter-of-ash&mmods=ele:40,life:30`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `boss preset search settled at ${viewport.width}px`)
+        const state = await cdp.evaluate(page.sessionId, `(async () => {
+          const drawer = document.querySelector('.boss-preset-drawer')
+          const summaryBefore = drawer?.querySelector('summary')?.innerText?.trim() ?? ''
+          if (drawer) drawer.open = true
+          const firstCard = document.querySelector('.generated-card')
+          const cardDetails = firstCard?.querySelector(':scope > details')
+          if (cardDetails) cardDetails.open = true
+          const areaDrawer = firstCard?.querySelector('.area-power-drawer')
+          const areaSummary = areaDrawer?.querySelector('summary')?.innerText?.trim() ?? ''
+          if (areaDrawer) areaDrawer.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const bossBar = firstCard?.querySelector('.boss-encounter-bar')?.innerText?.trim() ?? ''
+          const bossPanel = firstCard?.querySelector('.area-power-boss-panel')?.innerText?.trim() ?? ''
+          return {
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            drawerOverflow: drawer ? drawer.scrollWidth - drawer.clientWidth : -1,
+            areaOverflow: areaDrawer ? areaDrawer.scrollWidth - areaDrawer.clientWidth : -1,
+            summaryBefore,
+            selectVal: document.querySelector('select[name="boss-preset"]')?.value ?? '',
+            bossBar,
+            areaSummary,
+            bossPanel,
+            urlSearch: location.search,
+          }
+        })()`)
+        assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal page overflow with Endgame boss preset and Area Power drawers open`)
+        assert.equal(state.drawerOverflow, 0, `${viewport.width}px: zero internal overflow inside Endgame boss preset drawer`)
+        assert.equal(state.areaOverflow, 0, `${viewport.width}px: zero internal overflow inside AreaPowerDrawer with boss panel`)
+        assert.match(state.summaryBefore, /Endgame boss preset \(optional\) · Arbiter of Ash · L82/)
+        assert.equal(state.selectVal, 'arbiter-of-ash')
+        assert.match(state.bossBar, /The Arbiter of Ash \(L82\)/)
+        assert.match(state.bossBar, /Boss hold /)
+        assert.match(state.areaSummary, /Arbiter of Ash · L82/)
+        assert.match(state.bossPanel, /Endgame boss encounter: The Arbiter of Ash \(L82\)/)
+        assert.match(state.urlSearch, /boss=arbiter-of-ash/)
+
+        // Clear boss preset, select Olroth, and confirm zero overflow throughout.
+        const switched = await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="clear-boss-preset"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const afterClearSummary = document.querySelector('.boss-preset-drawer summary')?.innerText?.trim() ?? ''
+          const select = document.querySelector('select[name="boss-preset"]')
+          if (select) {
+            select.value = 'olroth'
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+          }
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          return {
+            afterClearSummary,
+            olrothSummary: document.querySelector('.boss-preset-drawer summary')?.innerText?.trim() ?? '',
+            olrothPreview: document.querySelector('[data-boss-preset-preview="olroth"]')?.innerText?.trim() ?? '',
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(switched.afterClearSummary, 'Endgame boss preset (optional)')
+        assert.match(switched.olrothSummary, /Olroth · L82/)
+        assert.match(switched.olrothPreview, /9,675/)
+        assert.equal(switched.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow after Clear and Olroth selection`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

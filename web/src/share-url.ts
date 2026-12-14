@@ -1,4 +1,5 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
+import { isBossPresetId } from './boss-presets.ts'
 import { defaultArmourBreakHorizonSeconds, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isRankingObjective, lichMaxManaLimit, lichNodeKeys, lichNodes, lichUnscoredNodeKeys, mapModifierLimits, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifiers, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
 import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
@@ -22,7 +23,7 @@ const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'disc', 'smods', 'asc', 'mmods', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
+const params = ['v', 'spirit', 'fw', 'disc', 'smods', 'asc', 'mmods', 'boss', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
 type Param = typeof params[number]
 const infernalistTokenToKey: Record<string, InfernalistNodeKey> = Object.fromEntries(
   infernalistNodeKeys.map(key => [infernalistNodes[key].token, key]),
@@ -286,7 +287,12 @@ export function encodeShareUrl(state: ShareState, research?: Pick<MinionComparis
     values.nosup = allExcluded ? 'all' : tokens.join(',')
   }
   if (o.reservation_efficiency?.custom) values.custom = stableJson(o.reservation_efficiency.custom)
-  if (o.target) values.target = pairs(Object.keys(o.target).sort().map(key => [key, formatNumber(o.target![key as keyof typeof o.target]!)]))
+  if (o.target) {
+    const { boss_preset: bossPreset, ...numericTarget } = o.target
+    if (bossPreset !== undefined) values.boss = bossPreset
+    const targetEntries = Object.keys(numericTarget).sort().map(key => [key, formatNumber(numericTarget[key as keyof typeof numericTarget]!)] as [string, string])
+    if (targetEntries.length) values.target = pairs(targetEntries)
+  }
   if (o.combat) values.combat = pairs(Object.keys(o.combat).sort().map(key => {
     const value = o.combat![key as keyof typeof o.combat]
     return [key, typeof value === 'boolean' ? value ? '1' : '0' : typeof value === 'number' ? formatNumber(value) : String(value)]
@@ -536,7 +542,14 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     }
     if (efficiency.passives || efficiency.custom) overrides.reservation_efficiency = efficiency
 
+    const rawBoss = raw('boss')
+    let bossPreset: NonNullable<PlanningOverrides['target']>['boss_preset']
+    if (rawBoss !== undefined) {
+      if (!isBossPresetId(rawBoss)) return fail('Endgame boss preset is not a known option.')
+      bossPreset = rawBoss
+    }
     if (raw('target') !== undefined) overrides.target = Object.fromEntries(parsePairs(raw('target')!, targetKeys, 'Target').map(([key, value]) => [key, parseNumber(value, `Target ${key.replace(/_/g, ' ')}`)]))
+    if (bossPreset !== undefined) overrides.target = { ...overrides.target, boss_preset: bossPreset }
     if (raw('combat') !== undefined) overrides.combat = Object.fromEntries(parsePairs(raw('combat')!, combatKeys, 'Combat').map(([key, value]) => {
       const label = `Combat ${key.replace(/_/g, ' ')}`
       if (key === 'pierce_followthrough') return [key, parseFlag(value, label)]

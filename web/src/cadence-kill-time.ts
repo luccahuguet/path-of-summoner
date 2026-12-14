@@ -1,5 +1,6 @@
-import { calculateArmyHits, campaignTarget, mapLifeMultiplier, normalizeMapModifiers, poisonDps as computePoisonDps, summarizePoison } from './minion-budget.ts'
-import type { DamageAssumptions, HitComponent, HitRange, TypedHit } from './minion-budget.ts'
+import { calculateArmyArmourBreak, calculateArmyCapacity, calculateArmyHits, campaignTarget, effectiveMapElementalResistance, effectiveMapFreezeThreshold, mapIncomingDpsMultiplier, mapLifeMultiplier, normalizeMapModifiers, poisonDps as computePoisonDps, summarizePoison } from './minion-budget.ts'
+import type { ArmyArmourBreak, DamageAssumptions, HitComponent, HitRange, TypedHit } from './minion-budget.ts'
+import { resolveBossPreset, type BossResistances, type ResolvedBossPreset } from './boss-presets.ts'
 import { assertMonsterLevel, monsterLifeAtLevel, monsterRarities } from './monster-tables.ts'
 import type { MonsterRarity } from './monster-tables.ts'
 import { validateOverrideArmour } from './area-power.ts'
@@ -40,6 +41,32 @@ export interface AreaCadenceEstimate {
   poisonDps: number
   totalHitRate: number
   byRarity: Record<MonsterRarity, DiscreteKillTimeResult>
+}
+
+export interface BossEncounterEstimate {
+  bossPreset: ResolvedBossPreset
+  effectiveLife: number
+  effectiveArmour: number
+  armourSource: 'boss preset' | 'supplied'
+  effectiveResistances: BossResistances
+  effectiveFreezeThreshold: number
+  mapLifeMultiplier: number
+  mapIncomingDpsMultiplier: number
+  singleTargetDps: number
+  continuousKillSeconds: number | null
+  cadence: DiscreteKillTimeResult
+  armourBreak: ArmyArmourBreak
+  availableCapacity: number
+  baselineBossDps: number
+  bossHoldSeconds: number
+}
+
+export interface BossEncounterEvalOptions extends AreaLevelEvalOptions {
+  bossPreset: ResolvedBossPreset
+  armourSource?: 'boss preset' | 'supplied'
+  precomputedHits?: readonly HitComponent[]
+  precomputedAvailableCapacity?: number
+  precomputedArmourBreak?: ArmyArmourBreak
 }
 
 interface HitBranch {
@@ -454,6 +481,82 @@ export function estimateAreaCadence(options: AreaLevelEvalOptions, level: number
     poisonDps: model.poisonDps,
     totalHitRate: model.totalHitRate,
     byRarity,
+  }
+}
+
+export function estimateBossEncounter(options: BossEncounterEvalOptions): BossEncounterEstimate {
+  const effectiveLevel = options.assumptions.enemy_level !== undefined
+    ? assertMonsterLevel(options.assumptions.enemy_level)
+    : options.bossPreset.level
+  const bossPreset = effectiveLevel === options.bossPreset.level
+    ? options.bossPreset
+    : resolveBossPreset(options.bossPreset.id, effectiveLevel)
+  const hasOverrideArmour = options.overrideArmour !== undefined
+  const effectiveArmour = hasOverrideArmour
+    ? validateOverrideArmour(options.overrideArmour!)
+    : (options.assumptions.enemy_armour ?? bossPreset.armour)
+  const armourSource: 'boss preset' | 'supplied' =
+    options.armourSource ?? (hasOverrideArmour || effectiveArmour !== bossPreset.armour ? 'supplied' : 'boss preset')
+  const baseCold = options.assumptions.enemy_cold_resistance ?? bossPreset.resistances.cold
+  const baseFire = options.assumptions.enemy_fire_resistance ?? bossPreset.resistances.fire
+  const baseLightning = options.assumptions.enemy_lightning_resistance ?? bossPreset.resistances.lightning
+  const baseChaos = options.assumptions.enemy_chaos_resistance ?? bossPreset.resistances.chaos
+  const baseFreezeThreshold = options.assumptions.freeze_threshold ?? bossPreset.freezeThreshold
+  const bossAssumptions: DamageAssumptions = {
+    ...options.assumptions,
+    enemy_level: bossPreset.level,
+    enemy_armour: effectiveArmour,
+    enemy_cold_resistance: baseCold,
+    enemy_fire_resistance: baseFire,
+    enemy_lightning_resistance: baseLightning,
+    enemy_chaos_resistance: baseChaos,
+    freeze_threshold: baseFreezeThreshold,
+  }
+  const mapMods = normalizeMapModifiers(bossAssumptions.map_mods)
+  const lifeMult = mapLifeMultiplier(mapMods)
+  const incomingDpsMult = mapIncomingDpsMultiplier(mapMods)
+  const effectiveLife = bossPreset.life * lifeMult
+  const baselineBossDps = bossPreset.baselineBossDps * incomingDpsMult
+  const hits = options.precomputedHits
+    ?? calculateArmyHits([...options.units], options.mageLevel ?? 1, bossAssumptions, options.supportProfiles ?? {})
+  const cadence = estimateDiscreteKillTimeFromHits(hits, effectiveLife)
+  const availableCapacity = options.precomputedAvailableCapacity !== undefined
+    ? options.precomputedAvailableCapacity
+    : calculateArmyCapacity(
+        [...options.units],
+        options.mageLevel ?? 1,
+        bossAssumptions,
+        options.supportProfiles ?? {},
+        options.extraShield ?? 0,
+      ).available
+  const bossHoldSeconds = availableCapacity > 0 && baselineBossDps > 0
+    ? availableCapacity / baselineBossDps
+    : 0
+  const armourBreak = options.precomputedArmourBreak
+    ?? calculateArmyArmourBreak([...options.units], options.mageLevel ?? 1, bossAssumptions, options.supportProfiles ?? {})
+  const effectiveResistances: BossResistances = {
+    cold: effectiveMapElementalResistance(baseCold, mapMods),
+    fire: effectiveMapElementalResistance(baseFire, mapMods),
+    lightning: effectiveMapElementalResistance(baseLightning, mapMods),
+    chaos: baseChaos,
+  }
+  const effectiveFreezeThreshold = effectiveMapFreezeThreshold(baseFreezeThreshold, mapMods)
+  return {
+    bossPreset,
+    effectiveLife,
+    effectiveArmour,
+    armourSource,
+    effectiveResistances,
+    effectiveFreezeThreshold,
+    mapLifeMultiplier: lifeMult,
+    mapIncomingDpsMultiplier: incomingDpsMult,
+    singleTargetDps: cadence.continuousDps,
+    continuousKillSeconds: cadence.continuousSeconds,
+    cadence,
+    armourBreak,
+    availableCapacity,
+    baselineBossDps,
+    bossHoldSeconds,
   }
 }
 

@@ -19,7 +19,8 @@ import {
   validateHoldThreshold,
   validateRareKillThreshold,
 } from './src/area-power.ts'
-import { estimateAreaCadence, formatOverkillPercent } from './src/cadence-kill-time.ts'
+import { bossPresetIds, formatBossPresetSummary, isBossPresetId } from './src/boss-presets.ts'
+import { estimateAreaCadence, estimateBossEncounter, formatExpectedHits, formatOverkillPercent } from './src/cadence-kill-time.ts'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
 import { candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, createDefaultPlanningJournal, formatAttributeUsage, formatSkillGemAssignments, formatSkillInventoryUsage, formatSupportInventoryUsage, reservationGroupSummary, reservationSummary, searchConstraintSummary, skillGemBudgetSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
@@ -41,6 +42,7 @@ const { positionals, values } = parseArgs({
     'map-dmg': { type: 'string' },
     'map-speed': { type: 'string' },
     'map-extra-dmg': { type: 'string' },
+    'boss-preset': { type: 'string' },
   },
 })
 assert.ok(positionals.length <= 4, 'Expected at most Spectre level, Shock uptime, metric, and case')
@@ -67,8 +69,23 @@ if (hasCliMapMods) {
   assert.ok(rawOverrides && typeof rawOverrides === 'object' && !Array.isArray(rawOverrides), 'Planning overrides must be a mapping object')
   if (rawOverrides.map_mods !== undefined) normalizeMapModifiers(rawOverrides.map_mods)
 }
-const overrides = hasCliMapMods
-  ? { ...rawOverrides, map_mods: { ...(rawOverrides.map_mods ?? {}), ...cliMapMods } }
+const cliBossPreset = values['boss-preset']
+if (cliBossPreset !== undefined) {
+  assert.ok(isBossPresetId(cliBossPreset), `Boss preset must be one of ${bossPresetIds.join(', ')}`)
+  assert.ok(rawOverrides && typeof rawOverrides === 'object' && !Array.isArray(rawOverrides), 'Planning overrides must be a mapping object')
+  if (rawOverrides.target !== undefined) {
+    assert.ok(rawOverrides.target && typeof rawOverrides.target === 'object' && !Array.isArray(rawOverrides.target), 'Target overrides must be a mapping object')
+    if (rawOverrides.target.boss_preset !== undefined) {
+      assert.ok(isBossPresetId(rawOverrides.target.boss_preset), `Planning target boss_preset must be one of ${bossPresetIds.join(', ')}`)
+    }
+  }
+}
+const overrides = hasCliMapMods || cliBossPreset !== undefined
+  ? {
+      ...rawOverrides,
+      ...(hasCliMapMods ? { map_mods: { ...(rawOverrides.map_mods ?? {}), ...cliMapMods } } : {}),
+      ...(cliBossPreset !== undefined ? { target: { ...(rawOverrides.target ?? {}), boss_preset: cliBossPreset } } : {}),
+    }
   : rawOverrides
 const metric = positionals[2] ?? 'averageDps'
 const selectedCase = positionals[3] ?? 'default'
@@ -149,7 +166,12 @@ const targetLifeText = generated.assumptions.enemy_life === undefined
   : activeMapLifeMult > 1
     ? `${generated.assumptions.enemy_life} (effective ${Math.round(generated.assumptions.enemy_life * activeMapLifeMult * 100) / 100} with +${activeMapMods.monster_more_life_pct}% map Life)`
     : String(generated.assumptions.enemy_life)
-console.log(`Target: ${generated.target.name}; enemy level ${generated.target.level ?? 'unknown'} (${generated.target.levelSource}); armour ${generated.assumptions.enemy_armour}; Cold / Fire / Lightning ${effColdRes}% / ${effFireRes}% / ${effLightningRes}%; Life ${targetLifeText}. Pack targets share these assumed defenses. DPS includes resistance, hit-size armour and assumed Shock.`)
+const targetLifeLabel = generated.target.bossPreset ? 'Freeze-cap Target Life' : 'Life'
+console.log(`Target: ${generated.target.name}; enemy level ${generated.target.level ?? 'unknown'} (${generated.target.levelSource}); armour ${generated.assumptions.enemy_armour}; Cold / Fire / Lightning ${effColdRes}% / ${effFireRes}% / ${effLightningRes}%; ${targetLifeLabel} ${targetLifeText}. Pack targets share these assumed defenses. DPS includes resistance, hit-size armour and assumed Shock.`)
+if (generated.target.bossPreset) {
+  const bp = generated.target.bossPreset
+  console.log(`Endgame boss preset (1.0.0.1): ${formatBossPresetSummary(bp)}. ${bp.sourceNote} ${bp.unmodeledNote}`)
+}
 console.log(`Freeze calibration: ${freezeThresholdSummary(generated.assumptions)}, ${effColdRes}% Cold resistance; ${generated.assumptions.freeze_window ?? defaultFreezeWindow}s declared window. Full control credit in the first half, linearly fading to zero at the end; known Life shortens the window to per-target kill time. Pack uses combined DPS/buildup divided by targets; Average mixes boss/pack control equally. Constant average buildup, first Freeze only; excludes hit timing, decay, immunity and repeat-Freeze resistance. Raw Freeze maximum is diagnostic, not a control denominator. Case scores are not directly comparable.`)
 for (const diagnostic of generated.diagnostics) console.log(`${diagnostic.scope}: ${diagnostic.message}`)
 console.log(`Reach and action timing metadata: patch ${generated.snapshot.catalog.source.game_patch}, source ${generated.snapshot.catalog.source.commit}. Actor range, firing distance, AI acquisition and impact radius are separate. Known impact radii affect pack coverage. Firing distance and travel remain unscored. Unknown reach uses the declared sensitivity bound. Action rates are per minion while acting, before uptime. First-hit windup and travel remain unknown.`)
@@ -210,6 +232,22 @@ for (const [index, row] of generated.rows.entries()) {
     console.log(`#${index + 1} Armour Break: ${rate}/s (${timeText}, Rare/Unique 1x rate, ${effectText}).`)
   }
   if (candidate.scenario.supportedGroups.length) console.log(`Muster: ${candidate.scenario.revivingTypes.join(', ')}; ×${candidate.scenario.multiplier} on ${candidate.scenario.supportedGroups.join(', ')}.`)
+  if (generated.target.bossPreset) {
+    const bossEst = estimateBossEncounter({
+      bossPreset: generated.target.bossPreset,
+      units: candidate.units,
+      assumptions: generated.assumptions,
+      extraShield: generated.snapshot.resources.extraShield,
+      armourSource: generated.target.armourSource === 'supplied' ? 'supplied' : 'boss preset',
+      precomputedHits: row.hitComponents,
+      precomputedAvailableCapacity: row.capacity.available,
+      precomputedArmourBreak: armourBreak,
+    })
+    const breakPart = bossEst.armourBreak.armourBreakPerSecond > 0 && bossEst.armourBreak.timeToFullBreakSeconds !== null
+      ? ` | Armour Break ${Math.round(bossEst.armourBreak.timeToFullBreakSeconds * 100) / 100}s vs ${Math.round(bossEst.effectiveArmour)} Armour`
+      : ''
+    console.log(`#${index + 1} Boss encounter (${bossEst.bossPreset.name}, L${bossEst.bossPreset.level}, Life ${Math.round(bossEst.effectiveLife)}): kill ${formatAreaSeconds(bossEst.continuousKillSeconds)} continuous / ${formatAreaSeconds(bossEst.cadence.discreteSeconds)} discrete (${formatExpectedHits(bossEst.cadence.expectedHits)}, ${formatOverkillPercent(bossEst.cadence.overkillWastePercent)} overkill)${breakPart} | low-confidence boss hold ${bossEst.availableCapacity > 0 ? formatAreaSeconds(bossEst.bossHoldSeconds) : '0s'} (vs ${Math.round(bossEst.baselineBossDps * 100) / 100} baseline boss DPS, excludes boss skills and phases).`)
+  }
   if (values['area-levels']) {
     const customTargetArmour = generated.target.armourSource === 'supplied' ? generated.assumptions.enemy_armour : undefined
     const areaPower = estimateAreaPower({

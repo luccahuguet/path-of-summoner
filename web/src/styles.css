@@ -982,6 +982,26 @@ footer a:hover, footer a:focus-visible { color: #ead099; }
 .power-confidence-link { color: #cba76d; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .power-confidence-link:hover { color: #ead099; }
 .power-confidence-link:focus-visible { outline: 2px solid #ead099; outline-offset: 2px; }
+.boss-preset-controls { grid-template-columns: minmax(0, 1fr); }
+.boss-preset-controls select { min-width: 0; max-width: 100%; width: 100%; }
+.boss-preset-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr)); gap: 0.5rem; margin: 0.7rem 0 0; }
+.boss-preset-stats > div { min-width: 0; padding: 0.48rem 0.6rem; border: 1px solid #2b2f31; border-radius: var(--radius-sm); background: #111417; }
+.boss-preset-stats dt { color: #9ea39d; font-size: 0.72rem; line-height: 1.3; }
+.boss-preset-stats dd { margin: 0.16rem 0 0; font-variant-numeric: tabular-nums; }
+.boss-preset-stats dd strong { display: block; color: #f3e6c8; font-size: 0.84rem; line-height: 1.3; overflow-wrap: anywhere; }
+.boss-preset-stats dd small { display: block; margin-top: 0.12rem; color: #989d96; font-size: 0.69rem; line-height: 1.3; overflow-wrap: anywhere; }
+.results-boss-badge { display: inline-flex; align-items: center; max-width: 100%; padding: 0.08rem 0.48rem; border: 1px solid #6b4a32; border-radius: 999px; background: #1f1712; color: #f2c499; font-size: 0.74rem; font-weight: 500; overflow-wrap: anywhere; }
+.boss-encounter-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem 0.9rem; padding: 0.56rem 1.8rem; border-top: 1px solid #352921; background: #171312; min-width: 0; max-width: 100%; }
+.boss-encounter-bar.is-compact { margin-bottom: 0.7rem; padding: 0.52rem 0.75rem; border: 1px solid #493628; border-radius: var(--radius-sm); }
+.boss-encounter-main { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; min-width: 0; max-width: 100%; font-variant-numeric: tabular-nums; }
+.boss-encounter-name { color: #f2c499; font-size: 0.84rem; font-weight: 650; overflow-wrap: anywhere; }
+.boss-encounter-kill { color: #f3e6c8; font-size: 0.82rem; font-weight: 550; overflow-wrap: anywhere; }
+.boss-encounter-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.45rem; min-width: 0; max-width: 100%; color: #b7aba0; font-size: 0.73rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.area-power-boss-badge { display: inline-flex; align-items: center; max-width: 100%; padding: 0.08rem 0.45rem; border: 1px solid #6b4a32; border-radius: 999px; background: #1f1712; color: #f2c499; font-size: 0.72rem; font-weight: 500; overflow-wrap: anywhere; }
+.area-power-boss-panel { margin: 0 0 0.75rem; padding: 0.65rem 0.78rem; border: 1px solid #4a3728; border-radius: var(--radius-sm); background: #171312; min-width: 0; max-width: 100%; }
+.area-power-boss-meta { margin: 0 0 0.5rem; color: #e2d5c8; font-size: 0.79rem; line-height: 1.4; overflow-wrap: anywhere; }
+.area-power-boss-metrics { margin-bottom: 0.45rem; }
+.area-power-boss-note { margin: 0; color: #a89f96; font-size: 0.71rem; line-height: 1.42; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .area-power-controls { grid-template-columns: minmax(0, 1fr); }
   .area-power-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -992,4 +1012,6 @@ footer a:hover, footer a:focus-visible { color: #ead099; }
   .results-order-control { width: 100%; }
   .results-order-control select { flex: 1 1 auto; }
   .power-headline-bar { padding: 0.6rem 1.1rem; }
+  .boss-encounter-bar { padding: 0.54rem 1.1rem; }
+  .boss-preset-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

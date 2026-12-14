@@ -1,3 +1,4 @@
+import { bossPresetProvenanceNote, resolveBossPreset, type ResolvedBossPreset } from './boss-presets.ts'
 import { ascendancyProvenanceNoteFor, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmy, calculateArmyArmourBreak, calculateArmyCapacity, defaultRankingObjective, mapModifiersProvenanceNote, rankingObjectiveWeights, resolveEffectiveMapModifiers, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, resolveAscendancy, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesIceArmour, unitEnablesShock, validateAscendancy, validateFreezeCalibration, validateSceptreMods } from './minion-budget.ts'
 import type { ArmyArmourBreak, ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
@@ -210,6 +211,9 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   const damage = Object.fromEntries(Object.entries(suppliedDamage).filter(([, value]) => value !== undefined)) as Partial<DamageAssumptions>
   const inputs = selectedCase === 'conservative' ? research.conservative_scenario : selectedCase === 'reducedUptime' ? research.reduced_uptime_scenario : selectedCase === 'rangedDowntime' ? research.ranged_downtime_scenario : selectedCase === 'equalUptime' ? research.equal_uptime_scenario : null
   if (selectedCase !== 'default' && !inputs) throw new Error(`Missing scenario: ${selectedCase}`)
+  const scenarioOverrides = Object.fromEntries(
+    Object.entries(inputs?.damage_overrides ?? {}).filter(([, value]) => value !== undefined),
+  ) as Partial<DamageAssumptions>
   // Validate the original file/controls before merging; spreading malformed overrides must not hide them.
   let snapshot = normalizeMinionPlanning(journal, research, options.overrides)
   const overrides = { ...options.overrides, effective_level: options.overrides?.effective_level ?? defaultGemLevel }
@@ -236,22 +240,39 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   const directInferredLevel = midpoint !== null && midpoint >= 1 && midpoint <= 85 ? midpoint : null
   const heldInferredLevel = directInferredLevel === null && lastValidInferredLevel !== null && gem > lastValidInferredGem ? lastValidInferredLevel : null
   const inferredLevel = directInferredLevel ?? heldInferredLevel
-  const suppliedLevel = overrides.target?.level ?? damage.enemy_level
-  const usingHeldDefault = suppliedLevel === undefined && directInferredLevel === null && heldInferredLevel !== null
-  const assumedLevel = suppliedLevel === undefined && inferredLevel === null
-  const level = suppliedLevel ?? inferredLevel ?? 80
+  const suppliedLevel = scenarioOverrides.enemy_level ?? overrides.target?.level ?? damage.enemy_level
+  const bossPresetId = overrides.target?.boss_preset
+  const resolvedBossPreset: ResolvedBossPreset | null = bossPresetId === undefined ? null : resolveBossPreset(bossPresetId, suppliedLevel)
+  const usingHeldDefault = resolvedBossPreset === null && suppliedLevel === undefined && directInferredLevel === null && heldInferredLevel !== null
+  const assumedLevel = resolvedBossPreset === null && suppliedLevel === undefined && inferredLevel === null
+  const level = resolvedBossPreset ? resolvedBossPreset.level : (suppliedLevel ?? inferredLevel ?? 80)
   // Old Cold-only files explicitly retain unmitigated assumptions for missing defenses.
-  const legacyTarget = combat.enemy_cold_resistance !== undefined && !Object.keys(targetInputs).some(key => !['freeze_threshold', 'life'].includes(key)) && !['enemy_level', 'enemy_armour', 'enemy_fire_resistance', 'enemy_lightning_resistance'].some(key => Object.hasOwn(damage, key))
+  const legacyTarget = resolvedBossPreset === null && combat.enemy_cold_resistance !== undefined && !Object.keys(targetInputs).some(key => !['freeze_threshold', 'life'].includes(key)) && !['enemy_level', 'enemy_armour', 'enemy_fire_resistance', 'enemy_lightning_resistance'].some(key => Object.hasOwn(damage, key))
   // A supplied Freeze threshold declares the whole encounter's target, like supplied armour, so it also replaces the pack default.
-  const suppliedThreshold = [targetInputs, combat, damage, inputs?.damage_overrides].some(source => source !== undefined && Object.hasOwn(source, 'freeze_threshold'))
+  const suppliedThreshold = [targetInputs, combat, damage, scenarioOverrides].some(source => source !== undefined && Object.hasOwn(source, 'freeze_threshold'))
   const { pack_freeze_threshold: packThreshold, ...campaign } = campaignTarget(level)
-  const targetDefaults = {
-    ...(legacyTarget ? { enemy_armour: 0 } : suppliedThreshold ? campaign : { ...campaign, pack_freeze_threshold: packThreshold }),
-    enemy_cold_resistance: legacyTarget ? 0 : 30,
-    enemy_fire_resistance: legacyTarget ? 0 : 30,
-    enemy_lightning_resistance: legacyTarget ? 0 : 30,
-  }
-  const targetOverrides = Object.fromEntries(Object.entries(targetInputs).map(([key, value]) => [key === 'freeze_threshold' ? key : `enemy_${key}`, value]))
+  const targetDefaults = resolvedBossPreset
+    ? {
+        enemy_level: resolvedBossPreset.level,
+        enemy_armour: resolvedBossPreset.armour,
+        freeze_threshold: resolvedBossPreset.freezeThreshold,
+        ...(suppliedThreshold ? {} : { pack_freeze_threshold: resolvedBossPreset.packFreezeThreshold }),
+        enemy_cold_resistance: resolvedBossPreset.resistances.cold,
+        enemy_fire_resistance: resolvedBossPreset.resistances.fire,
+        enemy_lightning_resistance: resolvedBossPreset.resistances.lightning,
+        enemy_chaos_resistance: resolvedBossPreset.resistances.chaos,
+      }
+    : {
+        ...(legacyTarget ? { enemy_armour: 0 } : suppliedThreshold ? campaign : { ...campaign, pack_freeze_threshold: packThreshold }),
+        enemy_cold_resistance: legacyTarget ? 0 : 30,
+        enemy_fire_resistance: legacyTarget ? 0 : 30,
+        enemy_lightning_resistance: legacyTarget ? 0 : 30,
+      }
+  const targetOverrides = Object.fromEntries(
+    Object.entries(targetInputs)
+      .filter(([key]) => key !== 'boss_preset')
+      .map(([key, value]) => [key === 'freeze_threshold' ? key : `enemy_${key}`, value]),
+  )
   const hasDamageSceptreMods = Object.hasOwn(damage, 'sceptre_mods') && damage.sceptre_mods !== undefined
   const resolvedSceptreMods = hasDamageSceptreMods ? validateSceptreMods(damage.sceptre_mods) : snapshot.resources.sceptreMods ?? undefined
   if (hasDamageSceptreMods && resolvedSceptreMods === undefined && snapshot.resources.sceptreMods) {
@@ -281,7 +302,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
     frost_mage_quality: quality,
     bind_spectre_quality: quality,
   }
-  Object.assign(assumptions, inputs?.damage_overrides)
+  Object.assign(assumptions, scenarioOverrides)
   assumptions.frost_mage_quality = assumptions.bind_spectre_quality = quality
   calculateArmyHits([], 1, assumptions, {})
   const groups = { ...overrides.groups }
@@ -289,7 +310,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   for (const skill of research.planning_catalog.skills) {
     const levelKey = skill.species ? 'spectre_effective_level' : skill.id === 'warrior' ? 'warrior_effective_level' : skill.id === 'arsonist' ? 'arsonist_effective_level' : null
     if (!levelKey) continue
-    const value = inputs?.damage_overrides[levelKey] ?? (groups[skill.id]?.effective_level === undefined && options.overrides?.effective_level === undefined && options.overrides?.gem_level_bonus === undefined ? damage[levelKey] : undefined)
+    const value = scenarioOverrides[levelKey] ?? (groups[skill.id]?.effective_level === undefined && options.overrides?.effective_level === undefined && options.overrides?.gem_level_bonus === undefined ? damage[levelKey] : undefined)
     if (value !== undefined) { groups[skill.id] = { ...groups[skill.id], effective_level: value }; changed = true }
   }
   if (changed) {
@@ -307,9 +328,46 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   for (const group of snapshot.eligibleGroups) if (group.inputs.summoned.value !== false && (group.skill.grant !== 'ascendancy' || group.inputs.summoned.value === true)) minionFiringUptime(group.skill.profiles[0], assumptions, group.inputs.presence.value!)
   // A source for a default is not evidence for a user's replacement value.
   const assumptionEvidence = { ...snapshot.assumptionEvidence }
-  for (const [key, value] of Object.entries(targetDefaults)) {
-    assumptionEvidence[key] = { value, source: key === 'enemy_level' && usingHeldDefault ? 'Inferred default target assumption' : key === 'enemy_level' && assumedLevel ? 'Default target assumption' : snapshot.catalog.source.files[key === 'enemy_level' ? 'skill_requirements' : key.endsWith('_resistance') ? 'target_config' : 'misc'], patch: snapshot.catalog.source.game_patch, confidence: 'low',
-      note: legacyTarget ? 'Legacy Cold-only target: missing defenses are explicitly unmitigated assumptions, not verified zero defenses.' : key.endsWith('_resistance') ? 'Generic standard-boss model: fixed 30% effective elemental resistance, not a universal campaign monster stat.' : key === 'enemy_level' ? usingHeldDefault ? `Inferred default enemy level ${level}, held at the last supported requirement-band estimate because gem level ${gem} has no supported band in the 1–85 table. Set Enemy level to target a specific endgame map or boss.` : assumedLevel ? 'Assumed enemy level 80 because progression has no supported requirement-band estimate. Not measured or inferred progression. Supply Enemy level to override.' : 'Estimated from the midpoint of the common gem-level requirement band. Delayed upgrades can invalidate this progression proxy.' : key === 'freeze_threshold' ? 'Generic Unique boss assumption: level-based Poise × 6 (Unique modifier). Excludes the Map Boss ×3.13 and named-boss modifiers. Not verified for a particular boss.' : key === 'pack_freeze_threshold' ? 'Pack targets are modeled as Normal monsters: level-based Poise with no rarity multiplier. Datamined Magic ×1.26 and Rare ×2.25 Poise multipliers are unmodeled, so packs with them freeze more slowly than shown.' : 'Generic level-based monster armour. Not verified for a particular boss.' }
+  if (resolvedBossPreset) {
+    const varietySource = resolvedBossPreset.varietyRow !== null
+      ? `Pinned 1.0.0.1 monster variety row ${resolvedBossPreset.varietyRow} (${resolvedBossPreset.varietyId})`
+      : `Pinned 1.0.0.1 ${resolvedBossPreset.name}`
+    assumptionEvidence.boss_preset = {
+      value: resolvedBossPreset.id,
+      source: varietySource,
+      patch: '1.0.0.1',
+      confidence: 'high',
+      note: `${resolvedBossPreset.sourceNote} ${bossPresetProvenanceNote} ${resolvedBossPreset.unmodeledNote}`,
+    }
+    for (const [key, value] of Object.entries(targetDefaults)) {
+      const note = key === 'enemy_level'
+        ? `${resolvedBossPreset.name} encounter level L${resolvedBossPreset.level} (${resolvedBossPreset.defaultLevelNote}). ${resolvedBossPreset.unmodeledNote}`
+        : key === 'enemy_armour'
+          ? `${resolvedBossPreset.name} Armour = round(DefaultMonsterStats.Armour[L${resolvedBossPreset.level}] × (1 + ${resolvedBossPreset.armourBonusPct}% MonsterTypes.Armour)). ${resolvedBossPreset.sourceNote}`
+          : key === 'freeze_threshold'
+            ? `${resolvedBossPreset.name} Boss Freeze Poise = floor(DefaultMonsterStats.PoiseThreshold[L${resolvedBossPreset.level}] × 6 MonsterUnique2 × ${resolvedBossPreset.poiseMultiplierPct}%). ${resolvedBossPreset.sourceNote}`
+            : key === 'pack_freeze_threshold'
+              ? 'Pack targets stay modeled as Normal monsters: level-based Poise with no rarity multiplier. Datamined Magic ×1.26 and Rare ×2.25 Poise multipliers remain unmodeled.'
+              : `${resolvedBossPreset.name} Unique resistance (${resolvedBossPreset.resistanceSource}). ${resolvedBossPreset.sourceNote}`
+      assumptionEvidence[key] = {
+        value,
+        source: key === 'pack_freeze_threshold'
+          ? snapshot.catalog.source.files.misc
+          : key.endsWith('_resistance')
+            ? `${varietySource} + MonsterResistances`
+            : key === 'enemy_armour'
+              ? `${varietySource} + MonsterTypes`
+              : `${varietySource} + DefaultMonsterStats`,
+        patch: '1.0.0.1',
+        confidence: key === 'pack_freeze_threshold' ? 'low' : 'high',
+        note,
+      }
+    }
+  } else {
+    for (const [key, value] of Object.entries(targetDefaults)) {
+      assumptionEvidence[key] = { value, source: key === 'enemy_level' && usingHeldDefault ? 'Inferred default target assumption' : key === 'enemy_level' && assumedLevel ? 'Default target assumption' : snapshot.catalog.source.files[key === 'enemy_level' ? 'skill_requirements' : key.endsWith('_resistance') ? 'target_config' : 'misc'], patch: snapshot.catalog.source.game_patch, confidence: 'low',
+        note: legacyTarget ? 'Legacy Cold-only target: missing defenses are explicitly unmitigated assumptions, not verified zero defenses.' : key.endsWith('_resistance') ? 'Generic standard-boss model: fixed 30% effective elemental resistance, not a universal campaign monster stat.' : key === 'enemy_level' ? usingHeldDefault ? `Inferred default enemy level ${level}, held at the last supported requirement-band estimate because gem level ${gem} has no supported band in the 1–85 table. Set Enemy level to target a specific endgame map or boss.` : assumedLevel ? 'Assumed enemy level 80 because progression has no supported requirement-band estimate. Not measured or inferred progression. Supply Enemy level to override.' : 'Estimated from the midpoint of the common gem-level requirement band. Delayed upgrades can invalidate this progression proxy.' : key === 'freeze_threshold' ? 'Generic Unique boss assumption: level-based Poise × 6 (Unique modifier). Excludes the Map Boss ×3.13 and named-boss modifiers. Not verified for a particular boss.' : key === 'pack_freeze_threshold' ? 'Pack targets are modeled as Normal monsters: level-based Poise with no rarity multiplier. Datamined Magic ×1.26 and Rare ×2.25 Poise multipliers are unmodeled, so packs with them freeze more slowly than shown.' : 'Generic level-based monster armour. Not verified for a particular boss.' }
+    }
   }
   for (const key of [...Object.keys(combat), ...Object.keys(cleanDamage)]) {
     assumptionEvidence[key] = { value: assumptions[key as keyof DamageAssumptions], source: 'Planning / caller override', patch: snapshot.catalog.source.game_patch, confidence: 'low', note: 'User-selected modeling input. Not measured combat behavior.' }
@@ -341,7 +399,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
       note: mapModifiersProvenanceNote,
     }
   }
-  for (const key of Object.keys(inputs?.damage_overrides ?? {})) {
+  for (const key of Object.keys(scenarioOverrides)) {
     if (key.endsWith('_quality')) continue
     assumptionEvidence[key] = { value: assumptions[key as keyof DamageAssumptions], source: 'data/minions.yml', patch: snapshot.catalog.source.game_patch, confidence: 'low', note: inputs!.note }
   }
@@ -357,12 +415,13 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   })
   if (assumptions.freeze_threshold === undefined) diagnostics.push({ scope: 'control', code: 'unknown-freeze-threshold', message: 'Freeze threshold is unknown. Timely control earns zero credit until calibrated.' })
   snapshot = { ...snapshot, assumptionEvidence, diagnostics }
-  const suppliedArmour = overrides.target?.armour !== undefined || damage.enemy_armour !== undefined || Object.hasOwn(inputs?.damage_overrides ?? {}, 'enemy_armour')
+  const suppliedArmour = overrides.target?.armour !== undefined || damage.enemy_armour !== undefined || Object.hasOwn(scenarioOverrides, 'enemy_armour')
   const target = {
-    name: legacyTarget ? 'Legacy target assumptions' : 'Generic campaign boss (assumption)',
+    name: resolvedBossPreset ? resolvedBossPreset.name : legacyTarget ? 'Legacy target assumptions' : 'Generic campaign boss (assumption)',
     level: legacyTarget ? null : level,
-    levelSource: legacyTarget ? 'unknown' : suppliedLevel !== undefined ? 'supplied' : usingHeldDefault ? 'inferred default' : assumedLevel ? 'assumed default' : 'inferred from common gem level',
-    armourSource: suppliedArmour ? ('supplied' as const) : legacyTarget ? ('legacy default' as const) : ('table' as const),
+    levelSource: legacyTarget ? 'unknown' : suppliedLevel !== undefined ? 'supplied' : resolvedBossPreset ? 'boss preset' : usingHeldDefault ? 'inferred default' : assumedLevel ? 'assumed default' : 'inferred from common gem level',
+    armourSource: suppliedArmour ? ('supplied' as const) : legacyTarget ? ('legacy default' as const) : resolvedBossPreset ? ('boss preset' as const) : ('table' as const),
+    bossPreset: resolvedBossPreset,
   }
   return { snapshot, assumptions, target, commonGemLevel: gem, gemLevelBonus: overrides.gem_level_bonus ?? 0, metric, objective, case: selectedCase, includeSupportVariants }
 }

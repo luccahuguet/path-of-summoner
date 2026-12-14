@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, Show, untrack } from 'solid-js'
+import { formatBossPresetResistances, type ResolvedBossPreset } from './boss-presets'
 import { formatMapModifiersSummary, mapIncomingDpsMultiplier, mapLifeMultiplier, normalizeMapModifiers, type DamageAssumptions, type MinionUnit } from './minion-budget'
 import {
   defaultHoldThresholdSeconds,
@@ -17,7 +18,7 @@ import {
   summarizeRareKillHorizon,
 } from './area-power'
 import { monsterTableLevelRange } from './monster-tables'
-import { estimateAreaCadence, formatExpectedHits, formatOverkillPercent } from './cadence-kill-time'
+import { estimateAreaCadence, estimateBossEncounter, formatExpectedHits, formatOverkillPercent } from './cadence-kill-time'
 
 const wholeNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 const oneDecimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
@@ -29,6 +30,8 @@ export function AreaPowerDrawer(props: {
   extraShield: number
   baseLevel?: number | null
   customTargetArmour?: number | null
+  bossPreset?: ResolvedBossPreset | null
+  bossArmourSource?: 'boss preset' | 'supplied'
   rareKillThresholdSeconds?: number
   onRareKillThresholdChange?: (value: number) => void
   holdThresholdSeconds?: number
@@ -149,6 +152,18 @@ export function AreaPowerDrawer(props: {
     )
   })
 
+  const bossEncounter = createMemo(() => {
+    const bp = props.bossPreset
+    if (!open() || !bp) return null
+    return estimateBossEncounter({
+      bossPreset: bp,
+      units: props.units,
+      assumptions: props.assumptions,
+      extraShield: props.extraShield,
+      armourSource: props.bossArmourSource,
+    })
+  })
+
   const tableRows = createMemo(() => {
     const est = estimate()
     if (!est) return []
@@ -220,11 +235,72 @@ export function AreaPowerDrawer(props: {
     <details class="area-power-drawer" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary class="area-power-summary">
         <span class="area-power-title">Area-level kill and hold estimate</span>
+        <Show when={props.bossPreset}>{bp => <span class="area-power-boss-badge">{bp().shortName} · L{bp().level}</span>}</Show>
         <Show when={mapHeaderBadge()}>{badge => <span class="area-power-map-badge">{badge()}</span>}</Show>
         <span class="area-power-badge">{formatRareKillBadge(summary())}</span>
       </summary>
       <Show when={open() && estimate()}>{est => (
         <div class="area-power-body">
+          <Show when={bossEncounter()}>{boss => (
+            <section class="area-power-boss-panel" data-boss-preset={boss().bossPreset.id}>
+              <p class="area-power-boss-meta">
+                <strong>Endgame boss encounter: {boss().bossPreset.name} (L{boss().bossPreset.level})</strong>
+                {' · '}
+                {formatBossPresetResistances(boss().effectiveResistances)}
+                {' · '}
+                Freeze Poise {wholeNumber.format(Math.round(boss().effectiveFreezeThreshold))}
+              </p>
+              <dl class="area-power-metrics area-power-boss-metrics">
+                <div>
+                  <dt>Boss kill (continuous / discrete)</dt>
+                  <dd>
+                    <strong>{formatAreaSeconds(boss().continuousKillSeconds)}</strong>
+                    <small>
+                      {formatAreaSeconds(boss().cadence.discreteSeconds)} discrete · {formatExpectedHits(boss().cadence.expectedHits)}
+                      {boss().cadence.overkillWastePercent !== null ? ` · ${formatOverkillPercent(boss().cadence.overkillWastePercent)} overkill` : ''}
+                    </small>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Boss Life & Boss DPS</dt>
+                  <dd>
+                    <strong>{wholeNumber.format(Math.round(boss().effectiveLife))} Life</strong>
+                    <small>
+                      {wholeNumber.format(Math.round(boss().singleTargetDps))} Boss DPS
+                      {boss().mapLifeMultiplier > 1 ? ` · ×${oneDecimal.format(boss().mapLifeMultiplier)} map Life` : ''}
+                    </small>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Boss Armour & Armour Break</dt>
+                  <dd>
+                    <strong>{armourFormat.format(boss().effectiveArmour)} Armour</strong>
+                    <small>
+                      {boss().armourBreak.armourBreakPerSecond > 0 && boss().armourBreak.timeToFullBreakSeconds !== null
+                        ? `Breaks in ${oneDecimal.format(boss().armourBreak.timeToFullBreakSeconds!)}s (${Math.round(boss().armourBreak.uptime * 100)}% uptime)`
+                        : boss().armourSource === 'supplied'
+                          ? 'Custom Target armour'
+                          : `+${boss().bossPreset.armourBonusPct}% MonsterTypes Armour`}
+                    </small>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Boss hold (low-confidence)</dt>
+                  <dd>
+                    <strong>{boss().availableCapacity > 0 ? formatAreaSeconds(boss().bossHoldSeconds) : '0s'}</strong>
+                    <small>
+                      {boss().availableCapacity > 0
+                        ? `vs ${oneDecimal.format(boss().baselineBossDps)}/s baseline (0.65× × ${boss().bossPreset.damageMultiplierPct}%${boss().mapIncomingDpsMultiplier > 1 ? ` × ${oneDecimal.format(boss().mapIncomingDpsMultiplier)} map` : ''})`
+                        : 'No available targetable minion pool'}
+                    </small>
+                  </dd>
+                </div>
+              </dl>
+              <p class="area-power-boss-note">
+                {boss().bossPreset.sourceNote} {boss().bossPreset.unmodeledNote}
+              </p>
+            </section>
+          )}</Show>
           <Show when={mapModsSummary()}>{summaryText => (
             <p class="area-power-map-banner">
               <strong>Active map modifiers:</strong> {summaryText()} · Life ×{oneDecimal.format(est().mapLifeMultiplier)} · Incoming monster DPS ×{oneDecimal.format(est().mapIncomingDpsMultiplier)}

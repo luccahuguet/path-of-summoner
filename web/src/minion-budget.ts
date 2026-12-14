@@ -1,4 +1,4 @@
-import { monsterArmourTable, monsterDamageTable } from './monster-tables.ts'
+import { monsterArmourTable, monsterDamageTable, monsterPoiseTable, monsterRarityPoiseMultipliers } from './monster-tables.ts'
 
 export const minionSnapshotCommit = 'dcfa74d121b8c4763270b2524bf000428176a774'
 
@@ -1102,8 +1102,7 @@ const plagueBringerMeleeStats = { damage: 2, attackTime: 1.755, life: 2, spread:
 // shortcut: effective levels 1–20 only, import higher actor data before extending coverage.
 const allyDamage = [0, 3.11, 4.42, 5.82, 7.31, 8.92, 10.63, 12.46, 14.42, 16.51, 18.73, 21.10, 23.62, 26.31, 29.16, 32.19, 35.42, 38.83, 42.46, 46.31, 50.39, 54.71, 59.29, 64.14, 69.27, 74.69, 80.43, 86.50, 92.91, 99.69, 106.84, 114.40, 122.37, 130.79, 139.67, 149.04, 158.91, 169.32, 180.29, 191.86, 204.04]
 const allyLife = [0, 51, 83, 116, 150, 186, 223, 261, 300, 341, 382, 426, 471, 517, 565, 614, 665, 718, 772, 828, 886, 945, 1007, 1070, 1135, 1203, 1272, 1344, 1417, 1493, 1571, 1652, 1734, 1820, 1907, 1998, 2091, 2186, 2285, 2386, 2490]
-// Pinned Misc.lua target tables, levels 1–85 (Armour imported from monster-tables.ts); no named-monster modifiers.
-const enemyPoise = [0, 30, 40, 48, 57, 67, 79, 93, 106, 122, 142, 165, 192, 220, 254, 290, 344, 390, 437, 488, 542, 599, 659, 724, 791, 862, 937, 1015, 1097, 1183, 1273, 1367, 1464, 1567, 1660, 1758, 1864, 1976, 2093, 2219, 2352, 2494, 2644, 2804, 2971, 3150, 3369, 3598, 3846, 4109, 4387, 4685, 5002, 5338, 5697, 6078, 6485, 6915, 7377, 7866, 8386, 8940, 9528, 10153, 10819, 26703, 28651, 30662, 32890, 35192, 53405, 57263, 61392, 65810, 70537, 106973, 114630, 122820, 131580, 140949, 213635, 225270, 236905, 248540, 260175, 271810]
+// Pinned Misc.lua target tables, levels 1–85 (Armour and Poise imported from monster-tables.ts); no named-monster modifiers.
 const meleeProfiles: Record<string, { damage: number; attackTime: number; life: number; spread?: number }> = {
   warrior: { damage: 0.7, attackTime: 1, life: 0.88 },
   reaver: { damage: 0.46, attackTime: 0.83, life: 0.7 },
@@ -1253,12 +1252,12 @@ function spellHit(level: number, base: number, incremental: number, growth: numb
 }
 
 // Unique enemies get Poise MORE 500 (×6, MonsterUnique2) in pinned PoB ConfigOptions.
-export const uniquePoiseMultiplier = 6
+export const uniquePoiseMultiplier = monsterRarityPoiseMultipliers.unique
 export function campaignTarget(level: number) {
   if (!Number.isSafeInteger(level) || level < 1 || level > 85) throw new Error('Enemy level must be an integer between 1 and 85')
   // Pinned PoB ConfigOptions: Unique enemies get Poise MORE 500 (×6, MonsterUnique2). The pack is modeled as Normal monsters
   // with base Poise. Datamined Magic ×1.26 / Rare ×2.25, PoB's Map Boss ×3.13 and named-boss modifiers stay excluded (REFERENCES.md, Freeze).
-  return { enemy_level: level, enemy_armour: monsterArmourTable[level], freeze_threshold: enemyPoise[level] * uniquePoiseMultiplier, pack_freeze_threshold: enemyPoise[level] }
+  return { enemy_level: level, enemy_armour: monsterArmourTable[level], freeze_threshold: monsterPoiseTable[level] * uniquePoiseMultiplier, pack_freeze_threshold: monsterPoiseTable[level] }
 }
 
 // PoE2 1.0.0 elemental penetration (PoB2 dcfa74d1 CalcOffence.lua:471-480, 4429-4440, 4514-4550):
