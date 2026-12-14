@@ -56,6 +56,8 @@ const legalSupports = [
   'Corrosion',
   'Deep Freeze',
   'Elemental Army',
+  'Feeding Frenzy I',
+  'Feeding Frenzy II',
   'Fire Attunement',
   'Heft',
   'Last Gasp',

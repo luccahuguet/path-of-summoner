@@ -75,6 +75,8 @@ export const pobSupportMappings: readonly PobSupportMapping[] = [
   { name: 'Elemental Armament II', skillId: 'SupportElementalArmamentPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemPrimalArmamentTwo', variantId: 'ElementalArmamentSupportTwo' },
   { name: 'Meat Shield I', skillId: 'SupportMeatShieldPlayer', gemId: 'Metadata/Items/Gems/SupportGemMeatShield', variantId: 'MeatShieldSupport' },
   { name: 'Meat Shield II', skillId: 'SupportMeatShieldPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemMeatShieldTwo', variantId: 'MeatShieldSupportTwo' },
+  { name: 'Feeding Frenzy I', skillId: 'SupportFeedingFrenzyPlayer', gemId: 'Metadata/Items/Gems/SupportGemFeedingFrenzy', variantId: 'FeedingFrenzySupport' },
+  { name: 'Feeding Frenzy II', skillId: 'SupportFeedingFrenzyPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemFeedingFrenzyTwo', variantId: 'FeedingFrenzySupportTwo' },
   { name: 'Deep Freeze', skillId: 'SupportLastingFrostPlayer', gemId: 'Metadata/Items/Gems/SupportGemDeepFreeze', variantId: 'LastingFrostSupport' },
   { name: 'Pierce I', skillId: 'SupportPiercePlayer', gemId: 'Metadata/Items/Gems/SupportGemPierce', variantId: 'PierceSupport' },
   { name: 'Pierce II', skillId: 'SupportPiercePlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemPierceTwo', variantId: 'PierceSupportTwo' },

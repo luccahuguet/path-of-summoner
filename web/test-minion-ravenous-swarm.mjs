@@ -103,14 +103,14 @@ test('Ravenous Swarm catalog metadata, opt-in default, swarm count breakpoints, 
   assert.equal(lockedGroup.eligible, false)
   assert.ok(lockedGroup.missing.some(m => m.includes('common gem level 4')))
 
-  // Verify exact 23 legal supports and 9 excluded supports.
+  // Verify exact 23 legal supports and 11 excluded supports (including untargetable-excluded Feeding Frenzy I/II).
   const expectedLegal = [
     'Armour Demolisher I', 'Armour Demolisher II', 'Brutality I', 'Brutality II', 'Cold Attunement', 'Corrosion', 'Deep Freeze',
     'Elemental Armament I', 'Elemental Armament II', 'Elemental Army',
     'Fire Attunement', 'Heavy Swing', 'Heft', 'Last Gasp', 'Lightning Attunement',
     'Magnified Area I', 'Magnified Area II', 'Maim', 'Meat Shield I', 'Meat Shield II', 'Rage I', 'Rapid Attacks I', 'Rapid Attacks II',
   ]
-  const expectedExcluded = ['Controlled Destruction', 'Loyalty', 'Multishot I', 'Multishot II', 'Muster', 'Pierce I', 'Pierce II', 'Rapid Casting I', 'Rapid Casting II']
+  const expectedExcluded = ['Controlled Destruction', 'Feeding Frenzy I', 'Feeding Frenzy II', 'Loyalty', 'Multishot I', 'Multishot II', 'Muster', 'Pierce I', 'Pierce II', 'Rapid Casting I', 'Rapid Casting II']
   const actualLegal = catalog.supports.filter(s => s.compatible_groups.includes('ravenous-swarm')).map(s => s.name).sort()
   const actualExcluded = catalog.supports.filter(s => !s.compatible_groups.includes('ravenous-swarm')).map(s => s.name).sort()
   assert.deepEqual(actualLegal, expectedLegal)

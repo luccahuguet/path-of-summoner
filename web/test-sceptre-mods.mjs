@@ -366,10 +366,14 @@ test('exact search matches brute-force oracle, fixed evaluation, custom army, ca
   const scoredSupports = research.planning_catalog.supports
     .filter(s => s.name !== 'Muster' && Object.values(s.coverage).includes('scored'))
     .map(s => s.name)
-  const exhaustive = searchRegularMinions(ranked.snapshot, ranked.assumptions, { allowedSupports: scoredSupports })
-  const maxDamage = Math.max(...exhaustive.candidates.map(c => c.metrics.damage.averageDps))
-  const maxDurability = Math.max(...exhaustive.candidates.map(c => c.metrics.durability))
-  const maxFreeze = Math.max(...exhaustive.candidates.map(c => c.metrics.freezePressure.averageDps))
+  let maxDamage = 0
+  let maxDurability = 0
+  let maxFreeze = 0
+  searchRegularMinions(ranked.snapshot, ranked.assumptions, { allowedSupports: scoredSupports }, c => {
+    if (c.metrics.damage.averageDps > maxDamage) maxDamage = c.metrics.damage.averageDps
+    if (c.metrics.durability > maxDurability) maxDurability = c.metrics.durability
+    if (c.metrics.freezePressure.averageDps > maxFreeze) maxFreeze = c.metrics.freezePressure.averageDps
+  })
   near(maxDamage, ranked.reference.damage, 'Brute-force oracle matches exact search DPS reference', 1e-6)
   near(maxDurability, ranked.reference.durability, 'Brute-force oracle matches exact search Durability reference', 1e-6)
   near(maxFreeze, ranked.reference.freezePressure, 'Brute-force oracle matches exact search Freeze reference', 1e-6)

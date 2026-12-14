@@ -657,6 +657,7 @@ const modeledSupports = new Set([
   'Multishot I', 'Multishot II',
   'Elemental Armament I', 'Elemental Armament II',
   'Meat Shield I', 'Meat Shield II',
+  'Feeding Frenzy I', 'Feeding Frenzy II',
   'Deep Freeze',
   'Pierce', 'Pierce I', 'Pierce II',
   'Elemental Army', 'Last Gasp', 'Maim',
@@ -763,6 +764,7 @@ export interface PoolTrace {
   extraShield: number
   damageTaken: number
   meatShieldSupport?: 'Meat Shield I' | 'Meat Shield II'
+  feedingFrenzySupport?: 'Feeding Frenzy I' | 'Feeding Frenzy II'
   actors: number
   raw: number
   present: number
@@ -785,6 +787,10 @@ export const supportValues = Object.freeze({
   meatShieldIIDamage: 0.6,
   meatShieldIDamageTaken: 0.65,
   meatShieldIIDamageTaken: 0.6,
+  feedingFrenzyIDamage: 1.3,
+  feedingFrenzyIIDamage: 1.35,
+  feedingFrenzyIDamageTaken: 1.2,
+  feedingFrenzyIIDamageTaken: 1.3,
   magnifiedAreaI: 1.35,
   magnifiedAreaII: 1.45,
   pierceIDamage: 0.8,
@@ -809,6 +815,8 @@ const hitMoreFactors = [
   ['Multishot II', supportValues.multishotII],
   ['Meat Shield I', supportValues.meatShieldIDamage],
   ['Meat Shield II', supportValues.meatShieldIIDamage],
+  ['Feeding Frenzy I', supportValues.feedingFrenzyIDamage],
+  ['Feeding Frenzy II', supportValues.feedingFrenzyIIDamage],
   ['Rage I', supportValues.rage],
 ] as const
 const actionSpeedMoreFactors = [['Multishot I', supportValues.multishotSpeed], ['Multishot II', supportValues.multishotSpeed], ['Heavy Swing', 0.9]] as const
@@ -833,6 +841,7 @@ const multiTierSupportFamilies: readonly (readonly [family: string, tiers: reado
   ['Rapid Casting', ['Rapid Casting I', 'Rapid Casting II']],
   ['Rapid Attacks', ['Rapid Attacks I', 'Rapid Attacks II']],
   ['Meat Shield', ['Meat Shield I', 'Meat Shield II']],
+  ['Feeding Frenzy', ['Feeding Frenzy I', 'Feeding Frenzy II']],
   ['Pierce', ['Pierce I', 'Pierce II']],
   ['Magnified Area', ['Magnified Area I', 'Magnified Area II']],
   ['Armour Demolisher', ['Armour Demolisher I', 'Armour Demolisher II']],
@@ -969,6 +978,7 @@ const nonUndeadProfiles = ['hound', 'wolf_pack', 'rhoa_companion', 'ravenous_swa
 const noHitProfiles: Record<string, Set<string>> = {
   cleric: new Set([
     'Meat Shield I', 'Meat Shield II',
+  'Feeding Frenzy I', 'Feeding Frenzy II',
     'Elemental Army', 'Last Gasp',
     'Rapid Casting I', 'Rapid Casting II',
     'Magnified Area I', 'Magnified Area II',
@@ -1221,6 +1231,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     if (!Array.isArray(supports)) throw new Error(`Missing support profile for ${unit.name}`)
     assertNoDuplicateSupportFamilies(supports.map(normalizeSupportName))
     if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
+    if ((supports.includes('Feeding Frenzy I') || supports.includes('Feeding Frenzy II')) && profile === 'ravenous_swarm') throw new Error('Feeding Frenzy requires a damageable minion profile')
     if (supports.includes('Heavy Swing') && !Object.hasOwn(meleeProfiles, profile)) throw new Error('Heavy Swing requires a melee attack profile')
     if ((supports.includes('Rage I') || supports.includes('Rage')) && !Object.hasOwn(meleeProfiles, profile)) throw new Error('Rage I requires a melee attack profile')
     if (supports.includes('Muster') && nonUndeadProfiles.includes(profile)) throw new Error('Muster requires an undead minion profile')
@@ -1731,6 +1742,7 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   if (!Array.isArray(supports) || supports.some(name => !modeledSupports.has(name))) throw new Error(`Missing or unsupported capacity support profile for ${unit.name}`)
   assertNoDuplicateSupportFamilies(supports.map(normalizeSupportName))
   if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
+  if ((supports.includes('Feeding Frenzy I') || supports.includes('Feeding Frenzy II')) && profile === 'ravenous_swarm') throw new Error('Feeding Frenzy requires a damageable minion profile')
   if (unit.quality !== undefined && (!Number.isFinite(unit.quality) || unit.quality < 0)) throw new Error('Minion quality must be a nonnegative percentage')
   if (lifeMultiplier === 0) {
     trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier: 0, basePool: 0, pool: 0, poolRule: 'Untargetable minion (0 defensive capacity)', extraShield: 0, damageTaken: 1, actors, raw: 0, present, available: 0 })
@@ -1783,15 +1795,26 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
     : supports.includes('Meat Shield I')
       ? 'Meat Shield I'
       : undefined
-  const baseDamageTaken = meatShieldSupport === 'Meat Shield II' ? supportValues.meatShieldIIDamageTaken
+  const feedingFrenzySupport: 'Feeding Frenzy I' | 'Feeding Frenzy II' | undefined = supports.includes('Feeding Frenzy II')
+    ? 'Feeding Frenzy II'
+    : supports.includes('Feeding Frenzy I')
+      ? 'Feeding Frenzy I'
+      : undefined
+  const meatShieldTaken = meatShieldSupport === 'Meat Shield II' ? supportValues.meatShieldIIDamageTaken
     : meatShieldSupport === 'Meat Shield I' ? supportValues.meatShieldIDamageTaken
       : 1
+  const feedingFrenzyTaken = feedingFrenzySupport === 'Feeding Frenzy II' ? supportValues.feedingFrenzyIIDamageTaken
+    : feedingFrenzySupport === 'Feeding Frenzy I' ? supportValues.feedingFrenzyIDamageTaken
+      : 1
+  const baseDamageTaken = meatShieldTaken * feedingFrenzyTaken
   const damageTaken = baseDamageTaken * iceArmourFactor
   const appliedExtraShield = basePool > 0 ? extraShield : 0
-  const baseCapacity = actors * (pool + appliedExtraShield) / baseDamageTaken
-  const capacity = iceArmourFactor === 1 ? baseCapacity : baseCapacity / iceArmourFactor
-  const available = capacity * present
-  trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, ...(minionLifePercent > 0 ? { minionLifePercent } : {}), ...(sceptreMinionLifePercent > 0 ? { sceptreMinionLifePercent } : {}), ...(ascendancyMinionLifePercent > 0 ? { ascendancyMinionLifePercent } : {}), extraShield: appliedExtraShield, damageTaken, ...(meatShieldSupport ? { meatShieldSupport } : {}), actors, raw: capacity, present, available })
+  const actorsPerCount = unit.actors_per_count ?? 1
+  const perSummonBase = actorsPerCount * (pool + appliedExtraShield) / baseDamageTaken
+  const perSummonCapacity = iceArmourFactor === 1 ? perSummonBase : perSummonBase / iceArmourFactor
+  const capacity = unit.count * perSummonCapacity
+  const available = unit.count * (perSummonCapacity * present)
+  trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, ...(minionLifePercent > 0 ? { minionLifePercent } : {}), ...(sceptreMinionLifePercent > 0 ? { sceptreMinionLifePercent } : {}), ...(ascendancyMinionLifePercent > 0 ? { ascendancyMinionLifePercent } : {}), extraShield: appliedExtraShield, damageTaken, ...(meatShieldSupport ? { meatShieldSupport } : {}), ...(feedingFrenzySupport ? { feedingFrenzySupport } : {}), actors, raw: capacity, present, available })
   return { raw: capacity, available }
 }
 

@@ -60,6 +60,8 @@ const expectedLegalSupports = [
   'Elemental Armament II',
   'Meat Shield I',
   'Meat Shield II',
+  'Feeding Frenzy I',
+  'Feeding Frenzy II',
   'Deep Freeze',
   'Elemental Army',
   'Last Gasp',

@@ -11391,6 +11391,232 @@
         }
       ]
     },
+    "Feeding Frenzy I": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 943,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemFeedingFrenzy",
+        "base_item_name": "Feeding Frenzy I",
+        "base_item_row": 4280,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 164,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 164,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 164,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 164,
+          "table": "SkillGems",
+          "value": 1
+        },
+        "skill_gem_row": 164,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 164,
+          "table": "SkillGems",
+          "value": 3
+        }
+      },
+      "granted_effect_id": "SupportFeedingFrenzyPlayer",
+      "granted_effect_row": 943,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Feeding Frenzy I",
+      "pob_skill_file": "src/Data/Skills/sup_int.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1175,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "feeding_frenzy_minion_damage_+%_final": {
+              "column": "ConstantStatsValues[1]",
+              "patch": "1.0.0.1",
+              "row": 1175,
+              "table": "GrantedEffectStatSets",
+              "value": 30
+            },
+            "feeding_frenzy_minion_damage_taken_+%_final": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1175,
+              "table": "GrantedEffectStatSets",
+              "value": 20
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1175,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1175,
+            "table": "GrantedEffectStatSets",
+            "value": 0.09272000193595886
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39509,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportFeedingFrenzyPlayer",
+          "stat_set_row": 1175
+        }
+      ]
+    },
+    "Feeding Frenzy II": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 944,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemFeedingFrenzyTwo",
+        "base_item_name": "Feeding Frenzy II",
+        "base_item_row": 4281,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 165,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 165,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 165,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 165,
+          "table": "SkillGems",
+          "value": 2
+        },
+        "skill_gem_row": 165,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 165,
+          "table": "SkillGems",
+          "value": 4
+        }
+      },
+      "granted_effect_id": "SupportFeedingFrenzyPlayerTwo",
+      "granted_effect_row": 944,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Feeding Frenzy II",
+      "pob_skill_file": "src/Data/Skills/sup_int.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1176,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "feeding_frenzy_minion_damage_+%_final": {
+              "column": "ConstantStatsValues[1]",
+              "patch": "1.0.0.1",
+              "row": 1176,
+              "table": "GrantedEffectStatSets",
+              "value": 35
+            },
+            "feeding_frenzy_minion_damage_taken_+%_final": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1176,
+              "table": "GrantedEffectStatSets",
+              "value": 30
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1176,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1176,
+            "table": "GrantedEffectStatSets",
+            "value": 0.09272000193595886
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39510,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportFeedingFrenzyPlayerTwo",
+          "stat_set_row": 1176
+        }
+      ]
+    },
     "Fire Attunement": {
       "active_skill_id": null,
       "cast_time": {

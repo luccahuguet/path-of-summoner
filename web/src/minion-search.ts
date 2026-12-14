@@ -349,15 +349,23 @@ export function contributionInputs(unit: MinionUnit, assumptions: DamageAssumpti
   return [[{ ...unit, count: 1 }], 1, { ...assumptions, shock_uptime: 0, ice_armour_uptime: 0, armour_break_uptime: uptime }, {}, extraShield]
 }
 
-function contributionFor(unit: MinionUnit, assumptions: DamageAssumptions, cache: Map<string, Metrics>, extraShield = 0, armourBreak: boolean | number = false, assumptionsKey?: string) {
+function unitKeyPrefix(unit: MinionUnit): string {
+  const p = unit.presence
+  const poison = unit.poison
+  return `${unit.name}\0${unit.actors_per_count ?? ''}\0${unit.free_count ?? ''}\0${unit.base_spirit[0]},${unit.base_spirit[1]}\0${unit.spectre ? 1 : 0}\0${unit.damage_profile ?? ''}\0${unit.effective_level ?? ''}\0${unit.quality ?? ''}\0${unit.damage_multiplier ?? ''}\0${p ? `${p.present ?? ''},${p.acting ?? ''}` : ''}\0${unit.impact_radius_units ?? ''}\0${poison ? `${poison.chance},${poison.duration ?? ''},${poison.magnitude ?? ''}` : ''}`
+}
+
+function contributionFor(unit: MinionUnit, assumptions: DamageAssumptions, cache: Map<string, Metrics>, extraShield = 0, armourBreak: boolean | number = false, assumptionsKey?: string, unitPrefix?: string, resolvedAssumptions?: DamageAssumptions) {
   // Key the exact calculator arguments so changing an input cannot reuse stale metrics.
   const uptime = typeof armourBreak === 'number' ? armourBreak : armourBreak ? 1 : 0
   const normalizedUnit = unit.count === 1 ? unit : { ...unit, count: 1 }
   const aKey = assumptionsKey ?? JSON.stringify({ ...assumptions, shock_uptime: 0, ice_armour_uptime: 0, armour_break_uptime: uptime })
-  const key = `${JSON.stringify(normalizedUnit)}|${aKey}|${extraShield}|${uptime}`
+  const supportsKey = normalizedUnit.supports?.length ? normalizedUnit.supports.join('\0') : ''
+  const key = `${unitPrefix ?? unitKeyPrefix(normalizedUnit)}\x01${supportsKey}\x01${aKey}\x01${extraShield}\x01${uptime}`
   let contribution = cache.get(key)
   if (!contribution) {
-    contribution = calculateArmyMetrics([normalizedUnit], 1, { ...assumptions, shock_uptime: 0, ice_armour_uptime: 0, armour_break_uptime: uptime }, {}, extraShield, undefined, uptime)
+    const calcAssumptions = resolvedAssumptions ?? { ...assumptions, shock_uptime: 0, ice_armour_uptime: 0, armour_break_uptime: uptime }
+    contribution = calculateArmyMetrics([normalizedUnit], 1, calcAssumptions, {}, extraShield, undefined, uptime)
     cache.set(key, contribution)
   }
   return contribution
@@ -405,8 +413,8 @@ function armyArmourBreakRate(loadouts: readonly PreparedLoadout[], counts: reado
 
 // Strictly-dominated Tier I -> Tier II support pairs (same attribute & +5 cost, same compatibility,
 // zero Spirit cost, and higher tier is >= lower tier on every metric, buff and Armour Break rate).
-// Meat Shield I (-35%/-35%) vs Meat Shield II (-40%/-40%) is a real DPS-vs-Durability tradeoff and
-// is NEVER included here.
+// Meat Shield I (-35%/-35%) vs Meat Shield II (-40%/-40%) and Feeding Frenzy I (+30%/+20% taken)
+// vs Feeding Frenzy II (+35%/+30% taken) are real DPS-vs-Durability tradeoffs and are NEVER included here.
 const DOMINATED_SUPPORT_TIERS: readonly (readonly [lower: string, higher: string])[] = [
   ['Multishot I', 'Multishot II'],
   ['Brutality I', 'Brutality II'],
@@ -421,14 +429,43 @@ const ALL_DOMINATED_LOWER_TIERS: ReadonlySet<string> = new Set(DOMINATED_SUPPORT
 const EMPTY_DOMINATED_TIERS: ReadonlySet<string> = new Set()
 const isArmourDemolisherSupport = (name: string) => name === 'Armour Demolisher I' || name === 'Armour Demolisher II'
 
-function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, context: ReturnType<typeof prepare>, g: Group, cache: Map<string, Metrics>, musterMultiplier?: number, fullSupportSets = false, skillGemLevel?: number, skipDominatedLowerTiers: ReadonlySet<string> = EMPTY_DOMINATED_TIERS, computeBroken = false, baseLoadouts?: Map<string[], PreparedLoadout>) {
+interface PreparedGroupOrdering {
+  sets: string[][]
+  alternatives: Map<string[], string[][]>
+  fitUpper: Map<string, number>
+  referenceFrontiers: Map<string, string[][]>
+  baseOrdering?: PreparedGroupOrdering
+  musterOnlySets?: string[][]
+}
+
+interface PreparedLoadoutsResult {
+  loadouts: Map<string[], PreparedLoadout>
+  byIdentity: Map<string, PreparedLoadout>
+  upper: Metrics
+  upperBroken: Metrics
+  cost: ReturnType<typeof calculateArmy>
+  contribution: (supports: string[]) => Metrics
+  shock: (supports: string[]) => number
+  iceArmour: (supports: string[]) => number
+  maxBreakRateAt: (shock: number) => number
+  orderings: Map<string, PreparedGroupOrdering>
+  baseGroup?: PreparedLoadoutsResult
+  musterOnlyLoadouts?: Map<string[], PreparedLoadout>
+}
+
+function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, context: ReturnType<typeof prepare>, g: Group, cache: Map<string, Metrics>, musterMultiplier?: number, fullSupportSets = false, skillGemLevel?: number, skipDominatedLowerTiers: ReadonlySet<string> = EMPTY_DOMINATED_TIERS, computeBroken = false, baseGroup?: PreparedLoadoutsResult): PreparedLoadoutsResult {
   const sockets = groupSockets(g)
   const required = context.fixed.get(g.id) ?? []
-  const loadouts = baseLoadouts ? new Map(baseLoadouts) : new Map<string[], PreparedLoadout>()
+  const loadouts = baseGroup ? new Map(baseGroup.loadouts) : new Map<string[], PreparedLoadout>()
   const gemField = skillGemLevel === undefined ? {} : { skillGemLevel }
-  if (!baseLoadouts) {
-    const aKey0 = JSON.stringify({ ...assumptions, shock_uptime: 0, ice_armour_uptime: 0, armour_break_uptime: 0 })
-    const aKey1 = computeBroken ? JSON.stringify({ ...assumptions, shock_uptime: 0, ice_armour_uptime: 0, armour_break_uptime: 1 }) : ''
+  let musterOnlyLoadouts: Map<string[], PreparedLoadout> | undefined
+  if (!baseGroup) {
+    const assumptions0: DamageAssumptions = { ...assumptions, shock_uptime: 0, ice_armour_uptime: 0, armour_break_uptime: 0 }
+    const assumptions1: DamageAssumptions | undefined = computeBroken ? { ...assumptions, shock_uptime: 0, ice_armour_uptime: 0, armour_break_uptime: 1 } : undefined
+    const shockAssumptions: DamageAssumptions = { ...assumptions, shock_uptime: 1 }
+    const iceAssumptions = { ice_armour_uptime: 1 }
+    const aKey0 = JSON.stringify(assumptions0)
+    const aKey1 = computeBroken ? JSON.stringify(assumptions1) : ''
     const enemyArmour = assumptions.enemy_armour ?? 0
     const manualUptime = assumptions.armour_break_uptime
     const derivedMode = manualUptime === undefined
@@ -474,8 +511,11 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
       }
       if (skipped.size > 0) optional = rawOptional.filter(s => !skipped.has(s.name))
     }
-    const baseAllocation: MinionAllocation = { group: g.id, count: Math.max(1, g.freeCount), supports: [...required].sort(), ...gemField }
+    const baseCount = Math.max(1, g.freeCount)
+    const baseAllocation: MinionAllocation = { group: g.id, count: baseCount, supports: [...required].sort(), ...gemField }
     const baseValid = resourcesFor(snapshot, [baseAllocation], policy, context, true).reasons.length === 0
+    const templateUnit = unitFor(g, { group: g.id, count: 1, supports: [], ...gemField }, policy, context.gemLevelBonus)
+    const templatePrefix = unitKeyPrefix(templateUnit)
     const hasSupportResourceLimit = context.inventory !== null || context.effectiveCap !== null || context.attributeLimits !== null
     const usedFamilies = new Set<string>()
     const usedExclusions = new Set<string>()
@@ -489,37 +529,37 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
     const visit = (index: number, chosen: string[]) => {
       if (fullSupportSets && chosen.length + (optional.length - index) < sockets) return
       const sortedSupports = chosen.length <= 1 ? [...chosen] : [...chosen].sort()
-      const a: MinionAllocation = { group: g.id, count: Math.max(1, g.freeCount), supports: sortedSupports, ...gemField }
+      const a: MinionAllocation = { group: g.id, count: baseCount, supports: sortedSupports, ...gemField }
       if (hasSupportResourceLimit && chosen.length > required.length && resourcesFor(snapshot, [a], policy, context, true).reasons.length) return
       if (!fullSupportSets || chosen.length === sockets) {
         const chosenDemolisher = chosen.find(isArmourDemolisherSupport)
         const legalDemolisher = !chosenDemolisher || required.includes(chosenDemolisher) || groupHasNativeBreak || (groupHasPoison && chosen.includes('Corrosion'))
         if (legalDemolisher) {
-          const unit = unitFor(g, a, policy, context.gemLevelBonus)
-          const contribution = contributionFor(unit, assumptions, cache, context.extraShield, 0, aKey0)
+          const unit: MinionUnit = { ...templateUnit, supports: sortedSupports }
+          const contribution = contributionFor(unit, assumptions, cache, context.extraShield, 0, aKey0, templatePrefix, assumptions0)
           const legalDeepFreeze = !chosen.includes('Deep Freeze') || contribution.freezePressure.singleTarget > 0
           if (!fullSupportSets || legalDeepFreeze) {
-            const brokenContribution = computeBroken ? contributionFor(unit, assumptions, cache, context.extraShield, 1, aKey1) : contribution
+            const brokenContribution = computeBroken ? contributionFor(unit, assumptions, cache, context.extraShield, 1, aKey1, templatePrefix, assumptions1) : contribution
             let nativeBreakRate = 0
             let corrosionBreakFactor = 0
             let maxSingleBreakRate = 0
             if (computeBroken && (groupHasNativeBreak || groupHasPoison && chosen.includes('Corrosion'))) {
-              const ab = calculateArmyArmourBreak([{ ...unit, count: 1 }], 1, { ...assumptions, shock_uptime: 0, armour_break_uptime: 0 }, {}).byUnit[0]
+              const ab = calculateArmyArmourBreak([unit], 1, assumptions0, {}).byUnit[0]
               nativeBreakRate = ab.nativeBreakPerSecond * ab.demolisherMultiplier
               corrosionBreakFactor = ab.hasCorrosion ? corrosionArmourBreakPercent * ab.demolisherMultiplier : 0
               maxSingleBreakRate = ab.armourBreakPerSecond
             }
-            const counts = loadoutTierCounts(a.supports, context.supports)
-            const attrCosts = attributeCostsForSupports(a.supports.map(name => context.supports.get(name)!))
-            loadouts.set(a.supports, {
+            const counts = loadoutTierCounts(sortedSupports, context.supports)
+            const attrCosts = attributeCostsForSupports(sortedSupports.map(name => context.supports.get(name)!))
+            loadouts.set(sortedSupports, {
               contribution,
               brokenContribution,
-              shock: armyShockMultiplier([unit], { ...assumptions, shock_uptime: 1 }),
-              iceArmour: armyIceArmourMultiplier([unit], { ice_armour_uptime: 1 }),
+              shock: armyShockMultiplier([unit], shockAssumptions),
+              iceArmour: armyIceArmourMultiplier([unit], iceAssumptions),
               nativeBreakRate,
               corrosionBreakFactor,
               maxSingleBreakRate,
-              identity: JSON.stringify(a.supports),
+              identity: JSON.stringify(sortedSupports),
               suffixes: supportInventorySuffixes(counts),
               tierKey: packTierCounts(counts),
               attrCosts,
@@ -546,13 +586,39 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
   const muster = context.supports.get('Muster')
   if (musterMultiplier !== undefined && muster?.context === 'muster' && context.supportAllowed(muster) && context.supportFitsAttribute(muster) && (context.inventorySuffixes === null || context.inventorySuffixes[muster.tier - 1] > 0) && isUndeadMinion(g.skill) && muster.compatible_groups.includes(g.id)) {
     const resolved = { ...policy, fixedSupports: { [g.id]: ['Muster'] }, damageMultipliers: { [g.id]: musterMultiplier } }
-    for (const [supports, loadout] of prepareLoadouts(snapshot, assumptions, resolved, prepare(snapshot, resolved), g, cache, undefined, fullSupportSets, skillGemLevel, skipDominatedLowerTiers, computeBroken).loadouts) loadouts.set(supports, loadout)
+    const musterFixed = new Map([[g.id, ['Muster']]])
+    const musterContext: ReturnType<typeof prepare> = {
+      ...context,
+      fixed: musterFixed,
+      contextual: (grp, s) => s.context === null || (grp.id === g.id && s.name === 'Muster'),
+      required: new Set([...(policy.requiredGroups ?? []), g.id]),
+    }
+    const musterPrepared = prepareLoadouts(snapshot, assumptions, resolved, musterContext, g, cache, undefined, fullSupportSets, skillGemLevel, skipDominatedLowerTiers, computeBroken)
+    musterOnlyLoadouts = musterPrepared.loadouts
+    for (const [supports, loadout] of musterOnlyLoadouts) loadouts.set(supports, loadout)
+  } else if (baseGroup) {
+    musterOnlyLoadouts = new Map()
   }
-  const upper = emptyMetrics()
-  const upperBroken = computeBroken ? emptyMetrics() : upper
-  let anyBreakRate = false
-  for (const { contribution: c, brokenContribution: bc, maxSingleBreakRate } of loadouts.values()) {
-    if (maxSingleBreakRate > 0) anyBreakRate = true
+  const upper: Metrics = baseGroup
+    ? {
+        damage: { ...baseGroup.upper.damage },
+        freezePressure: { ...baseGroup.upper.freezePressure },
+        durability: baseGroup.upper.durability,
+      }
+    : emptyMetrics()
+  const upperBroken: Metrics = computeBroken
+    ? (baseGroup
+      ? {
+          damage: { ...baseGroup.upperBroken.damage },
+          freezePressure: { ...baseGroup.upperBroken.freezePressure },
+          durability: baseGroup.upperBroken.durability,
+        }
+      : emptyMetrics())
+    : upper
+  const scanValues = baseGroup ? musterOnlyLoadouts!.values() : loadouts.values()
+  let anyScanBreakRate = false
+  for (const { contribution: c, brokenContribution: bc, maxSingleBreakRate } of scanValues) {
+    if (maxSingleBreakRate > 0) anyScanBreakRate = true
     upper.durability = Math.max(upper.durability, c.durability)
     for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
       upper.damage[key] = Math.max(upper.damage[key], c.damage[key])
@@ -568,11 +634,12 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
   }
   const maxBreakCache = new Map<number, number>()
   const maxBreakRateAt = (shock: number) => {
-    if (!anyBreakRate) return 0
+    const baseRate = baseGroup ? baseGroup.maxBreakRateAt(shock) : 0
+    if (!anyScanBreakRate) return baseRate
     let cached = maxBreakCache.get(shock)
     if (cached !== undefined) return cached
-    cached = 0
-    for (const loadout of loadouts.values()) {
+    cached = baseRate
+    for (const loadout of (baseGroup ? musterOnlyLoadouts!.values() : loadouts.values())) {
       const rate = loadout.nativeBreakRate + (loadout.maxSingleBreakRate - loadout.nativeBreakRate) * shock
       if (rate > cached) cached = rate
     }
@@ -581,16 +648,16 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
   }
   const emptyUnit = unitFor(g, { group: g.id, count: 1, supports: [], ...gemField }, policy, context.gemLevelBonus)
   const efficiency = reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)
-  const cost = calculateArmy([{ ...emptyUnit, free_count: 0 }], efficiency)
+  const cost = baseGroup ? baseGroup.cost : calculateArmy([{ ...emptyUnit, free_count: 0 }], efficiency)
   const contribution = (supports: string[]) => loadouts.get(supports)!.contribution
   const emptyShock = armyShockMultiplier([emptyUnit], { ...assumptions, shock_uptime: 1 })
   const shock = (supports: string[]) => loadouts.get(supports)?.shock ?? emptyShock
   const emptyIceArmour = armyIceArmourMultiplier([emptyUnit], { ice_armour_uptime: 1 })
   const iceArmour = (supports: string[]) => loadouts.get(supports)?.iceArmour ?? emptyIceArmour
-  const orderings = new Map<string, { sets: string[][]; alternatives: Map<string[], string[][]>; fitUpper: Map<string, number>; referenceFrontiers: Map<string, string[][]> }>()
-  const byIdentity = new Map<string, PreparedLoadout>()
-  for (const loadout of loadouts.values()) byIdentity.set(loadout.identity, loadout)
-  return { loadouts, byIdentity, upper, upperBroken, cost, contribution, shock, iceArmour, maxBreakRateAt, orderings }
+  const orderings = new Map<string, PreparedGroupOrdering>()
+  const byIdentity = baseGroup ? new Map(baseGroup.byIdentity) : new Map<string, PreparedLoadout>()
+  for (const loadout of (baseGroup ? musterOnlyLoadouts!.values() : loadouts.values())) byIdentity.set(loadout.identity, loadout)
+  return { loadouts, byIdentity, upper, upperBroken, cost, contribution, shock, iceArmour, maxBreakRateAt, orderings, baseGroup, musterOnlyLoadouts }
 }
 
 // Linear in counts except Poison, whose sources share each target's cap. A contribution's damage holds its own
@@ -1411,30 +1478,27 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     const key = variantKey(effectiveMuster)
     let group = variants.get(key)
     if (!group) {
-      let baseLoadouts: Map<string[], PreparedLoadout> | undefined
+      let baseGroup: PreparedLoadoutsResult | undefined
       if (effectiveMuster !== undefined) {
         const baseKey = variantKey(undefined)
-        let baseGroup = variants.get(baseKey)
+        baseGroup = variants.get(baseKey)
         if (!baseGroup) {
           baseGroup = prepareLoadouts(snapshot, assumptions, policy, context, g, cache, undefined, fullSupportSets, skillGemLevel, skipDominatedLowerTiers, potentialArmourBreak)
           variants.set(baseKey, baseGroup)
         }
-        baseLoadouts = baseGroup.loadouts
       }
-      group = prepareLoadouts(snapshot, assumptions, policy, context, g, cache, effectiveMuster, fullSupportSets, skillGemLevel, skipDominatedLowerTiers, potentialArmourBreak, baseLoadouts)
+      group = prepareLoadouts(snapshot, assumptions, policy, context, g, cache, effectiveMuster, fullSupportSets, skillGemLevel, skipDominatedLowerTiers, potentialArmourBreak, baseGroup)
       variants.set(key, group)
     }
-    const { loadouts } = group
-    let ordering = group.orderings.get(orderKey)
-    if (!ordering) {
-      let sets = [...loadouts.keys()]
+    const computeOrderingFor = (targetGroup: PreparedLoadoutsResult, targetLoadouts: Map<string[], PreparedLoadout>, includeMusterTag: boolean): PreparedGroupOrdering => {
+      let sets = [...targetLoadouts.keys()]
       const fitUpper = emptyFitUpper()
       if (scoreReference && boundMetric) {
         for (const shock of shockMultipliers) {
           for (const iceArmour of iceArmourMultipliers) {
             for (const brk of armourBreakStates) {
               let best = 0
-              for (const c of loadouts.values()) {
+              for (const c of targetLoadouts.values()) {
                 const v = damageCapacityFit(brk ? c.brokenContribution : c.contribution, boundMetric, scoreReference, shock, weights, iceArmour)
                 if (v > best) best = v
               }
@@ -1451,9 +1515,9 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           // any loadout dominated in cost by an earlier (length asc, identity asc) member can never win a legal composition and is dropped exactly.
           const byMetric = new Map<string, string[][]>()
           for (const supports of sets) {
-            const loadout = loadouts.get(supports)!
+            const loadout = targetLoadouts.get(supports)!
             const c = loadout.contribution
-            const hasMuster = musterMultiplier !== undefined && supports.includes('Muster')
+            const hasMuster = includeMusterTag && supports.includes('Muster')
             const state = !potentialArmourBreak && !c.poison
               ? `${c.damage.singleTarget}|${c.damage.multipleMobs}|${c.damage.averageDps}|${c.freezePressure.singleTarget}|${c.freezePressure.multipleMobs}|${c.freezePressure.averageDps}|${c.durability}|${loadout.shock}|${loadout.iceArmour}|${hasMuster ? 1 : 0}`
               : JSON.stringify([c, potentialArmourBreak ? loadout.brokenContribution : null, loadout.shock, loadout.iceArmour, potentialArmourBreak ? loadout.nativeBreakRate : 0, potentialArmourBreak ? loadout.corrosionBreakFactor : 0, hasMuster])
@@ -1464,10 +1528,10 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           const filtered: string[][] = []
           for (const members of byMetric.values()) {
             if (members.length === 1) { filtered.push(members[0]); continue }
-            const ordered = [...members].sort((a, b) => a.length - b.length || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
+            const ordered = [...members].sort((a, b) => a.length - b.length || compareCodeUnits(targetLoadouts.get(a)!.identity, targetLoadouts.get(b)!.identity))
             const kept: { supports: string[]; loadout: PreparedLoadout }[] = []
             for (const supports of ordered) {
-              const loadout = loadouts.get(supports)!
+              const loadout = targetLoadouts.get(supports)!
               if (kept.some(prev => costNoWorse(prev.loadout, prev.supports.length, loadout, supports.length))) continue
               kept.push({ supports, loadout })
               filtered.push(supports)
@@ -1481,10 +1545,10 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           // guaranteed to win on Fit (strictly higher weighted damage or durability, which cannot saturate
           // because A is itself feasible under scoreReference) or on exact tie-breaks (fewer supports or
           // earlier UTF-16 identity). Subsumes strict Tier I -> Tier II upgrades too while preserving
-          // Meat Shield I vs II and all support_gems_by_level trade-offs.
+          // Meat Shield I vs II, Feeding Frenzy I vs II, and all support_gems_by_level trade-offs.
           if (assumptions.enemy_life === undefined && boundMetric !== undefined && scoreReference && !g.skill.poison && sets.length > 1) {
             const byMuster: [string[][], string[][]] = [[], []]
-            for (const supports of sets) byMuster[musterMultiplier !== undefined && supports.includes('Muster') ? 1 : 0].push(supports)
+            for (const supports of sets) byMuster[includeMusterTag && supports.includes('Muster') ? 1 : 0].push(supports)
             const checkDmg = weights.damage > 0 && scoreReference.damage > 0
             const checkDur = weights.durability > 0 && scoreReference.durability > 0
             interface ParetoItem {
@@ -1508,7 +1572,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
             for (const bucket of byMuster) {
               if (bucket.length <= 1) { paretoKept.push(...bucket); continue }
               const items: ParetoItem[] = bucket.map(supports => {
-                const loadout = loadouts.get(supports)!
+                const loadout = targetLoadouts.get(supports)!
                 const c = loadout.contribution
                 const bc = loadout.brokenContribution
                 const dmg = c.damage[boundMetric]
@@ -1580,12 +1644,12 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           } else if (assumptions.enemy_life === undefined && boundMetric !== undefined && scoreReference && scoreReference.damage > 0 && weights.damage > 0) {
             // Poison fallback: check exact tier-upgrade dominance when single Poison source.
             sets = sets.filter(supports => {
-              const loadout = loadouts.get(supports)!
+              const loadout = targetLoadouts.get(supports)!
               for (const [lower, higher] of DOMINATED_SUPPORT_TIERS) {
                 if (!supports.includes(lower)) continue
                 if (loadout.contribution.poison && poisonGroupCount > 1) continue
                 const upgradeId = JSON.stringify([...supports.filter(name => name !== lower), higher].sort())
-                const upgrade = group.byIdentity.get(upgradeId)
+                const upgrade = targetGroup.byIdentity.get(upgradeId)
                 if (!upgrade || (upgrade.contribution.poison && poisonGroupCount > 1)) continue
                 if (!costNoWorse(upgrade, supports.length, loadout, supports.length)) continue
                 const uc = upgrade.contribution, lc = loadout.contribution
@@ -1606,17 +1670,17 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           }
           if (canImprove && loadoutFit && sets.length > 1) {
             const fitScores = new Map<string[], number>()
-            for (const s of sets) fitScores.set(s, loadoutFit(loadouts.get(s)!))
-            sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || a.length - b.length || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
+            for (const s of sets) fitScores.set(s, loadoutFit(targetLoadouts.get(s)!))
+            sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || a.length - b.length || compareCodeUnits(targetLoadouts.get(a)!.identity, targetLoadouts.get(b)!.identity))
           }
         } else {
           // A class fixes group inputs, support count, costs and Muster status, preserving multiplier/evidence.
           // All seven raw dimensions (both unbroken and broken Armour), buff capabilities, support count and capped support costs must agree.
           const states = new Map<string, string[][]>()
           for (const supports of sets) {
-            const loadout = loadouts.get(supports)!
+            const loadout = targetLoadouts.get(supports)!
             const costKey = hasInv ? loadout.tierKey >> (3 * context.finiteSuffixStart) : null
-            const state = JSON.stringify([loadout.contribution, potentialArmourBreak ? loadout.brokenContribution : null, loadout.shock, loadout.iceArmour, potentialArmourBreak ? loadout.nativeBreakRate : 0, potentialArmourBreak ? loadout.corrosionBreakFactor : 0, musterMultiplier !== undefined && supports.includes('Muster'), supports.length, costKey, attrStateKey(loadout.attrCosts)])
+            const state = JSON.stringify([loadout.contribution, potentialArmourBreak ? loadout.brokenContribution : null, loadout.shock, loadout.iceArmour, potentialArmourBreak ? loadout.nativeBreakRate : 0, potentialArmourBreak ? loadout.corrosionBreakFactor : 0, includeMusterTag && supports.includes('Muster'), supports.length, costKey, attrStateKey(loadout.attrCosts)])
             const members = states.get(state)
             if (members) members.push(supports)
             else states.set(state, [supports])
@@ -1628,26 +1692,53 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
             // context-free), rank order across a class product is unconditionally the lexicographic
             // order of each group's cached identity in every locale.
             if (members.length === 1) return members[0]
-            const sorted = [...members].sort((a, b) => compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
+            const sorted = [...members].sort((a, b) => compareCodeUnits(targetLoadouts.get(a)!.identity, targetLoadouts.get(b)!.identity))
             equivalents.set(sorted[0], sorted)
             return sorted[0]
           })
           if (canImprove && loadoutFit && sets.length > 1) {
             const fitScores = new Map<string[], number>()
-            for (const s of sets) fitScores.set(s, loadoutFit(loadouts.get(s)!))
-            sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || a.length - b.length || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
+            for (const s of sets) fitScores.set(s, loadoutFit(targetLoadouts.get(s)!))
+            sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || a.length - b.length || compareCodeUnits(targetLoadouts.get(a)!.identity, targetLoadouts.get(b)!.identity))
           }
         }
       } else if (canImprove && loadoutFit && sets.length > 1) {
         const fitScores = new Map<string[], number>()
-        for (const s of sets) fitScores.set(s, loadoutFit(loadouts.get(s)!))
-        sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || a.length - b.length || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
+        for (const s of sets) fitScores.set(s, loadoutFit(targetLoadouts.get(s)!))
+        sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || a.length - b.length || compareCodeUnits(targetLoadouts.get(a)!.identity, targetLoadouts.get(b)!.identity))
       }
-      ordering = { sets, alternatives: equivalents, fitUpper, referenceFrontiers: new Map() }
+      return { sets, alternatives: equivalents, fitUpper, referenceFrontiers: new Map() }
+    }
+    const { loadouts } = group
+    let ordering = group.orderings.get(orderKey)
+    if (!ordering) {
+      if (group.baseGroup !== undefined && group.musterOnlyLoadouts !== undefined) {
+        // Non-Muster loadouts never collide with Muster loadouts in byMetric, Pareto, or equivalence classes,
+        // so compute baseGroup's ordering once per orderKey and merge only this multiplier's Muster loadouts.
+        let baseOrdering = group.baseGroup.orderings.get(orderKey)
+        if (!baseOrdering) {
+          baseOrdering = computeOrderingFor(group.baseGroup, group.baseGroup.loadouts, false)
+          group.baseGroup.orderings.set(orderKey, baseOrdering)
+        }
+        const musterOrdering = computeOrderingFor(group, group.musterOnlyLoadouts, true)
+        const sets = [...baseOrdering.sets, ...musterOrdering.sets]
+        if (canImprove && loadoutFit && sets.length > 1) {
+          const fitScores = new Map<string[], number>()
+          for (const s of sets) fitScores.set(s, loadoutFit(loadouts.get(s)!))
+          sets.sort((a, b) => fitScores.get(b)! - fitScores.get(a)! || a.length - b.length || compareCodeUnits(loadouts.get(a)!.identity, loadouts.get(b)!.identity))
+        }
+        const fitUpper = new Map(baseOrdering.fitUpper)
+        for (const [k, v] of musterOrdering.fitUpper) fitUpper.set(k, Math.max(fitUpper.get(k) ?? 0, v))
+        const equivalents = new Map(baseOrdering.alternatives)
+        for (const [k, v] of musterOrdering.alternatives) equivalents.set(k, v)
+        ordering = { sets, alternatives: equivalents, fitUpper, referenceFrontiers: new Map(), baseOrdering, musterOnlySets: musterOrdering.sets }
+      } else {
+        ordering = computeOrderingFor(group, loadouts, musterMultiplier !== undefined)
+      }
       group.orderings.set(orderKey, ordering)
     }
     if (alternatives) for (const [supports, members] of ordering.alternatives) alternatives.set(supports, members)
-    return { ...group, sets: ordering.sets, fitUpper: ordering.fitUpper, referenceFrontiers: ordering.referenceFrontiers }
+    return { ...group, sets: ordering.sets, fitUpper: ordering.fitUpper, referenceFrontiers: ordering.referenceFrontiers, baseOrdering: ordering.baseOrdering, musterOnlySets: ordering.musterOnlySets }
   }
   type PreparedGroup = ReturnType<typeof prepareGroupVariant>
   const skillInventory = context.skillInventory
@@ -1744,7 +1835,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       if (!levels.length) {
         const empty = prepareLoadouts(snapshot, assumptions, policy, context, g, cache, musterMultiplier, fullSupportSets, minCut, EMPTY_DOMINATED_TIERS, potentialArmourBreak)
         loadoutSets.push([])
-        return { ...empty, sets: [] as string[][], fitUpper: emptyFitUpper(), referenceFrontiers: new Map<string, string[][]>() }
+        return { ...empty, sets: [] as string[][], fitUpper: emptyFitUpper(), referenceFrontiers: new Map<string, string[][]>(), baseOrdering: undefined, musterOnlySets: undefined }
       }
       // Optimistic aggregate across all feasible owned gem levels keeps branch-and-bound admissible.
       const upper = emptyMetrics()
@@ -2267,11 +2358,22 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           return blendMetrics(l.contribution, l.brokenContribution, upperUptime)
         }
         if (tightenRemaining && i >= index && !searchGroupHasPoison[i] && !searchAutoVariants[i]) {
-          // sets[i] is sorted by descending objective value, so the first fitting loadout bounds group i exactly.
+          // Without potentialArmourBreak, sets[i] is sorted by descending unbroken objective value so the first
+          // fitting loadout bounds group i exactly. With potentialArmourBreak, sets[i] is sorted by max(val, bval),
+          // so scan all fitting loadouts to obtain the true maximum unbroken referenceObjective contribution.
+          let bestContribution: Metrics | null = null
+          let bestValue = -Infinity
           for (const supports of sets[i]) {
             const loadout = searchPerGroup[i].loadouts.get(supports)!
-            if (loadoutFitsRemaining(loadout, supports.length)) return loadout.contribution
+            if (!loadoutFitsRemaining(loadout, supports.length)) continue
+            if (!potentialArmourBreak) return loadout.contribution
+            const v = referenceObjective!(loadout.contribution)
+            if (v > bestValue) {
+              bestValue = v
+              bestContribution = loadout.contribution
+            }
           }
+          if (bestContribution !== null) return bestContribution
           possible[i] = false
           return emptyMetrics()
         }
@@ -2415,6 +2517,67 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       }
       const usedSuffixes: [number, number, number, number, number] = [0, 0, 0, 0, 0]
       const usedAttr: [number, number, number] = [0, 0, 0]
+      // When a flat support gem cap can bind across the active groups, precompute:
+      // 1. setsByMaxLen[i][len]: loadouts of length <= len in exact Fit-descending order.
+      // 2. suffixFitUpper(buffKey)[index][rem]: exact DP upper bound on the remaining groups'
+      //    weighted damage+durability Fit sum using at most `rem` support gems total.
+      const maxTotalSockets = activeLoadoutSets.reduce((sum, sets) => {
+        let m = 0
+        for (const s of sets) if (s.length > m) m = s.length
+        return sum + m
+      }, 0)
+      const capBinds = unresolvedSuffixes === null && context.effectiveCap !== null && context.effectiveCap < maxTotalSockets
+      const setsByMaxLen = capBinds
+        ? activeLoadoutSets.map(sets => {
+            let maxLen = 0
+            for (const s of sets) if (s.length > maxLen) maxLen = s.length
+            const byMax: string[][][] = Array.from({ length: maxLen + 1 }, () => [])
+            for (const s of sets) {
+              for (let len = s.length; len <= maxLen; len++) byMax[len].push(s)
+            }
+            return byMax
+          })
+        : null
+      const suffixFitCache = capBinds ? new Map<string, Float64Array[]>() : null
+      const suffixFitTableFor = (shockVal: number, iceVal: number, broken: boolean) => {
+        const key = buffKey(shockVal, iceVal, broken)
+        let table = suffixFitCache!.get(key)
+        if (!table) {
+          const cap = context.effectiveCap!
+          const m = order.length
+          table = Array.from({ length: m + 1 }, () => new Float64Array(cap + 1))
+          for (let k = m - 1; k >= 0; k--) {
+            const idx = order[k]
+            const count = fixedCounts[idx]
+            const prep = activePrepared[idx]
+            const maxLen = setsByMaxLen![idx].length - 1
+            const byLen = new Float64Array(maxLen + 1)
+            byLen.fill(-Infinity)
+            for (const supports of activeLoadoutSets[idx]) {
+              const l = prep.loadouts.get(supports)!
+              const c = broken ? l.brokenContribution : l.contribution
+              const v = count * damageCapacityFit(c, boundMetric!, scoreReference!, shockVal, weights, iceVal)
+              if (v > byLen[supports.length]) byLen[supports.length] = v
+            }
+            const next = table[k + 1]
+            const cur = table[k]
+            cur.fill(-Infinity)
+            for (let rem = 0; rem <= cap; rem++) {
+              let best = -Infinity
+              const hi = Math.min(rem, maxLen)
+              for (let len = 0; len <= hi; len++) {
+                const v = byLen[len]
+                if (v === -Infinity) continue
+                const total = v + next[rem - len]
+                if (total > best) best = total
+              }
+              cur[rem] = best
+            }
+          }
+          suffixFitCache!.set(key, table)
+        }
+        return table
+      }
       const visit = (index: number, start: number, share: number, supportGems = 0) => {
         if (unresolvedSuffixes !== null) {
           if (suffixesExceed(usedSuffixes, t => unresolvedSuffixes[index][t])) { prunedBranches++; report(start + share); return }
@@ -2449,14 +2612,33 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         const upperKey0 = buffKey(upperShock, upperIceArmour, false)
         const upperKey1 = upperUptime > 0 ? buffKey(upperShock, upperIceArmour, true) : ''
         let fit = 0
-        for (let i = 0; i < activePrepared.length; i++) {
-          if (orderPos[i] < index) {
-            const c = upperUptime <= 0 ? contributions[i] : upperUptime >= 1 ? brokenContributions[i] : blendMetrics(contributions[i], brokenContributions[i], upperUptime)
-            fit += fixedCounts[i] * damageCapacityFit(c, boundMetric!, scoreReference!, upperShock, weights, upperIceArmour)
-          } else {
-            const fu = activePrepared[i].fitUpper
-            const v = upperUptime <= 0 ? fu.get(upperKey0)! : upperUptime >= 1 ? fu.get(upperKey1)! : (1 - upperUptime) * fu.get(upperKey0)! + upperUptime * fu.get(upperKey1)!
-            fit += fixedCounts[i] * v
+        if (suffixFitCache !== null) {
+          for (let i = 0; i < activePrepared.length; i++) {
+            if (orderPos[i] < index) {
+              const c = upperUptime <= 0 ? contributions[i] : upperUptime >= 1 ? brokenContributions[i] : blendMetrics(contributions[i], brokenContributions[i], upperUptime)
+              fit += fixedCounts[i] * damageCapacityFit(c, boundMetric!, scoreReference!, upperShock, weights, upperIceArmour)
+            }
+          }
+          const remCap = context.effectiveCap! - supportGems
+          if (remCap < 0) { prunedBranches++; report(start + share); return }
+          const suf0 = suffixFitTableFor(upperShock, upperIceArmour, false)[index][remCap]
+          const suf = upperUptime <= 0
+            ? suf0
+            : upperUptime >= 1
+              ? suffixFitTableFor(upperShock, upperIceArmour, true)[index][remCap]
+              : (1 - upperUptime) * suf0 + upperUptime * suffixFitTableFor(upperShock, upperIceArmour, true)[index][remCap]
+          if (suf === -Infinity) { prunedBranches++; report(start + share); return }
+          fit += suf
+        } else {
+          for (let i = 0; i < activePrepared.length; i++) {
+            if (orderPos[i] < index) {
+              const c = upperUptime <= 0 ? contributions[i] : upperUptime >= 1 ? brokenContributions[i] : blendMetrics(contributions[i], brokenContributions[i], upperUptime)
+              fit += fixedCounts[i] * damageCapacityFit(c, boundMetric!, scoreReference!, upperShock, weights, upperIceArmour)
+            } else {
+              const fu = activePrepared[i].fitUpper
+              const v = upperUptime <= 0 ? fu.get(upperKey0)! : upperUptime >= 1 ? fu.get(upperKey1)! : (1 - upperUptime) * fu.get(upperKey0)! + upperUptime * fu.get(upperKey1)!
+              fit += fixedCounts[i] * v
+            }
           }
         }
         upper.fitScoreUpper = (100 * fit + controlFitUpper(upper, boundMetric!, optimisticCalibration, weights)) * (1 + 1e-12)
@@ -2480,10 +2662,39 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           return
         }
         const i = order[index]
-        const step = share / activeLoadoutSets[i].length
-        for (const [offset, supports] of activeLoadoutSets[i].entries()) {
-          vector[i].supports = supports
+        const fullSets = activeLoadoutSets[i]
+        let candidateSets = fullSets
+        if (setsByMaxLen !== null) {
+          const maxRem = context.effectiveCap! - supportGems - unresolvedGems[index + 1]
+          if (maxRem < 0) {
+            prunedBranches += fullSets.length
+            report(start + share)
+            return
+          }
+          const buckets = setsByMaxLen[i]
+          if (maxRem < buckets.length - 1) {
+            candidateSets = buckets[maxRem]
+            prunedBranches += fullSets.length - candidateSets.length
+          }
+        }
+        if (!candidateSets.length) {
+          report(start + share)
+          return
+        }
+        const step = share / candidateSets.length
+        for (const [offset, supports] of candidateSets.entries()) {
           const loadout = activePrepared[i].loadouts.get(supports)!
+          if (unresolvedSuffixes !== null && suffixesExceed(usedSuffixes, t => loadout.suffixes[t] + unresolvedSuffixes[index + 1][t])) {
+            prunedBranches++
+            report(start + (offset + 1) * step)
+            continue
+          }
+          if (unresolvedAttr !== null && attrCostsExceed(usedAttr, a => loadout.attrCosts[a] + unresolvedAttr[index + 1][a])) {
+            prunedBranches++
+            report(start + (offset + 1) * step)
+            continue
+          }
+          vector[i].supports = supports
           chosenLoadouts[i] = loadout
           contributions[i] = loadout.contribution
           brokenContributions[i] = loadout.brokenContribution
@@ -2672,21 +2883,12 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     }
     visit(0, 0, 0, 0, 1)
   }
-  const computeFrontier = (variant: PreparedGroup, variantSets: string[][], hasPoison: boolean, value: (c: Metrics) => number, frontierKey: string) => {
-    const cached = variant.referenceFrontiers.get(frontierKey)
-    if (cached) return cached
-    // Shared-cap Poison is not linear in count, so a per-loadout maximum can lose the army maximum.
-    if (hasPoison) {
-      variant.referenceFrontiers.set(frontierKey, variantSets)
-      return variantSets
-    }
-    // Exact Pareto frontier: drop any loadout L dominated by some L2 with value >= L (both unbroken and broken Armour),
-    // shock >= L, iceArmour >= L, nativeBreakRate >= L, corrosionBreakFactor >= L and every constrained resource cost <= L.
-    const scored = variantSets.map(supports => {
-      const loadout = variant.loadouts.get(supports)!
+  const paretoFrontierFor = (target: PreparedLoadoutsResult, sets: string[][], value: (c: Metrics) => number) => {
+    const scored = sets.map(supports => {
+      const loadout = target.loadouts.get(supports)!
       const val = value(loadout.contribution)
       const bval = potentialArmourBreak ? value(loadout.brokenContribution) : val
-      return { supports, loadout, val, bval, shk: variant.shock(supports), ice: variant.iceArmour(supports), nbrk: loadout.nativeBreakRate, cbrk: loadout.corrosionBreakFactor, weight: costWeight(loadout, supports.length) }
+      return { supports, loadout, val, bval, shk: target.shock(supports), ice: target.iceArmour(supports), nbrk: loadout.nativeBreakRate, cbrk: loadout.corrosionBreakFactor, weight: costWeight(loadout, supports.length) }
     })
     scored.sort((a, b) => Math.max(b.val, b.bval) - Math.max(a.val, a.bval) || b.bval - a.bval || b.val - a.val || b.shk - a.shk || b.ice - a.ice || b.nbrk - a.nbrk || b.cbrk - a.cbrk || a.weight - b.weight || a.supports.length - b.supports.length || compareCodeUnits(a.loadout.identity, b.loadout.identity))
     const frontier: typeof scored = []
@@ -2700,7 +2902,32 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       }
       if (!dominated) frontier.push(item)
     }
-    const result = frontier.map(item => item.supports)
+    return frontier.map(item => item.supports)
+  }
+  const computeFrontier = (variant: PreparedGroup, variantSets: string[][], hasPoison: boolean, value: (c: Metrics) => number, frontierKey: string) => {
+    const cached = variant.referenceFrontiers.get(frontierKey)
+    if (cached) return cached
+    // Shared-cap Poison is not linear in count, so a per-loadout maximum can lose the army maximum.
+    if (hasPoison) {
+      variant.referenceFrontiers.set(frontierKey, variantSets)
+      return variantSets
+    }
+    // Exact Pareto frontier: drop any loadout L dominated by some L2 with value >= L (both unbroken and broken Armour),
+    // shock >= L, iceArmour >= L, nativeBreakRate >= L, corrosionBreakFactor >= L and every constrained resource cost <= L.
+    // Because Pareto dominance is associative (Pareto(A U B) = Pareto(Pareto(A) U Pareto(B))), Muster variants reuse
+    // baseGroup's cached non-Muster frontier across every Muster multiplier and only filter their Muster-only loadouts.
+    let result: string[][]
+    if (variant.baseGroup !== undefined && variant.baseOrdering !== undefined && variant.musterOnlySets !== undefined) {
+      let baseFrontier = variant.baseOrdering.referenceFrontiers.get(frontierKey)
+      if (!baseFrontier) {
+        baseFrontier = paretoFrontierFor(variant.baseGroup, variant.baseOrdering.sets, value)
+        variant.baseOrdering.referenceFrontiers.set(frontierKey, baseFrontier)
+      }
+      const musterFrontier = paretoFrontierFor(variant, variant.musterOnlySets, value)
+      result = paretoFrontierFor(variant, [...baseFrontier, ...musterFrontier], value)
+    } else {
+      result = paretoFrontierFor(variant, variantSets, value)
+    }
     variant.referenceFrontiers.set(frontierKey, result)
     return result
   }

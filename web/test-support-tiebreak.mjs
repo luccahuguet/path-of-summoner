@@ -196,11 +196,14 @@ function assertExactOracleMatch(subResearch, overrides, { metrics = ['averageDps
 }
 
 test('audit reproducer 1: 5-socket pure-elemental casters drop dead Heft and fill slot 5 with utility', () => {
+  // Exclude Feeding Frenzy I/II so 5-socket pure-elemental casters have 4 scored supports and must drop dead Heft for slot 5 utility.
+  const excluded_supports = ['Feeding Frenzy I', 'Feeding Frenzy II']
   const frost = compareMinionOptions(journal, research, {
     overrides: {
       spirit: 180,
       effective_level: 10,
       support_sockets: 5,
+      excluded_supports,
       groups: onlyGroups(research, ['frost-mage']),
     },
   })
@@ -220,6 +223,7 @@ test('audit reproducer 1: 5-socket pure-elemental casters drop dead Heft and fil
         spirit: 180,
         effective_level: id === 'storm-mage' ? 11 : 10,
         support_sockets: 5,
+        excluded_supports,
         groups: onlyGroups(research, [id]),
       },
     })
@@ -242,11 +246,11 @@ test('audit reproducer 2: 4-socket Skeletal Cleric drops dead supports, keeps Me
   const top = res.rows[0]
   const cleric = top.candidate.allocations.find(a => a.group === 'cleric')
   assert.ok(cleric, 'Pinned Cleric must appear in top lineup')
-  for (const dead of ['Magnified Area I', 'Magnified Area II', 'Muster', 'Rapid Casting I', 'Rapid Casting II']) {
+  for (const dead of ['Feeding Frenzy I', 'Feeding Frenzy II', 'Magnified Area I', 'Magnified Area II', 'Muster', 'Rapid Casting I', 'Rapid Casting II']) {
     assert.ok(!cleric.supports.includes(dead), `Cleric must drop zero-delta ${dead}`)
   }
   assert.deepEqual(cleric.supports, ['Elemental Army', 'Last Gasp', 'Meat Shield II'])
-  near(top.fitScore, 64.3064, 'Pinned Cleric Fit score preserved', 1e-4)
+  near(top.fitScore, 63.5029, 'Pinned Cleric Fit score preserved', 1e-4)
   assert.deepEqual(
     top.utilitySupports.filter(u => u.group === 'cleric').map(u => u.name),
     ['Elemental Army', 'Last Gasp'],

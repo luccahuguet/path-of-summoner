@@ -226,6 +226,11 @@
       "file": "armour-demolisher-i.webp",
       "page": "https://poe2db.tw/us/Armour_Demolisher_I",
       "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/increasedarmourbreaksupport.webp"
+    },
+    "Feeding Frenzy I": {
+      "file": "feeding-frenzy-i.webp",
+      "page": "https://poe2db.tw/us/Feeding_Frenzy_I",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/feedingfrenzysupport.webp"
     }
   }
 }

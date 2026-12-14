@@ -128,6 +128,12 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     if (name === 'Armour Demolisher II') {
       return { kind: 'Imported', title: 'Armour Demolisher II (+70% more Armour Break)', source: catalog.source.files.sup_str ? `${catalog.source.files.sup_str}#L324-L358` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportArmourDemolisherPlayerTwo (Tier 3, +5 Str): 70% more Armour Break effect (×1.70) on Armour Break inflicted by the supported skill. Adds 0 direct flat DPS and earns score only by speeding up Armour Break to raise derived Fully Broken Armour uptime when target Armour > 0.' }
     }
+    if (name === 'Feeding Frenzy I') {
+      return { kind: 'Imported', title: 'Feeding Frenzy I (+30% more Damage · +20% more Damage Taken)', source: catalog.source.files.sup_int ? `${catalog.source.files.sup_int}#L4779-L4817` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportFeedingFrenzyPlayer (Tier 3, +5 Int): supported damageable minions deal 30% more Damage (×1.30 across all hit damage types, Poison and Cold Freeze buildup) and take 20% more Damage (×1.20 damage taken, dividing effective Durability by 1.20). Excludes untargetable Ravenous Swarm and has no Aggressive AI mechanic in 1.0.0.' }
+    }
+    if (name === 'Feeding Frenzy II') {
+      return { kind: 'Imported', title: 'Feeding Frenzy II (+35% more Damage · +30% more Damage Taken)', source: catalog.source.files.sup_int ? `${catalog.source.files.sup_int}#L4818-L4855` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportFeedingFrenzyPlayerTwo (Tier 4, +5 Int): supported damageable minions deal 35% more Damage (×1.35 across all hit damage types, Poison and Cold Freeze buildup) and take 30% more Damage (×1.30 damage taken, dividing effective Durability by 1.30). Excludes untargetable Ravenous Swarm and has no Aggressive AI mechanic in 1.0.0.' }
+    }
     const attribute = catalog.supports.find(s => s.name === name)?.attribute ?? ''
     return { kind: 'Imported', title: name, source: catalog.source.files[supportFiles[attribute] ?? 'gems'] ?? model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 support stats from PoB2.' }
   }
@@ -336,15 +342,22 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     source: context.snapshot.catalog.source.files.minion_skills ? `${context.snapshot.catalog.source.files.minion_skills}#L590-L624` : src.model.source,
     patch: context.snapshot.catalog.source.game_patch,
     confidence: 'high',
-    note: 'Pinned 1.0.0 IceArmourSkeletonMageMinion: 40% less Hit damage taken (×0.60, stacking multiplicatively with Meat Shield I and II), 4 s duration, 6 s cooldown (66.7% base recast ceiling), 4.0 m radius, 1 s cast time. Retaliation Cold damage, Damage over Time, counts-as-Frozen and cast-time displacement remain unscored.',
+    note: 'Pinned 1.0.0 IceArmourSkeletonMageMinion: 40% less Hit damage taken (×0.60, stacking multiplicatively with Meat Shield I and II and Feeding Frenzy I and II), 4 s duration, 6 s cooldown (66.7% base recast ceiling), 4.0 m radius, 1 s cast time. Retaliation Cold damage, Damage over Time, counts-as-Frozen and cast-time displacement remain unscored.',
   }
   const minionLifeSource = src.sceptreMod('L1496-L1501', 'Sceptre minion maximum Life', 'Minions have increased maximum Life (ModItem.lua L1496-L1501). Applies unconditionally to targetable minion Life only, leaving native Energy Shield and Discipline ES unscaled.')
   const infernalistLifeSource = src.ascendancyNode('minion_life_node')
-  const poolLines: TraceLine[] = trace.units.flatMap(({ unit, group, pool, scaled }) => pool ? [{
-    label: unit.name,
-    value: `Ally Life ${traceNumber(pool.allyLife)} at gem level ${pool.gemLevel} × ${tiny.format(pool.lifeMultiplier)} = ${traceNumber(pool.basePool)}${pool.poolRule ? ` → ${traceNumber(pool.pool)} (${pool.poolRule})` : ''}${pool.extraShield ? ` + ${traceNumber(pool.extraShield)} ES${disciplineLevel !== null ? ` (Discipline Lv ${disciplineLevel})` : ''}` : ''}${pool.damageTaken !== 1 ? ` ÷ ${tiny.format(pool.damageTaken)} damage taken (${pool.meatShieldSupport ?? 'Meat Shield I'})` : ''}${pool.actors > 1 ? ` × ${pool.actors} actors` : ''} × ${pct(pool.present)} present = ${traceNumber(pool.available)} per summon × ${unit.count} = ${traceNumber(scaled.durability)}`,
-    sources: known([src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.sceptreMinionLifePercent || (pool.minionLifePercent && !pool.ascendancyMinionLifePercent) ? [minionLifeSource] : []), ...(pool.ascendancyMinionLifePercent ? [infernalistLifeSource] : []), ...(pool.extraShield > 0 && disciplineSource ? [disciplineSource] : []), ...(pool.damageTaken !== 1 ? [src.support(pool.meatShieldSupport ?? 'Meat Shield I')] : [])]),
-  }] : [])
+  const poolLines: TraceLine[] = trace.units.flatMap(({ unit, group, pool, scaled }) => {
+    if (!pool) return []
+    const damageTakenSupports = [pool.meatShieldSupport, pool.feedingFrenzySupport].filter((name): name is NonNullable<typeof name> => name !== undefined)
+    const damageTakenText = pool.damageTaken !== 1
+      ? ` ÷ ${tiny.format(pool.damageTaken)} damage taken (${damageTakenSupports.length ? damageTakenSupports.join(' + ') : 'Meat Shield I'})`
+      : ''
+    return [{
+      label: unit.name,
+      value: `Ally Life ${traceNumber(pool.allyLife)} at gem level ${pool.gemLevel} × ${tiny.format(pool.lifeMultiplier)} = ${traceNumber(pool.basePool)}${pool.poolRule ? ` → ${traceNumber(pool.pool)} (${pool.poolRule})` : ''}${pool.extraShield ? ` + ${traceNumber(pool.extraShield)} ES${disciplineLevel !== null ? ` (Discipline Lv ${disciplineLevel})` : ''}` : ''}${damageTakenText}${pool.actors > 1 ? ` × ${pool.actors} actors` : ''} × ${pct(pool.present)} present = ${traceNumber(pool.available)} per summon × ${unit.count} = ${traceNumber(scaled.durability)}`,
+      sources: known([src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.sceptreMinionLifePercent || (pool.minionLifePercent && !pool.ascendancyMinionLifePercent) ? [minionLifeSource] : []), ...(pool.ascendancyMinionLifePercent ? [infernalistLifeSource] : []), ...(pool.extraShield > 0 && disciplineSource ? [disciplineSource] : []), ...damageTakenSupports.map(name => src.support(name))]),
+    }]
+  })
   const iceArmourLines: TraceLine[] = iceArmourUptime > 0 ? [
     { label: 'Pool before Ice Armour', value: traceNumber(beforeShock.durability) },
     {

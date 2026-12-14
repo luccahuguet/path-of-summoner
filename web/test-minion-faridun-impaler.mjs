@@ -62,6 +62,8 @@ const expectedLegalSupports = [
   'Elemental Armament II',
   'Meat Shield I',
   'Meat Shield II',
+  'Feeding Frenzy I',
+  'Feeding Frenzy II',
   'Deep Freeze',
   'Elemental Army',
   'Last Gasp',
@@ -182,7 +184,7 @@ test('Faridun Impaler catalog metadata, opt-in behavior, legal supports, custom 
     .sort()
   assert.deepEqual(impalerSupports, waspSupports)
   assert.deepEqual(impalerSupports, [...expectedLegalSupports].sort())
-  assert.equal(impalerSupports.length, 22)
+  assert.equal(impalerSupports.length, 24)
 
   // Opt-in default off, unlock level 7, Bones of Ullr Undead scope, and Custom base Spirit override.
   assert.equal(prepareMinionComparison(journal, research, { overrides: { effective_level: 20 } }).snapshot.groups.find(g => g.id === 'faridun-impaler').inputs.summoned.value, false)

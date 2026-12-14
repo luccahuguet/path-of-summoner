@@ -366,7 +366,7 @@ test('support_gems_by_level gates Level 1, 2 (Lucca Brutality II case), 3, and 4
       free_warriors_from_sceptre: 2,
       support_sockets: 2,
       required_groups: ['ravenous-swarm'],
-      support_gems_by_level: { 1: 'unlimited', 3: 1 },
+      support_gems_by_level: { 1: 'unlimited', 3: 3 },
       combat: { shock_uptime: 0 },
       groups: onlyGroups(['ravenous-swarm', 'sniper', 'warrior']),
     },
@@ -384,7 +384,7 @@ test('support_gems_by_level gates Level 1, 2 (Lucca Brutality II case), 3, and 4
       free_warriors_from_sceptre: 0,
       support_sockets: 2,
       support_gems_by_level: { 1: 'unlimited', 4: 1 },
-      excluded_supports: ['Muster'],
+      excluded_supports: ['Muster', 'Feeding Frenzy I', 'Feeding Frenzy II'],
       groups: onlyGroups(['frost-mage']),
     },
   })

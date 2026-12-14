@@ -65,7 +65,7 @@ test('base Arc uses distinct chain targets and explicit layout bounds without pr
   assert.equal(targets({ pack_formation: 'spread' }), 1)
   assert.equal(targets({ pack_formation: 'spread', unknown_pack_coverage: 'all' }), 3)
   const compatible = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('storm-mage')).map(s => s.name)
-  assert.deepEqual(compatible.sort(), ['Heft', 'Brutality I', 'Brutality II', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Rapid Casting I', 'Rapid Casting II', 'Controlled Destruction', 'Meat Shield I', 'Meat Shield II', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Muster', 'Corrosion', 'Armour Demolisher I', 'Armour Demolisher II'].sort())
+  assert.deepEqual(compatible.sort(), ['Heft', 'Brutality I', 'Brutality II', 'Cold Attunement', 'Lightning Attunement', 'Fire Attunement', 'Rapid Casting I', 'Rapid Casting II', 'Controlled Destruction', 'Meat Shield I', 'Meat Shield II', 'Feeding Frenzy I', 'Feeding Frenzy II', 'Deep Freeze', 'Elemental Army', 'Last Gasp', 'Muster', 'Corrosion', 'Armour Demolisher I', 'Armour Demolisher II'].sort())
   for (const support of ['Multishot II', 'Pierce I', 'Magnified Area I', 'Elemental Armament II', 'Heavy Swing', 'Loyalty']) assert.throws(() => calculateArmyMetrics([unit(11, 0, [support])], NaN, assumptions, {}))
 })
 

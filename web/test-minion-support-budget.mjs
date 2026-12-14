@@ -423,7 +423,7 @@ test('Lucca stream case: insufficient Strength blocks Rage I and picks a legal a
   const b = structuredClone(journal), r = structuredClone(research)
   b.current_minions.free_warriors_from_sceptre = 2
   const overrides = {
-    spirit: 0, effective_level: 7, support_sockets: 2,
+    spirit: 0, effective_level: 7, support_sockets: 3,
     groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' }])),
   }
   const unconstrained = compareMinionOptions(b, r, { overrides })

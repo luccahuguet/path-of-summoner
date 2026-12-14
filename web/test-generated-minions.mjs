@@ -1748,7 +1748,8 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
       assert.ok(html.includes(new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(row.candidate.metrics.damage[metric])))
       for (const allocation of row.candidate.allocations) for (const support of allocation.supports) assert.ok(html.includes(support))
     }
-    assert.match(html, /Muster \+14%/)
+    assert.match(html, /Feeding Frenzy II/)
+    if (result.rows.some(row => row.candidate.allocations.some(a => a.supports.includes('Muster')))) assert.match(html, /Muster \+14%/)
     assert.doesNotMatch(html, /Retained utility:|Dropped utility:/)
     assert.doesNotMatch(html, /Gem cuts|Gem coverage|Historical baseline/)
     assert.doesNotMatch(html, /Outside the modeled roster:/)
@@ -1792,26 +1793,43 @@ test('worker, rendered proposals and CLI agree for all encounter/case contexts w
 
 test('minions with the most shared supports come first and align common prefixes without changing proposals', async t => {
   const view = await views(t)
-  for (const spirit of [344, 500]) {
+  const cases = [
+    {
+      spirit: 344,
+      skillGems: 2,
+      supportGems: 12,
+      expected: {
+        'Skeletal Frost Mage': ['Feeding Frenzy II', 'Muster', 'Cold Attunement', 'Rapid Casting II'],
+        'Lightning Wraith': ['Feeding Frenzy II', 'Muster', 'Controlled Destruction', 'Lightning Attunement'],
+        'Skeletal Warrior': ['Feeding Frenzy II', 'Brutality II', 'Heavy Swing', 'Rage I'],
+      },
+    },
+    {
+      spirit: 500,
+      skillGems: 3,
+      supportGems: 16,
+      expected: {
+        'Skeletal Arsonist': ['Muster', 'Feeding Frenzy II', 'Elemental Armament II', 'Fire Attunement'],
+        'Skeletal Frost Mage': ['Muster', 'Feeding Frenzy II', 'Cold Attunement', 'Rapid Casting II'],
+        'Lightning Wraith': ['Muster', 'Feeding Frenzy II', 'Controlled Destruction', 'Lightning Attunement'],
+        'Skeletal Warrior': ['Muster', 'Brutality II', 'Heavy Swing', 'Rage I'],
+      },
+    },
+  ]
+  for (const { spirit, skillGems, supportGems, expected } of cases) {
     const result = compareMinionOptions(journal, research, { overrides: { effective_level: 10, spirit, groups: { sniper: { summoned: false } } } })
     result.rows = result.rows.slice(0, 1)
     const before = structuredClone(result)
     const html = render(() => view.GeneratedResults({ result }))
     const lists = [...html.matchAll(/<ul class="generated-supports" aria-label="([^"]+)"[^>]*>([\s\S]*?)<\/ul>/g)]
     const displayed = Object.fromEntries(lists.map(([, label, slots]) => [label.replace(' proposed supports', ''), [...slots.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map(([, contents]) => contents.replace(/<[^>]*>/g, ''))]))
-    const expected = {
-      'Skeletal Frost Mage': ['Muster', 'Controlled Destruction', 'Rapid Casting II', 'Cold Attunement'],
-      'Lightning Wraith': ['Muster', 'Controlled Destruction', 'Rapid Casting II', 'Lightning Attunement'],
-      'Skeletal Arsonist': ['Muster', 'Elemental Armament II', 'Fire Attunement', 'Rapid Attacks II'],
-      'Skeletal Warrior': ['Muster', 'Brutality II', 'Heavy Swing', 'Rage I'],
-    }
     assert.deepEqual(displayed, expected)
     assert.deepEqual(Object.keys(displayed), Object.keys(expected), 'Strongest shared pair comes first')
     const heading = html.match(/<h4 class="army-mix">([\s\S]*?)<\/h4>/)[1]
     assert.deepEqual([...heading.matchAll(/data-minion="([^"]+)"/g)].map(([, name]) => name), Object.keys(expected), 'Header follows the expanded lineup order')
     const stats = html.match(/<dl class="generated-stats">([\s\S]*?)<\/dl>/)[1]
-    assert.match(stats, /<dt class="sr-only">Skill gems<\/dt><dd><strong>3<\/strong>/, 'One skill gem per skill, excluding sceptre-granted Warriors')
-    assert.match(stats, /<dt class="sr-only">Support gems<\/dt><dd><strong>16<\/strong>/, 'Repeated supports count once per skill, regardless of summoned copies')
+    assert.match(stats, new RegExp(`<dt class="sr-only">Skill gems</dt><dd><strong>${skillGems}</strong>`), 'One skill gem per skill, excluding sceptre-granted Warriors')
+    assert.match(stats, new RegExp(`<dt class="sr-only">Support gems</dt><dd><strong>${supportGems}</strong>`), 'Repeated supports count once per skill, regardless of summoned copies')
     assert.ok(html.indexOf('<dl class="generated-stats">') > html.lastIndexOf('</details>'), 'Gem costs remain outside the collapsed details')
     assert.deepEqual(result, before, 'Presentation does not mutate supports, scores or candidate identity')
   }
@@ -3729,7 +3747,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
   assert.match(step2(), /· 2 pinned/)
   // Support pool: grouped checkboxes, Exclude utility and Select all.
   const pool = view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))
-  assert.match(text(pool), /All 32 supports/)
+  assert.match(text(pool), /All 34 supports/)
   assert.match(text(pool), /Scored[\s\S]*Utility/)
   assert.match(text(pool), /Multishot ITier 1 · \+5 Dex[\s\S]*Multishot IITier 2 · \+5 Dex/)
   assert.match(text(pool), /Brutality ITier 1 · \+5 Str[\s\S]*Brutality IITier 2 · \+5 Str/)
@@ -3744,7 +3762,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
   view.control('exclude-utility-supports').props.onClick()
   for (const name of ['elemental-army', 'last-gasp', 'maim', 'deep-freeze']) assert.equal(view.control(`support-${name}`).props.checked, false)
   for (const name of ['armour-demolisher-i', 'armour-demolisher-ii', 'corrosion']) assert.equal(view.control(`support-${name}`).props.checked, true)
-  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /28 of 32 supports · 4 excluded/)
+  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /30 of 34 supports · 4 excluded/)
   assert.match(step2(), /· 4 supports off/)
   view.control('support-pool-select-all').props.onClick()
   assert.equal(view.control('support-maim').props.checked, true)
@@ -3768,7 +3786,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
     assert.equal(row.candidate.scenario.id, 'regular')
   }
   workers.at(-1).onmessage({ data: { ...response, requestId: request.requestId } })
-  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 32): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
+  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 34): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n) === `${constraintLine}.`))
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n).includes('Muster is excluded from the support pool')))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
@@ -6593,7 +6611,7 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
 				<Gem nameSpec="Skeletal Frost Mage" skillId="SummonSkeletalFrostMagesPlayer" gemId="Metadata/Items/Gems/SkillGemSkeletalFrostMage" variantId="SkeletalFrostMage" level="8" quality="12" enabled="true" count="2"/>
 				<Gem nameSpec="Cold Attunement" skillId="SupportAddedColdDamagePlayer" gemId="Metadata/Items/Gems/SupportGemColdInfusion" variantId="AddedColdDamageSupport" level="1" quality="0" enabled="true" count="1"/>
 				<Gem nameSpec="Rapid Casting I" skillId="SupportRapidCastingPlayer" gemId="Metadata/Items/Gems/SupportGemArcaneTempo" variantId="RapidCastingSupport" level="1" quality="0" enabled="true" count="1"/>
-				<Gem nameSpec="Feeding Frenzy" skillId="SupportFeedingFrenzyPlayer" gemId="Metadata/Items/Gems/SupportGemFeedingFrenzy" variantId="FeedingFrenzySupport" level="1" quality="0" enabled="true" count="1"/>
+				<Gem nameSpec="Pinpoint Critical" skillId="SupportPinpointCriticalPlayer" gemId="Metadata/Items/Gems/SupportGemPinpointCritical" variantId="PinpointCriticalSupport" level="1" quality="0" enabled="true" count="1"/>
 			</Skill>
 			<Skill enabled="true" label="Curse">
 				<Gem nameSpec="Despair" skillId="DespairPlayer" level="8" quality="0" enabled="true" count="1"/>
@@ -6629,7 +6647,7 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
   assert.match(reportText, /Total Spirit: 120/)
   assert.match(reportText, /PoB's Count field/)
   assert.match(reportText, /Ignored from this PoB/)
-  assert.match(reportText, /Feeding Frenzy/)
+  assert.match(reportText, /Pinpoint Critical/)
   assert.match(reportText, /The Soul Meridian/)
   assert.match(reportText, /Despair/)
 
@@ -6732,8 +6750,8 @@ test('pos-r5um: require_full_supports defaults OFF, warns when limit < sockets, 
   const fixed = respond()
   assert.equal(fixed.rows.length, 3, 'Ranks only the 3 real nonempty lineups with no empty #4')
   assert.ok(fixed.rows.every(row => row.candidate.allocations.length > 0))
-  assert.deepEqual(fixed.rows[0].candidate.allocations, [{ group: 'warrior', count: 2, supports: ['Brutality II'] }])
-  assert.deepEqual(fixed.rows[1].candidate.allocations, [{ group: 'sniper', count: 1, supports: ['Brutality II'] }])
+  assert.deepEqual(fixed.rows[0].candidate.allocations, [{ group: 'sniper', count: 1, supports: ['Feeding Frenzy II'] }])
+  assert.deepEqual(fixed.rows[1].candidate.allocations, [{ group: 'warrior', count: 2, supports: ['Brutality II'] }])
   assert.equal(view.nodes().filter(n => n.props?.class?.includes('army-card')).length, 3)
 
   // Explicit saved require_full_supports: true keeps its value across reload, and Reset returns it to OFF.
@@ -8195,14 +8213,14 @@ test('Absolute Power headline, limiter, relative Score label, confidence link, l
   const holdToolbarInput = view.control('power-hold-threshold')
   assert.ok(rareToolbarInput && holdToolbarInput)
   rareToolbarInput.props.onInput(inputEvent('15'))
-  holdToolbarInput.props.onInput(inputEvent('60'))
+  holdToolbarInput.props.onInput(inputEvent('25'))
   assert.equal(requests.length, requestCountBefore, 'Editing toolbar thresholds never reruns the worker')
-  assert.deepEqual(cardIds(), expectedPowerIds(15, 60), 'Editing thresholds re-sorts Power order live')
+  assert.deepEqual(cardIds(), expectedPowerIds(15, 25), 'Editing thresholds re-sorts Power order live')
   assert.match(String(powerBars()[0].props.title), /Rare ≤ 15s, default 5s/)
-  assert.match(String(powerBars()[0].props.title), /hold ≥ 60s, default 30s/)
+  assert.match(String(powerBars()[0].props.title), /hold ≥ 25s, default 30s/)
   const syncedDrawerText = text(firstDrawer)
   assert.match(syncedDrawerText, /Kills a Rare in under 15 s up to area level/)
-  assert.match(syncedDrawerText, /Holds at least 60 s up to area level/)
+  assert.match(syncedDrawerText, /Holds at least 25 s up to area level/)
   assert.doesNotMatch(syncedDrawerText, /;|can handle/i)
 
   // 4. Editing Hold threshold inside AreaPowerDrawer syncs back to toolbar and all cards with zero worker round-trips.

@@ -2015,13 +2015,13 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   const [, warriorCost, warriorMax] = level20.badges.find(b => b.minion === 'warrior-presence')?.text.match(/^2 free \+ (\d+) Spirit · max (\d+)$/) ?? []
   assert.equal(Number(warriorMax), 2 + Math.floor(100 / Number(warriorCost)), 'Warrior max counts 2 sceptre-free Warriors plus paid ones within 100 Spirit')
   assert.deepEqual([constraints.pinPressed, constraints.pinText, constraints.pinInsideRow], ['true', 'Pinned', true], 'The Pin toggle presses and stays inside its minion row')
-  assert.equal(constraints.supportCheckboxes, 32)
+  assert.equal(constraints.supportCheckboxes, 34)
   assert.deepEqual(constraints.unchecked, ['support-deep-freeze', 'support-elemental-army', 'support-last-gasp', 'support-maim'])
-  assert.match(constraints.summary, /28 of 32 supports · 4 excluded/)
+  assert.match(constraints.summary, /30 of 34 supports · 4 excluded/)
   assert.match(constraints.step2Summary, /· 1 pinned · 4 supports off/)
   assert.deepEqual([constraints.poolOverflow, constraints.minionPoolOverflow, constraints.pageOverflow], [0, 0, 0], 'Support pool and pinned minion pool fit the viewport')
   assert.deepEqual(constraints.restored.pinPressed, 'false')
-  assert.match(constraints.restored.summary, /All 32 supports/)
+  assert.match(constraints.restored.summary, /All 34 supports/)
   assert.equal(minionPoolBulk.initial.viewport, width, `MinionPool bulk actions run at true ${width}px viewport width`)
   assert.ok(minionPoolBulk.initial.noteText.includes('Disable all clears any pins.'), 'MinionPool note states that Disable all clears pins')
   assert.equal(minionPoolBulk.initial.noteText.includes(';'), false, 'MinionPool note contains no semicolons')
@@ -2064,7 +2064,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     hasEmptyCard: false,
     pageOverflow: 0,
   }, 'One-click button turns off Require full support sets, clears warnings, and ranks real nonempty lineups')
-  assert.match(impossibleFullSupports.afterFix.firstCard, /Skeletal Warrior/)
+  assert.match(impossibleFullSupports.afterFix.firstCard, /Skeletal Sniper/)
   assert.equal(impossibleFullSupports.resetChecked, false, 'Reset returns Require full support sets to OFF')
   assert.equal(level20.planningOverflow, 0, 'Planning inputs fit the viewport')
   assert.equal(reservation.sameControl && reservation.focused && reservation.groupSelector, true, 'Custom rows retain focus and expose scoped skill selection')

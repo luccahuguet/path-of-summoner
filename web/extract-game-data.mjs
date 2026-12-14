@@ -122,6 +122,8 @@ export const MODELED_SUPPORTS = [
   { name: 'Elemental Armament II', grantedEffectId: 'SupportElementalArmamentPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemPrimalArmamentTwo', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
   { name: 'Meat Shield I', grantedEffectId: 'SupportMeatShieldPlayer', gemId: 'Metadata/Items/Gems/SupportGemMeatShield', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
   { name: 'Meat Shield II', grantedEffectId: 'SupportMeatShieldPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemMeatShieldTwo', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
+  { name: 'Feeding Frenzy I', grantedEffectId: 'SupportFeedingFrenzyPlayer', gemId: 'Metadata/Items/Gems/SupportGemFeedingFrenzy', pobSkillFile: 'src/Data/Skills/sup_int.lua' },
+  { name: 'Feeding Frenzy II', grantedEffectId: 'SupportFeedingFrenzyPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemFeedingFrenzyTwo', pobSkillFile: 'src/Data/Skills/sup_int.lua' },
   { name: 'Deep Freeze', grantedEffectId: 'SupportLastingFrostPlayer', gemId: 'Metadata/Items/Gems/SupportGemDeepFreeze', pobSkillFile: 'src/Data/Skills/sup_int.lua' },
   { name: 'Pierce I', grantedEffectId: 'SupportPiercePlayer', gemId: 'Metadata/Items/Gems/SupportGemPierce', pobSkillFile: 'src/Data/Skills/sup_dex.lua' },
   { name: 'Pierce II', grantedEffectId: 'SupportPiercePlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemPierceTwo', pobSkillFile: 'src/Data/Skills/sup_dex.lua' },

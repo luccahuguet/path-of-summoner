@@ -72,7 +72,7 @@ test('importPobCode decodes a real-format PoB2 v0.25.0 fixture, treats Count as 
 				<Gem nameSpec="Rapid Casting I" skillId="SupportRapidCastingPlayer" gemId="Metadata/Items/Gems/SupportGemArcaneTempo" variantId="RapidCastingSupport" level="1" quality="0" enabled="true" count="1"/>
 				<Gem nameSpec="Controlled Destruction" skillId="SupportControlledDestructionPlayer" gemId="Metadata/Items/Gems/SupportGemControlledDestruction" variantId="ControlledDestructionSupport" level="1" quality="0" enabled="true" count="1"/>
 				<Gem nameSpec="Muster" skillId="SupportMusterPlayer" gemId="Metadata/Items/Gem/SupportGemMuster" variantId="MusterSupport" level="1" quality="0" enabled="true" count="1"/>
-				<Gem nameSpec="Feeding Frenzy" skillId="SupportFeedingFrenzyPlayer" gemId="Metadata/Items/Gems/SupportGemFeedingFrenzy" variantId="FeedingFrenzySupport" level="1" quality="0" enabled="true" count="1"/>
+				<Gem nameSpec="Pinpoint Critical" skillId="SupportPinpointCriticalPlayer" gemId="Metadata/Items/Gems/SupportGemPinpointCritical" variantId="PinpointCriticalSupport" level="1" quality="0" enabled="true" count="1"/>
 			</Skill>
 			<Skill enabled="true" includeInFullDPS="true" label="Frost Wraith" mainActiveSkill="1">
 				<Gem nameSpec="Spectre: Frost Wraith" skillId="SummonSpectrePlayer" gemId="Metadata/Items/Gems/SkillGemSummonSpectre" variantId="SummonSpectre" level="14" quality="20" enabled="true" count="2" skillMinion="Metadata/Monsters/Wraith/WraithSpookyColdSpectre"/>
@@ -172,7 +172,7 @@ test('importPobCode decodes a real-format PoB2 v0.25.0 fixture, treats Count as 
   assert.match(ignoredText, /The Soul Meridian/)
   assert.match(ignoredText, /2 other allocated nodes/)
   assert.match(ignoredText, /Equipment \(2 items\)/)
-  assert.match(ignoredText, /Feeding Frenzy/)
+  assert.match(ignoredText, /Pinpoint Critical/)
   assert.match(ignoredText, /Pure Brutality/)
   assert.match(ignoredText, /Muster on Infernal Hound/)
   assert.match(ignoredText, /Unmodeled Spectres/)
@@ -317,8 +317,8 @@ test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every m
       commonLevel: 14,
       quality: 10,
       allocations: [
-        { group: 'vaal-guard', count: 1, level: 14, quality: 10, supports: ['Fire Attunement', 'Elemental Armament I', 'Magnified Area II', 'Muster'] },
-        { group: 'gargantuan-wasp', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Brutality II', 'Muster'] },
+        { group: 'vaal-guard', count: 1, level: 14, quality: 10, supports: ['Fire Attunement', 'Elemental Armament I', 'Magnified Area II', 'Feeding Frenzy I'] },
+        { group: 'gargantuan-wasp', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Brutality II', 'Feeding Frenzy II'] },
         { group: 'plague-harvester', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Armour Demolisher II', 'Muster'] },
         { group: 'powered-zealot', count: 1, level: 14, quality: 10, supports: ['Lightning Attunement', 'Rapid Casting II', 'Controlled Destruction', 'Muster'] },
         { group: 'unearthed-runecaster', count: 1, level: 14, quality: 10, supports: ['Cold Attunement', 'Rapid Casting I', 'Multishot II', 'Pierce II'] },
