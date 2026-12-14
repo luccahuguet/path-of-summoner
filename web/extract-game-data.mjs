@@ -142,6 +142,7 @@ export const MODELED_SUPPORTS = [
   { name: 'Corrosion', grantedEffectId: 'SupportCorrosionPlayer', gemId: 'Metadata/Items/Gems/SupportGemCorrosion', pobSkillFile: 'src/Data/Skills/sup_dex.lua' },
   { name: 'Armour Demolisher I', grantedEffectId: 'SupportArmourDemolisherPlayer', gemId: 'Metadata/Items/Gems/SupportGemDemolisher', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
   { name: 'Armour Demolisher II', grantedEffectId: 'SupportArmourDemolisherPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemDemolisherTwo', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
+  { name: 'Minion Mastery', grantedEffectId: 'SupportMinionMasteryPlayer', gemId: 'Metadata/Items/Gems/SupportGemMinionMastery', pobSkillFile: 'src/Data/Skills/sup_int.lua' },
 ]
 
 // ---------------------------------------------------------------------------

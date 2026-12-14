@@ -822,6 +822,7 @@ const modeledSupports = new Set([
   'Rapid Attacks', 'Rapid Attacks I', 'Rapid Attacks II',
   'Corrosion',
   'Armour Demolisher I', 'Armour Demolisher II',
+  'Minion Mastery',
 ])
 
 export type HitRange = [number, number]
@@ -890,6 +891,8 @@ export interface UnholyMightTrace {
 export interface HitTrace {
   profile: string
   gemLevel: number | null
+  baseGemLevel?: number | null
+  minionMasteryLevelBonus?: number
   base: TypedHit
   sceptreAddedAttack?: Partial<Record<'physical' | 'fire' | 'cold' | 'lightning', HitRange>>
   sceptreAddedAttackScale?: number
@@ -906,6 +909,8 @@ export interface HitTrace {
 export interface PoolTrace {
   unit: string
   gemLevel: number
+  baseGemLevel?: number
+  minionMasteryLevelBonus?: number
   allyLife: number
   lifeMultiplier: number
   basePool: number
@@ -961,6 +966,7 @@ export const supportValues = Object.freeze({
   rapidAttacksII: 20,
   armourDemolisherIMore: 1.5,
   armourDemolisherIIMore: 1.7,
+  minionMasteryLevelBonus: 1,
 })
 // MORE multipliers on the whole supported hit, and MORE speed modifiers on action speed, in calculator order.
 const hitMoreFactors = [
@@ -1001,12 +1007,22 @@ const multiTierSupportFamilies: readonly (readonly [family: string, tiers: reado
   ['Armour Demolisher', ['Armour Demolisher I', 'Armour Demolisher II']],
   ['Multishot', ['Multishot I', 'Multishot II']],
 ]
+const duplicateFamilyErrorBySupport = new Map<string, string>([
+  ['Rage I', 'Duplicate Rage support'],
+  ['Elemental Penetration', 'Duplicate Elemental Penetration support'],
+  ['Minion Mastery', 'Duplicate Minion Mastery support'],
+  ...multiTierSupportFamilies.flatMap(([family, tiers]) =>
+    tiers.map(name => [name, `Duplicate ${family} support: ${tiers.join(' and ')} share a gem family and cannot be socketed together`] as const),
+  ),
+])
 function assertNoDuplicateSupportFamilies(normalized: readonly string[]) {
-  if (normalized.filter(name => name === 'Rage I').length > 1) throw new Error('Duplicate Rage support')
-  if (normalized.filter(name => name === 'Elemental Penetration').length > 1) throw new Error('Duplicate Elemental Penetration support')
-  for (const [family, tiers] of multiTierSupportFamilies) {
-    if (normalized.filter(name => tiers.includes(name)).length > 1) {
-      throw new Error(`Duplicate ${family} support: ${tiers.join(' and ')} share a gem family and cannot be socketed together`)
+  const len = normalized.length
+  if (len <= 1) return
+  for (let i = 0; i < len - 1; i++) {
+    const err = duplicateFamilyErrorBySupport.get(normalized[i])
+    if (err === undefined) continue
+    for (let j = i + 1; j < len; j++) {
+      if (duplicateFamilyErrorBySupport.get(normalized[j]) === err) throw new Error(err)
     }
   }
 }
@@ -1016,12 +1032,22 @@ export interface SupportStep { label: string; effect: string; hit: TypedHit; kin
 
 // Applies damage-type supports one at a time. With record, each step keeps a copy of the hit after it.
 function supportedHit(parts: TypedHit, supports: string[], spell: boolean, record = false, unholyMight?: UnholyMightTrace) {
-  if (supports.some(name => !modeledSupports.has(name))) throw new Error('Unsupported gem in campaign damage snapshot')
-  const normalized = supports.map(normalizeSupportName)
+  let needsNormalize = false
+  for (let i = 0; i < supports.length; i++) {
+    const name = supports[i]
+    if (!modeledSupports.has(name)) throw new Error('Unsupported gem in campaign damage snapshot')
+    if (normalizeSupportName(name) !== name) needsNormalize = true
+  }
+  const normalized = needsNormalize ? supports.map(normalizeSupportName) : supports
   assertNoDuplicateSupportFamilies(normalized)
   const has = (name: string) => normalized.includes(name)
-  const attunements = normalized.filter(name => name.endsWith('Attunement'))
-  if (attunements.length > 1) throw new Error('This snapshot supports one Attunement per skill')
+  let attunement: string | null = null
+  for (let i = 0; i < normalized.length; i++) {
+    if (normalized[i].endsWith('Attunement')) {
+      if (attunement !== null) throw new Error('This snapshot supports one Attunement per skill')
+      attunement = normalized[i]
+    }
+  }
   if (!spell && (has('Rapid Casting I') || has('Rapid Casting II') || has('Controlled Destruction'))) throw new Error('Spell support on an attack profile')
   if (spell && (has('Elemental Armament I') || has('Elemental Armament II') || has('Maim') || has('Rage I') || has('Rapid Attacks I') || has('Rapid Attacks II'))) throw new Error('Attack support on a spell profile')
   const hit = cloneHit(parts), v = supportValues
@@ -1036,9 +1062,9 @@ function supportedHit(parts: TypedHit, supports: string[], spell: boolean, recor
     apply(0); apply(1)
     if (record) steps.push({ label, effect, hit: cloneHit(hit), ...(kind ? { kind } : {}) })
   }
-  if (attunements.length) {
-    const attuned = attunements[0].split(' ')[0]
-    step(attunements[0], `Adds ${100 * v.attunementGain}% of the pre-support hit as ${attuned}. Other elemental damage ×${v.attunementOther}`, endpoint => {
+  if (attunement !== null) {
+    const attuned = attunement.split(' ')[0]
+    step(attunement, `Adds ${100 * v.attunementGain}% of the pre-support hit as ${attuned}. Other elemental damage ×${v.attunementOther}`, endpoint => {
       for (const type of elements) {
         if (`${type[0].toUpperCase()}${type.slice(1)}` === attuned) hit[type][endpoint] += totals[endpoint] * v.attunementGain
         else hit[type][endpoint] *= v.attunementOther
@@ -1152,11 +1178,12 @@ const nonUndeadProfiles = ['hound', 'wolf_pack', 'rhoa_companion', 'ravenous_swa
 const noHitProfiles: Record<string, Set<string>> = {
   cleric: new Set([
     'Meat Shield I', 'Meat Shield II',
-  'Feeding Frenzy I', 'Feeding Frenzy II',
+    'Feeding Frenzy I', 'Feeding Frenzy II',
     'Elemental Army', 'Last Gasp',
     'Rapid Casting I', 'Rapid Casting II',
     'Magnified Area I', 'Magnified Area II',
     'Muster',
+    'Minion Mastery',
   ]),
 }
 export function hasNoModeledHits(profile: string) { return Object.hasOwn(noHitProfiles, profile) }
@@ -1260,11 +1287,18 @@ export function minionActionTiming(profile: string, supports: string[] = [], sce
 }
 
 export const maxEffectiveGemLevel = 40
+export const hasMinionMastery = (supports?: readonly string[]) => Array.isArray(supports) && supports.includes('Minion Mastery')
 export function actorLevel(gemLevel: number) {
   if (!Number.isInteger(gemLevel) || gemLevel < 1 || gemLevel > maxEffectiveGemLevel) {
     throw new Error(`This damage snapshot covers effective gem levels 1–${maxEffectiveGemLevel}`)
   }
   return gemLevel * 2
+}
+export function effectiveGemLevelWithSupports(baseLevel: number, supports?: readonly string[]): number {
+  actorLevel(baseLevel)
+  return hasMinionMastery(supports)
+    ? Math.min(maxEffectiveGemLevel, baseLevel + supportValues.minionMasteryLevelBonus)
+    : baseLevel
 }
 
 function spellHit(level: number, base: number, incremental: number, growth: number, min = 0.8, max = 1.2): HitRange {
@@ -1451,7 +1485,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       mitigation: (1 - (assumptions.enemy_chaos_resistance ?? 0) / 100) * shock, packCapacity: targets * poisonMaxStacks } : undefined
     if (hasNoModeledHits(profile)) {
       if (supports.some(name => !noHitProfiles[profile].has(name))) throw new Error(`Support is not legal on ${unit.name}`)
-      actorLevel(unit.effective_level ?? NaN)
+      effectiveGemLevelWithSupports(unit.effective_level ?? NaN, supports)
       continue
     }
     const uptime = minionFiringUptime(profile, assumptions, unit.presence)
@@ -1459,7 +1493,13 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     const rate = timing.rate * uptime * actors
     const elementalPenetration = supports.includes('Elemental Penetration') ? supportValues.elementalPenetrationPercent : 0
     let gemLevel: number | null = null
-    const actorFor = (gem: number) => { gemLevel = gem; return actorLevel(gem) }
+    let baseGemLevel: number | null = null
+    const masteryActive = hasMinionMastery(supports)
+    const actorFor = (gem: number) => {
+      baseGemLevel = gem
+      gemLevel = effectiveGemLevelWithSupports(gem, supports)
+      return actorLevel(gemLevel)
+    }
     const add = (component: string, parts: TypedHit, critChance: number, spell: boolean, packTargets: number, qualityMultiplier = 1, freezeMultiplier = 1, delivery: { packOnly?: boolean; damage?: number; radius?: number; addedAttackScale?: number } = {}) => {
       const supported = supportedHit(parts, supports, spell, trace, unholyMightTrace)
       const scale = (hit: TypedHit, factor: number) => mapHit(hit, (_, value) => value * factor)
@@ -1472,10 +1512,11 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const critical = scale(raw, critMultiplier)
       const chance = supports.includes('Controlled Destruction') ? 0 : critChance
       const mitigation = {} as HitTrace['mitigation']
+      const appliedMasteryBonus = masteryActive && gemLevel !== null && baseGemLevel !== null ? gemLevel - baseGemLevel : undefined
       hits.push({ unit: unit.name, component, packTargets, freezeMultiplier, ...(delivery.packOnly ? { packOnly: true } : {}), ...(delivery.radius === undefined ? {} : { impactRadiusMetres: delivery.radius }), ...(poison ? { poison } : {}),
         nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock, trace ? record => { mitigation.nonCritical = record } : undefined, appliedArmourBreakUptime, elementalPenetration), rate: rate * (1 - chance) },
         critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock, trace ? record => { mitigation.critical = record } : undefined, appliedArmourBreakUptime, elementalPenetration), rate: rate * chance },
-        ...(trace ? { trace: { profile, gemLevel, base: structuredClone(parts), ...(!spell && smAddedMap ? { sceptreAddedAttack: structuredClone(smAddedMap), ...(delivery.addedAttackScale !== undefined && delivery.addedAttackScale !== 1 ? { sceptreAddedAttackScale: delivery.addedAttackScale } : {}) } : {}), supportSteps: supported.steps, ...(unholyMightTrace ? { unholyMight: unholyMightTrace } : {}), ...(increasedDamageTrace ? { increasedDamage: increasedDamageTrace } : {}), baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
+        ...(trace ? { trace: { profile, gemLevel, ...(masteryActive ? { baseGemLevel, minionMasteryLevelBonus: appliedMasteryBonus } : {}), base: structuredClone(parts), ...(!spell && smAddedMap ? { sceptreAddedAttack: structuredClone(smAddedMap), ...(delivery.addedAttackScale !== undefined && delivery.addedAttackScale !== 1 ? { sceptreAddedAttackScale: delivery.addedAttackScale } : {}) } : {}), supportSteps: supported.steps, ...(unholyMightTrace ? { unholyMight: unholyMightTrace } : {}), ...(increasedDamageTrace ? { increasedDamage: increasedDamageTrace } : {}), baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
           factors: [...supported.factors, ...(allyDamageFactor === 1 ? [] : [{ label: increasedDamageLabel, value: allyDamageFactor }]), ...(multiplier === 1 ? [] : [{ label: supports.includes('Muster') ? 'Muster' : 'Damage multiplier', value: multiplier }]),
             ...(qualityMultiplier === 1 ? [] : [{ label: 'Gem quality', value: qualityMultiplier }]), ...(delivery.damage === undefined ? [] : [{ label: 'After Pierce', value: delivery.damage }]),
             ...(unit.spectre && quality ? [{ label: 'Bind Spectre quality', value: 1 + quality / 100 }] : [])],
@@ -1623,11 +1664,26 @@ export function summarizePoison(hits: HitComponent[], basis: 'raw' | 'mitigated'
 
 function directHitDps(hits: HitComponent[], basis: 'raw' | 'mitigated', freezeOnly: boolean) {
   let singleTarget = 0, multipleMobs = 0
-  for (const hit of hits) {
-    let dps = 0
-    for (const pass of [hit.nonCritical, hit.critical]) {
-      const ranges = freezeOnly ? [pass[basis].cold] : hitEntries(pass[basis]).map(([, range]) => range)
-      dps += ranges.reduce((sum, range) => sum + (range[0] + range[1]) / 2, 0) * pass.rate * (freezeOnly ? hit.freezeMultiplier : 1)
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i]
+    const nc = hit.nonCritical[basis]
+    const cr = hit.critical[basis]
+    let dps: number
+    if (freezeOnly) {
+      dps = ((nc.cold[0] + nc.cold[1]) / 2) * hit.nonCritical.rate * hit.freezeMultiplier
+        + ((cr.cold[0] + cr.cold[1]) / 2) * hit.critical.rate * hit.freezeMultiplier
+    } else {
+      const ncAvg = (nc.physical[0] + nc.physical[1]) / 2
+        + (nc.cold[0] + nc.cold[1]) / 2
+        + (nc.fire[0] + nc.fire[1]) / 2
+        + (nc.lightning[0] + nc.lightning[1]) / 2
+        + (nc.chaos !== undefined ? (nc.chaos[0] + nc.chaos[1]) / 2 : 0)
+      const crAvg = (cr.physical[0] + cr.physical[1]) / 2
+        + (cr.cold[0] + cr.cold[1]) / 2
+        + (cr.fire[0] + cr.fire[1]) / 2
+        + (cr.lightning[0] + cr.lightning[1]) / 2
+        + (cr.chaos !== undefined ? (cr.chaos[0] + cr.chaos[1]) / 2 : 0)
+      dps = ncAvg * hit.nonCritical.rate + crAvg * hit.critical.rate
     }
     if (!hit.packOnly) singleTarget += dps
     multipleMobs += dps * hit.packTargets
@@ -1835,8 +1891,7 @@ export function calculateArmyArmourBreak(units: readonly MinionUnit[], mageLevel
     const firingUptime = hasNoModeledHits(profile) ? 0 : minionFiringUptime(profile, assumptions, unit.presence)
     let nativeBreakPerSecond = 0
     if (profile === 'ravenous_swarm' && firingUptime > 0) {
-      const level = unit.effective_level ?? NaN
-      actorLevel(level)
+      const level = effectiveGemLevelWithSupports(unit.effective_level ?? NaN, supports)
       const timing = minionActionTiming(profile, supports, sceptreMods)
       const actors = minionActorCount(unit)
       nativeBreakPerSecond = actors * timing.rate * firingUptime * ravenousSwarmArmourBreakOnHit[level - 1]
@@ -1947,9 +2002,8 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   const nativeEs = profile === 'storm_mage' || profile === 'cleric'
   const lifeMultiplier = mage || nativeEs ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, vaal_guard: 1, powered_zealot: 1.15, unearthed_runecaster: 1.3, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
   if (typeof lifeMultiplier !== 'number') throw new Error(`Missing durability profile for ${unit.name}`)
-  const level = unit.effective_level ?? (mage ? mageLevel : profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : spectreProfiles.includes(profile) ? assumptions.spectre_effective_level : NaN)
-  // Native ES converts part of this base pool; adding ES again would double-count it.
-  const basePool = Math.floor(allyLife[actorLevel(level)] * lifeMultiplier)
+  const baseLevel = unit.effective_level ?? (mage ? mageLevel : profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : spectreProfiles.includes(profile) ? assumptions.spectre_effective_level : NaN)
+  actorLevel(baseLevel)
   const supports = unit.supports ?? supportProfiles[profile]
   if (!Array.isArray(supports) || supports.some(name => !modeledSupports.has(name))) throw new Error(`Missing or unsupported capacity support profile for ${unit.name}`)
   assertNoDuplicateSupportFamilies(supports.map(normalizeSupportName))
@@ -1957,8 +2011,13 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   if ((supports.includes('Feeding Frenzy I') || supports.includes('Feeding Frenzy II')) && profile === 'ravenous_swarm') throw new Error('Feeding Frenzy requires a damageable minion profile')
   if (hasNoModeledHits(profile) && supports.some(name => !noHitProfiles[profile].has(name))) throw new Error(`Support is not legal on ${unit.name}`)
   if (unit.quality !== undefined && (!Number.isFinite(unit.quality) || unit.quality < 0)) throw new Error('Minion quality must be a nonnegative percentage')
+  const masteryActive = hasMinionMastery(supports)
+  const level = effectiveGemLevelWithSupports(baseLevel, supports)
+  const appliedMasteryBonus = level - baseLevel
+  // Native ES converts part of this base pool; adding ES again would double-count it.
+  const basePool = Math.floor(allyLife[actorLevel(level)] * lifeMultiplier)
   if (lifeMultiplier === 0) {
-    trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier: 0, basePool: 0, pool: 0, poolRule: 'Untargetable minion (0 defensive capacity)', extraShield: 0, damageTaken: 1, actors, raw: 0, present, available: 0 })
+    trace?.push({ unit: unit.name, gemLevel: level, ...(masteryActive ? { baseGemLevel: baseLevel, minionMasteryLevelBonus: appliedMasteryBonus } : {}), allyLife: allyLife[actorLevel(level)], lifeMultiplier: 0, basePool: 0, pool: 0, poolRule: 'Untargetable minion (0 defensive capacity)', extraShield: 0, damageTaken: 1, actors, raw: 0, present, available: 0 })
     return { raw: 0, available: 0 }
   }
   const lifeModRule = sceptreMinionLifePercent > 0 && ascendancyMinionLifePercent > 0
@@ -2027,7 +2086,7 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   const perSummonCapacity = iceArmourFactor === 1 ? perSummonBase : perSummonBase / iceArmourFactor
   const capacity = unit.count * perSummonCapacity
   const available = unit.count * (perSummonCapacity * present)
-  trace?.push({ unit: unit.name, gemLevel: level, allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, ...(minionLifePercent > 0 ? { minionLifePercent } : {}), ...(sceptreMinionLifePercent > 0 ? { sceptreMinionLifePercent } : {}), ...(ascendancyMinionLifePercent > 0 ? { ascendancyMinionLifePercent } : {}), extraShield: appliedExtraShield, damageTaken, ...(meatShieldSupport ? { meatShieldSupport } : {}), ...(feedingFrenzySupport ? { feedingFrenzySupport } : {}), actors, raw: capacity, present, available })
+  trace?.push({ unit: unit.name, gemLevel: level, ...(masteryActive ? { baseGemLevel: baseLevel, minionMasteryLevelBonus: appliedMasteryBonus } : {}), allyLife: allyLife[actorLevel(level)], lifeMultiplier, basePool, pool, poolRule, ...(minionLifePercent > 0 ? { minionLifePercent } : {}), ...(sceptreMinionLifePercent > 0 ? { sceptreMinionLifePercent } : {}), ...(ascendancyMinionLifePercent > 0 ? { ascendancyMinionLifePercent } : {}), extraShield: appliedExtraShield, damageTaken, ...(meatShieldSupport ? { meatShieldSupport } : {}), ...(feedingFrenzySupport ? { feedingFrenzySupport } : {}), actors, raw: capacity, present, available })
   return { raw: capacity, available }
 }
 

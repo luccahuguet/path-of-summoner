@@ -149,10 +149,10 @@ test('S1–S4 empirical near-tie band and rank stability match the passed gate c
   assert.equal(s1Golden.summary.rows[0].stability.stabilityLabel, 'Holds #1 across 5/5 presets')
   assert.ok(s1Golden.summary.rows.every(r => !r.isNearTie), 'S1 golden has zero near-ties')
 
-  // S2 Mid Lv 10 / 180 Spirit (public web defaults: #2 beats #1 under equalUptime and is within band, #3 is not)
+  // S2 Mid Lv 10 / 180 Spirit with Level 4 campaign support inventory (pre-Tier 5 Minion Mastery: #2 beats #1 under equalUptime and is within band, #3 is not)
   const s2Web = runAllPresets({
     objective: 'balanced',
-    overrides: { spirit: 180, effective_level: 10, free_warriors_from_sceptre: 2 },
+    overrides: { spirit: 180, effective_level: 10, free_warriors_from_sceptre: 2, support_gems_by_level: { 4: 'unlimited' } },
   })
   assert.equal(s2Web.summary.testedPresets, 5)
   assert.equal(s2Web.summary.rows[0].isNearTie, false)
@@ -164,10 +164,19 @@ test('S1–S4 empirical near-tie band and rank stability match the passed gate c
   assert.match(s2Web.summary.rows[1].nearTieReason, /Melee and ranged uptime 75%/)
   assert.equal(s2Web.summary.rows[2].isNearTie, false, 'S2 #3 is not flagged')
 
-  // S2 Golden baseline (free_warriors_from_sceptre: 0: #2 gap <= derived band, #3 not flagged)
+  // Unconstrained S2 (with Tier 5 Minion Mastery on free Warriors strengthening #1's Durability): #1 holds #1 across 5/5 presets
+  const s2Mastery = runAllPresets({
+    objective: 'balanced',
+    overrides: { spirit: 180, effective_level: 10, free_warriors_from_sceptre: 2 },
+  })
+  assert.equal(s2Mastery.summary.testedPresets, 5)
+  assert.equal(s2Mastery.summary.rows[0].stability.holdsRank, true)
+  assert.equal(s2Mastery.summary.rows[0].stability.stabilityLabel, 'Holds #1 across 5/5 presets')
+
+  // S2 Golden baseline with Level 4 campaign supports (free_warriors_from_sceptre: 0: #2 gap <= derived band, #3 not flagged)
   const s2Golden = runAllPresets({
     objective: 'balanced',
-    overrides: { spirit: 180, effective_level: 10 },
+    overrides: { spirit: 180, effective_level: 10, support_gems_by_level: { 4: 'unlimited' } },
   })
   assert.equal(s2Golden.summary.testedPresets, 5)
   assert.equal(s2Golden.summary.rows[1].isNearTie, true, 'S2 golden #2 sits within derived near-tie band')
@@ -353,7 +362,7 @@ test('support-variant mode explicitly labels composition rank when it differs fr
   const options = {
     objective: 'balanced',
     includeSupportVariants: true,
-    overrides: { spirit: 180, effective_level: 10, free_warriors_from_sceptre: 2 },
+    overrides: { spirit: 180, effective_level: 10, free_warriors_from_sceptre: 2, support_gems_by_level: { 4: 'unlimited' } },
   }
   const { activeResult, summary } = runAllPresets(options)
   const variantRowIdx = summary.rows.findIndex(r => r.activeRank !== r.activeCompositionRank)
@@ -406,7 +415,7 @@ test('worker handles stability batch requests (enforcing includeSupportVariants:
   const options = {
     objective: 'balanced',
     includeSupportVariants: true,
-    overrides: { spirit: 180, effective_level: 10, free_warriors_from_sceptre: 2 },
+    overrides: { spirit: 180, effective_level: 10, free_warriors_from_sceptre: 2, support_gems_by_level: { 4: 'unlimited' } },
   }
   const activeResult = compareMinionOptions(journal, research, { ...options, includeSupportVariants: false })
   const plan = planDistinctPresetCases(journal, research, options)

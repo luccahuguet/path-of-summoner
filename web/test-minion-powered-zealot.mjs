@@ -65,6 +65,7 @@ const legalSupports = [
   'Lightning Attunement',
   'Meat Shield I',
   'Meat Shield II',
+  'Minion Mastery',
   'Muster',
   'Rapid Casting I',
   'Rapid Casting II',

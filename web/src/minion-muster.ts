@@ -1,6 +1,6 @@
 import { calculateArmyMetrics, defaultRankingObjective } from './minion-budget.ts'
 import type { ArmyMetricBound, ArmyScoreReference, DamageAssumptions, DamageMetric, RankingObjective } from './minion-budget.ts'
-import { attributeIndex, isUndeadMinion, matchSkillInventory, supportInventorySuffixes, supportInventoryTotal } from './minion-planning.ts'
+import { attributeIndex, attributeLimitsFit, isUndeadMinion, matchSkillInventory, matchSupportInventory, supportInventorySuffixes, supportInventoryTotal } from './minion-planning.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
 import { companionsFit, createMinionRankingSearch, evaluateMinionCandidate, isFreeWarriorForced } from './minion-search.ts'
 import type { MinionAllocation, MinionCandidate, MinionSearchPolicy } from './minion-search.ts'
@@ -69,11 +69,44 @@ export function prepareMusterScenarios(snapshot: PlanningSnapshot, assumptions: 
 
 type Group = PlanningSnapshot['groups'][number]
 // The shared validator checks minimum coverage, Spirit and slots for either loadout.
-function minimumCandidate(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, g: Group, muster: boolean) {
+// Also probes Minion Mastery when legal because +1 effective level can drop Spirit across a breakpoint.
+function minimumCandidate(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, g: Group, muster: boolean, allowedSupports?: string[], fullSupportSets = false) {
   if (muster && !isUndeadMinion(g.skill)) return null
-  const supports = muster ? ['Muster'] : []
-  const policy = muster ? placementPolicy([g.id], musterDamageMultiplier([g.revivingType])) : {}
-  return evaluateMinionCandidate(snapshot, assumptions, [{ group: g.id, count: Math.max(1, g.freeCount), supports }], policy).candidate
+  const constraints = searchConstraints(snapshot, allowedSupports)
+  const { requiredGroups: _ignored, ...basePolicy } = constraints.policy
+  const policy: MinionSearchPolicy = muster
+    ? { ...basePolicy, ...placementPolicy([g.id], musterDamageMultiplier([g.revivingType])) }
+    : basePolicy
+  const baseSupports = muster ? ['Muster'] : []
+  const base = evaluateMinionCandidate(snapshot, assumptions, [{ group: g.id, count: Math.max(1, g.freeCount), supports: baseSupports }], policy).candidate
+  const masterySupport = snapshot.catalog.supports.find(s => s.name === 'Minion Mastery')
+  const sockets = g.inputs.supportSockets.value ?? snapshot.resources.supportSockets
+  const masteryCandidateSupports = [...baseSupports, 'Minion Mastery']
+  const masterySupportObjs = masteryCandidateSupports.map(name => snapshot.catalog.supports.find(s => s.name === name))
+  const masteryTiers = masterySupportObjs.every(Boolean) ? masterySupportObjs.map(s => s!.tier) : null
+  const masteryUsedAttr: [number, number, number] = [0, 0, 0]
+  if (masteryTiers !== null) {
+    for (const s of masterySupportObjs) masteryUsedAttr[attributeIndex(s!.attribute)] += s!.attribute_cost
+  }
+  const requireFull = fullSupportSets || snapshot.resources.requireFullSupports
+  const masteryAllowed = masterySupport !== undefined
+    && masteryTiers !== null
+    && masterySupport.compatible_groups.includes(g.id)
+    && !snapshot.resources.excludedSupports.includes('Minion Mastery')
+    && (policy.allowedSupports === undefined || policy.allowedSupports.some(name => name === 'Minion Mastery' || masterySupport.aliases.includes(name)))
+    && masteryCandidateSupports.length <= sockets
+    && (!requireFull || (snapshot.resources.supportGemsByLevel !== null
+      ? supportInventoryTotal(snapshot.resources.supportGemsByLevel) >= sockets
+      : (snapshot.resources.maxSupportGems === null || snapshot.resources.maxSupportGems >= sockets)))
+    && (snapshot.resources.supportGemsByLevel !== null
+      ? matchSupportInventory(masteryTiers, snapshot.resources.supportGemsByLevel) !== null
+      : (snapshot.resources.maxSupportGems === null || masteryCandidateSupports.length <= snapshot.resources.maxSupportGems))
+    && (snapshot.resources.attributeLimits === null || attributeLimitsFit(masteryUsedAttr, snapshot.resources.attributeLimits))
+  if (!masteryAllowed || g.hasCustomBaseSpirit || g.freeCount >= 1) return base
+  const mastery = evaluateMinionCandidate(snapshot, assumptions, [{ group: g.id, count: 1, supports: [...baseSupports, 'Minion Mastery'] }], policy).candidate
+  if (!mastery) return base
+  if (!base) return mastery
+  return mastery.resources.spirit.max < base.resources.spirit.max ? mastery : base
 }
 const minimumFeasible = (...args: Parameters<typeof minimumCandidate>) => minimumCandidate(...args) !== null
 
@@ -103,7 +136,7 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
   const pruneCompanions = mode !== 'exhaustive'
   const minimumSpirit = new Map<Group, number>()
   const groups = snapshot.groups.filter(g => {
-    const candidate = minimumCandidate(snapshot, assumptions, g, false)
+    const candidate = minimumCandidate(snapshot, assumptions, g, false, allowedSupports, fullSupportSets)
     if (candidate) minimumSpirit.set(g, candidate.resources.spirit.max)
     return candidate !== null
   }).sort((a, b) => a.id.localeCompare(b.id))
@@ -125,7 +158,7 @@ function prepareScenarios(snapshot: PlanningSnapshot, assumptions: DamageAssumpt
     ...(forcedWarrior && isUndeadMinion(forcedWarrior.skill) ? [forcedWarrior.revivingType] : []),
   ])]
   const undeadGroups = groups.filter(g => isUndeadMinion(g.skill))
-  const placements = mode === 'contexts' ? [] : undeadGroups.filter(g => minimumFeasible(snapshot, assumptions, g, true))
+  const placements = mode === 'contexts' ? [] : undeadGroups.filter(g => minimumFeasible(snapshot, assumptions, g, true, allowedSupports, fullSupportSets))
   const types = [...new Set(undeadGroups.map(g => g.revivingType))].sort()
   const forcedCompanions = new Map((pruneCompanions ? types : []).flatMap(type => {
     const suppliers = undeadGroups.filter(g => g.revivingType === type)
@@ -231,7 +264,7 @@ export function createMusterRankingSearch(snapshot: PlanningSnapshot, assumption
       scenarios[0].diagnostics.push({ scope: 'search', code: 'empty-domain', message: 'No feasible candidates under the declared inputs, resources and scenario policy.' })
     }
     if (!searchConstraints(snapshot, allowedSupports).musterAvailable && snapshot.catalog.supports.some(s => s.name === 'Muster' && s.context === 'muster')) diagnostics.push({ scope: 'muster', code: 'muster-excluded', message: 'Muster is excluded from the support pool. Only the regular branch was searched.' })
-    else if (considered === 1 || contexts && !snapshot.groups.some(g => minimumFeasible(snapshot, assumptions, g, true))) diagnostics.push({ scope: 'muster', code: 'no-legal-placement', message: 'Muster placement is unavailable under the declared catalog, inputs and resources. Only the regular branch was searched.' })
+    else if (considered === 1 || contexts && !snapshot.groups.some(g => minimumFeasible(snapshot, assumptions, g, true, allowedSupports, fullSupportSets))) diagnostics.push({ scope: 'muster', code: 'no-legal-placement', message: 'Muster placement is unavailable under the declared catalog, inputs and resources. Only the regular branch was searched.' })
     if (!loadouts) diagnostics.push({ scope: 'search', code: 'empty-domain', message: 'No feasible regular or Muster candidates under the declared inputs and resources.' })
     return {
       candidates, scenarios, diagnostics,

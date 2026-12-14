@@ -63,7 +63,7 @@ test('data/upstream.lock.json is valid and aligned with pinned repo versions', (
   assert.equal(MODELED_ACTIVE_SKILLS.length, 13)
   assert.equal(MODELED_ACTORS.length, 20)
   assert.equal(MODELED_MINION_SKILLS.length, 15)
-  assert.equal(MODELED_SUPPORTS.length, 35)
+  assert.equal(MODELED_SUPPORTS.length, 36)
   assert.ok(REQUIRED_TABLES.includes('GrantedEffects'))
   assert.ok(REQUIRED_TABLES.includes('MonsterVarieties'))
 })

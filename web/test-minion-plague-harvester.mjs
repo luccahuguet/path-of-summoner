@@ -67,6 +67,7 @@ const expectedLegalSupports = [
   'Elemental Army',
   'Last Gasp',
   'Maim',
+  'Minion Mastery',
   'Muster',
   'Rage I',
   'Rapid Attacks I',

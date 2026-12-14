@@ -1,7 +1,7 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
 import { bossPresetUnmodeledNote, formatBossPresetResistances, getBossPresetDefinition, isBossPresetId, mapBossPresets, pinnacleBossPresets, resolveBossPreset } from './boss-presets'
-import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels, blackenedHeartMagnitudePer100Mana, calculateArmyArmourBreak, countActiveMapModifiers, defaultArmourBreakHorizonSeconds, effectiveMapElementalResistance, effectiveMapFreezeThreshold, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatMapModifiersSummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, lichMaxManaLimit, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifierLimits, mapModifierPresets, mapModifierTierHints, maxEffectiveGemLevel, normalizeMapModifiers, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unholyMightBaseGainPercent, unscoredAscendancyNotes, type ArmyArmourBreak, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifierKey, type MapModifiers, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
+import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels, blackenedHeartMagnitudePer100Mana, calculateArmyArmourBreak, countActiveMapModifiers, defaultArmourBreakHorizonSeconds, effectiveGemLevelWithSupports, effectiveMapElementalResistance, effectiveMapFreezeThreshold, hasMinionMastery, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatMapModifiersSummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, lichMaxManaLimit, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifierLimits, mapModifierPresets, mapModifierTierHints, maxEffectiveGemLevel, normalizeMapModifiers, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unholyMightBaseGainPercent, unscoredAscendancyNotes, type ArmyArmourBreak, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifierKey, type MapModifiers, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache, stabilityCacheKey } from './comparison-cache'
@@ -384,6 +384,7 @@ const icons: Record<string, string> = {
   'Magnified Area II': 'magnified-area-i',
   Muster: 'muster',
   Loyalty: 'loyalty',
+  'Minion Mastery': 'minion-mastery',
 }
 const iconTints = new Map<string, string>()
 function tintMinion(image: HTMLImageElement) {
@@ -1618,8 +1619,12 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
                 const allocation = candidate.allocations[index]
                 const unit = candidate.units[index]
                 const skill = groupFor(allocation.group)!.skill
+                const combatLevel = unit.effective_level === undefined ? undefined : effectiveGemLevelWithSupports(unit.effective_level, allocation.supports)
+                const masteryNote = hasMinionMastery(allocation.supports) && unit.effective_level !== undefined
+                  ? (combatLevel! > unit.effective_level ? ` (base ${unit.effective_level} + 1 from Minion Mastery)` : ` (Minion Mastery capped at Lv ${maxEffectiveGemLevel})`)
+                  : ''
                 const gemNote = allocation.skillGemLevel !== undefined ? ` · Lv ${allocation.skillGemLevel} skill gem` : ''
-                return `${unit.count} × ${unit.name}${actorCountNote(unit)} · level ${unit.effective_level}${gemNote} · quality ${unit.quality}%${result().snapshot.resources.reservationModifiers.length > 1 ? ` · ${reservationEfficiency(skill, result().snapshot.resources.reservationModifiers)}% efficiency` : ''} · present ${percent(unit.presence!.present!)}% · able to act ${percent(unit.presence!.acting!)}%\nSupports: ${supports.map(name => name ?? 'Empty slot').join(' | ')}\nShare: ${attributionLine(row, index, result().metric)}\n${minionActionSummary(skill, allocation.supports, result().assumptions.sceptre_mods)}`
+                return `${unit.count} × ${unit.name}${actorCountNote(unit)} · level ${combatLevel}${masteryNote}${gemNote} · quality ${unit.quality}%${result().snapshot.resources.reservationModifiers.length > 1 ? ` · ${reservationEfficiency(skill, result().snapshot.resources.reservationModifiers)}% efficiency` : ''} · present ${percent(unit.presence!.present!)}% · able to act ${percent(unit.presence!.acting!)}%\nSupports: ${supports.map(name => name ?? 'Empty slot').join(' | ')}\nShare: ${attributionLine(row, index, result().metric)}\n${minionActionSummary(skill, allocation.supports, result().assumptions.sceptre_mods)}`
               }),
             ].join('\n')
             await navigator.clipboard.writeText(contents)
@@ -1681,8 +1686,10 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
                 </div>
                 <h4 class="army-mix"><For each={lineup}>{entry => {
                   const unit = candidate.units[entry.index]
-                  const tip = groupFor(candidate.allocations[entry.index].group)?.skill.context_tip
-                  return <span class="minion-type" data-minion={unit.name} title={tip || undefined}><GameIcon name={unit.name} tint /><strong>{unit.count}</strong><span>{unit.name}{actorCountNote(unit)}<span class="minion-type-level"> · Lv {unit.effective_level}</span></span></span>
+                  const allocation = candidate.allocations[entry.index]
+                  const combatLevel = unit.effective_level === undefined ? undefined : effectiveGemLevelWithSupports(unit.effective_level, allocation.supports)
+                  const tip = groupFor(allocation.group)?.skill.context_tip
+                  return <span class="minion-type" data-minion={unit.name} title={tip || undefined}><GameIcon name={unit.name} tint /><strong>{unit.count}</strong><span>{unit.name}{actorCountNote(unit)}<span class="minion-type-level"> · Lv {combatLevel}</span></span></span>
                 }}</For><Show when={!candidate.units.length}><span class="minion-type">No minions</span></Show></h4>
               </div>
             </summary>
@@ -1728,8 +1735,12 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
                 const allocation = candidate.allocations[entry.index]
                 const unit = candidate.units[entry.index]
                 const group = groupFor(allocation.group)!
+                const combatLevel = unit.effective_level === undefined ? undefined : effectiveGemLevelWithSupports(unit.effective_level, allocation.supports)
+                const masterySuffix = hasMinionMastery(allocation.supports) && unit.effective_level !== undefined
+                  ? (combatLevel! > unit.effective_level ? ' (+1 from Minion Mastery)' : ` (Minion Mastery capped at Lv ${maxEffectiveGemLevel})`)
+                  : ''
                 return <li data-minion={group.skill.name}>
-                  <strong><GameIcon name={group.skill.name} tint />{allocation.count} × {group.skill.name}{actorCountNote(unit)}</strong><small>Level {unit.effective_level}{allocation.skillGemLevel !== undefined ? ` · Lv ${allocation.skillGemLevel} skill gem` : ''} · quality {group.inputs.quality.value ?? 'unreported'} · {group.inputs.supportSockets.value} planned sockets</small>
+                  <strong><GameIcon name={group.skill.name} tint />{allocation.count} × {group.skill.name}{actorCountNote(unit)}</strong><small>Level {combatLevel}{masterySuffix}{allocation.skillGemLevel !== undefined ? ` · Lv ${allocation.skillGemLevel} skill gem` : ''} · quality {group.inputs.quality.value ?? 'unreported'} · {group.inputs.supportSockets.value} planned sockets</small>
                   <Show when={group.skill.context_tip}>{tip => <p class="minion-context-tip lineup-context-tip" data-context-tip={allocation.group}>{tip()}</p>}</Show>
                   <div class="minion-attribution" data-group={allocation.group}>
                     <p><span>{attributionSummary(row, entry.index, result().metric)}</span><For each={attributionTags(row.unitBreakdowns[entry.index])}>{tag => <span class="attribution-tag">{tag}</span>}</For></p>
@@ -1763,7 +1774,7 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
                   <ul class="generated-inputs"><For each={lineup}>{entry => {
                     const allocation = candidate.allocations[entry.index]
                     const group = groupFor(allocation.group)!
-                    return <li>{reservationGroupSummary(result().snapshot, group, allocation.skillGemLevel)} · present {percent(group.inputs.presence.value!.present)}% · able to act {percent(group.inputs.presence.value!.acting)}%</li>
+                    return <li>{reservationGroupSummary(result().snapshot, group, allocation.skillGemLevel, allocation.supports)} · present {percent(group.inputs.presence.value!.present)}% · able to act {percent(group.inputs.presence.value!.acting)}%</li>
                   }}</For></ul>
                   <dl class="generated-raw">
                     <div><dt>Boss DPS before defenses & Shock</dt><dd>{number.format(row.rawDamage.singleTarget)}</dd></div><div><dt>Boss DPS</dt><dd>{number.format(candidate.metrics.damage.singleTarget)}</dd></div><div><dt>Pack DPS ({result().assumptions.pack_targets} targets)</dt><dd>{number.format(candidate.metrics.damage.multipleMobs)}</dd></div><div><dt>Average DPS</dt><dd>{number.format(candidate.metrics.damage.averageDps)}</dd></div><div><dt>Raw minion HP pool</dt><dd>{number.format(row.capacity.raw)}</dd></div><div><dt>Available minion HP pool</dt><dd>{number.format(row.capacity.available)}</dd></div><div><dt>Freeze pressure</dt><dd>{number.format(candidate.metrics.freezePressure[result().metric])}</dd></div><div><dt>Timely control</dt><dd>{controlScore} / 100</dd></div><div><dt>DPS / Durability scores</dt><dd>{number.format(row.dpsScore)} / {number.format(row.durabilityScore)}</dd></div>

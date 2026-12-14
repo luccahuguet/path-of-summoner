@@ -1,5 +1,5 @@
 import { bossPresetProvenanceNote, formatBossPresetSummary, type ResolvedBossPreset } from './boss-presets.ts'
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, effectiveElementalHitResistance, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, infernalistNodes, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifiersProvenanceNote, monsterBaseMaxResistancePercent, normalizeMapModifiers, pobUnholyMightSourceUrl, rankingObjectiveWeights, resolveEffectiveMapModifiers, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, effectiveElementalHitResistance, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, hasMinionMastery, iceArmourHitDamageReduction, infernalistNodes, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifiersProvenanceNote, maxEffectiveGemLevel, monsterBaseMaxResistancePercent, normalizeMapModifiers, pobUnholyMightSourceUrl, rankingObjectiveWeights, resolveEffectiveMapModifiers, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
@@ -185,6 +185,9 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     if (name === 'Elemental Penetration') {
       return { kind: 'Imported', title: 'Elemental Penetration (30% Elemental Penetration, 0% floor)', source: catalog.source.files.sup_int ? `${catalog.source.files.sup_int}#L10367-L10395` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportElementalPenetrationPlayer (Tier 2, +5 Int): Hits penetrate 30% of positive enemy Cold, Fire and Lightning resistances down to a 0% floor (CalcOffence.lua#L471-L480, #L4429-L4440, #L4514-L4550). Leaves 0% or negative resistances, Physical, Chaos and Poison unchanged, while speeding up post-mitigation Cold Freeze buildup (CalcOffence.lua#L5418-L5451).' }
     }
+    if (name === 'Minion Mastery') {
+      return { kind: 'Imported', title: 'Minion Mastery (+1 to Level of Supported Minion Skills)', source: catalog.source.files.sup_int ? `${catalog.source.files.sup_int}#L7269-L7298` : model.source, patch: '1.0.0.1', confidence: 'high', note: 'Pinned 1.0.0.1 SupportMinionMasteryPlayer (Tier 5, +5 Int, 100% cost and reservation multipliers): grants +1 to effective combat level of supported Minion skills up to the Lv 40 ceiling. Scales minion damage, Life, spell scaling, Ravenous Swarm count and Armour Break, Wolf Pack wolf count, Skeletal Cleric Life and Spirit reservation across level breakpoints while preserving explicit custom base Spirit overrides. Never unlocks skill engraving levels or scales Discipline. Applying to item- or ascendancy-granted skills (Skeletal Warrior, Infernal Hound) follows the SkillType.Minion tag in pinned game data (medium-high confidence pending live in-game tooltip verification).' }
+    }
     const attribute = catalog.supports.find(s => s.name === name)?.attribute ?? ''
     return { kind: 'Imported', title: name, source: catalog.source.files[supportFiles[attribute] ?? 'gems'] ?? model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 support stats from PoB2.' }
   }
@@ -350,8 +353,17 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
       return [{ label: 'Base Spirit', value: `${span(unit.base_spirit)} (${suffix})`, sources: [baseSource] }]
     })()
     const components: TraceSection[] = entry.hits.map(({ hit, damage, freeze }) => componentSection(hit, damage, freeze, unit.supports ?? [], group, src, assumptions))
+    const hasMastery = hasMinionMastery(unit.supports)
+    const effectiveLevel = unit.effective_level == null ? null : effectiveGemLevelWithSupports(unit.effective_level, unit.supports)
+    const gemLevelText = effectiveLevel === null
+      ? 'unknown'
+      : hasMastery
+        ? (effectiveLevel > unit.effective_level!
+            ? `${effectiveLevel} (base ${unit.effective_level} + 1 from Minion Mastery)`
+            : `${effectiveLevel} (base ${unit.effective_level}, Minion Mastery capped at Lv ${maxEffectiveGemLevel})`)
+        : String(effectiveLevel)
     const lines: TraceLine[] = [
-      { label: 'Gem level', value: String(unit.effective_level ?? 'unknown'), sources: [src.group(group, 'effectiveLevel', `${name} gem level`)] },
+      { label: 'Gem level', value: gemLevelText, sources: [src.group(group, 'effectiveLevel', `${name} gem level`), ...(hasMastery ? [src.support('Minion Mastery')] : [])] },
       { label: 'Quality', value: `${unit.quality ?? 0}%`, sources: [src.group(group, 'quality', `${name} quality`)] },
       ...spectreBaseSpiritLines,
       { label: 'Present · able to act', value: `${pct(unit.presence?.present ?? 1)} · ${pct(unit.presence?.acting ?? unit.presence?.present ?? 1)}`, sources: [src.group(group, 'presence', `${name} presence`)] },
@@ -478,10 +490,15 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     const damageTakenText = pool.damageTaken !== 1
       ? ` ÷ ${tiny.format(pool.damageTaken)} damage taken (${damageTakenSupports.length ? damageTakenSupports.join(' + ') : 'Meat Shield I'})`
       : ''
+    const masteryPoolNote = pool.baseGemLevel !== undefined
+      ? (pool.minionMasteryLevelBonus
+          ? ` (base ${pool.baseGemLevel} + ${pool.minionMasteryLevelBonus} from Minion Mastery)`
+          : ` (base ${pool.baseGemLevel}, Minion Mastery capped at Lv ${maxEffectiveGemLevel})`)
+      : ''
     return [{
       label: unit.name,
-      value: `Ally Life ${traceNumber(pool.allyLife)} at gem level ${pool.gemLevel} × ${tiny.format(pool.lifeMultiplier)} = ${traceNumber(pool.basePool)}${pool.poolRule ? ` → ${traceNumber(pool.pool)} (${pool.poolRule})` : ''}${pool.extraShield ? ` + ${traceNumber(pool.extraShield)} ES${disciplineLevel !== null ? ` (Discipline Lv ${disciplineLevel})` : ''}` : ''}${damageTakenText}${pool.actors > 1 ? ` × ${pool.actors} actors` : ''} × ${pct(pool.present)} present = ${traceNumber(pool.available)} per summon × ${unit.count} = ${traceNumber(scaled.durability)}`,
-      sources: known([src.model, src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.sceptreMinionLifePercent || (pool.minionLifePercent && !pool.ascendancyMinionLifePercent) ? [minionLifeSource] : []), ...(pool.ascendancyMinionLifePercent ? [infernalistLifeSource] : []), ...(pool.extraShield > 0 && disciplineSource ? [disciplineSource] : []), ...damageTakenSupports.map(name => src.support(name))]),
+      value: `Ally Life ${traceNumber(pool.allyLife)} at gem level ${pool.gemLevel}${masteryPoolNote} × ${tiny.format(pool.lifeMultiplier)} = ${traceNumber(pool.basePool)}${pool.poolRule ? ` → ${traceNumber(pool.pool)} (${pool.poolRule})` : ''}${pool.extraShield ? ` + ${traceNumber(pool.extraShield)} ES${disciplineLevel !== null ? ` (Discipline Lv ${disciplineLevel})` : ''}` : ''}${damageTakenText}${pool.actors > 1 ? ` × ${pool.actors} actors` : ''} × ${pct(pool.present)} present = ${traceNumber(pool.available)} per summon × ${unit.count} = ${traceNumber(scaled.durability)}`,
+      sources: known([src.model, ...(pool.baseGemLevel !== undefined ? [src.support('Minion Mastery')] : []), src.group(group, 'presence', `${unit.name} presence`), ...(pool.poolRule?.includes('quality') ? [src.group(group, 'quality', `${unit.name} quality`)] : []), ...(pool.poolRule?.includes('Loyalty') ? [src.support('Loyalty')] : []), ...(pool.sceptreMinionLifePercent || (pool.minionLifePercent && !pool.ascendancyMinionLifePercent) ? [minionLifeSource] : []), ...(pool.ascendancyMinionLifePercent ? [infernalistLifeSource] : []), ...(pool.extraShield > 0 && disciplineSource ? [disciplineSource] : []), ...damageTakenSupports.map(name => src.support(name))]),
     }]
   })
   const iceArmourLines: TraceLine[] = iceArmourUptime > 0 ? [
@@ -576,8 +593,15 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
         note: 'User-supplied flat added Cold damage range applied to modeled non-Spectre attack base hits.',
       }
     : null
+  const baseHitLabel = t.gemLevel === null
+    ? 'Base hit'
+    : t.baseGemLevel != null
+      ? (t.minionMasteryLevelBonus
+          ? `Base hit at gem level ${t.gemLevel} (base ${t.baseGemLevel} + ${t.minionMasteryLevelBonus} Minion Mastery)`
+          : `Base hit at gem level ${t.gemLevel} (base ${t.baseGemLevel}, Minion Mastery capped at Lv ${maxEffectiveGemLevel})`)
+      : `Base hit at gem level ${t.gemLevel}`
   const lines: TraceLine[] = [
-    { label: t.gemLevel === null ? 'Base hit' : `Base hit at gem level ${t.gemLevel}`, value: hitText(t.base), sources: known([src.base(t.profile), addedAttackColdSource ?? undefined]) },
+    { label: baseHitLabel, value: hitText(t.base), sources: known([src.base(t.profile), t.baseGemLevel != null ? src.support('Minion Mastery') : undefined, addedAttackColdSource ?? undefined]) },
     ...(addedAttackDetail ? [{ label: 'Sceptre added Attack damage', value: addedAttackDetail, sources: [addedAttackSource] }] : []),
     ...t.supportSteps.map(step => ({ label: step.label, value: `${step.effect} → ${hitText(step.hit)}`, sources: step.kind === 'unholy_might' && t.unholyMight ? src.lichUnholyMight(t.unholyMight) : [src.support(step.label)] })),
     ...t.factors.map(f => {
@@ -745,7 +769,14 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
     `Available minion HP pool ${traceNumber(metrics.durability)}${disciplineNote}${iceArmourNote}`,
     ...trace.units.map(({ unit, contribution }) => {
       const muster = unit.supports?.includes('Muster') && unit.damage_multiplier !== undefined && unit.damage_multiplier !== 1 ? ` · Muster ${factor(unit.damage_multiplier)}` : ''
-      return `${unit.count} × ${unit.name} · level ${unit.effective_level ?? 'unknown'}${muster} · per summon boss ${traceNumber(contribution.damage.singleTarget)}, pack ${traceNumber(contribution.damage.multipleMobs)}, Freeze ${traceNumber(contribution.freezePressure.singleTarget)} · supports ${unit.supports?.length ? unit.supports.join(', ') : 'none'}`
+      const hasMastery = hasMinionMastery(unit.supports)
+      const effLevel = unit.effective_level == null ? null : effectiveGemLevelWithSupports(unit.effective_level, unit.supports)
+      const levelText = effLevel === null
+        ? 'unknown'
+        : hasMastery
+          ? (effLevel > unit.effective_level! ? `${effLevel} (base ${unit.effective_level} + 1 Minion Mastery)` : `${effLevel} (capped at Lv ${maxEffectiveGemLevel})`)
+          : String(effLevel)
+      return `${unit.count} × ${unit.name} · level ${levelText}${muster} · per summon boss ${traceNumber(contribution.damage.singleTarget)}, pack ${traceNumber(contribution.damage.multipleMobs)}, Freeze ${traceNumber(contribution.freezePressure.singleTarget)} · supports ${unit.supports?.length ? unit.supports.join(', ') : 'none'}`
     }),
     `Target · level ${context.assumptions.enemy_level ?? 'unknown'} · armour ${traceNumber(context.assumptions.enemy_armour ?? 0)} · Cold / Fire / Lightning ${effColdRes}% / ${effFireRes}% / ${effLightningRes}%`,
   ]

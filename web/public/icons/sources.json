@@ -236,6 +236,11 @@
       "file": "elemental-penetration.webp",
       "page": "https://poe2db.tw/us/Elemental_Penetration",
       "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/coldpenetrationsupport.webp"
+    },
+    "Minion Mastery": {
+      "file": "minion-mastery.webp",
+      "page": "https://poe2db.tw/us/Minion_Mastery",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/physicalmasterysupport.webp"
     }
   }
 }

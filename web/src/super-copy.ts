@@ -23,11 +23,14 @@ import {
   defaultArmourBreakHorizonSeconds,
   defaultFreezeWindow,
   defaultRankingObjective,
+  effectiveGemLevelWithSupports,
   effectiveMapCritMultiplier,
   effectiveMapElementalResistance,
   formatAscendancyScoredSummary,
   formatAscendancySummary,
   formatMapModifiersSummary,
+  hasMinionMastery,
+  maxEffectiveGemLevel,
   formatSceptreMods,
   freezeThresholdSummary,
   mapIncomingDpsMultiplier,
@@ -201,6 +204,15 @@ function formatFreezeSeconds(seconds: number | null | undefined): string {
   return seconds == null ? 'No modeled buildup' : `${twoDecimalFormat.format(seconds)}s`
 }
 
+function formatUnitLevel(unit: MinionUnit): string {
+  if (unit.effective_level == null) return 'unknown'
+  const effective = effectiveGemLevelWithSupports(unit.effective_level, unit.supports)
+  if (!hasMinionMastery(unit.supports)) return String(effective)
+  return effective > unit.effective_level
+    ? `${effective} (base ${unit.effective_level} + 1 from Minion Mastery)`
+    : `${effective} (Minion Mastery capped at Lv ${maxEffectiveGemLevel})`
+}
+
 function actorCountNote(unit: MinionUnit): string {
   if (!unit.actors_per_count) return ''
   const noun = unit.damage_profile === 'wolf_pack'
@@ -318,7 +330,7 @@ function buildWhyItBeatLines(
   const nextCandidate = nextRow.candidate
   const nextCode = armyCode(nextCandidate.units)
   const nextComposition = nextCandidate.units
-    .map(u => `${u.count} × ${u.name}${actorCountNote(u)} (Lv ${u.effective_level ?? 'unknown'})`)
+    .map(u => `${u.count} × ${u.name}${actorCountNote(u)} (Lv ${formatUnitLevel(u)})`)
     .join(', ')
   const objective = result.objective ?? defaultRankingObjective
   const weights = rankingObjectiveWeights(objective)
@@ -664,7 +676,7 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
     const gemNote = alloc.skillGemLevel !== undefined ? ` · Lv ${alloc.skillGemLevel} skill gem` : ''
     const supportsText = alloc.supports.length ? alloc.supports.join(', ') : 'None'
     const effNote = snapshot.resources.reservationModifiers.length > 1 ? ` · ${eff}% reservation efficiency` : ''
-    lines.push(`- **${unit.count} × ${unit.name}${actorCountNote(unit)}**: effective level ${unit.effective_level ?? 'unknown'}${gemNote} · quality ${unit.quality ?? 0}% · present ${presentPct} · able to act ${actingPct}${effNote} · supports: ${supportsText}`)
+    lines.push(`- **${unit.count} × ${unit.name}${actorCountNote(unit)}**: effective level ${formatUnitLevel(unit)}${gemNote} · quality ${unit.quality ?? 0}% · present ${presentPct} · able to act ${actingPct}${effNote} · supports: ${supportsText}`)
     if (group) {
       lines.push(`  - Attribution: ${attributionLine(row, i, result.metric)}`)
       lines.push(`  - Action timing: ${minionActionSummary(group.skill, alloc.supports, activeSceptreMods ?? undefined)}`)

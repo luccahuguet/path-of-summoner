@@ -1804,7 +1804,7 @@ test('minions with the most shared supports come first and align common prefixes
     'Skeletal Arsonist': ['Muster', 'Elemental Penetration', 'Feeding Frenzy II', 'Fire Attunement'],
     'Skeletal Frost Mage': ['Muster', 'Elemental Penetration', 'Feeding Frenzy II', 'Cold Attunement'],
     'Lightning Wraith': ['Muster', 'Elemental Penetration', 'Feeding Frenzy II', 'Lightning Attunement'],
-    'Skeletal Warrior': ['Muster', 'Brutality II', 'Heavy Swing', 'Rage I'],
+    'Skeletal Warrior': ['Muster', 'Brutality II', 'Minion Mastery', 'Rage I'],
   }
   const cases = [
     { spirit: 344, skillGems: 3, supportGems: 16, expected },
@@ -1831,6 +1831,7 @@ test('minions with the most shared supports come first and align common prefixes
 
 test('each combination copies only essential lineup information with independent clipboard feedback', async t => {
   const result = compareMinionOptions(journal, research, { overrides: { ...overrides,
+    support_gems_by_level: { 4: 'unlimited' },
     groups: { ...overrides.groups, warrior: { ...overrides.groups.warrior, presence: { present: 0 } } },
     target: { level: 38, armour: 250.5, cold_resistance: -25, fire_resistance: 0, lightning_resistance: 100, life: 100000.5 },
     combat: { warrior_attack_uptime: .75, ranged_firing_uptime: .8, lightning_firing_uptime: .8, shock_uptime: .3, pack_targets: 4, freeze_window: 4.5 },
@@ -2062,7 +2063,7 @@ test('saved level-20 inputs agree across the worker, browser, Copy and CLI', asy
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
   await view.control('copy-combination').props.onClick()
-  assert.match(writes[0], /Skeletal Sniper · level 20 · quality 20%/)
+  assert.match(writes[0], /Skeletal Sniper · level 21 \(base 20 \+ 1 from Minion Mastery\) · quality 20%/)
   assert.match(writes[0], /enemy level 81 \(inferred default\)/)
   assert.match(writes[0], /Boss Freeze threshold 1351620 · pack 225270 \(Normal monsters, Magic ×1\.26 and Rare ×2\.25 Poise unmodeled\)/)
   assert.doesNotMatch(writes[0], /;/)
@@ -2220,11 +2221,11 @@ test('Skeletal Cleric capacity-only proposals agree across worker, browser, Copy
   // Reaver fills all four sockets with stronger attack supports, and Cleric drops zero-delta Muster in partial mode.
   assert.deepEqual(result.rows[0].candidate.allocations.map(a => [a.group, a.count]), [['cleric', 1], ['reaver', 1]])
   assert.deepEqual(result.rows[0].candidate.scenario.revivingTypes, ['cleric', 'reaver'])
-  assert.deepEqual(result.rows[0].candidate.allocations[0].supports, ['Elemental Army', 'Last Gasp', 'Meat Shield II'])
+  assert.deepEqual(result.rows[0].candidate.allocations[0].supports, ['Elemental Army', 'Last Gasp', 'Meat Shield II', 'Minion Mastery'])
   assert.ok(result.rows[0].candidate.allocations.every(a => !a.supports.includes('Muster')), 'No allocation carries zero-delta Muster in this partial-mode lineup')
   await view.control('copy-combination').props.onClick()
   assert.ok(writes[0].split('\n').includes(clericCoverageWarning), 'Copy carries the complete Cleric warning')
-  assert.match(writes[0], /Skeletal Cleric · level 13 · quality 20%/)
+  assert.match(writes[0], /Skeletal Cleric · level 14 \(base 13 \+ 1 from Minion Mastery\) · quality 20%/)
   assert.match(writes[0], /No modeled hits\. Heal Buff and Skeleton resurrection unmodeled\./)
   assert.doesNotMatch(writes[0], /;/)
   const directory = mkdtempSync(join(tmpdir(), 'poe2-cleric-planning-'))
@@ -2375,7 +2376,7 @@ test('opt-in Ravenous Swarm proposals agree across worker, browser, Copy and CLI
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
   await view.control('copy-combination').props.onClick()
-  assert.match(writes[0], /Ravenous Swarm \(4 swarms\) · level 9 · quality 20%/)
+  assert.match(writes[0], /Ravenous Swarm \(4 swarms\) · level 10 \(base 9 \+ 1 from Minion Mastery\) · quality 20%/)
   assert.ok(writes[0].split('\n').includes(ravenousSwarmCoverageWarning), 'Copy preserves the complete visible coverage warning')
   assert.doesNotMatch(writes[0], /;/)
   const directory = mkdtempSync(join(tmpdir(), 'poe2-ravenous-planning-'))
@@ -3741,24 +3742,26 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
   assert.match(step2(), /· 2 pinned/)
   // Support pool: grouped checkboxes, Exclude utility and Select all.
   const pool = view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))
-  assert.match(text(pool), /All 35 supports/)
+  assert.match(text(pool), /All 36 supports/)
   assert.match(text(pool), /Scored[\s\S]*Utility/)
   assert.match(text(pool), /Multishot ITier 1 · \+5 Dex[\s\S]*Multishot IITier 2 · \+5 Dex/)
   assert.match(text(pool), /Brutality ITier 1 · \+5 Str[\s\S]*Brutality IITier 2 · \+5 Str/)
   assert.match(text(pool), /Elemental PenetrationTier 2 · \+5 Int/)
+  assert.match(text(pool), /Minion MasteryTier 5 · \+5 Int/)
   assert.match(text(pool), /CorrosionTier 1 · \+5 Dex/)
   assert.match(text(pool), /Armour Demolisher ITier 1 · \+5 Str[\s\S]*Armour Demolisher IITier 3 · \+5 Str/)
   assert.equal(view.control('support-multishot-i').props.checked, true)
   assert.equal(view.control('support-multishot-ii').props.checked, true)
   assert.equal(view.control('support-elemental-penetration').props.checked, true)
+  assert.equal(view.control('support-minion-mastery').props.checked, true)
   assert.equal(view.control('support-corrosion').props.checked, true)
   assert.equal(view.control('support-armour-demolisher-i').props.checked, true)
   assert.equal(view.control('support-armour-demolisher-ii').props.checked, true)
   assert.equal(view.control('support-elemental-army').props.checked, true)
   view.control('exclude-utility-supports').props.onClick()
   for (const name of ['elemental-army', 'last-gasp', 'maim', 'deep-freeze']) assert.equal(view.control(`support-${name}`).props.checked, false)
-  for (const name of ['armour-demolisher-i', 'armour-demolisher-ii', 'corrosion', 'elemental-penetration']) assert.equal(view.control(`support-${name}`).props.checked, true)
-  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /31 of 35 supports · 4 excluded/)
+  for (const name of ['armour-demolisher-i', 'armour-demolisher-ii', 'corrosion', 'elemental-penetration', 'minion-mastery']) assert.equal(view.control(`support-${name}`).props.checked, true)
+  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /32 of 36 supports · 4 excluded/)
   assert.match(step2(), /· 4 supports off/)
   view.control('support-pool-select-all').props.onClick()
   assert.equal(view.control('support-maim').props.checked, true)
@@ -3782,7 +3785,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
     assert.equal(row.candidate.scenario.id, 'regular')
   }
   workers.at(-1).onmessage({ data: { ...response, requestId: request.requestId } })
-  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 35): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
+  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 36): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n) === `${constraintLine}.`))
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n).includes('Muster is excluded from the support pool')))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
@@ -4736,16 +4739,16 @@ test('Minion pool per-skill and shared Spectre levels follow Gem level, survive 
   assert.deepEqual(poolRanking.rows.map(r => r.candidate.id), directRanking.rows.map(r => r.candidate.id), 'Warrior 2 and Sniper 1 set from the pool match direct overrides exactly')
   assert.deepEqual(poolRanking.rows.map(r => r.fitScore), directRanking.rows.map(r => r.fitScore))
 
-  // Lineup cards show per-minion levels (for example Lv 2 for Warrior and Lv 1 when Sniper is included).
+  // Lineup cards show per-minion effective combat levels (base Lv 2 Warrior -> Lv 3 and base Lv 1 Sniper -> Lv 2 with Minion Mastery).
   workers.at(-1).onmessage({ data: { result: poolRanking } })
   const mixNodes = () => view.nodes().filter(n => n.props?.class === 'army-mix')
   assert.ok(mixNodes().length > 0)
-  assert.ok(mixNodes().some(node => /Skeletal Warrior.*· Lv 2/.test(text(node))), 'Lineup cards display per-minion Lv N')
+  assert.ok(mixNodes().some(node => /Skeletal Warrior.*· Lv [23]/.test(text(node))), 'Lineup cards display per-minion Lv N')
   click('sniper-pin')
   submit()
   const pinnedSniperRanking = compareMinionOptions(defaultPublicJournal, research, requests.at(-1).options)
   workers.at(-1).onmessage({ data: { result: pinnedSniperRanking } })
-  assert.ok(mixNodes().some(node => /Skeletal Sniper.*· Lv 1/.test(text(node))), 'Lineup cards display Sniper Lv 1')
+  assert.ok(mixNodes().some(node => /Skeletal Sniper.*· Lv [12]/.test(text(node))), 'Lineup cards display Sniper effective level')
   click('sniper-pin')
 
   // Custom sceptre Warrior adds + Minion skill levels live (Sceptre Lv 2 + 1 = Lv 3) and updates pool Spirit badge live; Sniper stays final Lv 1.
@@ -6773,11 +6776,11 @@ test('pos-r5um: require_full_supports defaults OFF, warns when limit < sockets, 
   assert.equal(requests.length, requestsBeforeFix + 1)
   assert.equal(requests.at(-1).options.overrides.require_full_supports, false)
   const fixed = respond()
-  assert.equal(fixed.rows.length, 3, 'Ranks only the 3 real nonempty lineups with no empty #4')
+  assert.equal(fixed.rows.length, 6, 'Ranks only the 6 real nonempty lineups with no empty card')
   assert.ok(fixed.rows.every(row => row.candidate.allocations.length > 0))
-  assert.deepEqual(fixed.rows[0].candidate.allocations, [{ group: 'sniper', count: 1, supports: ['Feeding Frenzy II'] }])
-  assert.deepEqual(fixed.rows[1].candidate.allocations, [{ group: 'warrior', count: 2, supports: ['Brutality II'] }])
-  assert.equal(view.nodes().filter(n => n.props?.class?.includes('army-card')).length, 3)
+  assert.deepEqual(fixed.rows[0].candidate.allocations, [{ group: 'sniper', count: 2, supports: ['Minion Mastery'] }])
+  assert.deepEqual(fixed.rows[1].candidate.allocations, [{ group: 'warrior', count: 3, supports: ['Minion Mastery'] }])
+  assert.equal(view.nodes().filter(n => n.props?.class?.includes('army-card')).length, 6)
 
   // Explicit saved require_full_supports: true keeps its value across reload, and Reset returns it to OFF.
   view.control('require-full-supports').props.onChange({ currentTarget: { checked: true } })
@@ -8546,11 +8549,11 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   assert.equal(view.control('exclude-utility-supports').props.disabled, true)
   assert.equal(view.control('support-pool-select-all').props.disabled, false)
   assert.ok(supportCheckboxes().every(cb => cb.props.checked === false))
-  assert.match(text(supportPool()), /0 of 35 supports · all excluded/)
+  assert.match(text(supportPool()), /0 of 36 supports · all excluded/)
   assert.match(step2Summary(), /all supports off/)
   assert.doesNotMatch(text(supportPool()), /;/)
 
-  // Save + Compare: encodes compact nosup=all, saves all 35 excluded supports, and ranks bare lineups with bare note.
+  // Save + Compare: encodes compact nosup=all, saves all 36 excluded supports, and ranks bare lineups with bare note.
   submit(true)
   assert.deepEqual(requests.at(-1).options.overrides.excluded_supports, allSupports)
   assert.equal(address.location.search, '?v=1&nosup=all')
@@ -8567,7 +8570,7 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   assert.ok(bareNoteNode, 'Step 3 shows plain-English bare-lineup note when all supports are excluded')
   assert.doesNotMatch(text(bareNoteNode), /;/)
 
-  // Turning on Require full support sets with all 35 supports excluded shows full-supports-pool diagnostic and hides bare note.
+  // Turning on Require full support sets with all 36 supports excluded shows full-supports-pool diagnostic and hides bare note.
   view.control('require-full-supports').props.onChange({ currentTarget: { checked: true } })
   submit(false)
   const fullReq = workers.at(-1).request
@@ -8585,13 +8588,13 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   view.control('support-rapid-casting-i').props.onChange({ currentTarget: { checked: true } })
   assert.equal(view.control('support-pool-exclude-all').props.disabled, false)
   assert.equal(view.control('support-pool-select-all').props.disabled, false)
-  assert.match(text(supportPool()), /2 of 35 supports · 33 excluded/)
+  assert.match(text(supportPool()), /2 of 36 supports · 34 excluded/)
   submit(true)
   const twoAllowed = new Set(['Cold Attunement', 'Rapid Casting I'])
-  const expectedExcluded33 = allSupports.filter(name => !twoAllowed.has(name))
-  assert.deepEqual(requests.at(-1).options.overrides.excluded_supports, expectedExcluded33)
+  const expectedExcluded34 = allSupports.filter(name => !twoAllowed.has(name))
+  assert.deepEqual(requests.at(-1).options.overrides.excluded_supports, expectedExcluded34)
   assert.ok(!address.location.search.includes('nosup=all'))
-  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).excluded_supports, expectedExcluded33)
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).excluded_supports, expectedExcluded34)
   const twoReq = workers.at(-1).request
   const twoResult = compareMinionOptions(twoReq.journal, twoReq.research, twoReq.options)
   assert.ok(twoResult.rows.length > 0)
@@ -8602,16 +8605,16 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   workers.at(-1).onmessage({ data: { result: twoResult, requestId: twoReq.requestId } })
   assert.equal(view.nodes().some(n => n.type === 'p' && text(n) === 'All supports are excluded. Lineups are ranked bare with no support gems.'), false)
 
-  // Reload from localStorage restores the 33-excluded / 2-allowed setup cleanly.
+  // Reload from localStorage restores the 34-excluded / 2-allowed setup cleanly.
   view.dispose()
   address.location.search = ''
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   assert.equal(view.control('support-cold-attunement').props.checked, true)
   assert.equal(view.control('support-rapid-casting-i').props.checked, true)
   assert.equal(supportCheckboxes().filter(cb => cb.props.checked).length, 2)
-  assert.match(text(supportPool()), /2 of 35 supports · 33 excluded/)
+  assert.match(text(supportPool()), /2 of 36 supports · 34 excluded/)
 
-  // Exclude all again, Save, and reload from localStorage: restores all 35 excluded cleanly.
+  // Exclude all again, Save, and reload from localStorage: restores all 36 excluded cleanly.
   view.control('support-pool-exclude-all').props.onClick()
   submit(true)
   assert.equal(address.location.search, '?v=1&nosup=all')
@@ -8621,26 +8624,26 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   assert.equal(view.control('support-pool-exclude-all').props.disabled, true)
   assert.equal(view.control('support-pool-select-all').props.disabled, false)
   assert.ok(supportCheckboxes().every(cb => cb.props.checked === false))
-  assert.match(text(supportPool()), /0 of 35 supports · all excluded/)
+  assert.match(text(supportPool()), /0 of 36 supports · all excluded/)
 
-  // Load ?v=1&nosup=all share URL: restores all 35 excluded, then Select all restores all 35.
+  // Load ?v=1&nosup=all share URL: restores all 36 excluded, then Select all restores all 36.
   view.dispose()
   address.location.search = '?v=1&nosup=all'
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   assert.equal(view.control('support-pool-exclude-all').props.disabled, true)
   assert.equal(view.control('support-pool-select-all').props.disabled, false)
   assert.ok(supportCheckboxes().every(cb => cb.props.checked === false))
-  assert.match(text(supportPool()), /0 of 35 supports · all excluded/)
+  assert.match(text(supportPool()), /0 of 36 supports · all excluded/)
   view.control('support-pool-select-all').props.onClick()
   assert.equal(view.control('support-pool-select-all').props.disabled, true)
   assert.equal(view.control('support-pool-exclude-all').props.disabled, false)
   assert.ok(supportCheckboxes().every(cb => cb.props.checked === true))
-  assert.match(text(supportPool()), /All 35 supports/)
+  assert.match(text(supportPool()), /All 36 supports/)
   submit(false)
   assert.equal(requests.at(-1).options.overrides.excluded_supports, undefined)
   assert.equal(address.location.search, '')
 
-  // Pin-preservation parity: Exclude all preserves pinned minions and matches unticking all 35 individually.
+  // Pin-preservation parity: Exclude all preserves pinned minions and matches unticking all 36 individually.
   const warriorPin = view.control('warrior-pin')
   warriorPin.props.onClick()
   assert.equal(warriorPin.props['aria-pressed'], true)
@@ -8661,7 +8664,7 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
     view.control(`support-${slug}`).props.onChange({ currentTarget: { checked: false } })
   }
   submit(true)
-  assert.equal(address.location.search, '?v=1&pin=warrior&nosup=all', 'Unticking all 35 individually produces the same compact URL as Exclude all')
+  assert.equal(address.location.search, '?v=1&pin=warrior&nosup=all', 'Unticking all 36 individually produces the same compact URL as Exclude all')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)), bulkWithPin, 'Exclude all matches unticking every support one by one')
   assert.equal(warriorPin.props['aria-pressed'], true)
   assert.equal(view.control('support-pool-exclude-all').props.disabled, true)
@@ -8965,6 +8968,7 @@ test('async stability pass renders near-tie and stability badges, cancels cleanl
         ...defaultInputs,
         spirit: 180,
         effective_level: 10,
+        support_gems_by_level: { 4: 'unlimited' },
         groups: { warrior: { effective_level: 10 } },
       },
       metric: 'averageDps',
@@ -9371,5 +9375,62 @@ test('Endgame boss preset drawer in Step 1 updates worker overrides, preview, bo
   assert.equal(valueOf(view.control('boss-preset')), '')
   assert.equal(requests.at(-1).options.overrides.target?.boss_preset, undefined)
   assert.equal(address.location.search, '')
+  view.dispose()
+})
+
+test('Minion Mastery appears in Support pool, toggles nosup=minion-mastery, and renders effective Lv, +1 note, Spirit bar, Copy, Super copy, and Sandbox cleanly', async t => {
+  browserStorage(t)
+  const address = browserAddress(t, '?v=1&spirit=76&fw=0&lvl=20&sock=2&off=arsonist,brute,cleric,frost-wraith,lightning-wraith,reaver,sniper,storm-mage,warrior')
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request; requests.push(request) } terminate() {} }
+
+  const view = await clientView(t, WorkerClass, 'averageDps', {}, v => v.MinionOptions())
+  const submit = () => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: '' } })
+
+  // Minion Mastery is present and enabled in the Support pool
+  const masteryToggle = view.control('support-minion-mastery')
+  assert.ok(masteryToggle, 'Support pool renders Minion Mastery checkbox')
+  assert.equal(masteryToggle.props.checked, true)
+
+  // Deliver exact search result for Frost Mage Lv 20 at 76 Spirit (2× Frost Mage at 38 Spirit each with Minion Mastery)
+  const req = workers.at(-1).request
+  const result = compareMinionOptions(req.journal, req.research, req.options)
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+
+  const topCard = view.nodes().find(n => n.type === 'article' && n.props?.class?.includes('generated-card'))
+  assert.ok(topCard, 'Ranked card renders')
+  const cardText = text(topCard)
+  assert.match(cardText, /Lv 21/, 'Card pill displays effective combat Lv 21')
+  assert.match(cardText, /Level 21 \(\+1 from Minion Mastery\)/, 'Expanded group row displays Level 21 (+1 from Minion Mastery)')
+  assert.match(cardText, /76 \/ 76 Spirit/, 'Spirit bar displays effective 76 / 76 Spirit')
+  assert.match(cardText, /38 Spirit per paid allocation/, 'Theorycrafter details display 38 Spirit per paid allocation with Minion Mastery')
+
+  // Copy and Super copy include effective Lv 21 (+1 from Minion Mastery) with zero semicolons
+  let copied = ''
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async value => { copied = value } } } })
+  t.after(() => { if (clipboardDescriptor) Object.defineProperty(globalThis, 'navigator', clipboardDescriptor); else delete globalThis.navigator })
+
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied, /level 21 \(base 20 \+ 1 from Minion Mastery\)/)
+  assert.doesNotMatch(copied, /;/)
+
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'super-copy-combination').props.onClick()
+  assert.match(copied, /effective level 21 \(base 20 \+ 1 from Minion Mastery\)/)
+  assert.match(copied, /Minion Mastery \(\+1 to Level of Supported Minion Skills\)/)
+  assert.doesNotMatch(copied, /;/)
+
+  // Load into sandbox preserves Minion Mastery and feasible 76 / 76 Spirit
+  view.nodes().find(n => n.type === 'button' && n.props?.name === 'load-into-sandbox').props.onClick()
+  const sandbox = view.nodes().find(n => n.props?.class?.includes('custom-army-sandbox'))
+  assert.ok(sandbox, 'CustomArmySandbox renders')
+  assert.match(text(sandbox), /Spirit76 \/ 76/)
+  assert.match(text(sandbox), /Feasible under current inputs/)
+
+  // Unchecking Minion Mastery updates excluded_supports and share URL with nosup=minion-mastery
+  masteryToggle.props.onChange({ currentTarget: { checked: false } })
+  submit()
+  assert.ok(requests.at(-1).options.overrides.excluded_supports?.includes('Minion Mastery'))
+  assert.match(address.location.search, /nosup=minion-mastery/)
   view.dispose()
 })

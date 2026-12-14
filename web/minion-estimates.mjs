@@ -4,7 +4,7 @@ import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
-import { armyIceArmourMultiplier, ascendancyClassLabels, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeThresholdSummary, isRankingObjective, mapIncomingDpsMultiplier, mapLifeMultiplier, minionActorCount, normalizeMapModifiers, packCoverageSummary, rankingObjectives, unscoredAscendancyNotes } from './src/minion-budget.ts'
+import { armyIceArmourMultiplier, ascendancyClassLabels, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeThresholdSummary, hasMinionMastery, isRankingObjective, mapIncomingDpsMultiplier, mapLifeMultiplier, maxEffectiveGemLevel, minionActorCount, normalizeMapModifiers, packCoverageSummary, rankingObjectives, unscoredAscendancyNotes } from './src/minion-budget.ts'
 import {
   defaultHoldThresholdSeconds,
   defaultRareKillThresholdSeconds,
@@ -203,6 +203,13 @@ for (const [index, row] of generated.rows.entries()) {
   const { candidate } = row
   for (const hit of row.hitComponents) console.log(`${hit.unit} ${hit.component}: ${hit.packTargets} expected pack targets${hit.impactRadiusMetres === undefined ? '' : `, ${hit.impactRadiusMetres} m impact radius`}${hit.packOnly ? ', pack only, 20% less damage' : ''}${hit.poison ? `, ${Math.round(hit.poison.chance * 100)}% Poison chance, ${hit.poison.duration} s Poison` : ''}.`)
   console.log(`#${index + 1} supports: ${candidate.allocations.map(a => `${a.group} [${a.supports.join(', ') || 'none'}]`).join('; ') || 'none'}`)
+  const masteryLines = candidate.allocations.flatMap((a, i) => {
+    const u = candidate.units[i]
+    if (!hasMinionMastery(a.supports) || u.effective_level === undefined) return []
+    const eff = effectiveGemLevelWithSupports(u.effective_level, a.supports)
+    return [eff > u.effective_level ? `${a.group} Lv ${eff} (base ${u.effective_level} + 1)` : `${a.group} Lv ${eff} (capped at Lv ${maxEffectiveGemLevel})`]
+  })
+  if (masteryLines.length) console.log(`#${index + 1} Minion Mastery effective levels: ${masteryLines.join(' · ')}`)
   const skillUsage = candidateSkillInventoryUsage(generated.snapshot, candidate.allocations)
   if (skillUsage) console.log(`#${index + 1} skill gems used: ${formatSkillInventoryUsage(skillUsage)} (${Number.isFinite(skillUsage.totalOwned) ? `${skillUsage.totalUsed}/${skillUsage.totalOwned}` : `${skillUsage.totalUsed} total`})${skillUsage.assignments.length ? ` · ${formatSkillGemAssignments(skillUsage)}` : ''}`)
   const inventoryUsage = candidateSupportInventoryUsage(generated.snapshot, candidate.allocations)

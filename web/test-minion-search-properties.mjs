@@ -4,7 +4,7 @@ import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { calculateArmyHits, calculateArmyMetrics, minionFiringUptime } from './src/minion-budget.ts'
 import { compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { evaluateMusterCandidate } from './src/minion-muster.ts'
-import { defaultPublicJournal, isUndeadMinion, reservationEfficiency, reservationPassives } from './src/minion-planning.ts'
+import { actorsPerCountForSkillGem, baseSpiritForSkillGem, defaultPublicJournal, isUndeadMinion, reservationEfficiency, reservationPassives } from './src/minion-planning.ts'
 
 const research = loadResolvedMinionCatalog()
 const allSkills = research.planning_catalog.skills
@@ -103,8 +103,9 @@ function assertRowInvariants(row, context, label) {
     const eff = independentReservationEfficiency(group.skill, snapshot.resources.reservationModifiers)
     assert.equal(eff, reservationEfficiency(group.skill, snapshot.resources.reservationModifiers), `${label}: reservation efficiency mismatch for ${alloc.group}`)
     const paid = Math.max(0, alloc.count - group.freeCount)
-    expectedMinSpirit += paid * Math.round(group.inputs.baseSpirit.value[0] / (1 + eff / 100))
-    expectedMaxSpirit += paid * Math.round(group.inputs.baseSpirit.value[1] / (1 + eff / 100))
+    const baseSpirit = baseSpiritForSkillGem(group, alloc.skillGemLevel, snapshot.resources.gemLevelBonus, alloc.supports)
+    expectedMinSpirit += paid * Math.round(baseSpirit[0] / (1 + eff / 100))
+    expectedMaxSpirit += paid * Math.round(baseSpirit[1] / (1 + eff / 100))
 
     if (group.skill.tags.includes('companion')) companionCount += alloc.count
 
@@ -160,7 +161,7 @@ function assertRowInvariants(row, context, label) {
       assert.equal(candidate.units[i].actors_per_count, 3, `${label}: Loyal Pack must set 3 Hound actors`)
     }
     if (alloc.group === 'wolf-pack') {
-      assert.equal(candidate.units[i].actors_per_count, group.actorsPerCount, `${label}: Wolf Pack actors_per_count`)
+      assert.equal(candidate.units[i].actors_per_count, actorsPerCountForSkillGem(group, alloc.skillGemLevel, snapshot.resources.gemLevelBonus, snapshot.resources.loyalPack, alloc.supports), `${label}: Wolf Pack actors_per_count`)
     }
   }
 
@@ -277,13 +278,19 @@ function exhaustiveEnumerate(snapshot, assumptions) {
 
   const perGroup = activeGroups.map(g => {
     const eff = independentReservationEfficiency(g.skill, snapshot.resources.reservationModifiers)
+    const supportSets = buildGroupSupportSubsets(g, snapshot.catalog.supports, requireFull, maxSupportGems, assumptions)
+    const costForSupports = supports => {
+      const base = baseSpiritForSkillGem(g, undefined, snapshot.resources.gemLevelBonus, supports)
+      return Math.round(base[1] / (1 + eff / 100))
+    }
     return {
       group: g,
-      unitCost: Math.round(g.inputs.baseSpirit.value[1] / (1 + eff / 100)),
+      costForSupports,
+      minUnitCost: supportSets.length ? Math.min(...supportSets.map(costForSupports)) : Math.round(g.inputs.baseSpirit.value[1] / (1 + eff / 100)),
       isCompanion: g.skill.tags.includes('companion'),
       minCount: Math.max(1, g.freeCount),
       maxCount: g.skill.max_count,
-      supportSets: buildGroupSupportSubsets(g, snapshot.catalog.supports, requireFull, maxSupportGems, assumptions),
+      supportSets,
     }
   })
 
@@ -294,7 +301,7 @@ function exhaustiveEnumerate(snapshot, assumptions) {
       if (evaluated.candidate) candidates.push(evaluated.candidate)
       return
     }
-    const { group, unitCost, isCompanion, minCount, maxCount, supportSets } = perGroup[index]
+    const { group, costForSupports, minUnitCost, isCompanion, minCount, maxCount, supportSets } = perGroup[index]
     // Omit this group unless partial-support mode without Target Life forces active free sceptre Warriors (pos-p4iu).
     if (!(!requireFull && assumptions.enemy_life === undefined && group.id === 'warrior' && group.grantAvailable && group.freeCount > 0 && group.freeCount <= group.skill.max_count)) {
       visit(index + 1, rows, spentSpirit, usedSupports, usedCompanions)
@@ -305,9 +312,10 @@ function exhaustiveEnumerate(snapshot, assumptions) {
       const nextCompanions = usedCompanions + (isCompanion ? count : 0)
       if (nextCompanions > 1) break
       const paid = Math.max(0, count - group.freeCount)
-      const nextSpirit = spentSpirit + paid * unitCost
-      if (nextSpirit > spirit) break
+      if (spentSpirit + paid * minUnitCost > spirit) break
       for (const supports of supportSets) {
+        const nextSpirit = spentSpirit + paid * costForSupports(supports)
+        if (nextSpirit > spirit) continue
         const nextSupports = usedSupports + supports.length
         if (maxSupportGems !== null && nextSupports > maxSupportGems) continue
         rows.push({ group: group.id, count, supports })

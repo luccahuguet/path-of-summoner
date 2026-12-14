@@ -13,7 +13,7 @@ const journal = defaultPublicJournal, research = read('minions')
 const assumptions = { ...research.damage_assumptions, shock_uptime: 1, warrior_attack_uptime: 1, ranged_firing_uptime: 1, lightning_firing_uptime: 1 }
 const unit = (level = 13, quality = 0, supports = [], extra = {}) => ({ name: 'Skeletal Cleric', count: 1, effective_level: level, quality, damage_profile: 'cleric', supports, base_spirit: [21, 21], ...extra })
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`)
-const legal = ['Elemental Army', 'Feeding Frenzy I', 'Feeding Frenzy II', 'Last Gasp', 'Magnified Area I', 'Magnified Area II', 'Meat Shield I', 'Meat Shield II', 'Muster', 'Rapid Casting I', 'Rapid Casting II']
+const legal = ['Elemental Army', 'Feeding Frenzy I', 'Feeding Frenzy II', 'Last Gasp', 'Magnified Area I', 'Magnified Area II', 'Meat Shield I', 'Meat Shield II', 'Minion Mastery', 'Muster', 'Rapid Casting I', 'Rapid Casting II']
 const subsets = values => values.reduce((sets, value) => [...sets, ...sets.map(set => [...set, value])], [[]])
 
 test('Cleric native Life/ES capacity matches independent pinned fixtures with zero damage, Freeze and Shock', () => {

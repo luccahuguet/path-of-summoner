@@ -3,7 +3,7 @@ import { ascendancyProvenanceNoteFor, ascendancyTreePatch, ascendancyTreeSourceU
 import type { ArmyArmourBreak, ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
-import { attributeCostsForSupports, attributeLimitExcess, defaultGemLevel, defaultGemQuality, formatAttributeLimits, formatSkillInventory, formatSupportInventory, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, normalizeMinionPlanning, reservationEfficiency } from './minion-planning.ts'
+import { attributeCostsForSupports, attributeIndex, attributeLimitExcess, baseSpiritForSkillGem, defaultGemLevel, defaultGemQuality, formatAttributeLimits, formatSkillInventory, formatSupportInventory, fullSupportsLimitIssue, isUndeadMinion, nextSpiritBreakpoints, normalizeMinionPlanning, reservationEfficiency } from './minion-planning.ts'
 import { minimumPinnedSkillSpirit, minimumSpiritSkillAssignment, unitFor } from './minion-search.ts'
 import type { MinionAllocation } from './minion-search.ts'
 import type { PlanningJournal, PlanningOverrides, PlanningResearch, PlanningSnapshot } from './minion-planning.ts'
@@ -445,9 +445,22 @@ function explainNoLineups(snapshot: PlanningSnapshot, existing: readonly { scope
       return [{ scope: 'pins', code: 'pinned-spirit', message: `Pinned minions require at least ${pinnedMin} Spirit at your owned skill gem levels (${formatSkillInventory(snapshot.resources.skillGemsByLevel)}), available Spirit is ${spirit}.` }]
     }
   }
-  const minSpirit = (g: PlanningSnapshot['groups'][number]) => g.freeCount >= 1
-    ? 0
-    : calculateArmy([{ name: g.skill.name, count: 1, free_count: 0, base_spirit: g.inputs.baseSpirit.value!, role: 'Spirit floor' }], reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)).max
+  const masterySupport = snapshot.catalog.supports.find(s => s.name === 'Minion Mastery')
+  const masteryCanRun = masterySupport !== undefined
+    && !snapshot.resources.excludedSupports.includes('Minion Mastery')
+    && (snapshot.resources.supportGemsByLevel === null || snapshot.resources.supportGemsByLevel[masterySupport.tier - 1] > 0)
+    && (snapshot.resources.maxSupportGems === null || snapshot.resources.maxSupportGems >= 1)
+    && (snapshot.resources.attributeLimits === null || snapshot.resources.attributeLimits[attributeIndex(masterySupport.attribute)] === null || snapshot.resources.attributeLimits[attributeIndex(masterySupport.attribute)]! >= masterySupport.attribute_cost)
+  const minSpirit = (g: PlanningSnapshot['groups'][number]) => {
+    if (g.freeCount >= 1) return 0
+    const eff = reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)
+    const baseCost = calculateArmy([{ name: g.skill.name, count: 1, free_count: 0, base_spirit: g.inputs.baseSpirit.value!, role: 'Spirit floor' }], eff).max
+    if (!masteryCanRun || !masterySupport!.compatible_groups.includes(g.id) || g.hasCustomBaseSpirit || (g.inputs.supportSockets.value ?? snapshot.resources.supportSockets) < 1) return baseCost
+    const masteryBase = baseSpiritForSkillGem(g, undefined, snapshot.resources.gemLevelBonus, ['Minion Mastery'])
+    if (!masteryBase) return baseCost
+    const masteryCost = calculateArmy([{ name: g.skill.name, count: 1, free_count: 0, base_spirit: masteryBase, role: 'Spirit floor with Minion Mastery' }], eff).max
+    return Math.min(baseCost, masteryCost)
+  }
   const affordable = spirit === null ? active : active.filter(g => minSpirit(g) <= spirit)
   if (spirit !== null && !affordable.length) {
     const cheapest = Math.min(...active.map(minSpirit))

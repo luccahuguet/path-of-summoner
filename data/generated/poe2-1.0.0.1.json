@@ -18591,6 +18591,112 @@
         }
       ]
     },
+    "Minion Mastery": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 9035,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemMinionMastery",
+        "base_item_name": "Minion Mastery",
+        "base_item_row": 4309,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 654,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 654,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 654,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 654,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "skill_gem_row": 654,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 654,
+          "table": "SkillGems",
+          "value": 5
+        }
+      },
+      "granted_effect_id": "SupportMinionMasteryPlayer",
+      "granted_effect_row": 9035,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Minion Mastery",
+      "pob_skill_file": "src/Data/Skills/sup_int.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 8923,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "supported_minion_skill_gem_level_+": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 8923,
+              "table": "GrantedEffectStatSets",
+              "value": 1
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 8923,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 8923,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 51931,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportMinionMasteryPlayer",
+          "stat_set_row": 8923
+        }
+      ]
+    },
     "Multishot I": {
       "active_skill_id": null,
       "cast_time": {

@@ -1,6 +1,7 @@
 // Pure GGG in-game Build Planner (.build) JSON exporter: zero DOM dependencies so Node tests import it directly.
 // Schema verified against https://www.pathofexile.com/developer/docs/game (Build Planner Version 1 Experimental).
 // Reuses the verified BaseItemTypes gem IDs from pob-code.ts so there is a single source of truth.
+import { effectiveGemLevelWithSupports } from './minion-budget.ts'
 import { defaultGemLevel, defaultGemQuality, type PlanningSnapshot } from './minion-planning.ts'
 import { findPobSkillMapping, findPobSupportMapping, type ExportLineupGroup } from './pob-code.ts'
 
@@ -171,7 +172,14 @@ export function exportGggBuild(
       group?.skill.name ?? species ?? mapping.nameSpec.replace(/^(?:Spectre:\s*|Summon\s+)/, ''),
     )
     const grant = group?.skill.grant ?? mapping.grantedBy ?? null
-    const actorNote = formatActorNote(allocation.group, allocation.count, group?.actorsPerCount)
+    const combatLevel = effectiveGemLevelWithSupports(level, allocation.supports)
+    const actorsPerCount = group?.skill.pack && group.skill.model_levels
+      && combatLevel >= group.skill.model_levels[0]
+      && combatLevel <= group.skill.model_levels[1]
+      ? group.skill.pack.sizes[combatLevel - group.skill.model_levels[0]]
+        + (group.skill.pack.quality_per_actor ? Math.floor(quality / group.skill.pack.quality_per_actor) : 0)
+      : group?.actorsPerCount
+    const actorNote = formatActorNote(allocation.group, allocation.count, actorsPerCount)
 
     const supportIds: string[] = []
     const supportNames: string[] = []

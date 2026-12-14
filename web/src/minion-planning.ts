@@ -11,9 +11,11 @@ import {
   combineIncreasedMinionLifePercent,
   disciplineExtraShield,
   disciplineLevelRange,
+  effectiveGemLevelWithSupports,
   formatAscendancyBadge,
   formatAscendancyScoredSummary,
   formatAscendancySummary,
+  hasMinionMastery,
   hasNoModeledHits,
   infernalistAlreadyModeledNodes,
   infernalistNodeKeys,
@@ -246,18 +248,18 @@ export function reservationSummary(snapshot: PlanningSnapshot) {
     return `${reservationModifierText(modifier)}${feedback}`
   })
 }
-export function reservationGroupSummary(snapshot: PlanningSnapshot, group: PlanningSnapshot['groups'][number], skillGemLevel?: number) {
+export function reservationGroupSummary(snapshot: PlanningSnapshot, group: PlanningSnapshot['groups'][number], skillGemLevel?: number, supports?: readonly string[]) {
   const efficiency = reservationEfficiency(group.skill, snapshot.resources.reservationModifiers)
-  const base = skillGemLevel === undefined ? group.inputs.baseSpirit.value : baseSpiritForSkillGem(group, skillGemLevel, snapshot.resources.gemLevelBonus)
+  const base = baseSpiritForSkillGem(group, skillGemLevel, snapshot.resources.gemLevelBonus, supports)
   const cost = base && calculateArmy([{ name: group.skill.name, count: 1, base_spirit: base, role: 'Reservation summary' }], efficiency)
   return `${group.skill.name}: ${efficiency}% applicable efficiency · ${cost ? cost.min === cost.max ? cost.max : `${cost.min}–${cost.max}` : 'unknown'} Spirit per paid ${group.skill.pack ? 'pack' : 'allocation'}`
 }
 export type PlanningGroup = PlanningSnapshot['groups'][number]
 const spiritRange = (min: number, max: number) => min === max ? `${max}` : `${min}–${max}`
 // Live per-skill readout. Matches search: one calculateArmy row per paid allocation and max cost bounds the count.
-export function groupSpiritAffordability(snapshot: PlanningSnapshot, group: PlanningGroup, modifiers = snapshot.resources.reservationModifiers, skillGemLevel?: number) {
+export function groupSpiritAffordability(snapshot: PlanningSnapshot, group: PlanningGroup, modifiers = snapshot.resources.reservationModifiers, skillGemLevel?: number, supports?: readonly string[]) {
   const efficiency = reservationEfficiency(group.skill, modifiers)
-  const base = skillGemLevel === undefined ? group.inputs.baseSpirit.value : baseSpiritForSkillGem(group, skillGemLevel, snapshot.resources.gemLevelBonus)
+  const base = baseSpiritForSkillGem(group, skillGemLevel, snapshot.resources.gemLevelBonus, supports)
   const freeCount = group.freeCount
   if (base === null) return { minCost: null, maxCost: null, freeCount, maxAffordable: null, efficiency }
   const { min: minCost, max: maxCost } = calculateArmy([{ name: group.skill.name, count: 1, base_spirit: base, role: 'Affordability' }], efficiency)
@@ -274,16 +276,16 @@ export function formatGroupSpiritBadge(snapshot: PlanningSnapshot, group: Planni
 }
 const isCompanion = (group: PlanningGroup) => group.skill.tags.includes('companion')
 // Spirit-only readout for a ranked lineup. Adding a minion may change support or score trade-offs that this does not rerank.
-export function nextSpiritBreakpoints(snapshot: PlanningSnapshot, allocations: readonly { group: string; count: number; skillGemLevel?: number }[], spareSpirit: number) {
-  const active = allocations.filter(a => a.count > 0).map(a => ({ count: a.count, skillGemLevel: a.skillGemLevel, group: snapshot.groups.find(g => g.id === a.group)! }))
+export function nextSpiritBreakpoints(snapshot: PlanningSnapshot, allocations: readonly { group: string; count: number; skillGemLevel?: number; supports?: readonly string[] }[], spareSpirit: number) {
+  const active = allocations.filter(a => a.count > 0).map(a => ({ count: a.count, skillGemLevel: a.skillGemLevel, supports: a.supports, group: snapshot.groups.find(g => g.id === a.group)! }))
   const companions = active.reduce((n, a) => n + (isCompanion(a.group) ? a.count : 0), 0)
   const expandable = active.filter(a => a.count < a.group.skill.max_count && !(isCompanion(a.group) && companions >= 1))
-  const additions = (modifiers: ReservationModifier[], spare: number) => expandable.flatMap(({ group, skillGemLevel }) => {
-    const { minCost, maxCost } = groupSpiritAffordability(snapshot, group, modifiers, skillGemLevel)
+  const additions = (modifiers: ReservationModifier[], spare: number) => expandable.flatMap(({ group, skillGemLevel, supports }) => {
+    const { minCost, maxCost } = groupSpiritAffordability(snapshot, group, modifiers, skillGemLevel, supports)
     return maxCost ? [{ group: group.id, name: group.skill.name, minCost: minCost!, maxCost, extraSpiritNeeded: Math.max(0, maxCost - spare) }] : []
   }).sort((a, b) => a.extraSpiritNeeded - b.extraSpiritNeeded || a.name.localeCompare(b.name))
-  const spent = (modifiers: ReservationModifier[]) => active.reduce((total, { count, skillGemLevel, group }) => {
-    const base = skillGemLevel === undefined ? group.inputs.baseSpirit.value! : baseSpiritForSkillGem(group, skillGemLevel, snapshot.resources.gemLevelBonus)!
+  const spent = (modifiers: ReservationModifier[]) => active.reduce((total, { count, skillGemLevel, supports, group }) => {
+    const base = baseSpiritForSkillGem(group, skillGemLevel, snapshot.resources.gemLevelBonus, supports)!
     return total + calculateArmy([{ name: group.skill.name, count, free_count: group.freeCount, base_spirit: base, role: 'Breakpoint' }], reservationEfficiency(group.skill, modifiers)).max
   }, 0)
   const current = snapshot.resources.reservationModifiers, spentNow = spent(current)
@@ -503,9 +505,34 @@ export function isSkillGemLevelSupported(group: Pick<PlanningGroup, 'skill' | 'i
   const eff = effectiveLevelForSkillGem(group, skillGemLevel, gemLevelBonus)
   return group.skill.model_levels !== null && eff >= group.skill.model_levels[0] && eff <= group.skill.model_levels[1]
 }
-export function baseSpiritForSkillGem(group: Pick<PlanningGroup, 'skill' | 'inputs' | 'hasCustomEffectiveLevel' | 'hasCustomBaseSpirit'>, skillGemLevel: number | undefined, gemLevelBonus: number): [number, number] | null {
-  if (group.hasCustomBaseSpirit || skillGemLevel === undefined) return group.inputs.baseSpirit.value
-  return baseSpiritForSkillAtLevel(group.skill, effectiveLevelForSkillGem(group, skillGemLevel, gemLevelBonus))
+export function actorsPerCountForSkillGem(
+  group: Pick<PlanningGroup, 'id' | 'skill' | 'inputs' | 'hasCustomEffectiveLevel'>,
+  skillGemLevel: number | undefined,
+  gemLevelBonus: number,
+  loyalPack: boolean,
+  supports?: readonly string[],
+) {
+  if (group.skill.pack) {
+    const base = effectiveLevelForSkillGem(group, skillGemLevel, gemLevelBonus)
+    if (base == null || !Number.isInteger(base) || base < 1 || base > maxEffectiveGemLevel) return null
+    const level = effectiveGemLevelWithSupports(base, supports)
+    return group.skill.model_levels && level >= group.skill.model_levels[0] && level <= group.skill.model_levels[1]
+      ? group.skill.pack.sizes[level - group.skill.model_levels[0]] + (group.skill.pack.quality_per_actor ? Math.floor((group.inputs.quality.value ?? 0) / group.skill.pack.quality_per_actor) : 0)
+      : null
+  }
+  return group.id === 'hound' && loyalPack ? 3 : 1
+}
+export function baseSpiritForSkillGem(
+  group: Pick<PlanningGroup, 'skill' | 'inputs' | 'hasCustomEffectiveLevel' | 'hasCustomBaseSpirit'>,
+  skillGemLevel: number | undefined,
+  gemLevelBonus: number,
+  supports?: readonly string[],
+): [number, number] | null {
+  if (group.hasCustomBaseSpirit) return group.inputs.baseSpirit.value
+  if (skillGemLevel === undefined && !hasMinionMastery(supports)) return group.inputs.baseSpirit.value
+  const baseLevel = effectiveLevelForSkillGem(group, skillGemLevel, gemLevelBonus)
+  if (baseLevel == null || !Number.isInteger(baseLevel) || baseLevel < 1 || baseLevel > maxEffectiveGemLevel) return group.inputs.baseSpirit.value
+  return baseSpiritForSkillAtLevel(group.skill, effectiveGemLevelWithSupports(baseLevel, supports))
 }
 export function candidateSkillInventoryUsage(
   snapshot: Pick<PlanningSnapshot, 'groups' | 'resources'>,
@@ -1090,7 +1117,33 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     }
   }
   if (spirit.value !== null && pinned.every(g => g.inputs.baseSpirit.value !== null)) {
-    const minimum = pinned.reduce((total, g) => total + calculateArmy([{ name: g.skill.name, count: Math.max(1, g.freeCount), free_count: g.freeCount, base_spirit: g.inputs.baseSpirit.value!, role: 'Pinned minimum' }], reservationEfficiency(g.skill, reservationModifiers)).max, 0)
+    const masterySupport = catalog.supports.find(s => s.name === 'Minion Mastery')
+    const masteryAllowed = masterySupport !== undefined && !excludedSupports.includes('Minion Mastery')
+    const maxMasteryByGems = !masteryAllowed ? 0
+      : supportGemsByLevel !== null ? supportGemsByLevel[masterySupport.tier - 1]
+        : (maxSupportGems ?? Infinity)
+    const maxMasteryByAttr = !masteryAllowed ? 0
+      : attributeLimits !== null && attributeLimits[attributeIndex(masterySupport.attribute)] !== null
+        ? Math.floor(attributeLimits[attributeIndex(masterySupport.attribute)]! / masterySupport.attribute_cost)
+        : Infinity
+    const maxMasteryCopies = Math.min(maxMasteryByGems, maxMasteryByAttr)
+    const savings: number[] = []
+    let baseMinimum = 0
+    for (const g of pinned) {
+      const efficiency = reservationEfficiency(g.skill, reservationModifiers)
+      const baseCost = calculateArmy([{ name: g.skill.name, count: Math.max(1, g.freeCount), free_count: g.freeCount, base_spirit: g.inputs.baseSpirit.value!, role: 'Pinned minimum' }], efficiency).max
+      baseMinimum += baseCost
+      if (maxMasteryCopies > 0 && masterySupport && masterySupport.compatible_groups.includes(g.id) && !g.hasCustomBaseSpirit && g.freeCount === 0 && (g.inputs.supportSockets.value ?? supportSockets) >= 1) {
+        const masteryBase = baseSpiritForSkillGem(g, undefined, gemLevelBonus, ['Minion Mastery'])
+        if (masteryBase !== null) {
+          const masteryCost = calculateArmy([{ name: g.skill.name, count: 1, free_count: 0, base_spirit: masteryBase, role: 'Pinned minimum with Minion Mastery' }], efficiency).max
+          if (masteryCost < baseCost) savings.push(baseCost - masteryCost)
+        }
+      }
+    }
+    savings.sort((a, b) => b - a)
+    const maxSaving = savings.slice(0, maxMasteryCopies).reduce((sum, s) => sum + s, 0)
+    const minimum = baseMinimum - maxSaving
     if (minimum > spirit.value) diagnostic('pins', 'pinned-spirit', `Pinned minions require at least ${minimum} Spirit, available Spirit is ${spirit.value}.`)
   }
   diagnostic('presence', 'buff-correlation-unmodeled', 'Configured reviving types retain Muster credit at zero living presence. Zero-present groups provide no automatic Shock. Shock reliability and correlation are unmodeled. Spirit uses selected integer counts throughout.')

@@ -69,6 +69,7 @@ const expectedLegalSupports = [
   'Elemental Army',
   'Last Gasp',
   'Maim',
+  'Minion Mastery',
   'Muster',
   'Rage I',
   'Rapid Attacks I',
@@ -185,7 +186,7 @@ test('Faridun Impaler catalog metadata, opt-in behavior, legal supports, custom 
     .sort()
   assert.deepEqual(impalerSupports, waspSupports)
   assert.deepEqual(impalerSupports, [...expectedLegalSupports].sort())
-  assert.equal(impalerSupports.length, 25)
+  assert.equal(impalerSupports.length, 26)
 
   // Opt-in default off, unlock level 7, Bones of Ullr Undead scope, and Custom base Spirit override.
   assert.equal(prepareMinionComparison(journal, research, { overrides: { effective_level: 20 } }).snapshot.groups.find(g => g.id === 'faridun-impaler').inputs.summoned.value, false)

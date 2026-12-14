@@ -1,4 +1,4 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, derivedArmourBreakUptime, effectiveMapElementalResistance, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, mapModifiersProvenanceNote, maxEffectiveGemLevel, normalizeMinionPresence, pobUnholyMightSourceUrl, poisonMaxStacks, resolveAscendancy, resolveEffectiveMapModifiers, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, derivedArmourBreakUptime, effectiveGemLevelWithSupports, effectiveMapElementalResistance, hasMinionMastery, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, mapModifiersProvenanceNote, maxEffectiveGemLevel, normalizeMinionPresence, pobUnholyMightSourceUrl, poisonMaxStacks, resolveAscendancy, resolveEffectiveMapModifiers, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
 import type { ArmyMetricBound, AscendancyOverrides, LichAscendancyOverrides, MapModifiers, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
 import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory, SupportGemInventory } from './minion-planning.ts'
 import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isSkillGemLevelSupported, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
@@ -248,12 +248,13 @@ export function unitFor(g: Group, allocation: MinionAllocation, policy: MinionSe
   const effectiveLevel = allocation.skillGemLevel === undefined
     ? g.inputs.effectiveLevel.value!
     : effectiveLevelForSkillGem(g, allocation.skillGemLevel, gemLevelBonus)
-  const baseSpirit = allocation.skillGemLevel === undefined
-    ? g.inputs.baseSpirit.value!
-    : baseSpiritForSkillGem(g, allocation.skillGemLevel, gemLevelBonus)!
+  const combatLevel = effectiveLevel !== null && Number.isInteger(effectiveLevel) && effectiveLevel >= 1 && effectiveLevel <= maxEffectiveGemLevel
+    ? effectiveGemLevelWithSupports(effectiveLevel, allocation.supports)
+    : effectiveLevel
+  const baseSpirit = baseSpiritForSkillGem(g, allocation.skillGemLevel, gemLevelBonus, allocation.supports)!
   const quality = g.inputs.quality.value ?? 0
-  const actorsPerCount = g.skill.pack && g.skill.model_levels && effectiveLevel >= g.skill.model_levels[0] && effectiveLevel <= g.skill.model_levels[1]
-    ? g.skill.pack.sizes[effectiveLevel - g.skill.model_levels[0]] + (g.skill.pack.quality_per_actor ? Math.floor(quality / g.skill.pack.quality_per_actor) : 0)
+  const actorsPerCount = g.skill.pack && g.skill.model_levels && combatLevel >= g.skill.model_levels[0] && combatLevel <= g.skill.model_levels[1]
+    ? g.skill.pack.sizes[combatLevel - g.skill.model_levels[0]] + (g.skill.pack.quality_per_actor ? Math.floor(quality / g.skill.pack.quality_per_actor) : 0)
     : g.actorsPerCount
   return {
     name: g.skill.name, count: allocation.count, free_count: g.freeCount,
@@ -271,7 +272,7 @@ export function unitFor(g: Group, allocation: MinionAllocation, policy: MinionSe
 // Default build context only. Increased Companion capacity needs explicit modeling.
 export const companionsFit = (allocations: MinionAllocation[], groups: Map<string, Group>) => allocations.reduce((n, a) => n + (groups.get(a.group)?.skill.tags.includes('companion') ? a.count : 0), 0) <= 1
 
-function resourcesFor(snapshot: PlanningSnapshot, allocations: MinionAllocation[], policy: MinionSearchPolicy, context: ReturnType<typeof prepare>, partial = false) {
+function resourcesFor(snapshot: PlanningSnapshot, allocations: MinionAllocation[], policy: MinionSearchPolicy, context: ReturnType<typeof prepare>, partial = false, fullSupportSets = false) {
   const reasons: string[] = []
   const use: ResourceUse = { spirit: { min: 0, max: 0, remaining: 0 } }
   const active = allocations.filter(a => a.count > 0)
@@ -280,6 +281,7 @@ function resourcesFor(snapshot: PlanningSnapshot, allocations: MinionAllocation[
   const usedAttr: [number, number, number] = [0, 0, 0]
   const usedSkillGems = context.skillInventory === null ? null : new Array<number>(20).fill(0)
   const unassignedSkillMinCuts: number[] = []
+  const priceable: { g: Group; a: MinionAllocation }[] = []
   for (const a of allocations) {
     const g = context.groups.get(a.group)
     if (!g || !integer(a.count) || !list(a.supports)) { reasons.push(`Invalid allocation: ${a.group}`); continue }
@@ -317,12 +319,7 @@ function resourcesFor(snapshot: PlanningSnapshot, allocations: MinionAllocation[
     if (supports.some(s => !context.supportAllowed(s))) reasons.push(`Excluded support: ${g.id}`)
     if (supports.some(s => !context.contextual(g, s))) reasons.push(`Unresolved contextual support: ${g.id}`)
     if (context.fixed.get(g.id)?.some(name => !a.supports.includes(name))) reasons.push(`Required supports: ${g.id}`)
-    const baseSpirit = a.skillGemLevel === undefined ? g.inputs.baseSpirit.value : baseSpiritForSkillGem(g, a.skillGemLevel, context.gemLevelBonus)
-    if (baseSpirit !== null) {
-      const efficiency = reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)
-      const budget = calculateArmy([unitFor(g, a, policy, context.gemLevelBonus)], efficiency)
-      use.spirit.min += budget.min; use.spirit.max += budget.max
-    }
+    priceable.push({ g, a })
   }
   if (context.skillInventory !== null) {
     let skillOverflow = false
@@ -337,7 +334,8 @@ function resourcesFor(snapshot: PlanningSnapshot, allocations: MinionAllocation[
   }
   if (context.inventory !== null) {
     if (matchSupportInventory(selectedTiers, context.inventory) === null) reasons.push('Support gem inventory')
-  } else if (context.effectiveCap !== null && supportGems > context.effectiveCap) {
+    else if (fullSupportSets && context.inventorySuffixes !== null && priceable.some(({ g }) => context.inventorySuffixes![0] < groupSockets(g))) reasons.push('Support gem inventory')
+  } else if (context.effectiveCap !== null && (supportGems > context.effectiveCap || (fullSupportSets && priceable.some(({ g }) => groupSockets(g) > context.effectiveCap!)))) {
     reasons.push('Support gem budget')
   }
   if (context.attributeLimits !== null && !attributeLimitsFit(usedAttr, context.attributeLimits)) {
@@ -345,14 +343,23 @@ function resourcesFor(snapshot: PlanningSnapshot, allocations: MinionAllocation[
   }
   if (new Set(allocations.map(a => a.group)).size !== allocations.length) reasons.push('Duplicate skill group')
   if (!companionsFit(active, context.groups)) reasons.push('Default Companion limit: one Companion')
-  const spirit = snapshot.resources.spirit.value
-  if (spirit === null) reasons.push('Unknown total Spirit')
-  else { use.spirit.remaining = spirit - use.spirit.max; if (use.spirit.remaining < 0) reasons.push('Spirit budget') }
   if (!partial) {
     if ([...context.required].some(id => !active.some(a => a.group === id))) reasons.push('Required skill groups')
     const musterScoped = [...context.fixed.values()].some(names => names.includes('Muster'))
     if ((policy.requiredTypes ?? []).some(type => !active.some(a => suppliesType(context.groups.get(a.group)!, type, musterScoped)))) reasons.push('Required reviving types')
   }
+  for (const { g, a } of priceable) {
+    if (reasons.length > 0 && a.supports.includes('Minion Mastery')) continue
+    const baseSpirit = baseSpiritForSkillGem(g, a.skillGemLevel, context.gemLevelBonus, a.supports)
+    if (baseSpirit !== null) {
+      const efficiency = reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)
+      const budget = calculateArmy([unitFor(g, a, policy, context.gemLevelBonus)], efficiency)
+      use.spirit.min += budget.min; use.spirit.max += budget.max
+    }
+  }
+  const spirit = snapshot.resources.spirit.value
+  if (spirit === null) reasons.push('Unknown total Spirit')
+  else { use.spirit.remaining = spirit - use.spirit.max; if (use.spirit.remaining < 0) reasons.push('Spirit budget') }
   return { reasons: [...new Set(reasons)], use }
 }
 
@@ -399,6 +406,7 @@ interface PreparedLoadout {
   readonly suffixes: TierTuple
   readonly tierKey: number
   readonly attrCosts: AttributeCostTuple
+  readonly unitCost: { readonly min: number; readonly max: number }
 }
 
 function armyArmourBreakRate(loadouts: readonly PreparedLoadout[], counts: readonly number[], shock: number): number {
@@ -464,6 +472,7 @@ interface PreparedLoadoutsResult {
   upper: Metrics
   upperBroken: Metrics
   cost: ReturnType<typeof calculateArmy>
+  hasVaryingCost: boolean
   contribution: (supports: string[]) => Metrics
   shock: (supports: string[]) => number
   iceArmour: (supports: string[]) => number
@@ -471,6 +480,45 @@ interface PreparedLoadoutsResult {
   orderings: Map<string, PreparedGroupOrdering>
   baseGroup?: PreparedLoadoutsResult
   musterOnlyLoadouts?: Map<string[], PreparedLoadout>
+}
+
+function canSupportSetFitGroup(
+  g: Group,
+  supportNames: readonly string[],
+  sockets: number,
+  context: ReturnType<typeof prepare>,
+  fullSupportSets = false,
+): boolean {
+  if (supportNames.length > sockets) return false
+  if (context.inventory === null && context.effectiveCap !== null && (supportNames.length > context.effectiveCap || (fullSupportSets && sockets > context.effectiveCap))) return false
+  if (fullSupportSets && context.inventorySuffixes !== null && context.inventorySuffixes[0] < sockets) return false
+  const tiers: number[] = []
+  const usedAttr: [number, number, number] = [0, 0, 0]
+  const families = new Set<string>()
+  const exclusions = new Set<string>()
+  for (const name of supportNames) {
+    const s = context.supports.get(name)
+    if (!s) return false
+    if (!context.supportAllowed(s)) return false
+    if (!s.compatible_groups.includes(g.id) || (s.name === 'Muster' && !isUndeadMinion(g.skill))) return false
+    if (!context.contextual(g, s)) return false
+    if (families.has(s.family)) return false
+    families.add(s.family)
+    if (s.model_exclusion_group !== null) {
+      if (exclusions.has(s.model_exclusion_group)) return false
+      exclusions.add(s.model_exclusion_group)
+    }
+    tiers.push(s.tier)
+    usedAttr[attributeIndex(s.attribute)] += s.attribute_cost
+  }
+  if (context.inventory !== null && matchSupportInventory(tiers, context.inventory) === null) return false
+  if (context.attributeLimits !== null && !attributeLimitsFit(usedAttr, context.attributeLimits)) return false
+  return true
+}
+
+function canMasteryEnterGroup(g: Group, required: readonly string[], sockets: number, context: ReturnType<typeof prepare>, fullSupportSets = false): boolean {
+  const candidate = required.includes('Minion Mastery') ? required : [...required, 'Minion Mastery']
+  return canSupportSetFitGroup(g, candidate, sockets, context, fullSupportSets)
 }
 
 function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, policy: MinionSearchPolicy, context: ReturnType<typeof prepare>, g: Group, cache: Map<string, Metrics>, musterMultiplier?: number, fullSupportSets = false, skillGemLevel?: number, skipDominatedLowerTiers: ReadonlySet<string> = EMPTY_DOMINATED_TIERS, computeBroken = false, baseGroup?: PreparedLoadoutsResult, skipZeroPenetration = false): PreparedLoadoutsResult {
@@ -537,7 +585,7 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
       }
       return a.name.localeCompare(b.name)
     })
-    let optional = rawOptional
+    let optional = context.effectiveCap !== null && required.length >= context.effectiveCap ? [] : rawOptional
     if (skipDominatedLowerTiers.size > 0) {
       const optionalNames = new Set(rawOptional.map(s => s.name))
       const skipped = new Set<string>()
@@ -549,77 +597,150 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
       if (skipped.size > 0) optional = rawOptional.filter(s => !skipped.has(s.name))
     }
     const baseCount = Math.max(1, g.freeCount)
-    const baseAllocation: MinionAllocation = { group: g.id, count: baseCount, supports: [...required].sort(), ...gemField }
-    const baseValid = resourcesFor(snapshot, [baseAllocation], policy, context, true).reasons.length === 0
+    const paidBaseCount = Math.max(0, baseCount - g.freeCount)
+    const efficiency = reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)
     const templateUnit = unitFor(g, { group: g.id, count: 1, supports: [], ...gemField }, policy, context.gemLevelBonus)
     const templatePrefix = unitKeyPrefix(templateUnit)
+    const baseUnitCost = calculateArmy([{ ...templateUnit, free_count: 0 }], efficiency)
+    const masteryPossible = canMasteryEnterGroup(g, required, sockets, context, fullSupportSets)
+      && (required.includes('Minion Mastery') || optional.some(s => s.name === 'Minion Mastery'))
+    if (!masteryPossible) {
+      optional = optional.filter(s => s.name !== 'Minion Mastery')
+    }
+    const masteryTemplateUnit = masteryPossible
+      ? unitFor(g, { group: g.id, count: 1, supports: ['Minion Mastery'], ...gemField }, policy, context.gemLevelBonus)
+      : templateUnit
+    const masteryTemplatePrefix = masteryPossible ? unitKeyPrefix(masteryTemplateUnit) : templatePrefix
+    const masteryUnitCost = masteryPossible ? calculateArmy([{ ...masteryTemplateUnit, free_count: 0 }], efficiency) : baseUnitCost
+    if (skipZeroPenetration && !fullSupportSets && masteryPossible && templateUnit.effective_level !== undefined && templateUnit.effective_level >= maxEffectiveGemLevel && masteryUnitCost.max === baseUnitCost.max && masteryUnitCost.min === baseUnitCost.min) {
+      optional = optional.filter(s => s.name !== 'Minion Mastery')
+    }
+    const groupShock = armyShockMultiplier([templateUnit], shockAssumptions)
+    const groupIceArmour = armyIceArmourMultiplier([templateUnit], iceAssumptions)
+    const baseAllocation: MinionAllocation = { group: g.id, count: baseCount, supports: [...required].sort(), ...gemField }
+    const spiritBudget = snapshot.resources.spirit.value
+    const baseValid = canSupportSetFitGroup(g, required, sockets, context, fullSupportSets) && (() => {
+      const baseReasons = resourcesFor(snapshot, [baseAllocation], policy, context, true, fullSupportSets).reasons
+      const spiritOnlyFailure = baseReasons.length === 1 && baseReasons[0] === 'Spirit budget'
+      const canLowerSpiritWithMastery = spiritOnlyFailure
+        && spiritBudget !== null
+        && !required.includes('Minion Mastery')
+        && masteryPossible
+        && optional.some(s => s.name === 'Minion Mastery')
+        && masteryUnitCost.max < baseUnitCost.max
+        && paidBaseCount * masteryUnitCost.max <= spiritBudget
+      return baseReasons.length === 0 || canLowerSpiritWithMastery
+    })()
     const hasSupportResourceLimit = context.inventory !== null || context.effectiveCap !== null || context.attributeLimits !== null
     const usedFamilies = new Set<string>()
     const usedExclusions = new Set<string>()
+    const runningTierCounts: [number, number, number, number, number] = [0, 0, 0, 0, 0]
+    const runningAttrCosts: [number, number, number] = [0, 0, 0]
+    let reqHasMastery = false
+    let reqHasCorrosion = false
+    let reqHasDeepFreeze = false
+    let reqDemolisher = false
     for (const name of required) {
+      if (name === 'Minion Mastery') reqHasMastery = true
+      else if (name === 'Corrosion') reqHasCorrosion = true
+      else if (name === 'Deep Freeze') reqHasDeepFreeze = true
+      else if (isArmourDemolisherSupport(name)) reqDemolisher = true
       const s = context.supports.get(name)
       if (s) {
         usedFamilies.add(s.family)
         if (s.model_exclusion_group !== null) usedExclusions.add(s.model_exclusion_group)
+        runningTierCounts[s.tier - 1]++
+        runningAttrCosts[attributeIndex(s.attribute)] += s.attribute_cost
       }
     }
-    const visit = (index: number, chosen: string[]) => {
+    const optTierIdx = optional.map(s => s.tier - 1)
+    const optAttrIdx = optional.map(s => attributeIndex(s.attribute))
+    const optAttrCost = optional.map(s => s.attribute_cost)
+    const optIsMastery = optional.map(s => s.name === 'Minion Mastery')
+    const optIsCorrosion = optional.map(s => s.name === 'Corrosion')
+    const optIsDeepFreeze = optional.map(s => s.name === 'Deep Freeze')
+    const optIsDemolisher = optional.map(s => isArmourDemolisherSupport(s.name))
+    const optIsPen = optional.map(s => s.name === 'Elemental Penetration')
+    const visit = (index: number, chosen: string[], usesMastery: boolean, hasCorrosion: boolean, hasDeepFreeze: boolean, hasOptDemolisher: boolean) => {
       if (fullSupportSets && chosen.length + (optional.length - index) < sockets) return
       const sortedSupports = chosen.length <= 1 ? [...chosen] : [...chosen].sort()
-      const a: MinionAllocation = { group: g.id, count: baseCount, supports: sortedSupports, ...gemField }
-      if (hasSupportResourceLimit && chosen.length > required.length && resourcesFor(snapshot, [a], policy, context, true).reasons.length) return
+      if (hasSupportResourceLimit && chosen.length > required.length) {
+        const a: MinionAllocation = { group: g.id, count: baseCount, supports: sortedSupports, ...gemField }
+        const rs = resourcesFor(snapshot, [a], policy, context, true).reasons
+        if (rs.some(r => r !== 'Spirit budget')) return
+      }
       if (!fullSupportSets || chosen.length === sockets) {
-        const chosenDemolisher = chosen.find(isArmourDemolisherSupport)
-        const legalDemolisher = !chosenDemolisher || required.includes(chosenDemolisher) || groupHasNativeBreak || (groupHasPoison && chosen.includes('Corrosion'))
-        if (legalDemolisher) {
-          const unit: MinionUnit = { ...templateUnit, supports: sortedSupports }
-          const contribution = contributionFor(unit, assumptions, cache, context.extraShield, 0, aKey0, templatePrefix, assumptions0)
-          const legalDeepFreeze = !chosen.includes('Deep Freeze') || contribution.freezePressure.singleTarget > 0
+        const legalDemolisher = !hasOptDemolisher || reqDemolisher || groupHasNativeBreak || (groupHasPoison && hasCorrosion)
+        const unitCost = usesMastery ? masteryUnitCost : baseUnitCost
+        const spiritFits = spiritBudget !== null && paidBaseCount * unitCost.max <= spiritBudget
+        if (legalDemolisher && spiritFits) {
+          const activeTemplate = usesMastery ? masteryTemplateUnit : templateUnit
+          const activePrefix = usesMastery ? masteryTemplatePrefix : templatePrefix
+          const unit: MinionUnit = { ...activeTemplate, supports: sortedSupports }
+          const contribution = contributionFor(unit, assumptions, cache, context.extraShield, 0, aKey0, activePrefix, assumptions0)
+          const legalDeepFreeze = !hasDeepFreeze || contribution.freezePressure.singleTarget > 0
           if (!fullSupportSets || legalDeepFreeze) {
-            const brokenContribution = computeBroken ? contributionFor(unit, assumptions, cache, context.extraShield, 1, aKey1, templatePrefix, assumptions1) : contribution
+            const brokenContribution = computeBroken ? contributionFor(unit, assumptions, cache, context.extraShield, 1, aKey1, activePrefix, assumptions1) : contribution
             let nativeBreakRate = 0
             let corrosionBreakFactor = 0
             let maxSingleBreakRate = 0
-            if (computeBroken && (groupHasNativeBreak || groupHasPoison && chosen.includes('Corrosion'))) {
+            if (computeBroken && (groupHasNativeBreak || groupHasPoison && hasCorrosion)) {
               const ab = calculateArmyArmourBreak([unit], 1, assumptions0, {}).byUnit[0]
               nativeBreakRate = ab.nativeBreakPerSecond * ab.demolisherMultiplier
               corrosionBreakFactor = ab.hasCorrosion ? corrosionArmourBreakPercent * ab.demolisherMultiplier : 0
               maxSingleBreakRate = ab.armourBreakPerSecond
             }
-            const counts = loadoutTierCounts(sortedSupports, context.supports)
-            const attrCosts = attributeCostsForSupports(sortedSupports.map(name => context.supports.get(name)!))
+            const suffixes = supportInventorySuffixes(runningTierCounts)
+            const tierKey = packTierCounts(runningTierCounts)
+            const attrCosts: AttributeCostTuple = [runningAttrCosts[0], runningAttrCosts[1], runningAttrCosts[2]]
             loadouts.set(sortedSupports, {
               contribution,
               brokenContribution,
-              shock: armyShockMultiplier([unit], shockAssumptions),
-              iceArmour: armyIceArmourMultiplier([unit], iceAssumptions),
+              shock: groupShock,
+              iceArmour: groupIceArmour,
               nativeBreakRate,
               corrosionBreakFactor,
               maxSingleBreakRate,
               identity: JSON.stringify(sortedSupports),
-              suffixes: supportInventorySuffixes(counts),
-              tierKey: packTierCounts(counts),
+              suffixes,
+              tierKey,
               attrCosts,
+              unitCost: { min: unitCost.min, max: unitCost.max },
             })
           }
         }
       }
-      if (chosen.length === sockets) return
+      if (chosen.length === sockets || (context.effectiveCap !== null && chosen.length >= context.effectiveCap)) return
       for (let i = index; i < optional.length; i++) {
+        if (needsAttunementForPen && optIsPen[i] && !usedExclusions.has('attunement')) continue
         const s = optional[i]
-        if (needsAttunementForPen && s.name === 'Elemental Penetration' && !usedExclusions.has('attunement')) continue
         if (usedFamilies.has(s.family)) continue
         if (s.model_exclusion_group !== null && usedExclusions.has(s.model_exclusion_group)) continue
         usedFamilies.add(s.family)
         if (s.model_exclusion_group !== null) usedExclusions.add(s.model_exclusion_group)
-        chosen.push(s.name)
-        visit(i + 1, chosen)
-        chosen.pop()
+        runningTierCounts[optTierIdx[i]]++
+        runningAttrCosts[optAttrIdx[i]] += optAttrCost[i]
+        const attrOk = context.attributeLimits === null || attributeLimitsFit(runningAttrCosts, context.attributeLimits)
+        let invOk = true
+        if (attrOk && context.inventorySuffixes !== null) {
+          let suf = 0
+          for (let t = 4; t >= 0; t--) {
+            suf += runningTierCounts[t]
+            if (suf > context.inventorySuffixes[t]) { invOk = false; break }
+          }
+        }
+        if (attrOk && invOk) {
+          chosen.push(s.name)
+          visit(i + 1, chosen, usesMastery || optIsMastery[i], hasCorrosion || optIsCorrosion[i], hasDeepFreeze || optIsDeepFreeze[i], hasOptDemolisher || optIsDemolisher[i])
+          chosen.pop()
+        }
+        runningTierCounts[optTierIdx[i]]--
+        runningAttrCosts[optAttrIdx[i]] -= optAttrCost[i]
         usedFamilies.delete(s.family)
         if (s.model_exclusion_group !== null) usedExclusions.delete(s.model_exclusion_group)
       }
     }
-    if (baseValid) visit(0, [...required])
+    if (baseValid) visit(0, [...required], reqHasMastery, reqHasCorrosion, reqHasDeepFreeze, false)
   }
   const muster = context.supports.get('Muster')
   if (musterMultiplier !== undefined && muster?.context === 'muster' && context.supportAllowed(muster) && context.supportFitsAttribute(muster) && (context.inventorySuffixes === null || context.inventorySuffixes[muster.tier - 1] > 0) && isUndeadMinion(g.skill) && muster.compatible_groups.includes(g.id)) {
@@ -686,7 +807,18 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
   }
   const emptyUnit = unitFor(g, { group: g.id, count: 1, supports: [], ...gemField }, policy, context.gemLevelBonus)
   const efficiency = reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)
-  const cost = baseGroup ? baseGroup.cost : calculateArmy([{ ...emptyUnit, free_count: 0 }], efficiency)
+  const fallbackCost = baseGroup ? baseGroup.cost : calculateArmy([{ ...emptyUnit, free_count: 0 }], efficiency)
+  let minCostMin = Infinity, minCostMax = Infinity, maxCostMin = -Infinity, maxCostMax = -Infinity
+  for (const loadout of loadouts.values()) {
+    if (loadout.unitCost.min < minCostMin) minCostMin = loadout.unitCost.min
+    if (loadout.unitCost.max < minCostMax) minCostMax = loadout.unitCost.max
+    if (loadout.unitCost.min > maxCostMin) maxCostMin = loadout.unitCost.min
+    if (loadout.unitCost.max > maxCostMax) maxCostMax = loadout.unitCost.max
+  }
+  const cost = loadouts.size > 0
+    ? { ...fallbackCost, min: minCostMin, max: minCostMax }
+    : fallbackCost
+  const hasVaryingCost = loadouts.size > 1 && (minCostMin !== maxCostMin || minCostMax !== maxCostMax)
   const contribution = (supports: string[]) => loadouts.get(supports)!.contribution
   const emptyShock = armyShockMultiplier([emptyUnit], { ...assumptions, shock_uptime: 1 })
   const shock = (supports: string[]) => loadouts.get(supports)?.shock ?? emptyShock
@@ -695,7 +827,7 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
   const orderings = new Map<string, PreparedGroupOrdering>()
   const byIdentity = baseGroup ? new Map(baseGroup.byIdentity) : new Map<string, PreparedLoadout>()
   for (const loadout of (baseGroup ? musterOnlyLoadouts!.values() : loadouts.values())) byIdentity.set(loadout.identity, loadout)
-  return { loadouts, byIdentity, upper, upperBroken, cost, contribution, shock, iceArmour, maxBreakRateAt, orderings, baseGroup, musterOnlyLoadouts }
+  return { loadouts, byIdentity, upper, upperBroken, cost, hasVaryingCost, contribution, shock, iceArmour, maxBreakRateAt, orderings, baseGroup, musterOnlyLoadouts }
 }
 
 // Linear in counts except Poison, whose sources share each target's cap. A contribution's damage holds its own
@@ -945,7 +1077,7 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
       if (assigned !== undefined && !g.hasCustomEffectiveLevel && field === 'effectiveLevel') {
         return { scope: `${g.id}.${field}`, value: units[i].effective_level, kind: 'assumed' as const, source: `planning override: Lv ${assigned} uncut skill gem${gemLevelBonus > 0 ? ` + ${gemLevelBonus} bonus` : ''}`, evidence: undefined }
       }
-      if (assigned !== undefined && !g.hasCustomBaseSpirit && field === 'baseSpirit') {
+      if ((assigned !== undefined || hasMinionMastery(allocations[i].supports)) && !g.hasCustomBaseSpirit && field === 'baseSpirit') {
         return { scope: `${g.id}.${field}`, value: [...units[i].base_spirit], kind: 'assumed' as const, source: `catalog: ${g.skill.reservation.source}`, evidence: g.skill.reservation.evidence ? { ...g.skill.reservation.evidence } : undefined }
       }
       return { scope: `${g.id}.${field}`, ...value }
@@ -1059,33 +1191,96 @@ export function minimumPinnedSkillSpirit(snapshot: PlanningSnapshot, groupIds: r
   const gemLevelBonus = snapshot.resources.gemLevelBonus ?? 0
   const groups = groupIds.map(id => snapshot.groups.find(g => g.id === id)).filter((g): g is Group => g !== undefined)
   if (groups.length !== groupIds.length) return null
+  const masterySupport = snapshot.catalog.supports.find(s => s.name === 'Minion Mastery')
+  const masteryAllowed = masterySupport !== undefined && !snapshot.resources.excludedSupports.includes('Minion Mastery')
+  const maxMasteryByGems = !masteryAllowed ? 0
+    : snapshot.resources.supportGemsByLevel !== null ? snapshot.resources.supportGemsByLevel[masterySupport.tier - 1]
+      : (snapshot.resources.maxSupportGems ?? Infinity)
+  const maxMasteryByAttr = !masteryAllowed ? 0
+    : snapshot.resources.attributeLimits !== null && snapshot.resources.attributeLimits[attributeIndex(masterySupport.attribute)] !== null
+      ? Math.floor(snapshot.resources.attributeLimits[attributeIndex(masterySupport.attribute)]! / masterySupport.attribute_cost)
+      : Infinity
+  const maxMasteryCopies = Math.min(maxMasteryByGems, maxMasteryByAttr)
+  const canUseMastery = (g: Group) => maxMasteryCopies > 0 && masterySupport !== undefined && masterySupport.compatible_groups.includes(g.id) && !g.hasCustomBaseSpirit && g.freeCount === 0 && (g.inputs.supportSockets.value ?? snapshot.resources.supportSockets) >= 1
+  const topMasterySavings = (savings: readonly number[]) => {
+    if (maxMasteryCopies <= 0 || !savings.length) return 0
+    if (maxMasteryCopies >= savings.length) return savings.reduce((sum, s) => sum + s, 0)
+    const sorted = [...savings].sort((a, b) => b - a)
+    let sum = 0
+    for (let i = 0; i < maxMasteryCopies; i++) sum += sorted[i]
+    return sum
+  }
+  const groupCostAndSavingAt = (g: Group, level: number | undefined, eff: number): { baseCost: number; saving: number } | null => {
+    const base = baseSpiritForSkillGem(g, level, gemLevelBonus)
+    if (!base) return null
+    const baseCost = calculateArmy([{ name: g.skill.name, count: Math.max(1, g.freeCount), free_count: g.freeCount, base_spirit: base, role: 'Pinned minimum' }], eff).max
+    if (!canUseMastery(g)) return { baseCost, saving: 0 }
+    const masteryBase = baseSpiritForSkillGem(g, level, gemLevelBonus, ['Minion Mastery'])
+    if (!masteryBase) return { baseCost, saving: 0 }
+    const masteryCost = calculateArmy([{ name: g.skill.name, count: 1, free_count: 0, base_spirit: masteryBase, role: 'Pinned minimum with Minion Mastery' }], eff).max
+    return { baseCost, saving: Math.max(0, baseCost - masteryCost) }
+  }
   if (skillInventory === null) {
     if (groups.some(g => g.inputs.baseSpirit.value === null)) return null
-    return groups.reduce((total, g) => total + calculateArmy([{ name: g.skill.name, count: Math.max(1, g.freeCount), free_count: g.freeCount, base_spirit: g.inputs.baseSpirit.value!, role: 'Pinned minimum' }], reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)).max, 0)
+    let total = 0
+    const savings: number[] = []
+    for (const g of groups) {
+      const eff = reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)
+      const baseCost = calculateArmy([{ name: g.skill.name, count: Math.max(1, g.freeCount), free_count: g.freeCount, base_spirit: g.inputs.baseSpirit.value!, role: 'Pinned minimum' }], eff).max
+      total += baseCost
+      if (canUseMastery(g)) {
+        const masteryBase = baseSpiritForSkillGem(g, undefined, gemLevelBonus, ['Minion Mastery'])
+        if (masteryBase) {
+          const masteryCost = calculateArmy([{ name: g.skill.name, count: 1, free_count: 0, base_spirit: masteryBase, role: 'Pinned minimum with Minion Mastery' }], eff).max
+          if (masteryCost < baseCost) savings.push(baseCost - masteryCost)
+        }
+      }
+    }
+    return total - topMasterySavings(savings)
   }
   const fixedGroups = groups.filter(g => !g.usesSkillGem || g.hasCustomEffectiveLevel)
   const customSkillGroups = groups.filter(g => g.usesSkillGem && g.hasCustomEffectiveLevel)
   const autoGroups = groups.filter(g => g.usesSkillGem && !g.hasCustomEffectiveLevel)
   const remaining = [...skillInventory]
-  let baseTotal = 0
+  let fixedBaseTotal = 0
+  const fixedSavings: number[] = []
   for (const g of fixedGroups) {
     if (g.inputs.baseSpirit.value === null) return null
-    baseTotal += calculateArmy([{ name: g.skill.name, count: Math.max(1, g.freeCount), free_count: g.freeCount, base_spirit: g.inputs.baseSpirit.value, role: 'Pinned minimum' }], reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)).max
+    const info = groupCostAndSavingAt(g, undefined, reservationEfficiency(g.skill, snapshot.resources.reservationModifiers))
+    if (info === null) return null
+    fixedBaseTotal += info.baseCost
+    if (info.saving > 0) fixedSavings.push(info.saving)
   }
   const customMinCuts = customSkillGroups.map(g => g.skill.min_cut_level!)
   if (!autoGroups.length) {
     if (customMinCuts.length && !matchSkillInventory(customMinCuts, remaining)) return null
-    return baseTotal
+    return fixedBaseTotal - topMasterySavings(fixedSavings)
   }
   const canTrim = customMinCuts.length === 0 && remaining.every((count, i) => count === 0 || i + 1 + gemLevelBonus <= maxEffectiveGemLevel)
   const pool = canTrim ? topSkillGems(remaining, autoGroups.length) : remaining
   if (skillInventoryTotal(pool) < autoGroups.length + customMinCuts.length) return null
+  const autoMaxSaving = autoGroups.map(g => {
+    if (!canUseMastery(g)) return 0
+    const eff = reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)
+    let bestSaving = 0
+    for (let level = 20; level >= g.skill.min_cut_level!; level--) {
+      if (pool[level - 1] <= 0 || !isSkillGemLevelSupported(g, level, gemLevelBonus)) continue
+      const info = groupCostAndSavingAt(g, level, eff)
+      if (info && info.saving > bestSaving) bestSaving = info.saving
+    }
+    return bestSaving
+  })
   let best = Infinity
-  const visit = (idx: number, spent: number) => {
-    if (spent >= best) return
+  const activeSavings = [...fixedSavings]
+  const visit = (idx: number, spentBase: number) => {
+    const optimisticSavings = activeSavings.length + (autoGroups.length - idx) <= maxMasteryCopies
+      ? activeSavings.reduce((s, v) => s + v, 0) + autoMaxSaving.slice(idx).reduce((s, v) => s + v, 0)
+      : topMasterySavings([...activeSavings, ...autoMaxSaving.slice(idx).filter(v => v > 0)])
+    if (spentBase - optimisticSavings >= best) return
     if (idx === autoGroups.length) {
       if (customMinCuts.length && !matchSkillInventory(customMinCuts, pool)) return
-      best = spent
+      const net = spentBase - topMasterySavings(activeSavings)
+      if (net < best) best = net
       return
     }
     const g = autoGroups[idx]
@@ -1094,15 +1289,16 @@ export function minimumPinnedSkillSpirit(snapshot: PlanningSnapshot, groupIds: r
     for (let level = 20; level >= minCut; level--) {
       if (pool[level - 1] <= 0) continue
       if (!isSkillGemLevelSupported(g, level, gemLevelBonus)) continue
-      const base = baseSpiritForSkillGem(g, level, gemLevelBonus)
-      if (!base) continue
-      const cost = calculateArmy([{ name: g.skill.name, count: Math.max(1, g.freeCount), free_count: g.freeCount, base_spirit: base, role: 'Pinned minimum' }], eff).max
+      const info = groupCostAndSavingAt(g, level, eff)
+      if (info === null) continue
       pool[level - 1]--
-      visit(idx + 1, spent + cost)
+      if (info.saving > 0) activeSavings.push(info.saving)
+      visit(idx + 1, spentBase + info.baseCost)
+      if (info.saving > 0) activeSavings.pop()
       pool[level - 1]++
     }
   }
-  visit(0, baseTotal)
+  visit(0, fixedBaseTotal)
   return Number.isFinite(best) ? best : null
 }
 
@@ -1151,7 +1347,7 @@ export function minimumSpiritSkillAssignment(snapshot: PlanningSnapshot, allocat
     for (let level = 20; level >= minCut; level--) {
       if (remaining[level - 1] <= 0) continue
       if (!isSkillGemLevelSupported(g, level, gemLevelBonus)) continue
-      const base = baseSpiritForSkillGem(g, level, gemLevelBonus)
+      const base = baseSpiritForSkillGem(g, level, gemLevelBonus, a.supports)
       if (!base) continue
       const cost = calculateArmy([{ name: g.skill.name, count: a.count, free_count: g.freeCount, base_spirit: base, role: 'Minimum Spirit assignment' }], eff).max
       remaining[level - 1]--
@@ -1322,9 +1518,10 @@ export function searchRegularMinions(snapshot: PlanningSnapshot, assumptions: Da
 type PreparedVariants = Map<string, ReturnType<typeof prepareLoadouts>>
 interface BatchCache {
   groups: Map<Group, Map<number | undefined, PreparedVariants>>
-  baseMonotonic?: boolean
-  maxSimultaneousUncut?: number
-  pairMonotonic: WeakMap<Map<string[], PreparedLoadout>, WeakMap<Map<string[], PreparedLoadout>, boolean>>
+  baseMonotonicPass1: Map<string, { ok: boolean; maxSim: number }>
+  baseMonotonicPass2: Map<string, { ok: boolean; maxSim: number }>
+  pairMonotonicPass1: WeakMap<Map<string[], PreparedLoadout>, WeakMap<Map<string[], PreparedLoadout>, boolean>>
+  pairMonotonicPass2: Map<string, WeakMap<Map<string[], PreparedLoadout>, WeakMap<Map<string[], PreparedLoadout>, boolean>>>
 }
 
 // variantLimit (support-variant ranking only): the ranked row count. Equal-score
@@ -1354,7 +1551,7 @@ export function createMinionRankingSearch(snapshot: PlanningSnapshot, assumption
   const batch = (calls: Parameters<typeof visit>[], musterContext = false) => {
     ensure(Array.isArray(calls), 'Search scenario batch must be an array')
     refreshContext()
-    const run = replay({ groups: new Map(), pairMonotonic: new WeakMap() }, musterContext)
+    const run = replay({ groups: new Map(), baseMonotonicPass1: new Map(), baseMonotonicPass2: new Map(), pairMonotonicPass1: new WeakMap(), pairMonotonicPass2: new Map() }, musterContext)
     return calls.map(args => run(...args))
   }
   return Object.assign((...args: Parameters<typeof visit>) => {
@@ -1438,6 +1635,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   // For support inventory, componentwise suffix counts (tier >= k) match Hall's condition
   // and add across groups, so replacing b with a preserves every legal completion.
   const costNoWorse = (a: PreparedLoadout, aLen: number, b: PreparedLoadout, bLen: number) => {
+    if (a.unitCost.max > b.unitCost.max || a.unitCost.min > b.unitCost.min) return false
     if (hasInv) {
       for (let k = context.finiteSuffixStart; k < 5; k++) if (a.suffixes[k] > b.suffixes[k]) return false
     } else if (hasCap && aLen > bLen) {
@@ -1469,6 +1667,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       // Rebuild content keys outside an owned batch, excluding live provenance/selection.
       const base = cacheKey([
         g.id, unitFor(g, { group: g.id, count: 1, supports: [], ...gemField }, {}, context.gemLevelBonus),
+        g.hasCustomBaseSpirit,
+        unitFor(g, { group: g.id, count: 1, supports: ['Minion Mastery'], ...gemField }, {}, context.gemLevelBonus),
         g.skill.max_count, g.skill.tags.includes('companion'), g.skill.tags.includes('minion'), isUndeadMinion(g.skill), g.skill.reservation.scope,
         groupSockets(g), context.extraShield, assumptions.sceptre_mods ?? null,
         ...(assumptions.ascendancy ? [assumptions.ascendancy] : []),
@@ -1575,34 +1775,36 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const equivalents = new Map<string[], string[][]>()
       if (alternatives) {
         if (shareEquivalentLoadouts) {
+          const runPareto = assumptions.enemy_life === undefined && boundMetric !== undefined && scoreReference && !g.skill.poison
           // In shared mode each composition keeps one winner, breaking exact ties by fewest support gems, then smallest ID.
-          // Within one identical (metrics, brokenMetrics, shock, iceArmour, nativeBreakRate, corrosionBreakFactor, Muster) state,
-          // any loadout dominated in cost by an earlier (length asc, identity asc) member can never win a legal composition and is dropped exactly.
-          const byMetric = new Map<string, string[][]>()
-          for (const supports of sets) {
-            const loadout = targetLoadouts.get(supports)!
-            const c = loadout.contribution
-            const hasMuster = includeMusterTag && supports.includes('Muster')
-            const state = !potentialArmourBreak && !c.poison
-              ? `${c.damage.singleTarget}|${c.damage.multipleMobs}|${c.damage.averageDps}|${c.freezePressure.singleTarget}|${c.freezePressure.multipleMobs}|${c.freezePressure.averageDps}|${c.durability}|${loadout.shock}|${loadout.iceArmour}|${hasMuster ? 1 : 0}`
-              : JSON.stringify([c, potentialArmourBreak ? loadout.brokenContribution : null, loadout.shock, loadout.iceArmour, potentialArmourBreak ? loadout.nativeBreakRate : 0, potentialArmourBreak ? loadout.corrosionBreakFactor : 0, hasMuster])
-            const members = byMetric.get(state)
-            if (members) members.push(supports)
-            else byMetric.set(state, [supports])
-          }
-          const filtered: string[][] = []
-          for (const members of byMetric.values()) {
-            if (members.length === 1) { filtered.push(members[0]); continue }
-            const ordered = [...members].sort((a, b) => a.length - b.length || compareCodeUnits(targetLoadouts.get(a)!.identity, targetLoadouts.get(b)!.identity))
-            const kept: { supports: string[]; loadout: PreparedLoadout }[] = []
-            for (const supports of ordered) {
+          // When the exact Pareto pass below runs, it strictly subsumes identical-metric deduplication (same tie-breaks).
+          if (!runPareto) {
+            const byMetric = new Map<string, string[][]>()
+            for (const supports of sets) {
               const loadout = targetLoadouts.get(supports)!
-              if (kept.some(prev => costNoWorse(prev.loadout, prev.supports.length, loadout, supports.length))) continue
-              kept.push({ supports, loadout })
-              filtered.push(supports)
+              const c = loadout.contribution
+              const hasMuster = includeMusterTag && supports.includes('Muster')
+              const state = !potentialArmourBreak && !c.poison
+                ? `${c.damage.singleTarget}|${c.damage.multipleMobs}|${c.damage.averageDps}|${c.freezePressure.singleTarget}|${c.freezePressure.multipleMobs}|${c.freezePressure.averageDps}|${c.durability}|${loadout.shock}|${loadout.iceArmour}|${hasMuster ? 1 : 0}`
+                : JSON.stringify([c, potentialArmourBreak ? loadout.brokenContribution : null, loadout.shock, loadout.iceArmour, potentialArmourBreak ? loadout.nativeBreakRate : 0, potentialArmourBreak ? loadout.corrosionBreakFactor : 0, hasMuster])
+              const members = byMetric.get(state)
+              if (members) members.push(supports)
+              else byMetric.set(state, [supports])
             }
+            const filtered: string[][] = []
+            for (const members of byMetric.values()) {
+              if (members.length === 1) { filtered.push(members[0]); continue }
+              const ordered = [...members].sort((a, b) => a.length - b.length || compareCodeUnits(targetLoadouts.get(a)!.identity, targetLoadouts.get(b)!.identity))
+              const kept: { supports: string[]; loadout: PreparedLoadout }[] = []
+              for (const supports of ordered) {
+                const loadout = targetLoadouts.get(supports)!
+                if (kept.some(prev => costNoWorse(prev.loadout, prev.supports.length, loadout, supports.length))) continue
+                kept.push({ supports, loadout })
+                filtered.push(supports)
+              }
+            }
+            sets = filtered
           }
-          sets = filtered
           // Exact Pareto dominance in composition-grouped mode (Pass 2, enemy_life unset, non-Poison):
           // drop any loadout B dominated by another loadout A with the same Muster placement, >= on
           // damage[boundMetric] (unbroken and broken), durability, all Freeze pressure metrics, shock,
@@ -1611,7 +1813,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           // because A is itself feasible under scoreReference) or on exact tie-breaks (fewer supports or
           // earlier UTF-16 identity). Subsumes strict Tier I -> Tier II upgrades too while preserving
           // Meat Shield I vs II, Feeding Frenzy I vs II, and all support_gems_by_level trade-offs.
-          if (assumptions.enemy_life === undefined && boundMetric !== undefined && scoreReference && !g.skill.poison && sets.length > 1) {
+          if (runPareto && sets.length > 1) {
             const byMuster: [string[][], string[][]] = [[], []]
             for (const supports of sets) byMuster[includeMusterTag && supports.includes('Muster') ? 1 : 0].push(supports)
             const checkDmg = weights.damage > 0 && scoreReference.damage > 0
@@ -1670,6 +1872,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
                 || b.bdmg - a.bdmg
                 || b.fAvg - a.fAvg
                 || b.dur - a.dur
+                || a.loadout.unitCost.max - b.loadout.unitCost.max
+                || a.loadout.unitCost.min - b.loadout.unitCost.min
                 || a.weight - b.weight
                 || a.len - b.len
                 || compareCodeUnits(a.loadout.identity, b.loadout.identity),
@@ -1745,7 +1949,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           for (const supports of sets) {
             const loadout = targetLoadouts.get(supports)!
             const costKey = hasInv ? loadout.tierKey >> (3 * context.finiteSuffixStart) : null
-            const state = JSON.stringify([loadout.contribution, potentialArmourBreak ? loadout.brokenContribution : null, loadout.shock, loadout.iceArmour, potentialArmourBreak ? loadout.nativeBreakRate : 0, potentialArmourBreak ? loadout.corrosionBreakFactor : 0, includeMusterTag && supports.includes('Muster'), supports.length, costKey, attrStateKey(loadout.attrCosts)])
+            const state = JSON.stringify([loadout.contribution, potentialArmourBreak ? loadout.brokenContribution : null, loadout.shock, loadout.iceArmour, potentialArmourBreak ? loadout.nativeBreakRate : 0, potentialArmourBreak ? loadout.corrosionBreakFactor : 0, includeMusterTag && supports.includes('Muster'), supports.length, costKey, attrStateKey(loadout.attrCosts), loadout.unitCost.min, loadout.unitCost.max])
             const members = states.get(state)
             if (members) members.push(supports)
             else states.set(state, [supports])
@@ -1810,29 +2014,46 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   // Pass 1 (referenceMetric !== undefined) maximizes raw Damage, Durability and Freeze pressure,
   // none of which depend on enemy_life. Pass 2 (scoreReference) disables top-M pruning when
   // enemy_life is set because faster kills can lower timely Freeze control.
+  const isPass1 = referenceMetric !== undefined
   const allOwnedSkillGemsSupported = skillInventory === null
     || skillInventory.every((count, i) => count === 0 || i + 1 + context.gemLevelBonus <= maxEffectiveGemLevel)
-  const topMEligible = skillInventory !== null && allOwnedSkillGemsSupported && (referenceMetric !== undefined || (canImprove || scoreReference) && assumptions.enemy_life === undefined)
+  const topMEligible = skillInventory !== null && allOwnedSkillGemsSupported && (isPass1 || shareEquivalentLoadouts && scoreReference !== undefined && boundMetric !== undefined && assumptions.enemy_life === undefined)
   const totalUncutGroups = skillInventory === null ? 0 : groups.filter(g => g.usesSkillGem).length
-  // Fast pre-check of per-level monotonicity across owned skill gem levels (cached per batch).
+  const strictlyImprovesPass2 = (highM: Metrics, highBroken: Metrics, lowM: Metrics, lowBroken: Metrics) =>
+    scoreReference !== undefined && boundMetric !== undefined && (
+      (scoreReference.damage > 0 && weights.damage > 0 && highM.damage[boundMetric] > lowM.damage[boundMetric] && highBroken.damage[boundMetric] > lowBroken.damage[boundMetric])
+      || (scoreReference.durability > 0 && highM.durability > lowM.durability)
+    )
+  // Fast pre-check of per-level monotonicity across owned skill gem levels (cached per batch and policy).
   // Also computes maxSimultaneousUncut: the maximum number of distinct Uncut Skill Gem groups
-  // that can possibly fit simultaneously within the Spirit budget.
-  const baseMonotonic = (() => {
-    if (!topMEligible) return false
-    if (batchCache?.baseMonotonic !== undefined) return batchCache.baseMonotonic
+  // that can possibly fit simultaneously within the Spirit budget under this policy.
+  const pass2RefKey = `${Number(scoreReference !== undefined && scoreReference.damage > 0)}:${Number(scoreReference !== undefined && scoreReference.durability > 0)}`
+  const baseMonoPolicyKey = cacheKey([policy.fixedSupports ?? null, policy.allowedSupports ?? null, fullSupportSets, isPass1 ? null : pass2RefKey])
+  const baseMonoState = (() => {
+    if (!topMEligible) return { ok: false, maxSim: totalUncutGroups }
+    const monoMap = isPass1 ? batchCache?.baseMonotonicPass1 : batchCache?.baseMonotonicPass2
+    const cachedMono = monoMap?.get(baseMonoPolicyKey)
+    if (cachedMono !== undefined) return cachedMono
     const spiritBudget = snapshot.resources.spirit.value
     const minCosts: number[] = []
     let ok = true
+    const canMasteryEnter = (g: Group) => canMasteryEnterGroup(g, context.fixed.get(g.id) ?? [], groupSockets(g), context, fullSupportSets)
+    const canMasteryLower = (g: Group) => !g.hasCustomBaseSpirit && canMasteryEnter(g)
     for (const g of snapshot.groups) {
       if (!g.eligible || !g.usesSkillGem) continue
       const eff = reservationEfficiency(g.skill, snapshot.resources.reservationModifiers)
       if (g.hasCustomEffectiveLevel) {
         if (g.inputs.baseSpirit.value !== null) {
-          minCosts.push(g.freeCount >= 1 ? 0 : calculateArmy([{ name: g.skill.name, count: 1, base_spirit: g.inputs.baseSpirit.value, role: 'Uncut cap' }], eff).max)
+          const baseCost = calculateArmy([{ name: g.skill.name, count: 1, base_spirit: g.inputs.baseSpirit.value, role: 'Uncut cap' }], eff).max
+          const masteryBase = canMasteryLower(g) ? baseSpiritForSkillGem(g, undefined, context.gemLevelBonus, ['Minion Mastery']) : null
+          const minCost = masteryBase ? Math.min(baseCost, calculateArmy([{ name: g.skill.name, count: 1, base_spirit: masteryBase, role: 'Uncut cap' }], eff).max) : baseCost
+          minCosts.push(g.freeCount >= 1 ? 0 : minCost)
         }
         continue
       }
       const minCut = g.skill.min_cut_level!
+      const groupMasteryAllowed = canMasteryEnter(g)
+      let prevLv = -1
       let prevCost = -Infinity
       let prevMetrics: Metrics | null = null
       let prevBrokenMetrics: Metrics | null = null
@@ -1844,6 +2065,13 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         const unit = unitFor(g, { group: g.id, count: 1, supports: [], skillGemLevel: lv }, {}, context.gemLevelBonus)
         const cost = calculateArmy([{ ...unit, free_count: 0 }], eff).max
         if (cost < bestCost) bestCost = cost
+        if (canMasteryLower(g)) {
+          const masteryBase = baseSpiritForSkillGem(g, lv, context.gemLevelBonus, ['Minion Mastery'])
+          if (masteryBase) {
+            const masteryCost = calculateArmy([{ name: g.skill.name, count: 1, base_spirit: masteryBase, role: 'Uncut cap' }], eff).max
+            if (masteryCost < bestCost) bestCost = masteryCost
+          }
+        }
         const metrics = contributionFor(unit, assumptions, cache, context.extraShield, 0)
         const brokenMetrics = potentialArmourBreak ? contributionFor(unit, assumptions, cache, context.extraShield, 1) : metrics
         const ab = potentialArmourBreak ? calculateArmyArmourBreak([unit], 1, { ...assumptions, shock_uptime: 0, armour_break_uptime: 0 }, {}).byUnit[0] : null
@@ -1854,8 +2082,18 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
             if (metrics.damage[key] > prevMetrics.damage[key] || brokenMetrics.damage[key] > prevBrokenMetrics!.damage[key] || metrics.freezePressure[key] > prevMetrics.freezePressure[key]) { ok = false; break }
           }
+          if (!isPass1) {
+            // In Pass 2, equal-metric lower gem levels can beat higher levels on candidate.id tie-break
+            // (for example Lv 39 + Minion Mastery = Lv 40 vs Lv 40 + Minion Mastery = Lv 40).
+            if (groupMasteryAllowed && Math.min(maxEffectiveGemLevel, lv + context.gemLevelBonus + 1) >= Math.min(maxEffectiveGemLevel, prevLv + context.gemLevelBonus + 1)) {
+              ok = false
+            } else if (!strictlyImprovesPass2(prevMetrics, prevBrokenMetrics!, metrics, brokenMetrics)) {
+              ok = false
+            }
+          }
           if (!ok) break
         }
+        prevLv = lv
         prevCost = cost
         prevMetrics = metrics
         prevBrokenMetrics = brokenMetrics
@@ -1876,13 +2114,12 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       }
       maxSim = Math.max(1, count)
     }
-    if (batchCache) {
-      batchCache.baseMonotonic = ok
-      batchCache.maxSimultaneousUncut = maxSim
-    }
-    return ok
+    const result = { ok, maxSim }
+    monoMap?.set(baseMonoPolicyKey, result)
+    return result
   })()
-  const topPoolCap = batchCache?.maxSimultaneousUncut !== undefined ? Math.min(totalUncutGroups, batchCache.maxSimultaneousUncut) : totalUncutGroups
+  const baseMonotonic = baseMonoState.ok
+  const topPoolCap = Math.min(totalUncutGroups, baseMonoState.maxSim)
   const autoSkillPool = skillInventory === null ? null : baseMonotonic ? topSkillGems(skillInventory, topPoolCap) : skillInventory
   const levelVariantsByGroup = new Map<string, { levels: number[]; byLevel: Map<number, PreparedGroup> }>()
   const perGroup = groups.map(g => {
@@ -1908,7 +2145,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       // Optimistic aggregate across all feasible owned gem levels keeps branch-and-bound admissible.
       const upper = emptyMetrics()
       const upperBroken = potentialArmourBreak ? emptyMetrics() : upper
-      let minCostMin = Infinity, minCostMax = Infinity
+      let minCostMin = Infinity, minCostMax = Infinity, anyVaryingCost = false
       const fitUpper = emptyFitUpper()
       for (const level of levels) {
         const variant = byLevel.get(level)!
@@ -1926,6 +2163,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         }
         minCostMin = Math.min(minCostMin, variant.cost.min)
         minCostMax = Math.min(minCostMax, variant.cost.max)
+        if (variant.hasVaryingCost) anyVaryingCost = true
         for (const [key, val] of variant.fitUpper) fitUpper.set(key, Math.max(fitUpper.get(key) ?? 0, val))
       }
       const primary = byLevel.get(levels[0])!
@@ -1942,7 +2180,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         return cached
       }
       loadoutSets.push(primary.sets)
-      return { ...primary, upper, upperBroken, cost: { ...primary.cost, min: minCostMin, max: minCostMax }, fitUpper, maxBreakRateAt }
+      return { ...primary, upper, upperBroken, cost: { ...primary.cost, min: minCostMin, max: minCostMax }, hasVaryingCost: anyVaryingCost, fitUpper, maxBreakRateAt }
     }
     const preparedGroup = prepareGroupVariant(g)
     loadoutSets.push(preparedGroup.sets)
@@ -1959,15 +2197,24 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   }
   // Any subset's cost GCD is a multiple of the full pool's GCD, so its table fits as well.
   const spiritValue = snapshot.resources.spirit.value
-  const allCostsForScale = perGroup.flatMap((g, i) => {
-    const entry = levelVariantsByGroup.get(groups[i].id)
-    return entry && entry.levels.length ? entry.levels.map(lv => entry.byLevel.get(lv)!.cost.max) : [g.cost.max]
-  })
+  const allCostsForScale = (() => {
+    const distinct = new Set<number>()
+    const addVariantCosts = (variant: PreparedGroup) => {
+      distinct.add(variant.cost.max)
+      if (variant.hasVaryingCost) for (const loadout of variant.loadouts.values()) distinct.add(loadout.unitCost.max)
+    }
+    perGroup.forEach((g, i) => {
+      const entry = levelVariantsByGroup.get(groups[i].id)
+      if (entry && entry.levels.length) for (const lv of entry.levels) addVariantCosts(entry.byLevel.get(lv)!)
+      else addVariantCosts(g)
+    })
+    return [...distinct]
+  })()
   const integralBounds = spiritValue !== null && (spiritValue <= integerBoundUnits || Number.isSafeInteger(spiritValue) && Math.floor(spiritValue / integerCostScale(allCostsForScale)) <= integerBoundUnits)
   for (let i = 0; i < groups.length; i++) if (!loadoutSets[i].length) {
     const g = groups[i]
     const supports = context.fixed.get(g.id) ?? []
-    const { reasons } = resourcesFor(snapshot, [{ group: g.id, count: Math.max(1, g.freeCount), supports }], policy, context, true)
+    const { reasons } = resourcesFor(snapshot, [{ group: g.id, count: Math.max(1, g.freeCount), supports }], policy, context, true, fullSupportSets)
     const missingFullSet = fullSupportSets && !reasons.length
     if (missingFullSet) reasons.push(`No legal ${groupSockets(g)}-support set`)
     excludedGroups.push({ group: g.id, reasons })
@@ -2029,7 +2276,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     const brokenContribs = selectedLoadouts.map(l => l.brokenContribution)
     const shock = selected.some((a, i) => selectedPrepared[i].shock(a.supports) > 1) ? shockMultiplierFor(assumptions.shock_uptime) : 1
     const iceArmour = iceArmourUptime > 0 && selected.some((a, i) => selectedPrepared[i].iceArmour(a.supports) > 1) ? iceArmourCapacityMultiplier(iceArmourUptime) : 1
-    const costs = selectedPrepared.map(p => p.cost)
+    const costs = selectedLoadouts.map(l => l.unitCost)
     const minimums = selected.map(a => Math.max(1, context.groups.get(a.group)!.freeCount))
     const maxima = selected.map(a => context.groups.get(a.group)!.skill.max_count)
     const maxSelectedBreakRate = potentialArmourBreak
@@ -2131,8 +2378,13 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   // Verify per-group monotonicity across owned skill gem levels in O(|loadouts|) (cached per batch)
   // so top-M gem dominance is provably exact across all legal support loadouts.
   const pairDominates = (high: PreparedGroup, low: PreparedGroup) => {
-    if (high.loadouts === low.loadouts) return high.cost.max <= low.cost.max
-    let inner = batchCache?.pairMonotonic.get(high.loadouts)
+    if (high.loadouts === low.loadouts) return isPass1 && high.cost.max <= low.cost.max
+    let pairCache = isPass1 ? batchCache?.pairMonotonicPass1 : batchCache?.pairMonotonicPass2.get(pass2RefKey)
+    if (!isPass1 && batchCache && !pairCache) {
+      pairCache = new WeakMap()
+      batchCache.pairMonotonicPass2.set(pass2RefKey, pairCache)
+    }
+    let inner = pairCache?.get(high.loadouts)
     const cached = inner?.get(low.loadouts)
     if (cached !== undefined) return cached
     let ok = high.cost.max <= low.cost.max
@@ -2142,15 +2394,16 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         if (!highLoadout) { ok = false; break }
         const hc = highLoadout.contribution, lc = lowLoadout.contribution
         const hbc = highLoadout.brokenContribution, lbc = lowLoadout.brokenContribution
-        if (highLoadout.shock < lowLoadout.shock || highLoadout.iceArmour < lowLoadout.iceArmour || highLoadout.nativeBreakRate < lowLoadout.nativeBreakRate || highLoadout.corrosionBreakFactor < lowLoadout.corrosionBreakFactor || (highLoadout.maxSingleBreakRate - highLoadout.nativeBreakRate) < (lowLoadout.maxSingleBreakRate - lowLoadout.nativeBreakRate) || hc.durability < lc.durability) { ok = false; break }
+        if (highLoadout.unitCost.max > lowLoadout.unitCost.max || highLoadout.unitCost.min > lowLoadout.unitCost.min || highLoadout.shock < lowLoadout.shock || highLoadout.iceArmour < lowLoadout.iceArmour || highLoadout.nativeBreakRate < lowLoadout.nativeBreakRate || highLoadout.corrosionBreakFactor < lowLoadout.corrosionBreakFactor || (highLoadout.maxSingleBreakRate - highLoadout.nativeBreakRate) < (lowLoadout.maxSingleBreakRate - lowLoadout.nativeBreakRate) || hc.durability < lc.durability) { ok = false; break }
         for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
           if (hc.damage[key] < lc.damage[key] || hbc.damage[key] < lbc.damage[key] || hc.freezePressure[key] < lc.freezePressure[key]) { ok = false; break }
         }
         if (!ok) break
+        if (!isPass1 && !strictlyImprovesPass2(hc, hbc, lc, lbc)) { ok = false; break }
       }
     }
-    if (batchCache) {
-      if (!inner) { inner = new WeakMap(); batchCache.pairMonotonic.set(high.loadouts, inner) }
+    if (pairCache) {
+      if (!inner) { inner = new WeakMap(); pairCache.set(high.loadouts, inner) }
       inner.set(low.loadouts, ok)
     }
     return ok
@@ -2347,7 +2600,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     if (remainingSkillGems !== null && !skillReserveFits(index, covered, remainingSkillGems, remainingSkillTotal, selectedCustomMinCuts)) {
       prunedBranches++; report(start + share); return
     }
-    const spent = selected.reduce((sum, a) => sum + (a.count - context.groups.get(a.group)!.freeCount) * preparedForAllocation(a).cost.max, 0)
+    const spent = selected.reduce((sum, a) => sum + (a.count - context.groups.get(a.group)!.freeCount) * preparedForAllocation(a).loadouts.get(a.supports)!.unitCost.max, 0)
     const supportGems = selected.reduce((n, a) => n + a.supports.length, 0)
     const usedSuffixes: [number, number, number, number, number] = [0, 0, 0, 0, 0]
     if (context.inventorySuffixes !== null) {
@@ -2447,7 +2700,11 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         }
         return blendMetrics(searchPerGroup[i].upper, searchPerGroup[i].upperBroken, upperUptime)
       })
-      const boundCosts = searchGroups.map((g, i) => active.has(g.id) ? preparedForAllocation(active.get(g.id)!).cost.max : searchPerGroup[i].cost.max)
+      const boundCosts = searchGroups.map((g, i) => {
+        if (!active.has(g.id)) return searchPerGroup[i].cost.max
+        const alloc = active.get(g.id)!
+        return preparedForAllocation(alloc).loadouts.get(alloc.supports)!.unitCost.max
+      })
       const minimums = searchGroups.map((g, i) => active.has(g.id) || i >= index && required.has(g.id) ? Math.max(1, g.freeCount) : 0)
       const maxima = searchGroups.map((g, i) => possible[i] ? g.skill.max_count : 0)
       if (minimums.some((min, i) => min > maxima[i])) { prunedBranches++; report(start + share); return }
@@ -2483,7 +2740,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         for (const supports of lvSets) {
           selected.push({ group: g.id, count: Math.max(1, g.freeCount), supports, skillGemLevel: lv })
           const loadout = variant.loadouts.get(supports)!
-          if (loadoutFitsRemaining(loadout, supports.length) && companionsFit(selected, context.groups) && selected.reduce((totalSpent, a) => totalSpent + (a.count - context.groups.get(a.group)!.freeCount) * preparedForAllocation(a).cost.max, 0) <= snapshot.resources.spirit.value!) {
+          if (loadoutFitsRemaining(loadout, supports.length) && companionsFit(selected, context.groups) && spent + Math.max(0, Math.max(1, g.freeCount) - g.freeCount) * loadout.unitCost.max <= snapshot.resources.spirit.value!) {
             selectGroups(index + 1, selected, start + branch * step, step, sets, levelSets, Math.min(lowestAuto, lv))
           } else {
             report(start + (branch + 1) * step)
@@ -2511,7 +2768,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         selectedCustomMinCuts.push(g.skill.min_cut_level!)
       }
       const loadout = searchPerGroup[index].loadouts.get(supports)!
-      if (loadoutFitsRemaining(loadout, supports.length) && companionsFit(selected, context.groups) && selected.reduce((totalSpent, a) => totalSpent + (a.count - context.groups.get(a.group)!.freeCount) * preparedForAllocation(a).cost.max, 0) <= snapshot.resources.spirit.value!) {
+      if (loadoutFitsRemaining(loadout, supports.length) && companionsFit(selected, context.groups) && spent + Math.max(0, Math.max(1, g.freeCount) - g.freeCount) * loadout.unitCost.max <= snapshot.resources.spirit.value!) {
         selectGroups(index + 1, selected, start + branch * step, step, sets, levelSets, lowestAuto)
       } else {
         report(start + (branch + 1) * step)
@@ -2524,8 +2781,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       branch++
     }
   }
-  // Ranking fixes counts first, so grouped support prefixes can also use the
-  // composition's retained winner. Costs do not depend on numeric supports.
+  // Ranking fixes counts first using each group's minimum Spirit cost across legal loadouts,
+  // then visitSupports enforces exact per-loadout Spirit budgets whenever any paid group has varying cost.
   const selectCounts = () => {
     const counts = searchGroups.map(() => 0)
     const chosenLevels = new Array<number | undefined>(searchGroups.length).fill(undefined)
@@ -2566,6 +2823,16 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       })
       const orderPos = new Array<number>(order.length)
       for (let k = 0; k < order.length; k++) orderPos[order[k]] = k
+      const spiritBudget = snapshot.resources.spirit.value!
+      const paidCounts = active.map((gIdx, i) => Math.max(0, fixedCounts[i] - searchGroups[gIdx].freeCount))
+      const anyVaryingCost = activePrepared.some((p, i) => p.hasVaryingCost && paidCounts[i] > 0)
+      const unresolvedMinSpirit = anyVaryingCost ? new Array<number>(order.length + 1).fill(0) : null
+      if (unresolvedMinSpirit) {
+        for (let k = order.length - 1; k >= 0; k--) {
+          const idx = order[k]
+          unresolvedMinSpirit[k] = unresolvedMinSpirit[k + 1] + paidCounts[idx] * activePrepared[idx].cost.max
+        }
+      }
       // Unresolved groups still fill at least their smallest legal support set.
       const unresolvedGems = new Array<number>(order.length + 1).fill(0)
       for (let k = order.length - 1; k >= 0; k--) unresolvedGems[k] = unresolvedGems[k + 1] + fewest(activeLoadoutSets[order[k]])
@@ -2671,7 +2938,10 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         }
         return table
       }
-      const visit = (index: number, start: number, share: number, supportGems = 0) => {
+      const visit = (index: number, start: number, share: number, supportGems = 0, spentMax = 0, spentMin = 0) => {
+        if (unresolvedMinSpirit !== null && spentMax + unresolvedMinSpirit[index] > spiritBudget) {
+          prunedBranches++; report(start + share); return
+        }
         if (unresolvedSuffixes !== null) {
           if (suffixesExceed(usedSuffixes, t => unresolvedSuffixes[index][t])) { prunedBranches++; report(start + share); return }
         } else if (context.effectiveCap !== null && supportGems + unresolvedGems[index] > context.effectiveCap) {
@@ -2783,7 +3053,10 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
             : leafUptime >= 1
               ? metricsFor(brokenContributions, fixedCounts, shock, iceArmour)
               : blendMetrics(metricsFor(contributions, fixedCounts, shock, iceArmour), metricsFor(brokenContributions, fixedCounts, shock, iceArmour), leafUptime)
-          emit(vector, leafMetrics, resources, start, share)
+          const leafResources: ResourceUse = anyVaryingCost
+            ? { spirit: { min: spentMin, max: spentMax, remaining: spiritBudget - spentMax } }
+            : resources
+          emit(vector, leafMetrics, leafResources, start, share)
           return
         }
         const i = order[index]
@@ -2809,6 +3082,12 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         const step = share / candidateSets.length
         for (const [offset, supports] of candidateSets.entries()) {
           const loadout = activePrepared[i].loadouts.get(supports)!
+          const nextSpentMax = anyVaryingCost ? spentMax + paidCounts[i] * loadout.unitCost.max : 0
+          if (unresolvedMinSpirit !== null && nextSpentMax + unresolvedMinSpirit[index + 1] > spiritBudget) {
+            prunedBranches++
+            report(start + (offset + 1) * step)
+            continue
+          }
           if (unresolvedSuffixes !== null && suffixesExceed(usedSuffixes, t => loadout.suffixes[t] + unresolvedSuffixes[index + 1][t])) {
             prunedBranches++
             report(start + (offset + 1) * step)
@@ -2819,13 +3098,14 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
             report(start + (offset + 1) * step)
             continue
           }
+          const nextSpentMin = anyVaryingCost ? spentMin + paidCounts[i] * loadout.unitCost.min : 0
           vector[i].supports = supports
           chosenLoadouts[i] = loadout
           contributions[i] = loadout.contribution
           brokenContributions[i] = loadout.brokenContribution
           if (unresolvedSuffixes !== null) for (let t = 0; t < 5; t++) usedSuffixes[t] += loadout.suffixes[t]
           if (unresolvedAttr !== null) for (let a = 0; a < 3; a++) usedAttr[a] += loadout.attrCosts[a]
-          visit(index + 1, start + offset * step, step, supportGems + supports.length)
+          visit(index + 1, start + offset * step, step, supportGems + supports.length, nextSpentMax, nextSpentMin)
           if (unresolvedSuffixes !== null) for (let t = 0; t < 5; t++) usedSuffixes[t] -= loadout.suffixes[t]
           if (unresolvedAttr !== null) for (let a = 0; a < 3; a++) usedAttr[a] -= loadout.attrCosts[a]
         }
@@ -3009,13 +3289,52 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     visit(0, 0, 0, 0, 1)
   }
   const paretoFrontierFor = (target: PreparedLoadoutsResult, sets: string[][], value: (c: Metrics) => number) => {
+    if (!hasInv && !hasCap && attrLimits === null && !potentialArmourBreak) {
+      // Unconstrained support resources & no Armour Break: shock and iceArmour are constant per group,
+      // so exact Pareto dominance depends only on (val, unitCost.max, unitCost.min).
+      // Keep the single best loadout per distinct unitCost pair in O(N), then prune dominated cost buckets.
+      if (sets.length <= 1) return sets
+      type Bucket = { supports: string[]; loadout: PreparedLoadout; val: number }
+      const buckets: Bucket[] = []
+      for (let i = 0; i < sets.length; i++) {
+        const supports = sets[i]
+        const loadout = target.loadouts.get(supports)!
+        const val = value(loadout.contribution)
+        const cMax = loadout.unitCost.max
+        const cMin = loadout.unitCost.min
+        let found = -1
+        for (let b = 0; b < buckets.length; b++) {
+          if (buckets[b].loadout.unitCost.max === cMax && buckets[b].loadout.unitCost.min === cMin) { found = b; break }
+        }
+        if (found === -1) {
+          buckets.push({ supports, loadout, val })
+        } else {
+          const cur = buckets[found]
+          if (
+            val > cur.val
+            || val === cur.val && (supports.length < cur.supports.length || supports.length === cur.supports.length && compareCodeUnits(loadout.identity, cur.loadout.identity) < 0)
+          ) {
+            buckets[found] = { supports, loadout, val }
+          }
+        }
+      }
+      if (buckets.length === 1) return [buckets[0].supports]
+      buckets.sort((a, b) => b.val - a.val || a.loadout.unitCost.max - b.loadout.unitCost.max || a.loadout.unitCost.min - b.loadout.unitCost.min || a.supports.length - b.supports.length || compareCodeUnits(a.loadout.identity, b.loadout.identity))
+      const kept: Bucket[] = []
+      for (const item of buckets) {
+        if (!kept.some(prev => prev.val >= item.val && prev.loadout.unitCost.max <= item.loadout.unitCost.max && prev.loadout.unitCost.min <= item.loadout.unitCost.min)) {
+          kept.push(item)
+        }
+      }
+      return kept.map(item => item.supports)
+    }
     const scored = sets.map(supports => {
       const loadout = target.loadouts.get(supports)!
       const val = value(loadout.contribution)
       const bval = potentialArmourBreak ? value(loadout.brokenContribution) : val
-      return { supports, loadout, val, bval, shk: target.shock(supports), ice: target.iceArmour(supports), nbrk: loadout.nativeBreakRate, cbrk: loadout.corrosionBreakFactor, weight: costWeight(loadout, supports.length) }
+      return { supports, loadout, val, bval, shk: loadout.shock, ice: loadout.iceArmour, nbrk: loadout.nativeBreakRate, cbrk: loadout.corrosionBreakFactor, weight: costWeight(loadout, supports.length) }
     })
-    scored.sort((a, b) => Math.max(b.val, b.bval) - Math.max(a.val, a.bval) || b.bval - a.bval || b.val - a.val || b.shk - a.shk || b.ice - a.ice || b.nbrk - a.nbrk || b.cbrk - a.cbrk || a.weight - b.weight || a.supports.length - b.supports.length || compareCodeUnits(a.loadout.identity, b.loadout.identity))
+    scored.sort((a, b) => Math.max(b.val, b.bval) - Math.max(a.val, a.bval) || b.bval - a.bval || b.val - a.val || b.shk - a.shk || b.ice - a.ice || b.nbrk - a.nbrk || b.cbrk - a.cbrk || a.loadout.unitCost.max - b.loadout.unitCost.max || a.loadout.unitCost.min - b.loadout.unitCost.min || a.weight - b.weight || a.supports.length - b.supports.length || compareCodeUnits(a.loadout.identity, b.loadout.identity))
     const frontier: typeof scored = []
     for (const item of scored) {
       let dominated = false

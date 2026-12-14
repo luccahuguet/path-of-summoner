@@ -2021,13 +2021,13 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   const [, warriorCost, warriorMax] = level20.badges.find(b => b.minion === 'warrior-presence')?.text.match(/^2 free \+ (\d+) Spirit · max (\d+)$/) ?? []
   assert.equal(Number(warriorMax), 2 + Math.floor(100 / Number(warriorCost)), 'Warrior max counts 2 sceptre-free Warriors plus paid ones within 100 Spirit')
   assert.deepEqual([constraints.pinPressed, constraints.pinText, constraints.pinInsideRow], ['true', 'Pinned', true], 'The Pin toggle presses and stays inside its minion row')
-  assert.equal(constraints.supportCheckboxes, 35)
+  assert.equal(constraints.supportCheckboxes, 36)
   assert.deepEqual(constraints.unchecked, ['support-deep-freeze', 'support-elemental-army', 'support-last-gasp', 'support-maim'])
-  assert.match(constraints.summary, /31 of 35 supports · 4 excluded/)
+  assert.match(constraints.summary, /32 of 36 supports · 4 excluded/)
   assert.match(constraints.step2Summary, /· 1 pinned · 4 supports off/)
   assert.deepEqual([constraints.poolOverflow, constraints.minionPoolOverflow, constraints.pageOverflow], [0, 0, 0], 'Support pool and pinned minion pool fit the viewport')
   assert.deepEqual(constraints.restored.pinPressed, 'false')
-  assert.match(constraints.restored.summary, /All 35 supports/)
+  assert.match(constraints.restored.summary, /All 36 supports/)
   assert.equal(minionPoolBulk.initial.viewport, width, `MinionPool bulk actions run at true ${width}px viewport width`)
   assert.ok(minionPoolBulk.initial.noteText.includes('Disable all clears any pins.'), 'MinionPool note states that Disable all clears pins')
   assert.equal(minionPoolBulk.initial.noteText.includes(';'), false, 'MinionPool note contains no semicolons')
@@ -2065,7 +2065,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.deepEqual(impossibleFullSupports.afterFix, {
     checked: false,
     warnings: 0,
-    cardCount: 3,
+    cardCount: 6,
     firstCard: impossibleFullSupports.afterFix.firstCard,
     hasEmptyCard: false,
     pageOverflow: 0,
@@ -5300,9 +5300,9 @@ if (!hasSmokeUrlFlag) {
         assert.equal(excludeClickState.hasExcludeAll, true, `${viewport.width}px: Exclude all button renders`)
         assert.deepEqual(excludeClickState.beforeDisabled, { selectAll: true, excludeAll: false })
         assert.deepEqual(excludeClickState.afterDisabled, { selectAll: false, excludeAll: true })
-        assert.equal(excludeClickState.totalBoxes, 35)
+        assert.equal(excludeClickState.totalBoxes, 36)
         assert.equal(excludeClickState.checkedBoxes, 0)
-        assert.match(excludeClickState.summaryText, /0 of 35 supports · all excluded/)
+        assert.match(excludeClickState.summaryText, /0 of 36 supports · all excluded/)
         assert.equal(excludeClickState.poolOverflow, 0, `${viewport.width}px: zero overflow inside Support pool`)
         assert.equal(excludeClickState.pageOverflow, 0, `${viewport.width}px: zero page overflow after Exclude all`)
 
@@ -5351,7 +5351,7 @@ if (!hasSmokeUrlFlag) {
           }
         })()`)
         assert.equal(twoState.excludeAllDisabled, false)
-        assert.match(twoState.summaryText, /2 of 35 supports · 33 excluded/)
+        assert.match(twoState.summaryText, /2 of 36 supports · 34 excluded/)
         assert.ok(twoState.cardCount > 0)
         assert.equal(twoState.bareNote, false)
         assert.ok(twoState.filledSupportNames.length > 0, `${viewport.width}px: ticked supports appear in ranked cards`)
@@ -5388,7 +5388,7 @@ if (!hasSmokeUrlFlag) {
           assert.equal(sharedState.excludeAllDisabled, true)
           assert.equal(sharedState.bareNote, 'All supports are excluded. Lineups are ranked bare with no support gems.')
           assert.equal(sharedState.overflow, 0, `${viewport.width}px: zero overflow on shared nosup=all URL`)
-          assert.equal(sharedState.afterSelectAllChecked, 35)
+          assert.equal(sharedState.afterSelectAllChecked, 36)
         } finally {
           await sharedPage.close()
         }
@@ -5660,7 +5660,7 @@ if (!hasSmokeUrlFlag) {
 
     for (const scenario of [
       { label: 'S1 default', path: '/', expectNearTieOnSecond: false, expectTopBadge: 'Holds #1 across 5/5 presets' },
-      { label: 'S2 mid L10/180', path: '/?v=1&spirit=180&lvl=10', expectNearTieOnSecond: true, expectTopBadge: 'Rank depends on assumptions (#2 under Melee and ranged uptime 75%)' },
+      { label: 'S2 mid L10/180 (Tier 4 campaign)', path: '/?v=1&spirit=180&lvl=10&supinv=4:inf', expectNearTieOnSecond: true, expectTopBadge: 'Rank depends on assumptions (#2 under Melee and ranged uptime 75%)' },
     ]) {
       for (const viewport of viewports) {
         const page = await cdp.openPage(`${server.origin}${scenario.path}`, viewport)

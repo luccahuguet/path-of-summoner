@@ -603,7 +603,8 @@ test('owned skill gems exceeding Lv 40 with bonus are excluded with diagnostics 
   assert.ok(evalBoth.candidate !== null, 'Custom Lv 40 Frost Mage + auto Sniper fits in {10:1, 20:1} + 25')
   assert.equal(evalBoth.candidate.allocations.find(a => a.group === 'frost-mage').skillGemLevel, 20)
   assert.equal(evalBoth.candidate.allocations.find(a => a.group === 'sniper').skillGemLevel, 10)
-  assert.equal(minimumPinnedSkillSpirit(customPlusAutoSnap, ['frost-mage', 'sniper']), 35 + 27)
+  // Frost Mage Lv 40 (35 Spirit, capped at 40) + auto Sniper Lv 35 (27 Spirit base, 26 Spirit with Minion Mastery Lv 36) => min 61 Spirit.
+  assert.equal(minimumPinnedSkillSpirit(customPlusAutoSnap, ['frost-mage', 'sniper']), 35 + 26)
   const minAssign = minimumSpiritSkillAssignment(customPlusAutoSnap, [
     { group: 'frost-mage', count: 1, supports: [] },
     { group: 'sniper', count: 1, supports: [] },

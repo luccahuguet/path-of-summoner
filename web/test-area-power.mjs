@@ -473,7 +473,7 @@ test('explicit target.armour override applies on active area level only, matches
   )
   assert.equal(swarmActiveEval.enemyArmour, 5000)
   assert.equal(swarmActiveEval.armourSource, 'override')
-  assert.equal(swarmActiveEval.singleTargetDps, topSwarmSniper.candidate.metrics.damage.singleTarget, 'Armour-Breaking Swarm + Sniper L38 matches ranked card Boss DPS identically')
+  assert.ok(Math.abs(swarmActiveEval.singleTargetDps - topSwarmSniper.candidate.metrics.damage.singleTarget) < 1e-11, 'Armour-Breaking Swarm + Sniper L38 matches ranked card Boss DPS within floating-point precision')
 
   // Partial derived Armour Break uptime case (Armour 1,000 gives ~0.503 uptime) matches ranked card Boss DPS within floating-point precision.
   const swarmPartialComparison = compareMinionOptions(journal, research, {

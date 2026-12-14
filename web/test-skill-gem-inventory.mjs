@@ -494,12 +494,18 @@ test('impossible skill_gems_by_level constraints return zero armies with explici
   assert.ok(levelTooLow.diagnostics.some(d => d.scope === 'pins' && d.code === 'pinned-unavailable' && /owned skill gem of level 5\+/.test(d.message)))
 
   // 4. Pinned skills fit gem inventory individually & together, but combined Spirit exceeds budget under owned gem levels:
-  // { 1: 1, 3: 1 }: Arsonist MUST take Lv 3 (50 Spirit), Sniper MUST take Lv 1 (90 Spirit) => minimum 140 Spirit > 130 Spirit!
+  // { 1: 1, 3: 1 } without Minion Mastery: Arsonist MUST take Lv 3 (50 Spirit), Sniper MUST take Lv 1 (90 Spirit) => minimum 140 Spirit > 130 Spirit!
   const pinnedSpiritFail = compareMinionOptions(defaultPublicJournal, research, {
-    overrides: { spirit: 130, free_warriors_from_sceptre: 0, bones_of_ullr_efficiency_percent: 0, skill_gems_by_level: { 1: 1, 3: 1 }, required_groups: ['sniper', 'arsonist'] },
+    overrides: { spirit: 130, free_warriors_from_sceptre: 0, bones_of_ullr_efficiency_percent: 0, skill_gems_by_level: { 1: 1, 3: 1 }, required_groups: ['sniper', 'arsonist'], excluded_supports: ['Minion Mastery'] },
   })
   assert.equal(pinnedSpiritFail.rows.length, 0)
   assert.ok(pinnedSpiritFail.diagnostics.some(d => d.scope === 'pins' && d.code === 'pinned-spirit' && /at least 140 Spirit/.test(d.message)))
+  // Even WITH Minion Mastery (Sniper Lv 1->2 = 65 Spirit, Arsonist Lv 3->4 = 47 Spirit => 112 Spirit), spirit 90 still fails with exact 112 Spirit diagnostic:
+  const pinnedSpiritFailMastery = compareMinionOptions(defaultPublicJournal, research, {
+    overrides: { spirit: 90, free_warriors_from_sceptre: 0, bones_of_ullr_efficiency_percent: 0, skill_gems_by_level: { 1: 1, 3: 1 }, required_groups: ['sniper', 'arsonist'] },
+  })
+  assert.equal(pinnedSpiritFailMastery.rows.length, 0)
+  assert.ok(pinnedSpiritFailMastery.diagnostics.some(d => d.scope === 'pins' && d.code === 'pinned-spirit' && /at least 112 Spirit/.test(d.message)))
 
   // 5. Zero owned gems with non-Uncut skills disabled:
   const zeroGems = compareMinionOptions(defaultPublicJournal, research, {
