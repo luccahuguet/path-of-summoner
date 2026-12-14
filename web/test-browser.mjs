@@ -5087,6 +5087,131 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Lich ascendancy drawer, explicit uptime presets, Blackened Heart Max Mana, live re-rank, asc share URL round-trip, and zero overflow work in real Chrome at 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-asc-lich-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `initial default search settled at ${viewport.width}px`)
+        const beforeDps = await cdp.evaluate(page.sessionId, `(() => {
+          const val = document.querySelector('.generated-card .generated-stats dd strong')?.innerText?.trim() ?? ''
+          return Number(val.replace(/,/g, '')) || 0
+        })()`)
+        assert.ok(beforeDps > 0, `${viewport.width}px: read initial Avg DPS`)
+
+        // Open Ascendancy drawer, select Lich, toggle Necromantic Conduit (75% preset), Blackened Heart (1234 non-multiple-of-100 Mana), and Rupture the Soul, then Compare.
+        const submitCheck = await cdp.evaluate(page.sessionId, `(async () => {
+          const drawer = document.querySelector('.ascendancy-drawer')
+          if (drawer) drawer.open = true
+          document.querySelector('input[name="ascendancy-class"][value="lich"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          document.querySelector('input[name="ascendancy-necromantic-conduit"]')?.click()
+          document.querySelector('input[name="ascendancy-blackened-heart"]')?.click()
+          document.querySelector('input[name="ascendancy-rupture-the-soul"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          document.querySelector('button[name="ascendancy-nc-uptime-75"]')?.click()
+          const manaInput = document.querySelector('input[name="ascendancy-max-mana"]')
+          if (manaInput) {
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+            setter.call(manaInput, '1234')
+            manaInput.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const form = document.querySelector('#minion-planning')
+          let submitFired = false
+          form?.addEventListener('submit', () => { submitFired = true }, { once: true })
+          const manaValid = Boolean(manaInput?.checkValidity())
+          const formValid = Boolean(form?.checkValidity())
+          const compareBtn = Array.from(document.querySelectorAll('button[type="submit"]')).find(b => /Compare/i.test(b.innerText))
+          compareBtn?.click()
+          return { manaValid, formValid, submitFired }
+        })()`)
+        assert.equal(submitCheck.manaValid, true, `${viewport.width}px: 1234 Max Mana passes native input validity`)
+        assert.equal(submitCheck.formValid, true, `${viewport.width}px: form passes native validity with 1234 Max Mana`)
+        assert.equal(submitCheck.submitFired, true, `${viewport.width}px: clicking Compare fires native form submit with 1234 Max Mana`)
+
+        await cdp.until(page.sessionId, `location.search.includes('asc=lich.nc.u75.bh.m1234.rts') && (${searchSettled})`, `Lich re-rank settled at ${viewport.width}px`)
+
+        const afterState = await cdp.evaluate(page.sessionId, `(async () => {
+          const drawer = document.querySelector('.ascendancy-drawer')
+          const firstCard = document.querySelector('.generated-card')
+          const cardDetails = firstCard?.querySelector(':scope > details')
+          if (cardDetails) cardDetails.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const val = firstCard?.querySelector('.generated-stats dd strong')?.innerText?.trim() ?? ''
+          return {
+            avgDps: Number(val.replace(/,/g, '')) || 0,
+            summaryText: drawer?.querySelector('summary')?.innerText?.trim() ?? '',
+            readoutText: drawer?.querySelector('.ascendancy-readout')?.innerText?.trim() ?? '',
+            scoredText: firstCard?.querySelector('.ascendancy-detail')?.innerText?.trim() ?? '',
+            unscoredText: firstCard?.querySelector('.ascendancy-unscored-detail')?.innerText?.trim() ?? '',
+            urlSearch: location.search,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            drawerOverflow: drawer ? drawer.scrollWidth - drawer.clientWidth : -1,
+          }
+        })()`)
+
+        assert.ok(afterState.avgDps > beforeDps, `${viewport.width}px: Lich Unholy Might raises Avg DPS (${afterState.avgDps} > ${beforeDps})`)
+        assert.match(afterState.summaryText, /Ascendancy \(optional\) · Lich · \+33\.3% Chaos \(75%\) · 1 unscored/)
+        assert.match(afterState.readoutText, /\+48% magnitude → \+44\.4% Extra Chaos at 100% uptime/)
+        assert.match(afterState.scoredText, /Ascendancy: Lich · Unholy Might \+33\.3% Extra Chaos \(75% uptime/)
+        assert.match(afterState.unscoredText, /Unscored Lich nodes: Rupture the Soul/)
+        assert.match(afterState.urlSearch, /asc=lich\.nc\.u75\.bh\.m1234\.rts/)
+        assert.equal(afterState.pageOverflow, 0, `${viewport.width}px: zero horizontal page overflow with Lich drawer open`)
+        assert.equal(afterState.drawerOverflow, 0, `${viewport.width}px: zero internal overflow inside Lich drawer`)
+
+        // Share URL round-trip on a fresh page restores Lich cleanly.
+        const sharedPage = await cdp.openPage(`${server.origin}/${afterState.urlSearch}`, viewport)
+        try {
+          await cdp.until(sharedPage.sessionId, searchSettled, `shared Lich asc URL settled at ${viewport.width}px`)
+          const sharedState = await cdp.evaluate(sharedPage.sessionId, `(async () => {
+            const drawer = document.querySelector('.ascendancy-drawer')
+            if (drawer) drawer.open = true
+            const firstCard = document.querySelector('.generated-card')
+            const cardDetails = firstCard?.querySelector(':scope > details')
+            if (cardDetails) cardDetails.open = true
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            return {
+              lichChecked: Boolean(document.querySelector('input[name="ascendancy-class"][value="lich"]')?.checked),
+              ncChecked: Boolean(document.querySelector('input[name="ascendancy-necromantic-conduit"]')?.checked),
+              bhChecked: Boolean(document.querySelector('input[name="ascendancy-blackened-heart"]')?.checked),
+              rtsChecked: Boolean(document.querySelector('input[name="ascendancy-rupture-the-soul"]')?.checked),
+              uptimeVal: document.querySelector('input[name="ascendancy-necromantic-conduit-uptime"]')?.value ?? '',
+              manaVal: document.querySelector('input[name="ascendancy-max-mana"]')?.value ?? '',
+              scoredText: firstCard?.querySelector('.ascendancy-detail')?.innerText?.trim() ?? '',
+              unscoredText: firstCard?.querySelector('.ascendancy-unscored-detail')?.innerText?.trim() ?? '',
+              pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            }
+          })()`)
+          assert.equal(sharedState.lichChecked, true)
+          assert.equal(sharedState.ncChecked, true)
+          assert.equal(sharedState.bhChecked, true)
+          assert.equal(sharedState.rtsChecked, true)
+          assert.equal(sharedState.uptimeVal, '75')
+          assert.equal(sharedState.manaVal, '1234')
+          assert.match(sharedState.scoredText, /Lich · Unholy Might \+33\.3% Extra Chaos \(75% uptime/)
+          assert.match(sharedState.unscoredText, /Rupture the Soul/)
+          assert.equal(sharedState.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow on shared Lich asc URL`)
+        } finally {
+          await sharedPage.close()
+        }
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

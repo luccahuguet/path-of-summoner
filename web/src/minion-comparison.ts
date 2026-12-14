@@ -1,4 +1,4 @@
-import { ascendancyProvenanceNote, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmy, calculateArmyArmourBreak, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, resolveAscendancy, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesIceArmour, unitEnablesShock, validateAscendancy, validateFreezeCalibration, validateSceptreMods } from './minion-budget.ts'
+import { ascendancyProvenanceNoteFor, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmy, calculateArmyArmourBreak, calculateArmyCapacity, defaultRankingObjective, rankingObjectiveWeights, calculateArmyCapacityByUnit, calculateArmyHits, calculateArmyMetrics, calculateFreezeControl, campaignTarget, minionFiringUptime, resolveAscendancy, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, summarizeArmyHits, summarizeHitsByUnit, unitEnablesIceArmour, unitEnablesShock, validateAscendancy, validateFreezeCalibration, validateSceptreMods } from './minion-budget.ts'
 import type { ArmyArmourBreak, ArmyMetricBound, ArmyScenario, ArmyScoreReference, DamageAssumptions, DamageMetric, FreezeCalibration, HitComponent, RankingObjective } from './minion-budget.ts'
 import { createMusterRankingSearch, evaluateMusterCandidate, musterDamageMultiplier } from './minion-muster.ts'
 import type { MusterCandidate } from './minion-muster.ts'
@@ -319,7 +319,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
       source: ascendancyTreeSourceUrl,
       patch: ascendancyTreePatch,
       confidence: 'medium',
-      note: ascendancyProvenanceNote,
+      note: ascendancyProvenanceNoteFor(resolvedAscendancy.class),
     }
   }
   for (const key of Object.keys(inputs?.damage_overrides ?? {})) {

@@ -1,5 +1,5 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, derivedArmourBreakUptime, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, normalizeMinionPresence, poisonMaxStacks, resolveAscendancy, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
-import type { ArmyMetricBound, AscendancyOverrides, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, derivedArmourBreakUptime, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, normalizeMinionPresence, pobUnholyMightSourceUrl, poisonMaxStacks, resolveAscendancy, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
+import type { ArmyMetricBound, AscendancyOverrides, LichAscendancyOverrides, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
 import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory, SupportGemInventory } from './minion-planning.ts'
 import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
 
@@ -862,12 +862,37 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
         for (const node of resolved.scoredNodes) {
           assumptionsUsed.push({
             scope: `ascendancy.${node.key}`,
-            source: ascendancyTreeSourceUrl,
+            source: node.key === 'necromantic_conduit' ? pobUnholyMightSourceUrl : ascendancyTreeSourceUrl,
             patch: ascendancyTreePatch,
             confidence: 'medium',
-            note: `${node.traceLabel}. Verified in GGG 1.0.0 preview passive tree export (73854d1d34, 2026-12-11), preview status until launch release confirmation.`,
+            note: node.key === 'necromantic_conduit'
+              ? `${node.traceLabel}. Verified in GGG 1.0.0 preview passive tree export (73854d1d34, 2026-12-11) and pinned PoB2 dcfa74d1 (CalcPerform.lua:726-730, CalcOffence.lua:4272-4295).`
+              : `${node.traceLabel}. Verified in GGG 1.0.0 preview passive tree export (73854d1d34, 2026-12-11), preview status until launch release confirmation.`,
             value: true,
           })
+        }
+        if (resolved.class === 'lich') {
+          const lichCfg = resolved.config as LichAscendancyOverrides
+          if (lichCfg.necromantic_conduit && resolved.unholyMightUptime > 0) {
+            assumptionsUsed.push({
+              scope: 'ascendancy.necromantic_conduit_uptime',
+              source: 'Planning / caller override',
+              patch,
+              confidence: 'low',
+              note: 'Explicit user uptime (0–100%) for staying above Low Mana (35%) with allies in your Presence. Never assumed.',
+              value: resolved.unholyMightUptime,
+            })
+          }
+          if (lichCfg.blackened_heart && resolved.unholyMightGainFraction > 0) {
+            assumptionsUsed.push({
+              scope: 'ascendancy.max_mana',
+              source: 'Planning / caller override',
+              patch,
+              confidence: 'low',
+              note: 'Explicit user Maximum Mana for Blackened Heart (+4% Unholy Might magnitude per 100 whole Max Mana).',
+              value: resolved.maxMana,
+            })
+          }
         }
         if (resolved.unscoredNodes.length) {
           assumptionsUsed.push({
@@ -875,7 +900,7 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
             source: ascendancyTreeSourceUrl,
             patch: ascendancyTreePatch,
             confidence: 'medium',
-            note: `Checked unscored Infernalist nodes (${resolved.unscoredNodes.map(n => `${n.name} (${n.nodeId})`).join(', ')}). Listed for transparency with zero invented numerical bonus.`,
+            note: `Checked unscored ${ascendancyClassLabels[resolved.class]} nodes (${resolved.unscoredNodes.map(n => `${n.name} (${n.nodeId})`).join(', ')}). Listed for transparency with zero invented numerical bonus.`,
             value: resolved.unscoredNodes.map(n => n.name),
           })
         }

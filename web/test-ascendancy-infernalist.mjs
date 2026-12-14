@@ -107,7 +107,7 @@ test('validateAscendancy, normalizeAscendancy, canonicalAscendancy, and formatte
     [],
     'infernalist',
     {},
-    { class: 'lich' },
+    { class: 'bloodmage' },
     { class: 'infernalist', unknown_node: true },
     { class: 'infernalist', minion_damage_node: 15 },
     { class: 'infernalist', minion_life_node: 'yes' },
@@ -466,7 +466,7 @@ test('share URL asc parameter round-trips deterministically and rejects malforme
   for (const bad of [
     '?v=1&asc=',
     '?v=1&asc=bogus',
-    '?v=1&asc=lich',
+    '?v=1&asc=bloodmage',
     '?v=1&asc=inf.',
     '?v=1&asc=inf..dmg',
     '?v=1&asc=inf.unknown',

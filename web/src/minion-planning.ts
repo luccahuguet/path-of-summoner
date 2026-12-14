@@ -2,8 +2,10 @@ import {
   armourBreakHorizonRange,
   ascendancyClassLabels,
   ascendancyProvenanceNote,
+  ascendancyProvenanceNoteFor,
   ascendancyTreePatch,
   ascendancyTreeSourceUrl,
+  blackenedHeartMagnitudePer100Mana,
   calculateArmy,
   combineIncreasedDamagePercent,
   combineIncreasedMinionLifePercent,
@@ -18,21 +20,33 @@ import {
   infernalistNodes,
   infernalistScoredNodeKeys,
   infernalistUnscoredNodeKeys,
+  lichAscendancyProvenanceNote,
+  lichMaxManaLimit,
+  lichNodeKeys,
+  lichNodes,
+  lichNumericKeys,
+  lichScoredNodeKeys,
+  lichUnscoredNodeKeys,
   minionActionTiming,
   minionImpactRadius,
   minionSnapshotCommit,
   normalizeMinionPresence,
+  pobGainAsExtraSourceUrl,
+  pobUnholyMightSourceUrl,
   resolveAscendancy,
+  unholyMightBaseGainPercent,
   unscoredAscendancyNotes,
   validateAscendancy,
   validateSceptreMods,
 } from './minion-budget.ts'
-import type { AscendancyClass, AscendancyOverrides, AssumptionEvidence, DamageAssumptions, InfernalistAscendancyOverrides, InfernalistNodeKey, MinionPresence, ResolvedAscendancy, SceptreMods } from './minion-budget.ts'
+import type { AscendancyClass, AscendancyOverrides, AssumptionEvidence, DamageAssumptions, InfernalistAscendancyOverrides, InfernalistNodeKey, LichAscendancyOverrides, LichNodeKey, MinionPresence, ResolvedAscendancy, SceptreMods } from './minion-budget.ts'
 export {
   ascendancyClassLabels,
   ascendancyProvenanceNote,
+  ascendancyProvenanceNoteFor,
   ascendancyTreePatch,
   ascendancyTreeSourceUrl,
+  blackenedHeartMagnitudePer100Mana,
   combineIncreasedDamagePercent,
   combineIncreasedMinionLifePercent,
   formatAscendancyBadge,
@@ -43,10 +57,20 @@ export {
   infernalistNodes,
   infernalistScoredNodeKeys,
   infernalistUnscoredNodeKeys,
+  lichAscendancyProvenanceNote,
+  lichMaxManaLimit,
+  lichNodeKeys,
+  lichNodes,
+  lichNumericKeys,
+  lichScoredNodeKeys,
+  lichUnscoredNodeKeys,
+  pobGainAsExtraSourceUrl,
+  pobUnholyMightSourceUrl,
   resolveAscendancy,
+  unholyMightBaseGainPercent,
   unscoredAscendancyNotes,
 }
-export type { AscendancyClass, AscendancyOverrides, InfernalistAscendancyOverrides, InfernalistNodeKey, ResolvedAscendancy }
+export type { AscendancyClass, AscendancyOverrides, InfernalistAscendancyOverrides, InfernalistNodeKey, LichAscendancyOverrides, LichNodeKey, ResolvedAscendancy }
 import { deliveryFields, type MinionDelivery } from './minion-delivery.ts'
 
 export type Attribute = 'strength' | 'dexterity' | 'intelligence'

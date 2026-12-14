@@ -8342,3 +8342,130 @@ test('Ascendancy (optional) Infernalist drawer, scored/unscored toggles, Clear, 
   assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
   view.dispose()
 })
+
+test('Ascendancy (optional) Lich drawer, explicit uptime presets, Blackened Heart Max Mana readout, unscored toggles, Clear, Reset, Save, Share URL, card display, and Copy text work with zero semicolons', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t, '')
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request; requests.push(request) } terminate() {} }
+  let view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  const submit = save => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const drawer = () => view.nodes().find(n => n.type === 'details' && n.props?.class?.includes('ascendancy-drawer'))
+  const step1Summary = () => text(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step1').children[0].children[0].children.find(c => c.props?.class === 'step-collapsed-summary'))
+  const classRadio = value => view.nodes().find(n => n.type === 'input' && n.props?.name === 'ascendancy-class' && n.props?.value === value)
+
+  // Select Lich alongside None and Infernalist.
+  assert.equal(classRadio('lich').props.checked, false)
+  classRadio('lich').props.onChange({ currentTarget: { checked: true, value: 'lich' } })
+  assert.equal(classRadio('lich').props.checked, true)
+  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Lich')
+  assert.ok(view.control('clear-ascendancy'), 'Clear button appears when Lich is active')
+
+  // Toggle Necromantic Conduit: uptime defaults to 0% with explicit prompt (never assumed 100%).
+  view.control('ascendancy-necromantic-conduit').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Lich · Unholy Might 0%')
+  assert.match(text(drawer()), /Uptime is 0%/)
+  assert.match(text(drawer()), /Above Low Mana \(35%\) and in Presence — explicit user input, never assumed/)
+
+  // Toggle Blackened Heart while uptime is 0%: shows inactive warning and live readout.
+  view.control('ascendancy-blackened-heart').props.onChange({ currentTarget: { checked: true } })
+  assert.match(text(drawer()), /Blackened Heart applies only when Necromantic Conduit is active with uptime above 0%/)
+  view.control('ascendancy-max-mana').props.onInput(inputEvent('1200'))
+  assert.match(text(drawer()), /\+48% magnitude → \+44\.4% Extra Chaos at 100% uptime/)
+
+  // Click 75% preset, then enter 80% directly, and toggle unscored Lich nodes.
+  view.control('ascendancy-nc-uptime-75').props.onClick()
+  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Lich · +33.3% Chaos (75%)')
+  view.control('ascendancy-necromantic-conduit-uptime').props.onInput(inputEvent('80'))
+  view.control('ascendancy-rupture-the-soul').props.onChange({ currentTarget: { checked: true } })
+  view.control('ascendancy-incessant-cacophony').props.onChange({ currentTarget: { checked: true } })
+  view.control('ascendancy-crystalline-phylactery').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Lich · +35.52% Chaos (80%) · 3 unscored')
+  assert.match(step1Summary(), /Lich · \+35\.52% Chaos \(80%\) · 3 unscored/)
+  assert.doesNotMatch(text(drawer()), /;/)
+
+  // Save + Compare sends normalized Lich ascendancy, updates URL with asc, and persists to localStorage.
+  submit(true)
+  assert.deepEqual(requests.at(-1).options.overrides.ascendancy, {
+    class: 'lich',
+    necromantic_conduit: true,
+    necromantic_conduit_uptime: 0.8,
+    blackened_heart: true,
+    max_mana: 1200,
+    rupture_the_soul: true,
+    incessant_cacophony: true,
+    crystalline_phylactery: true,
+  })
+  assert.equal(address.location.search, '?v=1&asc=lich.nc.u80.bh.m1200.rts.ic.cp')
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).ascendancy, {
+    class: 'lich',
+    necromantic_conduit: true,
+    necromantic_conduit_uptime: 0.8,
+    blackened_heart: true,
+    max_mana: 1200,
+    rupture_the_soul: true,
+    incessant_cacophony: true,
+    crystalline_phylactery: true,
+  })
+
+  // Render worker result and check card scored/unscored lines + Copy text (zero semicolons).
+  const req = workers.at(-1).request
+  const result = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    overrides: {
+      ...req.options.overrides,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' || s.id === 'sniper' }])),
+    },
+  })
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+  const ascDetailNodes = view.nodes().filter(n => n.props?.class === 'ascendancy-detail')
+  const ascUnscoredNodes = view.nodes().filter(n => n.props?.class === 'ascendancy-unscored-detail')
+  assert.equal(ascDetailNodes.length, result.rows.length)
+  assert.equal(ascUnscoredNodes.length, result.rows.length)
+  assert.match(text(ascDetailNodes[0]), /Ascendancy: Lich · Unholy Might \+35\.52% Extra Chaos \(80% uptime/)
+  assert.match(text(ascUnscoredNodes[0]), /Unscored Lich nodes: Rupture the Soul.*Incessant Cacophony.*Crystalline Phylactery/)
+  assert.doesNotMatch(text(ascDetailNodes[0]), /;/)
+  assert.doesNotMatch(text(ascUnscoredNodes[0]), /;/)
+
+  let copied = ''
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async value => { copied = value } } } })
+  t.after(() => { if (clipboardDescriptor) Object.defineProperty(globalThis, 'navigator', clipboardDescriptor); else delete globalThis.navigator })
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied, /Ascendancy: Lich · Unholy Might \+35\.52% Extra Chaos \(80% uptime/)
+  assert.match(copied, /Unscored Lich nodes: Rupture the Soul/)
+  assert.doesNotMatch(copied, /;/)
+
+  // Reload from localStorage restores Lich class, uptime, Max Mana, and unscored toggles.
+  view.dispose()
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  assert.equal(classRadio('lich').props.checked, true)
+  assert.equal(view.control('ascendancy-necromantic-conduit').props.checked, true)
+  assert.equal(view.control('ascendancy-blackened-heart').props.checked, true)
+  assert.equal(view.control('ascendancy-rupture-the-soul').props.checked, true)
+  assert.equal(view.control('ascendancy-incessant-cacophony').props.checked, true)
+  assert.equal(view.control('ascendancy-crystalline-phylactery').props.checked, true)
+
+  // Clear ascendancy resets cleanly back to None.
+  view.control('clear-ascendancy').props.onClick()
+  assert.equal(classRadio('none').props.checked, true)
+  assert.equal(text(drawer().children[0]), 'Ascendancy (optional)')
+  assertAbsent(view.control('clear-ascendancy'))
+  submit(false)
+  assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
+
+  // Loading a share URL with Lich asc restores Lich cleanly, and Reset clears it.
+  view.dispose()
+  address.location.search = '?v=1&asc=lich.nc.u50.bh.m1000.cp'
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
+  assert.equal(classRadio('lich').props.checked, true)
+  assert.equal(view.control('ascendancy-necromantic-conduit').props.checked, true)
+  assert.equal(view.control('ascendancy-blackened-heart').props.checked, true)
+  assert.equal(view.control('ascendancy-crystalline-phylactery').props.checked, true)
+  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Lich · +21% Chaos (50%) · 1 unscored')
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(classRadio('none').props.checked, true)
+  assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
+  view.dispose()
+})

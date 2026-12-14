@@ -1,4 +1,4 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, formatAscendancyScoredSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, infernalistNodes, rankingObjectiveWeights, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, formatAscendancyScoredSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, iceArmourHitDamageReduction, infernalistNodes, lichNodes, pobUnholyMightSourceUrl, rankingObjectiveWeights, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import type { PlanningSnapshot } from './minion-planning.ts'
@@ -167,15 +167,56 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
         : `${node.stat} (Infernalist small node ${node.nodeId}). Verified in GGG 1.0.0 preview passive tree export (73854d1d34, 2026-12-11), preview status until launch confirmation. Applies unconditionally to targetable minion Life only, stacking additively with sceptre Minions increased max Life and leaving native ES and Discipline ES unscaled.`,
     }
   }
-  const ascendancyUnscored = (): TraceSource => ({
+  const ascendancyUnscored = (ascClass: AscendancyClass): TraceSource => ({
     kind: 'Imported',
-    title: 'Infernalist unscored nodes (1.0.0 preview)',
+    title: `${ascendancyClassLabels[ascClass]} unscored nodes (1.0.0 preview)`,
     source: ascendancyTreeSourceUrl,
     patch: ascendancyTreePatch,
     confidence: 'medium',
-    note: 'Checked Infernalist nodes verified in GGG 1.0.0 preview passive tree export (73854d1d34) that remain unscored in this calculator with zero invented numerical bonus or assumed uptime.',
+    note: `Checked ${ascendancyClassLabels[ascClass]} nodes verified in GGG 1.0.0 preview passive tree export (73854d1d34) that remain unscored in this calculator with zero invented numerical bonus or assumed uptime.`,
   })
-  return { scope, model, group, support, base, actors, sceptreMod, ascendancyNode, ascendancyUnscored }
+  const lichUnholyMight = (um: UnholyMightTrace): TraceSource[] => {
+    const sources: TraceSource[] = [
+      {
+        kind: 'Imported',
+        title: `${lichNodes.necromantic_conduit.traceLabel} (1.0.0 preview + PoB2)`,
+        source: pobUnholyMightSourceUrl,
+        patch: `${ascendancyTreePatch} · PoB2 ${catalog.source.commit.slice(0, 8)}`,
+        confidence: 'medium',
+        note: `Necromantic Conduit (${lichNodes.necromantic_conduit.nodeId}, GGG 1.0.0 preview 73854d1d34): while not on Low Mana, you and Allies in your Presence have Unholy Might (lose 5% of max Mana/s). Pinned PoB2 dcfa74d1 CalcPerform.lua:726-730 & CalcOffence.lua:4272-4295: 30% of Damage gained as Extra Chaos, stacking additively with other Gain as Extra modifiers on the pre-support hit total with zero gain-of-gain double-dipping.`,
+      },
+    ]
+    if (um.blackenedHeartActive) {
+      sources.push({
+        kind: 'Imported',
+        title: `${lichNodes.blackened_heart.traceLabel} (1.0.0 preview)`,
+        source: ascendancyTreeSourceUrl,
+        patch: ascendancyTreePatch,
+        confidence: 'medium',
+        note: `Blackened Heart (${lichNodes.blackened_heart.nodeId}, GGG 1.0.0 preview 73854d1d34): 4% increased Magnitude of Unholy Might Buffs you grant per 100 whole maximum Mana (floor(Max Mana / 100) × 4%).`,
+      })
+    }
+    sources.push({
+      kind: 'Your input',
+      title: `Unholy Might uptime (${pct(um.uptime)})`,
+      source: 'Planning / caller override: Necromantic Conduit uptime',
+      patch,
+      confidence: 'low',
+      note: 'Explicit user uptime (0–100%) for staying above Low Mana (35%) with allies in your Presence. Never assumed.',
+    })
+    if (um.blackenedHeartActive) {
+      sources.push({
+        kind: 'Your input',
+        title: `Lich Maximum Mana (${whole.format(um.maxMana)})`,
+        source: 'Planning / caller override: Lich maximum Mana',
+        patch,
+        confidence: 'low',
+        note: 'Explicit user Maximum Mana for Blackened Heart (+4% Unholy Might magnitude per 100 whole Max Mana).',
+      })
+    }
+    return sources
+  }
+  return { scope, model, group, support, base, actors, sceptreMod, ascendancyNode, ascendancyUnscored, lichUnholyMight }
 }
 
 function freezeThresholdLine(assumptions: DamageAssumptions, threshold: number | null, pack: boolean) {
@@ -265,7 +306,7 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     { label: 'Boss DPS', value: `${traceNumber(beforeShock.damage.singleTarget)} ${factor(shock)} = ${traceNumber(metrics.damage.singleTarget)}` },
     { label: `Pack DPS (${assumptions.pack_targets} targets)`, value: `${traceNumber(beforeShock.damage.multipleMobs)} ${factor(shock)} = ${traceNumber(metrics.damage.multipleMobs)}`, sources: one(src.scope('pack_targets', 'Pack targets')) },
     { label: 'Average DPS', value: `(Boss + Pack) / 2 = ${traceNumber(metrics.damage.averageDps)}` },
-    ...(unscoredAscNotes.length ? [{ label: 'Unscored Infernalist nodes', value: unscoredAscNotes.join(' · '), sources: [src.ascendancyUnscored()] }] : []),
+    ...(unscoredAscNotes.length && activeAscendancy ? [{ label: `Unscored ${ascendancyClassLabels[activeAscendancy.class]} nodes`, value: unscoredAscNotes.join(' · '), sources: [src.ascendancyUnscored(activeAscendancy.class)] }] : []),
   ] }
   const freezeLines = (key: 'singleTarget' | 'multipleMobs'): TraceLine[] => {
     const p = freeze[key], label = key === 'singleTarget' ? 'boss' : 'pack target'
@@ -369,7 +410,7 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
   const lines: TraceLine[] = [
     { label: t.gemLevel === null ? 'Base hit' : `Base hit at gem level ${t.gemLevel}`, value: hitText(t.base), sources: [src.base(t.profile)] },
     ...(addedAttackDetail ? [{ label: 'Sceptre added Attack damage', value: addedAttackDetail, sources: [addedAttackSource] }] : []),
-    ...t.supportSteps.map(step => ({ label: step.label, value: `${step.effect} → ${hitText(step.hit)}`, sources: [src.support(step.label)] })),
+    ...t.supportSteps.map(step => ({ label: step.label, value: `${step.effect} → ${hitText(step.hit)}`, sources: step.kind === 'unholy_might' && t.unholyMight ? src.lichUnholyMight(t.unholyMight) : [src.support(step.label)] })),
     ...t.factors.map(f => {
       const combinedInc = t.increasedDamage && t.increasedDamage.sceptrePercent > 0 && t.increasedDamage.ascendancyPercent > 0 && f.label === `Increased Damage (sceptre + ${infernalistNodes.minion_damage_node.traceLabel})`
       const value = f.label === 'Rage I'
@@ -470,7 +511,7 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
     `Lineup #${rank} (${code}) · ranked for ${metricLabels[context.metric]} · Priority ${weights.label}`,
     ...(sceptreModsText ? [`Sceptre ally mods: ${sceptreModsText}`] : []),
     ...(ascendancyScoredText ? [`Ascendancy: ${ascendancyScoredText}`] : []),
-    ...(ascendancyUnscoredNotes.length ? [`Unscored Infernalist nodes: ${ascendancyUnscoredNotes.join(' · ')}`] : []),
+    ...(ascendancyUnscoredNotes.length && activeAscendancy ? [`Unscored ${ascendancyClassLabels[activeAscendancy.class]} nodes: ${ascendancyUnscoredNotes.join(' · ')}`] : []),
     `Boss DPS ${traceNumber(metrics.damage.singleTarget)} · Pack DPS ${traceNumber(metrics.damage.multipleMobs)} · Average ${traceNumber(metrics.damage.averageDps)} · Shock ${factor(shock)}${armourBreakNote}`,
     `Score ${fine.format(scores.fitScore)} = DPS ${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + Durability ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + Control ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)}`,
     `First Freeze boss ${seconds(freeze.singleTarget.firstFreeze?.seconds)} vs threshold ${freeze.singleTarget.threshold === null ? 'unknown' : traceNumber(freeze.singleTarget.threshold)} · pack ${seconds(freeze.multipleMobs.firstFreeze?.seconds)} vs ${freeze.multipleMobs.threshold === null ? 'unknown' : traceNumber(freeze.multipleMobs.threshold)}`,

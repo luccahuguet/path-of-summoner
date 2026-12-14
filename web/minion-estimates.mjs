@@ -54,10 +54,16 @@ if (generated.snapshot.resources.sceptreMods) console.log(`Sceptre ally mods: ${
 if (generated.snapshot.resources.ascendancy) {
   const asc = generated.snapshot.resources.ascendancy
   const scoredLine = formatAscendancyScoredSummary(asc.config)
-  if (scoredLine) console.log(`Ascendancy: ${scoredLine}. Stacks additively with sceptre mods (1.0.0 preview 73854d1d34).`)
-  else console.log(`Ascendancy: ${ascendancyClassLabels[asc.class]} (no scored minion nodes selected).`)
+  if (scoredLine) {
+    const provenanceSuffix = asc.class === 'lich'
+      ? 'Additive with Gain as Extra supports (1.0.0 preview 73854d1d34 + PoB2 dcfa74d1).'
+      : 'Stacks additively with sceptre mods (1.0.0 preview 73854d1d34).'
+    console.log(`Ascendancy: ${scoredLine}. ${provenanceSuffix}`)
+  } else {
+    console.log(`Ascendancy: ${ascendancyClassLabels[asc.class]} (no scored minion nodes selected).`)
+  }
   const unscoredNotes = unscoredAscendancyNotes(asc.config)
-  if (unscoredNotes.length) console.log(`Unscored Infernalist nodes: ${unscoredNotes.join(' · ')}.`)
+  if (unscoredNotes.length) console.log(`Unscored ${ascendancyClassLabels[asc.class]} nodes: ${unscoredNotes.join(' · ')}.`)
 }
 if (generated.snapshot.resources.loyalPack && generated.snapshot.eligibleGroups.some(g => g.id === 'hound' && g.inputs.summoned.value === true)) console.log('Loyal Pack: allocated (3 Infernal Hounds total sharing one skill setup at 0 Spirit).')
 for (const summary of reservationSummary(generated.snapshot)) console.log(summary)

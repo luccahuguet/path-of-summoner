@@ -122,7 +122,13 @@ export const sceptreModsProvenanceNote = 'Optional sceptre ally and minion mods 
 
 export const ascendancyTreeSourceUrl = 'https://github.com/grindinggear/poe2-skilltree-export/blob/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json'
 export const ascendancyTreePatch = '1.0.0 preview (73854d1d34)'
+export const pobUnholyMightSourceUrl = `https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/${minionSnapshotCommit}/src/Modules/CalcPerform.lua#L726-L730`
+export const pobGainAsExtraSourceUrl = `https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/${minionSnapshotCommit}/src/Modules/CalcOffence.lua#L4272-L4295`
+export const unholyMightBaseGainPercent = 30
+export const blackenedHeartMagnitudePer100Mana = 4
+export const lichMaxManaLimit = 50000
 export const ascendancyProvenanceNote = 'Optional Infernalist ascendancy nodes verified against GGG 1.0.0 preview passive tree export (commit 73854d1d34, authored 2026-12-11). Scored nodes Minion Damage (23880, +15% increased Minion Damage) and Minion Life (39470, +12% increased Minion max Life) stack additively with sceptre ally damage and minion life modifiers. Beidat\'s Will, Loyal Hellhound and Loyal Pack remain modeled in the Spirit helper and Minion pool without double-counting. Checked unscored nodes (Vassal of K\'Tash, Infernal Covenant and Minion Revive Speed) add zero invented numerical bonuses.'
+export const lichAscendancyProvenanceNote = 'Optional Lich ascendancy nodes verified against GGG 1.0.0 preview passive tree export (commit 73854d1d34, authored 2026-12-11) and pinned PoB2 dcfa74d1 (CalcPerform.lua:726-730, CalcOffence.lua:4272-4295). Scored conditional notables Necromantic Conduit (26085, Unholy Might 30% of Damage gained as Extra Chaos while not on Low Mana and in Presence, requiring explicit user uptime 0–100%) and Blackened Heart (2877, +4% increased Unholy Might magnitude per 100 whole Max Mana, requiring explicit user Max Mana 0–50000) add Extra Chaos additively with other Gain as Extra supports on the pre-support hit total with zero gain-of-gain double-dipping. Checked unscored notables (Rupture the Soul, Incessant Cacophony and Crystalline Phylactery) add zero invented numerical bonuses.'
 
 export interface InfernalistAscendancyOverrides {
   class: 'infernalist'
@@ -132,12 +138,27 @@ export interface InfernalistAscendancyOverrides {
   infernal_covenant?: boolean        // 18158: Infernal Covenant (unscored)
   minion_revive_speed?: boolean      // 770: +10% Minion Revive Speed (unscored)
 }
-export type AscendancyOverrides = InfernalistAscendancyOverrides
+export interface LichAscendancyOverrides {
+  class: 'lich'
+  necromantic_conduit?: boolean         // 26085: Unholy Might (30% Damage gained as Extra Chaos)
+  necromantic_conduit_uptime?: number   // explicit 0..1 uptime (above 35% Mana & in Presence)
+  blackened_heart?: boolean             // 2877: +4% Unholy Might magnitude per 100 Max Mana
+  max_mana?: number                     // explicit 0..50000 Maximum Mana
+  rupture_the_soul?: boolean            // 23352 (unscored)
+  incessant_cacophony?: boolean         // 59 (unscored)
+  crystalline_phylactery?: boolean      // 17788 (unscored)
+}
+export type AscendancyOverrides = InfernalistAscendancyOverrides | LichAscendancyOverrides
 export type AscendancyClass = AscendancyOverrides['class']
 
 export const ascendancyClassLabels: Record<AscendancyClass, string> = Object.freeze({
   infernalist: 'Infernalist',
+  lich: 'Lich',
 })
+
+export function ascendancyProvenanceNoteFor(ascClass: AscendancyClass): string {
+  return ascClass === 'lich' ? lichAscendancyProvenanceNote : ascendancyProvenanceNote
+}
 
 export const infernalistNodes = Object.freeze({
   minion_damage_node: Object.freeze({
@@ -213,16 +234,95 @@ export const infernalistAlreadyModeledNodes = Object.freeze([
   Object.freeze({ nodeId: 10694, name: 'Loyal Pack', stat: 'Summon 2 additional Infernal Hounds', location: 'Step 2 Minion pool' }),
 ])
 
+export const lichNodes = Object.freeze({
+  necromantic_conduit: Object.freeze({
+    key: 'necromantic_conduit' as const,
+    nodeId: 26085,
+    name: 'Necromantic Conduit',
+    label: 'Necromantic Conduit (Unholy Might · 30% Extra Chaos)',
+    traceLabel: 'Lich: Necromantic Conduit (26085) — Unholy Might',
+    shortLabel: 'Unholy Might (+30% Extra Chaos base)',
+    badgeLabel: 'Unholy Might',
+    stat: 'While you are not on Low Mana, you and Allies in your Presence have Unholy Might | Lose 5% of maximum Mana per Second',
+    value: unholyMightBaseGainPercent,
+    scored: true as const,
+    token: 'nc' as const,
+  }),
+  blackened_heart: Object.freeze({
+    key: 'blackened_heart' as const,
+    nodeId: 2877,
+    name: 'Blackened Heart',
+    label: 'Blackened Heart (+4% Unholy Might magnitude per 100 Max Mana)',
+    traceLabel: 'Lich: Blackened Heart (2877)',
+    shortLabel: '+4% Unholy Might magnitude per 100 Max Mana',
+    badgeLabel: 'Blackened Heart',
+    stat: '4% increased Magnitude of Unholy Might Buffs you grant per 100 maximum Mana',
+    value: blackenedHeartMagnitudePer100Mana,
+    scored: true as const,
+    token: 'bh' as const,
+  }),
+  rupture_the_soul: Object.freeze({
+    key: 'rupture_the_soul' as const,
+    nodeId: 23352,
+    name: 'Rupture the Soul',
+    label: 'Rupture the Soul (33% Cursed enemy Chaos explosion)',
+    traceLabel: 'Lich: Rupture the Soul (23352) (unscored)',
+    shortLabel: 'Rupture the Soul',
+    stat: 'Cursed Enemies killed by you, or by Allies in your Presence, have a 33% chance to explode, dealing a quarter of their maximum Life as Chaos damage',
+    value: null,
+    scored: false as const,
+    token: 'rts' as const,
+  }),
+  incessant_cacophony: Object.freeze({
+    key: 'incessant_cacophony' as const,
+    nodeId: 59,
+    name: 'Incessant Cacophony',
+    label: 'Incessant Cacophony (+1 Curse, infinite Curse duration)',
+    traceLabel: 'Lich: Incessant Cacophony (59) (unscored)',
+    shortLabel: 'Incessant Cacophony',
+    stat: 'Curses you inflict have infinite Duration | You can apply an additional Curse',
+    value: null,
+    scored: false as const,
+    token: 'ic' as const,
+  }),
+  crystalline_phylactery: Object.freeze({
+    key: 'crystalline_phylactery' as const,
+    nodeId: 17788,
+    name: 'Crystalline Phylactery',
+    label: 'Crystalline Phylactery (100% Basic Jewel effect)',
+    traceLabel: 'Lich: Crystalline Phylactery (17788) (unscored)',
+    shortLabel: 'Crystalline Phylactery',
+    stat: 'Can Socket a non-Unique Basic Jewel into the Phylactery | 100% increased Effect of bonuses gained from Socketed Jewel | 50% more Mana Cost of Skills if you have no Energy Shield',
+    value: null,
+    scored: false as const,
+    token: 'cp' as const,
+  }),
+})
+export type LichNodeKey = keyof typeof lichNodes
+export const lichScoredNodeKeys = ['necromantic_conduit', 'blackened_heart'] as const
+export const lichUnscoredNodeKeys = ['rupture_the_soul', 'incessant_cacophony', 'crystalline_phylactery'] as const
+export const lichNodeKeys = [...lichScoredNodeKeys, ...lichUnscoredNodeKeys] as const
+export const lichNumericKeys = ['necromantic_conduit_uptime', 'max_mana'] as const
+
 export type InfernalistScoredNode = typeof infernalistNodes[typeof infernalistScoredNodeKeys[number]]
 export type InfernalistUnscoredNode = typeof infernalistNodes[typeof infernalistUnscoredNodeKeys[number]]
+export type LichScoredNode = typeof lichNodes[typeof lichScoredNodeKeys[number]]
+export type LichUnscoredNode = typeof lichNodes[typeof lichUnscoredNodeKeys[number]]
+export type AscendancyScoredNode = InfernalistScoredNode | LichScoredNode
+export type AscendancyUnscoredNode = InfernalistUnscoredNode | LichUnscoredNode
 
 export interface ResolvedAscendancy {
   class: AscendancyClass
   config: AscendancyOverrides
   minionDamagePercent: number
   minionLifePercent: number
-  scoredNodes: readonly InfernalistScoredNode[]
-  unscoredNodes: readonly InfernalistUnscoredNode[]
+  unholyMightGainFraction: number
+  unholyMightBasePercent: number
+  unholyMightMagnitudePercent: number
+  unholyMightUptime: number
+  maxMana: number
+  scoredNodes: readonly AscendancyScoredNode[]
+  unscoredNodes: readonly AscendancyUnscoredNode[]
 }
 
 export function validateAscendancy(value: unknown): AscendancyOverrides | undefined {
@@ -232,16 +332,53 @@ export function validateAscendancy(value: unknown): AscendancyOverrides | undefi
   if (typeof record.class !== 'string' || !Object.hasOwn(ascendancyClassLabels, record.class)) {
     throw new Error(`Unsupported ascendancy class: ${String(record.class)}`)
   }
-  const allowedKeys: readonly string[] = ['class', ...infernalistNodeKeys]
+  if (record.class === 'infernalist') {
+    const allowedKeys: readonly string[] = ['class', ...infernalistNodeKeys]
+    for (const key of Object.keys(record)) {
+      if (!allowedKeys.includes(key)) throw new Error(`Unsupported ascendancy field: ${key}`)
+    }
+    const clean: InfernalistAscendancyOverrides = { class: 'infernalist' }
+    for (const key of infernalistNodeKeys) {
+      const raw = record[key]
+      if (raw === undefined) continue
+      if (typeof raw !== 'boolean') throw new Error(`Ascendancy field ${key} must be a boolean`)
+      if (raw) clean[key] = true
+    }
+    return clean
+  }
+  const allowedKeys: readonly string[] = ['class', ...lichNodeKeys, ...lichNumericKeys]
   for (const key of Object.keys(record)) {
     if (!allowedKeys.includes(key)) throw new Error(`Unsupported ascendancy field: ${key}`)
   }
-  const clean: InfernalistAscendancyOverrides = { class: 'infernalist' }
-  for (const key of infernalistNodeKeys) {
+  for (const key of lichNodeKeys) {
     const raw = record[key]
-    if (raw === undefined) continue
-    if (typeof raw !== 'boolean') throw new Error(`Ascendancy field ${key} must be a boolean`)
-    if (raw) clean[key] = true
+    if (raw !== undefined && typeof raw !== 'boolean') throw new Error(`Ascendancy field ${key} must be a boolean`)
+  }
+  const rawUptime = record.necromantic_conduit_uptime
+  if (rawUptime !== undefined) {
+    if (typeof rawUptime !== 'number' || !Number.isFinite(rawUptime) || rawUptime < 0 || rawUptime > 1) {
+      throw new Error('Necromantic Conduit uptime must be a finite number from 0 to 1')
+    }
+  }
+  const rawMaxMana = record.max_mana
+  if (rawMaxMana !== undefined) {
+    if (typeof rawMaxMana !== 'number' || !Number.isSafeInteger(rawMaxMana) || rawMaxMana < 0 || rawMaxMana > lichMaxManaLimit) {
+      throw new Error(`Lich maximum Mana must be a whole number from 0 to ${lichMaxManaLimit}`)
+    }
+  }
+  const clean: LichAscendancyOverrides = { class: 'lich' }
+  if (record.necromantic_conduit === true) {
+    clean.necromantic_conduit = true
+    const uptime = rawUptime === undefined || rawUptime === 0 ? 0 : rawUptime
+    if (uptime > 0) clean.necromantic_conduit_uptime = uptime
+  }
+  if (record.blackened_heart === true) {
+    clean.blackened_heart = true
+    const maxMana = rawMaxMana === undefined || rawMaxMana === 0 ? 0 : rawMaxMana
+    if (maxMana > 0) clean.max_mana = maxMana
+  }
+  for (const key of lichUnscoredNodeKeys) {
+    if (record[key] === true) clean[key] = true
   }
   return clean
 }
@@ -250,10 +387,15 @@ export function resolveAscendancy(value: AscendancyOverrides | null | undefined)
   if (value == null) return null
   const config = validateAscendancy(value)
   if (!config) return null
-  const scoredNodes: InfernalistScoredNode[] = []
-  const unscoredNodes: InfernalistUnscoredNode[] = []
+  const scoredNodes: AscendancyScoredNode[] = []
+  const unscoredNodes: AscendancyUnscoredNode[] = []
   let minionDamagePercent = 0
   let minionLifePercent = 0
+  let unholyMightGainFraction = 0
+  let unholyMightBasePercent = 0
+  let unholyMightMagnitudePercent = 0
+  let unholyMightUptime = 0
+  let maxMana = 0
   if (config.class === 'infernalist') {
     for (const key of infernalistScoredNodeKeys) {
       if (config[key]) {
@@ -266,8 +408,35 @@ export function resolveAscendancy(value: AscendancyOverrides | null | undefined)
     for (const key of infernalistUnscoredNodeKeys) {
       if (config[key]) unscoredNodes.push(infernalistNodes[key])
     }
+  } else {
+    maxMana = config.blackened_heart ? (config.max_mana ?? 0) : 0
+    unholyMightBasePercent = config.necromantic_conduit ? unholyMightBaseGainPercent : 0
+    unholyMightMagnitudePercent = config.blackened_heart ? Math.floor(maxMana / 100) * blackenedHeartMagnitudePer100Mana : 0
+    unholyMightUptime = config.necromantic_conduit ? (config.necromantic_conduit_uptime ?? 0) : 0
+    if (config.necromantic_conduit && unholyMightUptime > 0) {
+      unholyMightGainFraction = (unholyMightBasePercent / 100) * (1 + unholyMightMagnitudePercent / 100) * unholyMightUptime
+      scoredNodes.push(lichNodes.necromantic_conduit)
+      if (config.blackened_heart && unholyMightMagnitudePercent > 0) {
+        scoredNodes.push(lichNodes.blackened_heart)
+      }
+    }
+    for (const key of lichUnscoredNodeKeys) {
+      if (config[key]) unscoredNodes.push(lichNodes[key])
+    }
   }
-  return { class: config.class, config, minionDamagePercent, minionLifePercent, scoredNodes, unscoredNodes }
+  return {
+    class: config.class,
+    config,
+    minionDamagePercent,
+    minionLifePercent,
+    unholyMightGainFraction,
+    unholyMightBasePercent,
+    unholyMightMagnitudePercent,
+    unholyMightUptime,
+    maxMana,
+    scoredNodes,
+    unscoredNodes,
+  }
 }
 
 export function combineIncreasedDamagePercent(sceptreMods?: SceptreMods | null, ascendancy?: AscendancyOverrides | null): number {
@@ -288,9 +457,20 @@ export function unscoredAscendancyNotes(ascendancy: AscendancyOverrides | null |
   return resolved.unscoredNodes.map(node => `${node.label} (node ${node.nodeId}, unscored)`)
 }
 
+const formatAscPercent = (fraction: number) => modNum(Math.round(fraction * 10000) / 100)
+
 export function formatAscendancyScoredSummary(ascendancy: AscendancyOverrides | null | undefined): string {
   const resolved = resolveAscendancy(ascendancy)
   if (!resolved || !resolved.scoredNodes.length) return ''
+  if (resolved.class === 'lich') {
+    if (resolved.unholyMightGainFraction <= 0) return ''
+    const effPct = formatAscPercent(resolved.unholyMightGainFraction)
+    const uptimePct = formatAscPercent(resolved.unholyMightUptime)
+    const magPart = resolved.unholyMightMagnitudePercent > 0
+      ? ` · Blackened Heart +${modNum(resolved.unholyMightMagnitudePercent)}% mag at ${resolved.maxMana} Mana`
+      : ''
+    return `Lich · Unholy Might +${effPct}% Extra Chaos (${uptimePct}% uptime${magPart})`
+  }
   return `${ascendancyClassLabels[resolved.class]}: ${resolved.scoredNodes.map(node => node.shortLabel).join(' · ')}`
 }
 
@@ -298,7 +478,22 @@ export function formatAscendancySummary(ascendancy: AscendancyOverrides | null |
   const resolved = resolveAscendancy(ascendancy)
   if (!resolved) return ''
   const parts: string[] = [ascendancyClassLabels[resolved.class]]
-  for (const node of resolved.scoredNodes) parts.push(node.shortLabel)
+  if (resolved.class === 'lich') {
+    const cfg = resolved.config as LichAscendancyOverrides
+    if (resolved.unholyMightGainFraction > 0) {
+      const effPct = formatAscPercent(resolved.unholyMightGainFraction)
+      const uptimePct = formatAscPercent(resolved.unholyMightUptime)
+      const magPart = resolved.unholyMightMagnitudePercent > 0
+        ? ` · Blackened Heart +${modNum(resolved.unholyMightMagnitudePercent)}% mag at ${resolved.maxMana} Mana`
+        : ''
+      parts.push(`Unholy Might +${effPct}% Extra Chaos (${uptimePct}% uptime${magPart})`)
+    } else {
+      if (cfg.necromantic_conduit) parts.push('Necromantic Conduit (0% uptime)')
+      if (cfg.blackened_heart) parts.push(`Blackened Heart (${resolved.maxMana} Mana, inactive at 0% uptime)`)
+    }
+  } else {
+    for (const node of resolved.scoredNodes) parts.push(node.shortLabel)
+  }
   if (resolved.unscoredNodes.length) {
     parts.push(`Unscored: ${resolved.unscoredNodes.map(node => node.label).join(', ')}`)
   }
@@ -310,7 +505,17 @@ export function formatAscendancyBadge(ascendancy: AscendancyOverrides | null | u
   const resolved = resolveAscendancy(ascendancy)
   if (!resolved) return ''
   const parts: string[] = [ascendancyClassLabels[resolved.class]]
-  for (const node of resolved.scoredNodes) parts.push(node.badgeLabel)
+  if (resolved.class === 'lich') {
+    const cfg = resolved.config as LichAscendancyOverrides
+    if (resolved.unholyMightGainFraction > 0) {
+      parts.push(`+${formatAscPercent(resolved.unholyMightGainFraction)}% Chaos (${formatAscPercent(resolved.unholyMightUptime)}%)`)
+    } else {
+      if (cfg.necromantic_conduit) parts.push('Unholy Might 0%')
+      if (cfg.blackened_heart && resolved.maxMana > 0) parts.push(`BH ${resolved.maxMana} Mana`)
+    }
+  } else {
+    for (const node of resolved.scoredNodes) parts.push(node.badgeLabel)
+  }
   if (resolved.unscoredNodes.length) parts.push(`${resolved.unscoredNodes.length} unscored`)
   return parts.join(' · ')
 }
@@ -518,6 +723,15 @@ export interface IncreasedDamageTrace {
   totalPercent: number
   ascendancyLabel?: string
 }
+export interface UnholyMightTrace {
+  label: string
+  gainFraction: number
+  basePercent: number
+  magnitudePercent: number
+  uptime: number
+  maxMana: number
+  blackenedHeartActive: boolean
+}
 // Intermediate values recorded by calculateArmyHits while it computes a component. Never recomputed elsewhere.
 export interface HitTrace {
   profile: string
@@ -526,6 +740,7 @@ export interface HitTrace {
   sceptreAddedAttack?: Partial<Record<'physical' | 'fire' | 'cold' | 'lightning', HitRange>>
   sceptreAddedAttackScale?: number
   supportSteps: SupportStep[]
+  unholyMight?: UnholyMightTrace
   factors: TraceFactor[]
   increasedDamage?: IncreasedDamageTrace
   baseCritChance: number
@@ -633,10 +848,10 @@ function assertNoDuplicateSupportFamilies(normalized: readonly string[]) {
 }
 const presentFactors = (table: readonly (readonly [string, number])[], supports: string[]): TraceFactor[] => table.filter(([name]) => supports.includes(name)).map(([label, value]) => ({ label, value }))
 const product = (factors: TraceFactor[]) => factors.reduce((total, factor) => total * factor.value, 1)
-export interface SupportStep { label: string; effect: string; hit: TypedHit }
+export interface SupportStep { label: string; effect: string; hit: TypedHit; kind?: 'support' | 'unholy_might' }
 
 // Applies damage-type supports one at a time. With record, each step keeps a copy of the hit after it.
-function supportedHit(parts: TypedHit, supports: string[], spell: boolean, record = false) {
+function supportedHit(parts: TypedHit, supports: string[], spell: boolean, record = false, unholyMight?: UnholyMightTrace) {
   if (supports.some(name => !modeledSupports.has(name))) throw new Error('Unsupported gem in campaign damage snapshot')
   const normalized = supports.map(normalizeSupportName)
   assertNoDuplicateSupportFamilies(normalized)
@@ -653,9 +868,9 @@ function supportedHit(parts: TypedHit, supports: string[], spell: boolean, recor
   ]
   const elements = ['cold', 'fire', 'lightning'] as const
   const steps: SupportStep[] = []
-  const step = (label: string, effect: string, apply: (endpoint: 0 | 1) => void) => {
+  const step = (label: string, effect: string, apply: (endpoint: 0 | 1) => void, kind?: 'support' | 'unholy_might') => {
     apply(0); apply(1)
-    if (record) steps.push({ label, effect, hit: cloneHit(hit) })
+    if (record) steps.push({ label, effect, hit: cloneHit(hit), ...(kind ? { kind } : {}) })
   }
   if (attunements.length) {
     const attuned = attunements[0].split(' ')[0]
@@ -673,6 +888,19 @@ function supportedHit(parts: TypedHit, supports: string[], spell: boolean, recor
       for (const type of elements) hit[type][endpoint] *= v.brutalityElemental
       hit.physical[endpoint] += totals[endpoint] * gain
     })
+  }
+  // Pinned PoB2 CalcOffence.lua:4272-4295: DamageGainAsChaos stacks additively with other Gain as Extra
+  // modifiers on the post-conversion pre-support base hit total (zero gain-of-gain double-dipping).
+  if (unholyMight && unholyMight.gainFraction > 0 && (totals[0] > 0 || totals[1] > 0)) {
+    const effPct = formatAscPercent(unholyMight.gainFraction)
+    const uptimePct = formatAscPercent(unholyMight.uptime)
+    const formula = unholyMight.blackenedHeartActive && unholyMight.magnitudePercent > 0
+      ? `${unholyMight.basePercent}% × (1 + +${modNum(unholyMight.magnitudePercent)}% magnitude from ${unholyMight.maxMana} Max Mana) × ${uptimePct}% uptime = +${effPct}% of the pre-support hit as Extra Chaos`
+      : `${unholyMight.basePercent}% × ${uptimePct}% uptime = +${effPct}% of the pre-support hit as Extra Chaos`
+    step(unholyMight.label, formula, endpoint => {
+      hit.chaos ??= [0, 0]
+      hit.chaos[endpoint] += totals[endpoint] * unholyMight.gainFraction
+    }, 'unholy_might')
   }
   const eaTier = has('Elemental Armament II') ? 'Elemental Armament II' : has('Elemental Armament I') ? 'Elemental Armament I' : null
   if (eaTier) {
@@ -929,9 +1157,21 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
   }
   const sceptreMods = validateSceptreMods(assumptions.sceptre_mods)
   const ascendancy = validateAscendancy(assumptions.ascendancy)
+  const resolvedAscendancy = resolveAscendancy(ascendancy)
   const sceptreDamagePercent = sceptreMods?.ally_damage_percent ?? 0
-  const ascendancyDamagePercent = resolveAscendancy(ascendancy)?.minionDamagePercent ?? 0
+  const ascendancyDamagePercent = resolvedAscendancy?.minionDamagePercent ?? 0
   const totalIncreasedDamagePercent = combineIncreasedDamagePercent(sceptreMods, ascendancy)
+  const unholyMightTrace: UnholyMightTrace | undefined = resolvedAscendancy && resolvedAscendancy.unholyMightGainFraction > 0
+    ? {
+        label: `Lich: Necromantic Conduit (${lichNodes.necromantic_conduit.nodeId}) — Unholy Might +${formatAscPercent(resolvedAscendancy.unholyMightGainFraction)}% Damage gained as Extra Chaos`,
+        gainFraction: resolvedAscendancy.unholyMightGainFraction,
+        basePercent: resolvedAscendancy.unholyMightBasePercent,
+        magnitudePercent: resolvedAscendancy.unholyMightMagnitudePercent,
+        uptime: resolvedAscendancy.unholyMightUptime,
+        maxMana: resolvedAscendancy.maxMana,
+        blackenedHeartActive: resolvedAscendancy.class === 'lich' && (resolvedAscendancy.config as LichAscendancyOverrides).blackened_heart === true,
+      }
+    : undefined
   const allyDamageFactor = totalIncreasedDamagePercent > 0 ? 1 + totalIncreasedDamagePercent / 100 : 1
   const increasedDamageLabel = sceptreDamagePercent > 0 && ascendancyDamagePercent > 0
     ? `Increased Damage (sceptre + ${infernalistNodes.minion_damage_node.traceLabel})`
@@ -1004,7 +1244,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     let gemLevel: number | null = null
     const actorFor = (gem: number) => { gemLevel = gem; return actorLevel(gem) }
     const add = (component: string, parts: TypedHit, critChance: number, spell: boolean, packTargets: number, qualityMultiplier = 1, freezeMultiplier = 1, delivery: { packOnly?: boolean; damage?: number; radius?: number; addedAttackScale?: number } = {}) => {
-      const supported = supportedHit(parts, supports, spell, trace)
+      const supported = supportedHit(parts, supports, spell, trace, unholyMightTrace)
       const scale = (hit: TypedHit, factor: number) => mapHit(hit, (_, value) => value * factor)
       // ponytail: preserve fractional support endpoints; full game rounding needs a wider snapshot audit.
       const totalFactor = allyDamageFactor === 1
@@ -1018,7 +1258,7 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       hits.push({ unit: unit.name, component, packTargets, freezeMultiplier, ...(delivery.packOnly ? { packOnly: true } : {}), ...(delivery.radius === undefined ? {} : { impactRadiusMetres: delivery.radius }), ...(poison ? { poison } : {}),
         nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock, trace ? record => { mitigation.nonCritical = record } : undefined, appliedArmourBreakUptime), rate: rate * (1 - chance) },
         critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock, trace ? record => { mitigation.critical = record } : undefined, appliedArmourBreakUptime), rate: rate * chance },
-        ...(trace ? { trace: { profile, gemLevel, base: structuredClone(parts), ...(!spell && smAddedMap ? { sceptreAddedAttack: structuredClone(smAddedMap), ...(delivery.addedAttackScale !== undefined && delivery.addedAttackScale !== 1 ? { sceptreAddedAttackScale: delivery.addedAttackScale } : {}) } : {}), supportSteps: supported.steps, ...(increasedDamageTrace ? { increasedDamage: increasedDamageTrace } : {}), baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
+        ...(trace ? { trace: { profile, gemLevel, base: structuredClone(parts), ...(!spell && smAddedMap ? { sceptreAddedAttack: structuredClone(smAddedMap), ...(delivery.addedAttackScale !== undefined && delivery.addedAttackScale !== 1 ? { sceptreAddedAttackScale: delivery.addedAttackScale } : {}) } : {}), supportSteps: supported.steps, ...(unholyMightTrace ? { unholyMight: unholyMightTrace } : {}), ...(increasedDamageTrace ? { increasedDamage: increasedDamageTrace } : {}), baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
           factors: [...supported.factors, ...(allyDamageFactor === 1 ? [] : [{ label: increasedDamageLabel, value: allyDamageFactor }]), ...(multiplier === 1 ? [] : [{ label: supports.includes('Muster') ? 'Muster' : 'Damage multiplier', value: multiplier }]),
             ...(qualityMultiplier === 1 ? [] : [{ label: 'Gem quality', value: qualityMultiplier }]), ...(delivery.damage === undefined ? [] : [{ label: 'After Pierce', value: delivery.damage }]),
             ...(unit.spectre && quality ? [{ label: 'Bind Spectre quality', value: 1 + quality / 100 }] : [])],

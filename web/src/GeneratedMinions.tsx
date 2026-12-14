@@ -1,6 +1,6 @@
 import { batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, onMount, Show, splitProps, untrack, useContext, type JSX } from 'solid-js'
 import { minions } from './data'
-import { armourBreakHorizonRange, armyIceArmourMultiplier, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unscoredAscendancyNotes, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
+import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels, blackenedHeartMagnitudePer100Mana, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, lichMaxManaLimit, lichNodes, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unholyMightBaseGainPercent, unscoredAscendancyNotes, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
@@ -1423,7 +1423,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               ...(iceArmourMultiplier > 1 ? [`Ice Armour (opt-in command): ×${decimal.format(iceArmourMultiplier)} Durability (${percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime, 40% less Hit damage taken, 4 m area assumed, retaliation and cast time unscored)`] : []),
               ...(activeSceptreMods ? [`Sceptre ally mods: ${formatSceptreMods(activeSceptreMods)}`] : []),
               ...(activeAscendancyScored ? [`Ascendancy: ${activeAscendancyScored}`] : []),
-              ...(activeAscendancyUnscored.length ? [`Unscored Infernalist nodes: ${activeAscendancyUnscored.join(' · ')}`] : []),
+              ...(activeAscendancyUnscored.length && activeAscendancy ? [`Unscored ${ascendancyClassLabels[activeAscendancy.class]} nodes: ${activeAscendancyUnscored.join(' · ')}`] : []),
               ...(armourBreakCopyLine ? [armourBreakCopyLine] : []),
               ...reservationSummary(result().snapshot),
               `Gems: ${skillPart} · ${supportPart}`,
@@ -1489,8 +1489,8 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               <Show when={result().snapshot.resources.disciplineLevel !== null}><p class="discipline-detail"><strong>Sceptre aura:</strong> Discipline Lv {result().snapshot.resources.disciplineLevel} (+{number.format(result().snapshot.resources.extraShield)} ES) · Total ES to minions in Presence · 0 Spirit natively</p></Show>
               <Show when={iceArmourMultiplier > 1}><p class="ice-armour-detail"><strong>Ice Armour (opt-in command):</strong> ×{decimal.format(iceArmourMultiplier)} Durability ({percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime · 40% less Hit damage taken) · 4 m area assumed · DPS, Freeze, retaliation and DoT unscored</p></Show>
               <Show when={result().snapshot.resources.sceptreMods}>{mods => <p class="sceptre-mods-detail"><strong>Sceptre ally mods:</strong> {formatSceptreMods(mods())} · Presence mods assume minions stay in your Presence</p>}</Show>
-              <Show when={result().snapshot.resources.ascendancy && formatAscendancyScoredSummary(result().snapshot.resources.ascendancy!.config)}>{summary => <p class="ascendancy-detail"><strong>Ascendancy:</strong> {summary()} · stacks additively with sceptre mods</p>}</Show>
-              <Show when={result().snapshot.resources.ascendancy && unscoredAscendancyNotes(result().snapshot.resources.ascendancy!.config).length > 0}><p class="ascendancy-unscored-detail"><strong>Unscored Infernalist nodes:</strong> {unscoredAscendancyNotes(result().snapshot.resources.ascendancy!.config).join(' · ')}</p></Show>
+              <Show when={result().snapshot.resources.ascendancy && formatAscendancyScoredSummary(result().snapshot.resources.ascendancy!.config)}>{summary => <p class="ascendancy-detail"><strong>Ascendancy:</strong> {summary()}{result().snapshot.resources.ascendancy!.class === 'lich' ? ' · additive Gain as Extra · user uptime' : ' · stacks additively with sceptre mods'}</p>}</Show>
+              <Show when={result().snapshot.resources.ascendancy && unscoredAscendancyNotes(result().snapshot.resources.ascendancy!.config).length > 0}><p class="ascendancy-unscored-detail"><strong>Unscored {ascendancyClassLabels[result().snapshot.resources.ascendancy!.class]} nodes:</strong> {unscoredAscendancyNotes(result().snapshot.resources.ascendancy!.config).join(' · ')}</p></Show>
               <Show when={armourBreak.armourBreakPerSecond > 0}><p class="armour-break-detail"><strong>Armour Break:</strong> {decimal.format(armourBreak.armourBreakPerSecond)}/s ({armourBreak.timeToFullBreakSeconds === null ? '0 target Armour' : `breaks ${number.format(armourBreak.enemyArmour)} Armour in ${decimal.format(armourBreak.timeToFullBreakSeconds)} s`}) · Rare/Unique 1x rate · {armourBreakStatusText}</p></Show>
               <Show when={skillInventoryUsage}>{usage => <p class="skill-inventory-detail"><strong>Skill gems used:</strong> {formatSkillInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`}){usage().assignments.length ? ` · ${formatSkillGemAssignments(usage())}` : ''}</p>}</Show>
               <Show when={inventoryUsage}>{usage => <p class="support-inventory-detail"><strong>Support gems used:</strong> {formatSupportInventoryUsage(usage())} ({Number.isFinite(usage().totalOwned) ? `${usage().totalUsed} of ${usage().totalOwned} owned` : `${usage().totalUsed} total`})</p>}</Show>
@@ -1926,6 +1926,56 @@ export default function GeneratedMinions(props: {
       return { ...previous, ascendancy: current }
     })
   }
+  const lichDraft = (): LichAscendancyOverrides | null => {
+    const asc = ascendancyDraft()
+    return asc?.class === 'lich' ? asc : null
+  }
+  const toggleLichNode = (key: LichNodeKey, enabled: boolean) => {
+    setDraft(previous => {
+      const current: LichAscendancyOverrides = previous.ascendancy?.class === 'lich'
+        ? { ...previous.ascendancy }
+        : { class: 'lich' }
+      if (enabled) {
+        current[key] = true
+      } else {
+        delete current[key]
+        if (key === 'necromantic_conduit') delete current.necromantic_conduit_uptime
+        if (key === 'blackened_heart') delete current.max_mana
+      }
+      return { ...previous, ascendancy: current }
+    })
+  }
+  const setLichUptimePercent = (value: number | undefined) => {
+    setDraft(previous => {
+      const current: LichAscendancyOverrides = previous.ascendancy?.class === 'lich'
+        ? { ...previous.ascendancy }
+        : { class: 'lich', necromantic_conduit: true }
+      if (value === undefined || value === 0) delete current.necromantic_conduit_uptime
+      else current.necromantic_conduit_uptime = value / 100
+      return { ...previous, ascendancy: current }
+    })
+  }
+  const setLichMaxMana = (value: number | undefined) => {
+    setDraft(previous => {
+      const current: LichAscendancyOverrides = previous.ascendancy?.class === 'lich'
+        ? { ...previous.ascendancy }
+        : { class: 'lich', blackened_heart: true }
+      if (value === undefined || value === 0) delete current.max_mana
+      else current.max_mana = value
+      return { ...previous, ascendancy: current }
+    })
+  }
+  const lichUptimeFraction = () => {
+    const u = lichDraft()?.necromantic_conduit ? lichDraft()?.necromantic_conduit_uptime : undefined
+    return typeof u === 'number' && Number.isFinite(u) && u >= 0 && u <= 1 ? u : 0
+  }
+  const lichMaxManaValid = () => {
+    const m = lichDraft()?.blackened_heart ? lichDraft()?.max_mana : undefined
+    return typeof m === 'number' && Number.isSafeInteger(m) && m >= 0 && m <= lichMaxManaLimit ? m : 0
+  }
+  const lichMagnitudePercent = () => Math.floor(lichMaxManaValid() / 100) * blackenedHeartMagnitudePer100Mana
+  const lichFullChaosPercent = () => Math.round(unholyMightBaseGainPercent * (1 + lichMagnitudePercent() / 100) * 100) / 100
+  const lichEffectiveChaosPercent = () => Math.round(lichFullChaosPercent() * lichUptimeFraction() * 100) / 100
   const clearAscendancy = () => selectAscendancyClass('none')
   const ullrEfficiency = () => currentInputs().bones_of_ullr_efficiency_percent ?? defaultBudget.bones_of_ullr_efficiency_percent
   let cancelSearch = () => {}
@@ -3184,6 +3234,16 @@ export default function GeneratedMinions(props: {
                         />
                         <span><strong>Infernalist</strong><small>Witch · 1.0.0 preview tree</small></span>
                       </label>
+                      <label class="sceptre-choice" classList={{ active: ascendancyDraft()?.class === 'lich' }}>
+                        <input
+                          name="ascendancy-class"
+                          type="radio"
+                          value="lich"
+                          checked={ascendancyDraft()?.class === 'lich'}
+                          onChange={() => selectAscendancyClass('lich')}
+                        />
+                        <span><strong>Lich</strong><small>Witch · Unholy Might</small></span>
+                      </label>
                     </div>
                   </fieldset>
                   <Show when={ascendancyDraft()?.class === 'infernalist'}>
@@ -3194,7 +3254,7 @@ export default function GeneratedMinions(props: {
                           <input
                             name="ascendancy-minion-damage"
                             type="checkbox"
-                            checked={ascendancyDraft()?.minion_damage_node === true}
+                            checked={ascendancyDraft()?.class === 'infernalist' && (ascendancyDraft() as InfernalistAscendancyOverrides).minion_damage_node === true}
                             onChange={event => toggleInfernalistNode('minion_damage_node', event.currentTarget.checked)}
                           />
                           <span>{infernalistNodes.minion_damage_node.label}<small>Node {infernalistNodes.minion_damage_node.nodeId} · Stacks additively with sceptre Allies increased Damage.</small></span>
@@ -3203,7 +3263,7 @@ export default function GeneratedMinions(props: {
                           <input
                             name="ascendancy-minion-life"
                             type="checkbox"
-                            checked={ascendancyDraft()?.minion_life_node === true}
+                            checked={ascendancyDraft()?.class === 'infernalist' && (ascendancyDraft() as InfernalistAscendancyOverrides).minion_life_node === true}
                             onChange={event => toggleInfernalistNode('minion_life_node', event.currentTarget.checked)}
                           />
                           <span>{infernalistNodes.minion_life_node.label}<small>Node {infernalistNodes.minion_life_node.nodeId} · Targetable minion Life only, additive with sceptre Minions increased max Life (never Discipline ES or Ravenous Swarm).</small></span>
@@ -3218,7 +3278,7 @@ export default function GeneratedMinions(props: {
                           <input
                             name="ascendancy-vassal-of-ktash"
                             type="checkbox"
-                            checked={ascendancyDraft()?.vassal_of_ktash === true}
+                            checked={ascendancyDraft()?.class === 'infernalist' && (ascendancyDraft() as InfernalistAscendancyOverrides).vassal_of_ktash === true}
                             onChange={event => toggleInfernalistNode('vassal_of_ktash', event.currentTarget.checked)}
                           />
                           <span>{infernalistNodes.vassal_of_ktash.label} <span class="ascendancy-unscored-badge">unscored</span><small>Node {infernalistNodes.vassal_of_ktash.nodeId} · Grants Demon Magus (pending full 1.0 stats).</small></span>
@@ -3227,7 +3287,7 @@ export default function GeneratedMinions(props: {
                           <input
                             name="ascendancy-infernal-covenant"
                             type="checkbox"
-                            checked={ascendancyDraft()?.infernal_covenant === true}
+                            checked={ascendancyDraft()?.class === 'infernalist' && (ascendancyDraft() as InfernalistAscendancyOverrides).infernal_covenant === true}
                             onChange={event => toggleInfernalistNode('infernal_covenant', event.currentTarget.checked)}
                           />
                           <span>{infernalistNodes.infernal_covenant.label} <span class="ascendancy-unscored-badge">unscored</span><small>Node {infernalistNodes.infernal_covenant.nodeId} · Choice of castable Covenant skills (K'Tash drains ES, Beidat costs and drains Mana, Ghorr drains Life), zero invented uptime.</small></span>
@@ -3236,7 +3296,7 @@ export default function GeneratedMinions(props: {
                           <input
                             name="ascendancy-minion-revive-speed"
                             type="checkbox"
-                            checked={ascendancyDraft()?.minion_revive_speed === true}
+                            checked={ascendancyDraft()?.class === 'infernalist' && (ascendancyDraft() as InfernalistAscendancyOverrides).minion_revive_speed === true}
                             onChange={event => toggleInfernalistNode('minion_revive_speed', event.currentTarget.checked)}
                           />
                           <span>{infernalistNodes.minion_revive_speed.label} <span class="ascendancy-unscored-badge">unscored</span><small>Node {infernalistNodes.minion_revive_speed.nodeId} · Revive timing is unmodeled.</small></span>
@@ -3245,6 +3305,121 @@ export default function GeneratedMinions(props: {
                     </div>
                     <div class="sceptre-mods-footer">
                       <p class="sceptre-note">Verified against GGG 1.0.0 preview passive tree export (73854d1d34). Pre-1.0 Bringer of Flame and Seething Body are absent in 1.0.0.</p>
+                      <button type="button" name="clear-ascendancy" class="journal-button" onClick={clearAscendancy}>Clear ascendancy</button>
+                    </div>
+                  </Show>
+                  <Show when={ascendancyDraft()?.class === 'lich'}>
+                    <div class="ascendancy-group">
+                      <p class="ascendancy-group-heading">Scored conditional minion-scaling nodes</p>
+                      <div class="ascendancy-toggles">
+                        <label class="planning-toggle ascendancy-toggle">
+                          <input
+                            name="ascendancy-necromantic-conduit"
+                            type="checkbox"
+                            checked={lichDraft()?.necromantic_conduit === true}
+                            onChange={event => toggleLichNode('necromantic_conduit', event.currentTarget.checked)}
+                          />
+                          <span>{lichNodes.necromantic_conduit.label}<small>Node {lichNodes.necromantic_conduit.nodeId} · Unholy Might grants 30% of Damage gained as Extra Chaos (additive with Attunement and Brutality, zero gain-of-gain). Lose 5% of maximum Mana per second.</small></span>
+                        </label>
+                        <Show when={lichDraft()?.necromantic_conduit === true}>
+                          <div class="ascendancy-subpanel">
+                            <div class="ascendancy-subpanel-row">
+                              <label>
+                                <span>Unholy Might uptime (%)</span>
+                                <NumberInput
+                                  name="ascendancy-necromantic-conduit-uptime"
+                                  waitOnClear
+                                  min="0"
+                                  max="100"
+                                  step="any"
+                                  value={optionalPercent(lichDraft()?.necromantic_conduit_uptime)}
+                                  fallback={0}
+                                  onValue={setLichUptimePercent}
+                                />
+                              </label>
+                              <div class="ascendancy-presets" aria-label="Unholy Might uptime presets">
+                                <button type="button" name="ascendancy-nc-uptime-50" class="journal-button ascendancy-preset" onClick={() => setLichUptimePercent(50)}>50%</button>
+                                <button type="button" name="ascendancy-nc-uptime-75" class="journal-button ascendancy-preset" onClick={() => setLichUptimePercent(75)}>75%</button>
+                                <button type="button" name="ascendancy-nc-uptime-100" class="journal-button ascendancy-preset" onClick={() => setLichUptimePercent(100)}>100%</button>
+                              </div>
+                            </div>
+                            <p class="ascendancy-subpanel-note">Above Low Mana (35%) and in Presence — explicit user input, never assumed.</p>
+                            <Show when={lichUptimeFraction() === 0}>
+                              <p class="ascendancy-warning-note">Uptime is 0% — enter your expected uptime above or pick 50%, 75% or 100% to score Unholy Might.</p>
+                            </Show>
+                          </div>
+                        </Show>
+                        <label class="planning-toggle ascendancy-toggle">
+                          <input
+                            name="ascendancy-blackened-heart"
+                            type="checkbox"
+                            checked={lichDraft()?.blackened_heart === true}
+                            onChange={event => toggleLichNode('blackened_heart', event.currentTarget.checked)}
+                          />
+                          <span>{lichNodes.blackened_heart.label}<small>Node {lichNodes.blackened_heart.nodeId} · +4% increased Unholy Might magnitude per 100 whole Max Mana.</small></span>
+                        </label>
+                        <Show when={lichDraft()?.blackened_heart === true}>
+                          <div class="ascendancy-subpanel">
+                            <div class="ascendancy-subpanel-row">
+                              <label>
+                                <span>Maximum Mana</span>
+                                <NumberInput
+                                  name="ascendancy-max-mana"
+                                  waitOnClear
+                                  min="0"
+                                  max={lichMaxManaLimit}
+                                  step="1"
+                                  inputmode="numeric"
+                                  value={lichDraft()?.max_mana ?? ''}
+                                  fallback={0}
+                                  onValue={setLichMaxMana}
+                                />
+                              </label>
+                              <span class="ascendancy-readout">
+                                +{lichMagnitudePercent()}% magnitude → +{lichFullChaosPercent()}% Extra Chaos at 100% uptime{lichUptimeFraction() > 0 && lichUptimeFraction() < 1 ? ` (+${lichEffectiveChaosPercent()}% at ${percent(lichUptimeFraction())}% uptime)` : ''}
+                              </span>
+                            </div>
+                            <Show when={lichUptimeFraction() === 0}>
+                              <p class="ascendancy-warning-note">Blackened Heart applies only when Necromantic Conduit is active with uptime above 0%.</p>
+                            </Show>
+                          </div>
+                        </Show>
+                      </div>
+                    </div>
+                    <div class="ascendancy-group">
+                      <p class="ascendancy-group-heading">Unscored Lich nodes <span class="ascendancy-unscored-badge">unscored</span></p>
+                      <div class="ascendancy-toggles">
+                        <label class="planning-toggle ascendancy-toggle">
+                          <input
+                            name="ascendancy-rupture-the-soul"
+                            type="checkbox"
+                            checked={lichDraft()?.rupture_the_soul === true}
+                            onChange={event => toggleLichNode('rupture_the_soul', event.currentTarget.checked)}
+                          />
+                          <span>{lichNodes.rupture_the_soul.label} <span class="ascendancy-unscored-badge">unscored</span><small>Node {lichNodes.rupture_the_soul.nodeId} · Pack on-kill explosions and Curses are unmodeled.</small></span>
+                        </label>
+                        <label class="planning-toggle ascendancy-toggle">
+                          <input
+                            name="ascendancy-incessant-cacophony"
+                            type="checkbox"
+                            checked={lichDraft()?.incessant_cacophony === true}
+                            onChange={event => toggleLichNode('incessant_cacophony', event.currentTarget.checked)}
+                          />
+                          <span>{lichNodes.incessant_cacophony.label} <span class="ascendancy-unscored-badge">unscored</span><small>Node {lichNodes.incessant_cacophony.nodeId} · Curses are unmodeled.</small></span>
+                        </label>
+                        <label class="planning-toggle ascendancy-toggle">
+                          <input
+                            name="ascendancy-crystalline-phylactery"
+                            type="checkbox"
+                            checked={lichDraft()?.crystalline_phylactery === true}
+                            onChange={event => toggleLichNode('crystalline_phylactery', event.currentTarget.checked)}
+                          />
+                          <span>{lichNodes.crystalline_phylactery.label} <span class="ascendancy-unscored-badge">unscored</span><small>Node {lichNodes.crystalline_phylactery.nodeId} · Socketed jewels are unmodeled.</small></span>
+                        </label>
+                      </div>
+                    </div>
+                    <div class="sceptre-mods-footer">
+                      <p class="sceptre-note">Verified against GGG 1.0.0 preview passive tree export (73854d1d34) and PoB2 dcfa74d1. Lich has no generic minion damage, life or Spirit small nodes in 1.0.0.</p>
                       <button type="button" name="clear-ascendancy" class="journal-button" onClick={clearAscendancy}>Clear ascendancy</button>
                     </div>
                   </Show>

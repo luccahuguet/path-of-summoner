@@ -1,5 +1,5 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
-import { defaultArmourBreakHorizonSeconds, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isRankingObjective, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type RankingObjective, type SceptreMods } from './minion-budget.ts'
+import { defaultArmourBreakHorizonSeconds, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isRankingObjective, lichMaxManaLimit, lichNodeKeys, lichNodes, lichUnscoredNodeKeys, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
 import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
 
@@ -27,6 +27,9 @@ type Param = typeof params[number]
 const infernalistTokenToKey: Record<string, InfernalistNodeKey> = Object.fromEntries(
   infernalistNodeKeys.map(key => [infernalistNodes[key].token, key]),
 ) as Record<string, InfernalistNodeKey>
+const lichTokenToKey: Record<string, LichNodeKey> = Object.fromEntries(
+  lichNodeKeys.map(key => [lichNodes[key].token, key]),
+) as Record<string, LichNodeKey>
 const sceptreModParamKeys = ['dmg', 'as', 'cs', 'life', 'phys', 'fire', 'cold', 'ltng'] as const
 const sceptreModScalarParams = {
   dmg: 'ally_damage_percent',
@@ -139,6 +142,42 @@ const formatNumber = (value: number) => {
   if (!/[eE]/.test(raw)) return raw
   return value.toFixed(10).replace(/\.?0+$/, '') || '0'
 }
+function parseDecimalParts(raw: string): { sig: string; point: bigint } | null {
+  const match = raw.match(/^(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/)
+  if (!match) return null
+  const [, intPart, fracPart = '', expPart] = match
+  const full = intPart + fracPart
+  const firstNonZero = full.search(/[1-9]/)
+  if (firstNonZero === -1) return { sig: '', point: 0n }
+  const sig = full.slice(firstNonZero).replace(/0+$/, '')
+  const exp = expPart ? BigInt(expPart) : 0n
+  const point = BigInt(intPart.length - firstNonZero) + exp
+  return { sig, point }
+}
+// Exact base-10 decimal shift for lossless fraction <-> percent encoding in share URLs.
+function shiftDecimalString(raw: string, places: number): string {
+  const parsed = parseDecimalParts(raw)
+  if (!parsed) return raw
+  if (!parsed.sig) return '0'
+  const point = parsed.point + BigInt(places)
+  if (point < -350n) return '0'
+  if (point <= -6n || point > 21n) {
+    const mantissa = parsed.sig.length > 1 ? `${parsed.sig[0]}.${parsed.sig.slice(1)}` : parsed.sig
+    return `${mantissa}e${(point - 1n).toString()}`
+  }
+  const p = Number(point)
+  if (p <= 0) return `0.${'0'.repeat(-p)}${parsed.sig}`
+  if (p >= parsed.sig.length) return `${parsed.sig}${'0'.repeat(p - parsed.sig.length)}`
+  return `${parsed.sig.slice(0, p)}.${parsed.sig.slice(p)}`
+}
+const isExactDecimalFractionInUnitInterval = (percentStr: string): boolean => {
+  const parsed = parseDecimalParts(percentStr)
+  if (!parsed) return false
+  if (!parsed.sig) return true
+  const fractionPoint = parsed.point - 2n
+  return fractionPoint <= 0n || (fractionPoint === 1n && parsed.sig === '1')
+}
+const encodeUptimeToken = (fraction: number) => `u${shiftDecimalString(String(fraction), 2).replace('.', '_')}`
 const pairs = (entries: [string, string][]) => entries.map(([key, value]) => `${key}:${value}`).join(',')
 
 export function encodeShareUrl(state: ShareState) {
@@ -164,6 +203,24 @@ export function encodeShareUrl(state: ShareState) {
     const tokens: string[] = ['inf']
     for (const key of infernalistNodeKeys) {
       if (o.ascendancy[key]) tokens.push(infernalistNodes[key].token)
+    }
+    values.asc = tokens.join('.')
+  } else if (o.ascendancy?.class === 'lich') {
+    const tokens: string[] = ['lich']
+    if (o.ascendancy.necromantic_conduit) {
+      tokens.push(lichNodes.necromantic_conduit.token)
+      if (o.ascendancy.necromantic_conduit_uptime && o.ascendancy.necromantic_conduit_uptime > 0) {
+        tokens.push(encodeUptimeToken(o.ascendancy.necromantic_conduit_uptime))
+      }
+    }
+    if (o.ascendancy.blackened_heart) {
+      tokens.push(lichNodes.blackened_heart.token)
+      if (o.ascendancy.max_mana && o.ascendancy.max_mana > 0) {
+        tokens.push(`m${formatNumber(o.ascendancy.max_mana)}`)
+      }
+    }
+    for (const key of lichUnscoredNodeKeys) {
+      if (o.ascendancy[key]) tokens.push(lichNodes[key].token)
     }
     values.asc = tokens.join('.')
   }
@@ -306,14 +363,50 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
       const tokens = raw('asc')!.split('.')
       if (!tokens.length || tokens.some(token => !token)) fail('Ascendancy has an empty token.')
       const [classToken, ...nodeTokens] = tokens
-      if (classToken !== 'inf') fail('Ascendancy class is not a known option.')
-      if (new Set(nodeTokens).size !== nodeTokens.length) fail('Ascendancy repeats a node token.')
-      const ascendancy: InfernalistAscendancyOverrides = { class: 'infernalist' }
-      for (const token of nodeTokens) {
-        if (!Object.hasOwn(infernalistTokenToKey, token)) fail(`Ascendancy has an unknown token: ${token}.`)
-        ascendancy[infernalistTokenToKey[token]] = true
+      if (classToken === 'inf') {
+        if (new Set(nodeTokens).size !== nodeTokens.length) fail('Ascendancy repeats a node token.')
+        const ascendancy: InfernalistAscendancyOverrides = { class: 'infernalist' }
+        for (const token of nodeTokens) {
+          if (!Object.hasOwn(infernalistTokenToKey, token)) fail(`Ascendancy has an unknown token: ${token}.`)
+          ascendancy[infernalistTokenToKey[token]] = true
+        }
+        overrides.ascendancy = ascendancy
+      } else if (classToken === 'lich') {
+        const seenFlags = new Set<string>()
+        let sawUptime = false
+        let sawMaxMana = false
+        const ascendancy: LichAscendancyOverrides = { class: 'lich' }
+        for (const token of nodeTokens) {
+          if (Object.hasOwn(lichTokenToKey, token)) {
+            if (seenFlags.has(token)) fail('Ascendancy repeats a node token.')
+            seenFlags.add(token)
+            ascendancy[lichTokenToKey[token]] = true
+          } else if (token.startsWith('u')) {
+            if (sawUptime) fail('Ascendancy repeats the Necromantic Conduit uptime token.')
+            const match = token.match(/^u(\d+(?:_\d+)?(?:[eE][+-]?\d+)?)$/)
+            if (!match) return fail(`Ascendancy uptime token is invalid: ${token}.`)
+            const percentStr = match[1].replace('_', '.')
+            if (!isExactDecimalFractionInUnitInterval(percentStr)) fail('Necromantic Conduit uptime must be from 0 to 100%.')
+            const fraction = Number(shiftDecimalString(percentStr, -2))
+            if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) fail('Necromantic Conduit uptime must be from 0 to 100%.')
+            sawUptime = true
+            ascendancy.necromantic_conduit_uptime = fraction
+          } else if (token.startsWith('m')) {
+            if (sawMaxMana) fail('Ascendancy repeats the maximum Mana token.')
+            const match = token.match(/^m(\d+)$/)
+            if (!match) return fail(`Ascendancy maximum Mana token is invalid: ${token}.`)
+            sawMaxMana = true
+            ascendancy.max_mana = parseInteger(match[1], 'Lich maximum Mana', 0, lichMaxManaLimit)
+          } else {
+            fail(`Ascendancy has an unknown token: ${token}.`)
+          }
+        }
+        if (sawUptime && !ascendancy.necromantic_conduit) fail('Ascendancy uptime requires Necromantic Conduit (nc).')
+        if (sawMaxMana && !ascendancy.blackened_heart) fail('Ascendancy maximum Mana requires Blackened Heart (bh).')
+        overrides.ascendancy = ascendancy
+      } else {
+        fail('Ascendancy class is not a known option.')
       }
-      overrides.ascendancy = ascendancy
     }
     overrides.effective_level = integerParam('lvl', 'Common gem level', 1)
     overrides.gem_level_bonus = integerParam('bonus', 'Gem level bonus')
