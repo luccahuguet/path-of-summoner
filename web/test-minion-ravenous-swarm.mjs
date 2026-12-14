@@ -90,7 +90,8 @@ test('Ravenous Swarm catalog metadata, opt-in default, swarm count breakpoints, 
     for (const quality of [0, 20, 23]) {
       const snap = normalizeMinionPlanning(journal, research, {
         spirit: 100,
-        effective_level: level,
+        effective_level: Math.min(20, level),
+        gem_level_bonus: Math.max(0, level - 20),
         quality,
         groups: { 'ravenous-swarm': { summoned: true } },
       })

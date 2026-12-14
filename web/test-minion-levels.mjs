@@ -75,7 +75,7 @@ test('levels 11, 13, 16 and 20 match independent pinned attack, spell, reservati
 test('higher engraving uses real requirement bands or holds the last inferred default monotonically', () => {
   assert.deepEqual(research.planning_catalog.skill_requirements.character_levels, [0, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90])
   assert.deepEqual(research.planning_catalog.skill_requirements.intelligence, [0, 9, 14, 21, 28, 35, 41, 48, 57, 65, 74, 82, 92, 103, 113, 116, 126, 137, 147, 157])
-  for (const [gem, level] of [[11, 43], [13, 55], [15, 65], [16, 69], [18, 81], [19, 81], [20, 81], [21, 81]]) {
+  for (const [gem, level] of [[11, 43], [13, 55], [15, 65], [16, 69], [18, 81], [19, 81], [20, 81]]) {
     const options = { overrides: { effective_level: gem } }
     const result = prepareMinionComparison(journal, research, options)
     assert.equal(result.target.level, level)
@@ -93,6 +93,11 @@ test('higher engraving uses real requirement bands or holds the last inferred de
     assert.equal(supplied.assumptions.freeze_threshold, 1630860)
     assert.equal(supplied.snapshot.diagnostics.some(d => d.code === 'assumed-enemy-level'), false)
   }
+  assert.throws(() => prepareMinionComparison(journal, research, { overrides: { effective_level: 21 } }), /must be 1 to 20/)
+  const boosted21 = prepareMinionComparison(journal, research, { overrides: { effective_level: 20, gem_level_bonus: 1 } })
+  assert.equal(boosted21.target.level, 81)
+  assert.equal(boosted21.target.levelSource, 'inferred default')
+  assert.equal(boosted21.snapshot.groups.find(g => g.id === 'sniper').inputs.effectiveLevel.value, 21)
   const boosted = prepareMinionComparison(journal, research, { overrides: { effective_level: 7, gem_level_bonus: 13 } })
   assert.equal(boosted.target.level, 24)
   assert.ok(boosted.snapshot.groups.every(g => g.inputs.effectiveLevel.value === 20))
