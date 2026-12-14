@@ -946,7 +946,7 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
         return { scope: `${g.id}.${field}`, value: units[i].effective_level, kind: 'assumed' as const, source: `planning override: Lv ${assigned} uncut skill gem${gemLevelBonus > 0 ? ` + ${gemLevelBonus} bonus` : ''}`, evidence: undefined }
       }
       if (assigned !== undefined && !g.hasCustomBaseSpirit && field === 'baseSpirit') {
-        return { scope: `${g.id}.${field}`, value: [...units[i].base_spirit], kind: 'assumed' as const, source: `catalog: ${g.skill.reservation.source}`, evidence: undefined }
+        return { scope: `${g.id}.${field}`, value: [...units[i].base_spirit], kind: 'assumed' as const, source: `catalog: ${g.skill.reservation.source}`, evidence: g.skill.reservation.evidence ? { ...g.skill.reservation.evidence } : undefined }
       }
       return { scope: `${g.id}.${field}`, ...value }
     })),

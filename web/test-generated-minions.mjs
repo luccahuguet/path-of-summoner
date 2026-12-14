@@ -3321,8 +3321,8 @@ test('ranked lineup cards and copied summaries show the compact Spectre 1.0 esti
   const viewModule = await views(t)
   const label = viewModule.spectreEstimateChipLabel, detail = viewModule.spectreEstimateDetail
   assert.equal(label, 'Spectre · 1.0 estimate')
-  assert.equal(detail, "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Default Spectre Spirit costs are still pre-1.0.")
-  const note = "Note: Spectre · 1.0 estimate. Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Default Spectre Spirit costs are still pre-1.0."
+  assert.equal(detail, "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Vaal Guard (32) and Plague Harvester (60) use GhazzyTV 1.0 creator-observation Spirit defaults (2026-12-13, base vs build-reduced unknown), while other Spectres keep pre-1.0 costs.")
+  const note = "Note: Spectre · 1.0 estimate. Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Vaal Guard (32) and Plague Harvester (60) use GhazzyTV 1.0 creator-observation Spirit defaults (2026-12-13, base vs build-reduced unknown), while other Spectres keep pre-1.0 costs."
   assert.equal(viewModule.spectreEstimateCopyNote, note)
   assert.equal('spectrePre1Warning' in viewModule, false, 'The poe2-lln.12 warning box copy is gone')
   for (const value of [label, detail, note]) assert.doesNotMatch(value, /;/)
@@ -4554,7 +4554,7 @@ test('Spectre base Spirit inputs show catalog costs, update live badges and requ
   assert.ok(baseSpiritPanel, 'Custom base Spirit on your gems sits inside Advanced assumptions')
   assert.equal(baseSpiritPanel.props.open, undefined, 'Custom base Spirit on your gems starts collapsed')
   assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'summary')), 'Custom base Spirit on your gems')
-  assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'p')), 'Catalog 1.0 table costs and pre-1.0 Spectre costs are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
+  assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'p')), 'Catalog 1.0 table costs, GhazzyTV 1.0 creator observations (Vaal Guard 32, Plague Harvester 60), and pre-1.0 costs for other Spectres are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
   assert.equal(view.nodes().filter(n => n.props?.class === 'minion-pool-setting').length, 0, 'Minion pool no longer renders inline Spectre base Spirit rows')
   for (const skill of research.planning_catalog.skills) {
     const input = view.control(`${skill.id}-base-spirit`)
@@ -5215,7 +5215,7 @@ test('automatic-attacks-only scope, command labels in MinionPool, and collapsed 
   assert.equal(scopeMatches, 1, 'Automatic-attacks-only scope sentence appears exactly once on the page')
   assert.match(page, /<ul class="assumptions-summary">/)
   assert.match(page, /<strong>Automatic attacks only<\/strong> — triggered command skills \(Gas Arrow, Explosive Demise, Death Storm, Enrage, Shattering Roar, Instability\) are not scored, and Skeletal Frost Mage&#39;s Ice Armour is off by default \(opt-in Durability only in Advanced assumptions\)\.|<strong>Automatic attacks only<\/strong> — triggered command skills \(Gas Arrow, Explosive Demise, Death Storm, Enrage, Shattering Roar, Instability\) are not scored, and Skeletal Frost Mage's Ice Armour is off by default \(opt-in Durability only in Advanced assumptions\)\./)
-  assert.match(page, /<strong>Spectre estimates<\/strong> — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification, and default Spectre Spirit costs still use PoB2's pre-1\.0 formula\./)
+  assert.match(page, /<strong>Spectre estimates<\/strong> — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification\. Vaal Guard \(32\) and Plague Harvester \(60\) use GhazzyTV 1\.0 creator observations \(base vs build-reduced unknown\), while other Spectre Spirit costs still use PoB2(?:'|&#39;)s pre-1\.0 formula\./)
   assert.match(page, /<strong>Partial profiles<\/strong> — Brute stun payoff, Cleric healing and revival, Reaver intrinsic Rage speed, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\./)
   assert.match(page, new RegExp(`<details class="assumptions-full"><summary>All ${research.planning_catalog.limits.length} model limits and data notes</summary><ul class="assumptions-list">`), 'Full catalog limits sit inside a collapsed-by-default disclosure')
 
@@ -5563,7 +5563,7 @@ test('lineup cards label Score and chips with Durability, collapse theorycrafter
 test('plain hero badge, monochrome setup input SVG icons, and collapsed Bones of Ullr drawer render cleanly', async t => {
   const ssr = await views(t)
   const page = render(() => ssr.MinionOptions())
-  assert.match(page, /<p class="patch-badge">Updated for 1\.0\.0 game data\. Spectre scaling is an estimate and Spectre Spirit is pre-1\.0\.<\/p>/)
+  assert.match(page, /<p class="patch-badge">Updated for 1\.0\.0 game data\. Spectre scaling is an estimate, Vaal Guard and Plague Harvester Spirit use 1\.0 creator observations, and other Spectre costs are pre-1\.0\.<\/p>/)
   assert.ok(page.includes(`Patch ${research.planning_catalog.source.game_patch}`), 'Exact patch provenance remains in assumptions panel')
   assert.ok(page.includes(`Checked ${research.checked_on}`), 'Checked date remains in assumptions panel')
 
@@ -5965,15 +5965,20 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   assert.equal(view.control('ravenous-swarm-base-spirit').props.placeholder, '30', 'Ravenous Swarm placeholder shows constant 30')
   for (const skill of allSkills) {
     const expectedCaption = skill.species !== null
-      ? 'Blank uses Spectre catalog cost'
+      ? skill.reservation.source === 'ghazzy_10_spectres'
+        ? 'Blank uses 1.0 creator observation (base vs build-reduced unknown)'
+        : 'Blank uses pre-1.0 Spectre cost'
       : skill.reservation.constant
         ? 'Blank uses fixed Spirit cost'
         : 'Blank uses 1.0 table cost'
     assert.equal(baseSpiritFieldCaption(skill.id), expectedCaption, `${skill.name} default base Spirit caption matches its cost source`)
   }
   assert.equal(baseSpiritFieldCaption('frost-mage'), 'Blank uses 1.0 table cost')
-  assert.equal(baseSpiritFieldCaption('frost-wraith'), 'Blank uses Spectre catalog cost')
-  assert.equal(baseSpiritFieldCaption('lightning-wraith'), 'Blank uses Spectre catalog cost')
+  assert.equal(baseSpiritFieldCaption('frost-wraith'), 'Blank uses pre-1.0 Spectre cost')
+  assert.equal(baseSpiritFieldCaption('lightning-wraith'), 'Blank uses pre-1.0 Spectre cost')
+  assert.equal(baseSpiritFieldCaption('vaal-guard'), 'Blank uses 1.0 creator observation (base vs build-reduced unknown)')
+  assert.equal(baseSpiritFieldCaption('plague-harvester'), 'Blank uses 1.0 creator observation (base vs build-reduced unknown)')
+  assert.equal(baseSpiritFieldCaption('powered-zealot'), 'Blank uses pre-1.0 Spectre cost')
   assert.equal(baseSpiritFieldCaption('hound'), 'Blank uses fixed Spirit cost')
   assert.equal(baseSpiritFieldCaption('wolf-pack'), 'Blank uses fixed Spirit cost')
   assert.equal(baseSpiritFieldCaption('rhoa-companion'), 'Blank uses fixed Spirit cost')
@@ -6072,7 +6077,7 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   assert.equal(valueOf(view.control('frost-mage-base-spirit')), '')
   assert.equal(view.control('frost-mage-base-spirit').props.placeholder, '30–35')
   assert.equal(baseSpiritFieldCaption('frost-mage'), 'Imported range · type a single cost to replace')
-  assert.equal(baseSpiritFieldCaption('frost-wraith'), 'Blank uses Spectre catalog cost')
+  assert.equal(baseSpiritFieldCaption('frost-wraith'), 'Blank uses pre-1.0 Spectre cost')
   assert.equal(baseSpiritFieldCaption('hound'), 'Blank uses fixed Spirit cost')
   assert.equal(baseSpiritFieldCaption('warrior'), 'Blank uses 1.0 table cost')
   assert.equal(summary(), 'Custom base Spirit on your gems · 1 custom')

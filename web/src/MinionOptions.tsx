@@ -18,7 +18,7 @@ export default function MinionOptions(props: { compareFeedbackMinMs?: number; is
         <BrandMark class="hero-brand-mark" />
         <div class="hero-copy">
           <p class="patch-badge">
-            Updated for 1.0.0 game data. Spectre scaling is an estimate and Spectre Spirit is pre-1.0.
+            Updated for 1.0.0 game data. Spectre scaling is an estimate, Vaal Guard and Plague Harvester Spirit use 1.0 creator observations, and other Spectre costs are pre-1.0.
           </p>
           <h1>Minion setup optimizer</h1>
           <p class="lede">Summoner of Exile finds the best minion and companion lineups for your Spirit budget using level-scaled, sourced costs.</p>
@@ -38,7 +38,7 @@ export default function MinionOptions(props: { compareFeedbackMinMs?: number; is
         </div>
         <ul class="assumptions-summary">
           <li><strong>Automatic attacks only</strong> — triggered command skills (Gas Arrow, Explosive Demise, Death Storm, Enrage, Shattering Roar, Instability) are not scored, and Skeletal Frost Mage's Ice Armour is off by default (opt-in Durability only in Advanced assumptions).</li>
-          <li><strong>Spectre estimates</strong> — Bind Spectre spell and attack scaling remain 1.0 estimates pending live verification, and default Spectre Spirit costs still use PoB2's pre-1.0 formula.</li>
+          <li><strong>Spectre estimates</strong> — Bind Spectre spell and attack scaling remain 1.0 estimates pending live verification. Vaal Guard (32) and Plague Harvester (60) use GhazzyTV 1.0 creator observations (base vs build-reduced unknown), while other Spectre Spirit costs still use PoB2's pre-1.0 formula.</li>
           <li><strong>Partial profiles</strong> — Brute stun payoff, Cleric healing and revival, Reaver intrinsic Rage speed, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here.</li>
         </ul>
         <details class="assumptions-full">

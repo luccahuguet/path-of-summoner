@@ -130,15 +130,19 @@ test('Vaal Guard grenade area covers the pack through its sourced 1.8 m radius',
   near(calculateArmyHits([unit('vaal_guard', 20, 0, ['Magnified Area I'])], NaN, { ...assumptions, pack_targets: 5, pack_formation: 'spread' }, {})[0].packTargets, 1 + 4 * (2 / 3) ** 2)
 })
 
-test('Catalog entries are opt-in Bind Spectre species with pre-1.0 Spirit, Undead scope and their legal supports', () => {
-  for (const [id, spirit] of [['vaal-guard', 50], ['gargantuan-wasp', 84]]) {
+test('Catalog entries are opt-in Bind Spectre species with sourced Spirit, Undead scope and their legal supports', () => {
+  for (const [id, spirit, expectedSource] of [['vaal-guard', 32, 'ghazzy_10_spectres'], ['gargantuan-wasp', 84, 'spectres']]) {
     const skill = research.planning_catalog.skills.find(s => s.id === id)
     assert.equal(skill.gem, 'Bind Spectre')
     assert.equal(skill.reviving_type, 'spectre', 'Every Spectre species shares one Undead reviving type')
     assert.equal(skill.default_included, false)
     assert.equal(skill.min_cut_level, 7)
     assert.ok(skill.tags.includes('undead'))
-    assert.deepEqual(skill.reservation, { scope: 'undead', levels: [1, 40], costs: null, constant: [spirit, spirit], source: 'spectres' })
+    assert.deepEqual(
+      { scope: skill.reservation.scope, levels: skill.reservation.levels, costs: skill.reservation.costs, constant: skill.reservation.constant, source: skill.reservation.source },
+      { scope: 'undead', levels: [1, 40], costs: null, constant: [spirit, spirit], source: expectedSource },
+    )
+    assert.ok(skill.reservation.evidence, `${id} carries explicit reservation provenance`)
     assert.deepEqual(research.planning_catalog.supports.filter(s => s.compatible_groups.includes(id)).map(s => s.name).sort(), [...legal[id]].sort())
     assert.ok(spectreAttackCoverageWarnings[id].includes('Muster credit assumes the Bind Spectre Undead skill type'))
     assert.ok(!spectreAttackCoverageWarnings[id].includes(';'))

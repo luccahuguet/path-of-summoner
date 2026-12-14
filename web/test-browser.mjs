@@ -1610,7 +1610,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(shell.hasNav, false, 'Public root renders the calculator directly without personal nav tabs')
   assert.equal(shell.hasJournalError, false, 'Public shell never renders a missing-journal error')
   assert.equal(shell.patchBadge.visible, true, 'Patch provenance badge is visible on first load')
-  assert.equal(shell.patchBadge.text, 'Updated for 1.0.0 game data. Spectre scaling is an estimate and Spectre Spirit is pre-1.0.', 'Hero patch badge uses plain player wording')
+  assert.equal(shell.patchBadge.text, 'Updated for 1.0.0 game data. Spectre scaling is an estimate, Vaal Guard and Plague Harvester Spirit use 1.0 creator observations, and other Spectre costs are pre-1.0.', 'Hero patch badge uses plain player wording')
   assert.ok(shell.assumptions.text.toLowerCase().includes(`patch ${research.planning_catalog.source.game_patch.toLowerCase()}`), 'Exact patch provenance remains in assumptions panel')
   assert.ok(shell.assumptions.text.toLowerCase().includes(`checked ${research.checked_on.toLowerCase()}`), 'Checked date remains in assumptions panel')
   const expectedScopeNote = "Scores count only the minions' own automatic attacks. Command skills you trigger are not included."
@@ -1624,7 +1624,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(shell.assumptions.summaryItems.length, 3, 'Assumptions panel shows the 3-line player summary by default')
   assert.ok(shell.assumptions.summaryItems.every(item => item.visible && item.overflow === 0 && !item.text.includes(';')), 'All 3 player summary bullets are visible without overflow or semicolons')
   assert.match(shell.assumptions.summaryItems[0].text, /^Automatic attacks only — triggered command skills \(Gas Arrow, Explosive Demise, Death Storm, Enrage, Shattering Roar, Instability\) are not scored, and Skeletal Frost Mage's Ice Armour is off by default \(opt-in Durability only in Advanced assumptions\)\.$/)
-  assert.match(shell.assumptions.summaryItems[1].text, /^Spectre estimates — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification, and default Spectre Spirit costs still use PoB2's pre-1\.0 formula\.$/)
+  assert.match(shell.assumptions.summaryItems[1].text, /^Spectre estimates — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification\. Vaal Guard \(32\) and Plague Harvester \(60\) use GhazzyTV 1\.0 creator observations \(base vs build-reduced unknown\), while other Spectre Spirit costs still use PoB2's pre-1\.0 formula\.$/)
   assert.match(shell.assumptions.summaryItems[2].text, /^Partial profiles — Brute stun payoff, Cleric healing and revival, Reaver intrinsic Rage speed, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\.$/)
   assert.equal(shell.assumptions.fullDetails.exists, true, 'Full model limits live inside details.assumptions-full')
   assert.equal(shell.assumptions.fullDetails.initiallyClosed, true, 'Full model limits disclosure starts collapsed')
@@ -1731,7 +1731,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.ok(budgetBars.cardCount > 0, 'Ranked lineup cards render in the browser')
   assert.equal(spectreTags.length, budgetBars.cardCount)
   const chipLabel = 'Spectre · 1.0 estimate'
-  const chipDetail = "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Default Spectre Spirit costs are still pre-1.0."
+  const chipDetail = "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Vaal Guard (32) and Plague Harvester (60) use GhazzyTV 1.0 creator-observation Spirit defaults (2026-12-13, base vs build-reduced unknown), while other Spectres keep pre-1.0 costs."
   const copyNote = `Note: ${chipLabel}. ${chipDetail}`
   assert.ok(spectreTags.some(card => card.hasSpectre), 'Default level 7 comparison includes at least one Bind Spectre lineup')
   assert.ok(spectreTags.some(card => !card.hasSpectre), 'Default level 7 comparison includes at least one non-Spectre lineup')
@@ -1927,7 +1927,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(spectreBaseSpirit.inlinePoolInputs, 0, 'Minion pool no longer renders inline base Spirit inputs')
   assert.deepEqual(spectreBaseSpirit.names, research.planning_catalog.skills.map(s => `${s.id}-base-spirit`), 'Every modeled minion, companion, and Spectre gets a base Spirit input inside Advanced assumptions')
   assert.equal(spectreBaseSpirit.summary, 'Custom base Spirit on your gems')
-  assert.equal(spectreBaseSpirit.caption, 'Catalog 1.0 table costs and pre-1.0 Spectre costs are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
+  assert.equal(spectreBaseSpirit.caption, 'Catalog 1.0 table costs, GhazzyTV 1.0 creator observations (Vaal Guard 32, Plague Harvester 60), and pre-1.0 costs for other Spectres are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
   assert.deepEqual(spectreBaseSpirit.resetInitial, { visible: true, disabled: true })
   assert.deepEqual([spectreBaseSpirit.panelOverflow, spectreBaseSpirit.gridOverflow], [0, 0], 'Expanded base Spirit panel and grid have zero horizontal overflow')
   for (const row of spectreBaseSpirit.rows) {
@@ -1935,11 +1935,15 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   }
   const placeholderById = Object.fromEntries(spectreBaseSpirit.rows.map(row => [row.id, row.placeholder]))
   assert.deepEqual(placeholderById, {
-    sniper: '30', warrior: '22', 'frost-mage': '39', 'storm-mage': '39', 'frost-wraith': '59', 'lightning-wraith': '71', 'vaal-guard': '50', 'gargantuan-wasp': '84', 'plague-harvester': '84', 'powered-zealot': '55', 'unearthed-runecaster': '60', 'faridun-impaler': '67',
+    sniper: '30', warrior: '22', 'frost-mage': '39', 'storm-mage': '39', 'frost-wraith': '59', 'lightning-wraith': '71', 'vaal-guard': '32', 'gargantuan-wasp': '84', 'plague-harvester': '60', 'powered-zealot': '55', 'unearthed-runecaster': '60', 'faridun-impaler': '67',
     arsonist: '39', reaver: '30', brute: '48', cleric: '20', hound: '0', 'wolf-pack': '60', 'rhoa-companion': '100', 'ravenous-swarm': '30',
-  }, 'Base Spirit placeholders match level-scaled pre-1.0 table costs (level 20 common, manual level 12 Warrior)')
-  // Bones of Ullr is 22% here: round(42 / 1.22) = 34 and round(59 / 1.22) = 48.
+  }, 'Base Spirit placeholders match 1.0 table costs, GhazzyTV creator observations (Vaal Guard 32, Plague Harvester 60), and pre-1.0 Spectre defaults')
+  // Bones of Ullr is 22% here: round(42 / 1.22) = 34, round(59 / 1.22) = 48, round(32 / 1.22) = 26, round(60 / 1.22) = 49, round(55 / 1.22) = 45, round(84 / 1.22) = 69.
   assert.equal(level20.badges.find(b => b.minion === 'frost-wraith-presence')?.text, '48 Spirit · max 2')
+  assert.equal(level20.badges.find(b => b.minion === 'vaal-guard-presence')?.text, '26 Spirit · max 3')
+  assert.equal(level20.badges.find(b => b.minion === 'plague-harvester-presence')?.text, '49 Spirit · max 2')
+  assert.equal(level20.badges.find(b => b.minion === 'powered-zealot-presence')?.text, '45 Spirit · max 2')
+  assert.equal(level20.badges.find(b => b.minion === 'gargantuan-wasp-presence')?.text, '69 Spirit · max 1')
   assert.equal(spectreBaseSpirit.badInput.badInput, true, 'Typing a minus sign keeps native badInput state instead of wiping the field')
   assert.equal(spectreBaseSpirit.badInput.placeholder, '59', 'badInput preserves the catalog placeholder instead of NaN–NaN')
   assert.ok(!spectreBaseSpirit.badInput.overridesText.includes('NaN'), 'Current overrides never renders NaN–NaN')
@@ -3255,7 +3259,7 @@ if (!hasSmokeUrlFlag) test('wide sidebar quick-edit controls mirror main-form dr
   } finally { await phonePage.close() }
 })
 
-const EXPECTED_PATCH_BADGE = 'Updated for 1.0.0 game data. Spectre scaling is an estimate and Spectre Spirit is pre-1.0.'
+const EXPECTED_PATCH_BADGE = 'Updated for 1.0.0 game data. Spectre scaling is an estimate, Vaal Guard and Plague Harvester Spirit use 1.0 creator observations, and other Spectre costs are pre-1.0.'
 const SMOKE_VIEWPORTS = [
   { label: 'desktop', width: 1280, height: 900, mobile: false },
   { label: 'phone', width: 390, height: 844, mobile: true },

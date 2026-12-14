@@ -155,7 +155,12 @@ test('Powered Zealot catalog metadata, opt-in default, reservation, Muster share
   assert.equal(skill.default_included, false)
   assert.equal(skill.min_cut_level, 7)
   assert.ok(skill.tags.includes('undead'))
-  assert.deepEqual(skill.reservation, { scope: 'undead', levels: [1, 40], costs: null, constant: [55, 55], source: 'spectres' })
+  assert.deepEqual(
+    { scope: skill.reservation.scope, levels: skill.reservation.levels, costs: skill.reservation.costs, constant: skill.reservation.constant, source: skill.reservation.source },
+    { scope: 'undead', levels: [1, 40], costs: null, constant: [55, 55], source: 'spectres' },
+  )
+  assert.ok(skill.reservation.evidence, 'Powered Zealot carries explicit pre-1.0 reservation provenance')
+  assert.match(skill.reservation.evidence.note, /Chaos Zealot 34/)
 
   const catalogLegal = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('powered-zealot')).map(s => s.name).sort()
   const wraithLegal = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('lightning-wraith')).map(s => s.name).sort()

@@ -115,6 +115,42 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     const input = context.snapshot.groups.find(g => g.id === id)?.inputs[field]
     return { kind: input?.kind === 'assumed' ? 'Assumption' : 'Your input', title, source: input?.source ?? 'Planning inputs', patch, confidence: input?.kind === 'observed' ? 'high' : 'low', note: 'Value from your setup or planning file.' }
   }
+  const baseSpirit = (id: string, name: string): TraceSource => {
+    const entry = entries.get(`${id}.baseSpirit`)
+    const snapshotGroup = context.snapshot.groups.find(g => g.id === id)
+    const isCustom = Boolean(snapshotGroup?.hasCustomBaseSpirit || (entry && /override|caller-supplied/i.test(entry.source)))
+    if (isCustom) {
+      return {
+        kind: 'Your input',
+        title: `${name} base Spirit (custom override)`,
+        source: entry?.source ?? snapshotGroup?.inputs.baseSpirit.source ?? `planning override: ${id} base Spirit`,
+        patch: entry?.patch ?? patch,
+        confidence: 'low',
+        note: 'Custom base Spirit override entered for this Spectre species before reservation efficiency.',
+      }
+    }
+    const skill = snapshotGroup?.skill ?? catalog.skills.find(s => s.id === id)
+    const isCreatorObs = skill?.reservation.source === 'ghazzy_10_spectres'
+    const evidence = entry ?? skill?.reservation.evidence
+    if (isCreatorObs) {
+      return {
+        kind: 'Assumption',
+        title: `${name} base Spirit (GhazzyTV 1.0 creator observation)`,
+        source: evidence?.source ?? catalog.source.files.ghazzy_10_spectres ?? 'https://youtu.be/_sgbRRJrWIw',
+        patch: evidence?.patch ?? '1.0.0 (2026-12-13 creator observation)',
+        confidence: evidence?.confidence ?? 'low',
+        note: evidence?.note ?? 'GhazzyTV 1.0 creator observation (uploaded 2026-12-13, medium-low confidence). Whether the overlay shows unreduced base Spirit or build-reduced Spirit is unknown. Editable under Custom base Spirit.',
+      }
+    }
+    return {
+      kind: 'Assumption',
+      title: `${name} base Spirit (pre-1.0 formula)`,
+      source: evidence?.source ?? catalog.source.files.spectres ?? model.source,
+      patch: evidence?.patch ?? 'pre-1.0 formula (unverified in 1.0.0)',
+      confidence: evidence?.confidence ?? 'low',
+      note: evidence?.note ?? 'Default Spirit from PoB2 pre-1.0 ExperienceMultiplier formula (may be up to 35% lower in 1.0.0 depending on monster species). Editable under Custom base Spirit.',
+    }
+  }
   const support = (name: string): TraceSource => {
     if (name === 'Controlled Destruction') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1181: Supported Spells deal 30% more Hit Damage, previously 25%.' }
     if (name === 'Brutality I') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1166: Gain 25% of Damage as Extra Physical Damage, and deal 50% less Elemental Damage.' }
@@ -255,7 +291,7 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     confidence: 'high',
     note: `${preset.sourceNote} ${bossPresetProvenanceNote} ${preset.unmodeledNote}`,
   })
-  return { scope, model, group, support, base, actors, sceptreMod, ascendancyNode, ascendancyUnscored, lichUnholyMight, mapMod, bossPreset }
+  return { scope, model, group, baseSpirit, support, base, actors, sceptreMod, ascendancyNode, ascendancyUnscored, lichUnholyMight, mapMod, bossPreset }
 }
 
 function freezeThresholdLine(assumptions: DamageAssumptions, threshold: number | null, pack: boolean, bossPreset?: ResolvedBossPreset | null) {
@@ -301,10 +337,23 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
   const unitSections: TraceSection[] = trace.units.map(entry => {
     const { unit, group, contribution, scaled } = entry
     const name = unit.name
+    const snapshotGroup = context.snapshot.groups.find(g => g.id === group)
+    const isSpectre = Boolean(unit.spectre || snapshotGroup?.species != null)
+    const spectreBaseSpiritLines: TraceLine[] = (() => {
+      if (!isSpectre) return []
+      const baseSource = src.baseSpirit(group, name)
+      const suffix = baseSource.kind === 'Your input'
+        ? 'custom override'
+        : snapshotGroup?.skill.reservation.source === 'ghazzy_10_spectres'
+          ? 'GhazzyTV 1.0 creator observation, 2026-12-13 · base vs build-reduced unknown'
+          : 'pre-1.0 PoB2 formula · unverified in 1.0.0'
+      return [{ label: 'Base Spirit', value: `${span(unit.base_spirit)} (${suffix})`, sources: [baseSource] }]
+    })()
     const components: TraceSection[] = entry.hits.map(({ hit, damage, freeze }) => componentSection(hit, damage, freeze, unit.supports ?? [], group, src, assumptions))
     const lines: TraceLine[] = [
       { label: 'Gem level', value: String(unit.effective_level ?? 'unknown'), sources: [src.group(group, 'effectiveLevel', `${name} gem level`)] },
       { label: 'Quality', value: `${unit.quality ?? 0}%`, sources: [src.group(group, 'quality', `${name} quality`)] },
+      ...spectreBaseSpiritLines,
       { label: 'Present · able to act', value: `${pct(unit.presence?.present ?? 1)} · ${pct(unit.presence?.acting ?? unit.presence?.present ?? 1)}`, sources: [src.group(group, 'presence', `${name} presence`)] },
       ...(unit.supports?.length ? [{ label: 'Supports', value: unit.supports.join(', ') }] : []),
       ...(unit.damage_profile === 'ravenous_swarm' ? [{ label: 'Coverage limit', value: ravenousSwarmCoverageWarning, sources: [src.base('ravenous_swarm')] }] : []),

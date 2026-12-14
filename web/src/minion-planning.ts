@@ -97,7 +97,7 @@ export interface PlanningCatalog {
     min_cut_level: number | null; max_count: number; model_levels: [number, number] | null
     default_included?: boolean
     pack?: { sizes: number[]; quality_per_actor?: number | null }
-    reservation: { scope: 'undead' | 'none'; levels: [number, number] | null; costs: number[] | null; constant: [number, number] | null; source: string }
+    reservation: { scope: 'undead' | 'none'; levels: [number, number] | null; costs: number[] | null; constant: [number, number] | null; source: string; evidence?: AssumptionEvidence }
     coverage: Metrics; quality_coverage: Metrics; source: string; delivery: MinionDelivery
     // Optional short public context note resolved from data/minions.yml (anchored in REFERENCES.md).
     context_tip?: string
@@ -768,7 +768,14 @@ export function validatePlanningCatalog(catalog: PlanningCatalog) {
   ensure(object(catalog) && catalog.version === 1, 'Unsupported planning catalog version')
   ensure(object(catalog.source) && /^[a-f0-9]{40}$/.test(catalog.source.commit) && typeof catalog.source.game_patch === 'string' && catalog.source.game_patch.trim(), 'Missing catalog version provenance')
   ensure(catalog.source.commit === minionSnapshotCommit, 'Catalog source does not match the calculator snapshot')
-  ensure(object(catalog.source.files) && Object.values(catalog.source.files).every(v => typeof v === 'string' && v.startsWith(`https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/${catalog.source.commit}/`)), 'Invalid catalog sources')
+  const externalCatalogSourceKeys = new Set(['ghazzy_10_spectres'])
+  const validCatalogSourceEntry = ([key, value]: [string, unknown]) =>
+    typeof value === 'string' && (
+      externalCatalogSourceKeys.has(key)
+        ? /^https:\/\/[^\s]+$/.test(value)
+        : value.startsWith(`https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/${catalog.source.commit}/`)
+    )
+  ensure(object(catalog.source.files) && Object.entries(catalog.source.files).every(validCatalogSourceEntry), 'Invalid catalog sources')
   const source = (name: string) => ensure(Object.hasOwn(catalog.source.files, name), `Unknown catalog source: ${name}`)
   ensure(Array.isArray(catalog.skills) && catalog.skills.length && Array.isArray(catalog.supports) && catalog.supports.length, 'Missing catalog skills/supports')
   ensure(catalog.skills.every(object) && catalog.supports.every(object), 'Catalog skills/supports must be objects')
@@ -792,6 +799,10 @@ export function validatePlanningCatalog(catalog: PlanningCatalog) {
     ensure(reservation.costs === null || Array.isArray(reservation.costs) && reservation.levels && reservation.costs.length === reservation.levels[1] - reservation.levels[0] + 1 && [...reservation.costs].every(v => integer(v)), 'Invalid reservation level table')
     ensure(!(reservation.constant && reservation.costs), 'Ambiguous reservation source')
     metrics(skill.coverage); metrics(skill.quality_coverage); source(skill.source); source(reservation.source)
+    if (reservation.evidence !== undefined) {
+      keys(reservation.evidence, ['source', 'patch', 'confidence', 'note'], `${skill.id} reservation evidence`)
+      ensure(validEvidence(reservation.evidence), `Invalid reservation evidence: ${skill.id}`)
+    }
     if (skill.poison !== undefined) {
       const poison = skill.poison
       ensure(object(poison) && Object.keys(poison).every(key => ['chance', 'duration_seconds', 'magnitude', 'source', 'confidence', 'note'].includes(key)) && validEvidence({ ...poison, patch: catalog.source.game_patch }), `Invalid Poison evidence: ${skill.id}`)
@@ -1033,6 +1044,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     const baseCost = reservation.constant ?? (level !== null && reservation.levels && reservation.costs && level >= reservation.levels[0] && level <= reservation.levels[1] ? [reservation.costs[level - reservation.levels[0]], reservation.costs[level - reservation.levels[0]]] as [number, number] : null)
     ensure(change.base_spirit === undefined || range(change.base_spirit), `Invalid ${skill.id} base reservation override`)
     const baseSpirit = input(change.base_spirit ?? baseCost, change.base_spirit ? `planning override: ${skill.id} base Spirit` : `catalog: ${reservation.source}`, true)
+    if (change.base_spirit === undefined && reservation.evidence) baseSpirit.evidence = { ...reservation.evidence }
     const applicableEfficiency = reservationEfficiency(skill, reservationModifiers)
     if (baseSpirit.value) calculateArmy([{ name: skill.name, count: 1, base_spirit: baseSpirit.value, role: 'Reservation validation' }], applicableEfficiency)
     const grantAvailable = skill.grant === 'sceptre' ? observation.base_level != null : skill.grant === 'ascendancy' && observation.unlocked === true

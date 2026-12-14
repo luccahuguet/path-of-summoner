@@ -153,7 +153,7 @@ const sourceGroupTitles: readonly { kind: TraceSourceKind; heading: string }[] =
   { kind: 'Assumption', heading: 'Modeling Assumptions' },
 ]
 
-const spectreEstimateDetail = 'Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Default Spectre Spirit costs are still pre-1.0.'
+const spectreEstimateDetail = 'Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Vaal Guard (32) and Plague Harvester (60) use GhazzyTV 1.0 creator-observation Spirit defaults (2026-12-13, base vs build-reduced unknown), while other Spectres keep pre-1.0 costs.'
 const automaticAttacksScopeNote = "Scores count only the minions' own automatic attacks. Command skills you trigger are not included."
 
 export function defaultAppCommit(): string {

@@ -160,7 +160,8 @@ test('Plague Harvester catalog metadata, opt-in behavior, legal supports, custom
   assert.deepEqual(skill.profiles, ['plague_harvester'])
   assert.equal(skill.default_included, false)
   assert.equal(skill.min_cut_level, 7)
-  assert.deepEqual(skill.reservation.constant, [84, 84])
+  assert.deepEqual(skill.reservation.constant, [60, 60])
+  assert.equal(skill.reservation.source, 'ghazzy_10_spectres')
   assert.equal(skill.delivery.actor, 'Metadata/Monsters/PlagueBringer/PlagueBringer')
   assert.equal(skill.delivery.skill, 'MeleeAtAnimationSpeedComboTEMP2')
   assert.equal(skill.delivery.values.base_interval_seconds.value, 1.755)
@@ -189,14 +190,14 @@ test('Plague Harvester catalog metadata, opt-in behavior, legal supports, custom
   const group = snapshot.groups.find(g => g.id === 'plague-harvester')
   assert.equal(group.eligible, true)
   assert.equal(group.inputs.summoned.value, true)
-  assert.deepEqual(group.inputs.baseSpirit.value, [84, 84])
+  assert.deepEqual(group.inputs.baseSpirit.value, [60, 60])
   assert.equal(reservationEfficiency(group.skill, snapshot.resources.reservationModifiers), 25)
-  assert.equal(calculateArmy([{ name: 'plague-harvester', count: 1, base_spirit: [84, 84], role: 'test' }], 25).max, 67)
+  assert.equal(calculateArmy([{ name: 'plague-harvester', count: 1, base_spirit: [60, 60], role: 'test' }], 25).max, 48)
 
   const customSpirit = prepareMinionComparison(journal, research, {
-    overrides: { effective_level: 7, groups: { 'plague-harvester': { summoned: true, base_spirit: [60, 60] } } },
+    overrides: { effective_level: 7, groups: { 'plague-harvester': { summoned: true, base_spirit: [72, 72] } } },
   }).snapshot.groups.find(g => g.id === 'plague-harvester')
-  assert.deepEqual(customSpirit.inputs.baseSpirit.value, [60, 60])
+  assert.deepEqual(customSpirit.inputs.baseSpirit.value, [72, 72])
 
   // Excluded supports rejected by candidate evaluator.
   const { snapshot: wideSnap, assumptions: wideAssumptions } = prepareMinionComparison(journal, research, {
@@ -234,7 +235,8 @@ test('Plague Harvester catalog metadata, opt-in behavior, legal supports, custom
   assert.match(warning, /1\.755 s/)
   assert.match(warning, /Gargantuan Wasp/)
   assert.match(warning, /Act 2/)
-  assert.match(warning, /84/)
+  assert.match(warning, /60/)
+  assert.match(warning, /GhazzyTV/)
   assert.match(warning, /melee splash/)
   assert.match(warning, /Muster/)
 })

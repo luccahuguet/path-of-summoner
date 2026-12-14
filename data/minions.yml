@@ -4,7 +4,7 @@ context: Automatic minion attacks. No player damage skills or minion commands. I
 score_note: Score weights follow the selected Priority. Balanced is the default with 60% damage, 20% minion durability and 20% timely Freeze control (equivalent to 40% DPS and 60% composite Safety, where Safety is (Protection / Control + 50% DPS) / 1.5 and rounds only for display). Pure DPS uses 100% damage. DPS + Freeze control uses 75% damage and 25% timely Freeze control. Defensive uses 40% damage, 35% minion durability and 25% timely Freeze control. Damage and durability use feasible-domain maxima. Timely control is absolute against the declared window and target, never normalized against a Freeze maximum. Every Priority is an explicit user preference describing modeled potential, not measured survival probabilities. Scores cannot be compared across different Priorities or encounter cases, and small score differences are weaker evidence than practical minion survival.
 coverage_note: Protection / Control averages army durability potential and timely first-Freeze credit. Durability uses native minion pools, Meat Shield and Feeding Frenzy. Freeze uses supported Cold weighted by native buildup bonuses, including Frost Mages' 100% more buildup, with assumed Shock and target Cold resistance. First-Freeze estimates use constant average buildup against Poise thresholds. The boss uses level Poise × 6 (the Unique modifier). Pack targets are modeled as Normal monsters and use base level Poise. Datamined Magic (×1.26) and Rare (×2.25) Poise multipliers are unmodeled. A supplied threshold applies to both. Control saturates in the first half of the useful window and fades to zero at its end. Known target Life shortens that window to modeled kill time. Pack scoring divides combined damage/buildup among homogeneous average targets. Aggro, actual survival, repeated Freeze uptime, buildup decay, Freeze duration and personal defenses remain unscored.
 
-budget_note: Predicted reservation divides each skill's base Spirit cost by (1 + applicable reservation efficiency / 100) and rounds each paid summon to the nearest integer, following PoB2. Free Warriors granted by a sceptre reserve 0 Spirit. Base Spirit costs for skeletal minions and companions come from extracted Content Update 1.0.0 tables (PoB2 commit dcfa74d1). Bind Spectre default Spirit costs still come from PoB2's pre-1.0 formula, may be up to 35% lower in 1.0.0 depending on monster species, and still need 1.0.0 verification. Standard gem quality adds damage or other non-reservation bonuses rather than reservation efficiency.
+budget_note: Predicted reservation divides each skill's base Spirit cost by (1 + applicable reservation efficiency / 100) and rounds each paid summon to the nearest integer, following PoB2. Free Warriors granted by a sceptre reserve 0 Spirit. Base Spirit costs for skeletal minions and companions come from extracted Content Update 1.0.0 tables (PoB2 commit dcfa74d1). Bind Spectre default Spirit costs use GhazzyTV 1.0 creator observations (https://youtu.be/_sgbRRJrWIw, uploaded 2026-12-13, medium-low confidence, base vs build-reduced Spirit unconfirmed) for Vaal Guard (32) and Plague Harvester (60), while unshown Spectres (Frost Wraith 59, Lightning Wraith 71, Gargantuan Wasp 84, Powered Zealot 55, Unearthed Runecaster 60, Faridun Impaler 67) still use PoB2's pre-1.0 formula (may be up to 35% lower in 1.0.0). Enter observed in-game gem costs under Custom base Spirit for any Spectre species. Standard gem quality adds damage or other non-reservation bonuses rather than reservation efficiency.
 damage_assumptions:
   spectre_effective_level: 8
   warrior_effective_level: 7
@@ -310,6 +310,8 @@ sources:
     url: https://poe2db.tw/us/Spell_Cascade
   - label: Efficiency I — Tier 1, skill cost
     url: https://poe2db.tw/us/Efficiency_I
+  - label: GhazzyTV 1.0 Bind Spectre testing video (creator observations, uploaded 2026-12-13 — Vaal Guard 32, Plague Harvester 60)
+    url: https://youtu.be/_sgbRRJrWIw
   - label: Ghazzy/Lollash campaign guide
     url: https://www.poe-vault.com/poe2/witch/infernalist/minion-leveling-build
   - label: Thyworm 0.5.5 Infernalist guide
@@ -357,16 +359,17 @@ planning_catalog:
       minion_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/minion.lua
       spectre_skills: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/spectre.lua
       minion_setup: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Modules/CalcActiveSkill.lua
+      ghazzy_10_spectres: https://youtu.be/_sgbRRJrWIw
   skill_requirements:
     character_levels: [ 0, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90 ]
     intelligence: [ 0, 9, 14, 21, 28, 35, 41, 48, 57, 65, 74, 82, 92, 103, 113, 116, 126, 137, 147, 157 ]
   limits:
     [
       "Minion, companion, Spectre actor, support gem, and shared level tables are pinned to extracted Content Update 1.0.0 GGPK data (unreleased PoB2 dev commit dcfa74d1, which includes PR #2725 1.0 Export), checked against the official Content Update 1.0.0 patch notes (2026-12-07, revised 2026-12-08 NZT) and poe2db.tw. Every 1.0.0 change (Skeletal Brute +20% damage, Infernal Hound non-Companion status and opt-in Loyal Pack, Controlled Destruction 30%, Brutality I rework, Undead-only Muster and 4 s base Poison duration) is confirmed directly in the exported 1.0.0 tables.",
-      "Bind Spectre default Spirit costs (Frost Wraith 59, Lightning Wraith 71, Vaal Guard 50, Gargantuan Wasp 84, Powered Zealot 55) still come from PoB2's pre-1.0 export formula because neither PoB2 nor poe2db has applied Content Update 1.0.0's Spirit reduction of up to 35% per species yet. Enter in-game gem costs under Custom base Spirit when known.",
+      "Bind Spectre default Spirit costs use GhazzyTV 1.0 creator observations (https://youtu.be/_sgbRRJrWIw, uploaded 2026-12-13, medium-low confidence, base vs build-reduced Spirit unconfirmed) for Vaal Guard (32) and Plague Harvester (60), while unshown Spectres (Frost Wraith 59, Lightning Wraith 71, Gargantuan Wasp 84, Powered Zealot 55, Unearthed Runecaster 60, Faridun Impaler 67) still use PoB2's pre-1.0 export formula (may be up to 35% lower in 1.0.0). No formula or percentage is extrapolated across species. Enter in-game gem costs under Custom base Spirit when known.",
       "Frost Wraith, Lightning Wraith and Powered Zealot spell damage uses the 1.0.0 Summon Spectre +25% final damage stat without the pre-1.0 attack-damage ratio (matching GGG's stated reductions of about 25% less at gem level 10 and 55% less at gem level 20). PoB2's calculation engine has not yet updated Spectre scaling, so Spectre damage stays labeled as a 1.0 estimate.",
       "Vaal Guard and Gargantuan Wasp are opt-in Bind Spectre attack estimates using pinned 1.0.0 actor tables. GGG's 1.0 fix targets Spectre spells and flat added attack damage, so their base attack hits keep the estimated Spectre attack scaling and flat added attack Cold is not applied to them. Vaal Guard scores Explosive Grenade only, one grenade per 2 s cooldown with 20% Physical converted to Fire. Its basic attacks and Oil Grenade Exposure are unscored. Multishot I and Multishot II are scored on Vaal Guard using its 2 s cooldown cadence (1.5 s attack time means the 20% less attack speed penalty does not slow grenade throws) and count extra grenades strictly as distinct pack targets only (single-target grenade overlap is unmodeled). Pierce I stays excluded by model convention because Explosive Grenade is a bouncing detonated area grenade with no modeled direct-hit projectile and unverified bouncing Pierce behavior. Gargantuan Wasp's combo attack is not exported, so it is scored as one full hit every 1.755 s. Its Dash and Life Leech are unscored. Both are non-Undead monsters. Their Muster eligibility rests on the Summon Spectre Undead skill type (medium confidence), and every Spectre species shares one Undead reviving type.",
-      "Powered Zealot is an opt-in Bind Spectre spell estimate using pinned 1.0.0 actor and Spark tables with pre-1.0 default Spirit 55 (dagger variant 50, editable under Custom base Spirit). Unsourced modeling assumption: scores Spark only as one hit per 1.2 s cast on the primary target (single target 1, pack 1) using ranged firing uptime and the 1.0 Summon Spectre ×1.25 spell estimate. Spark Nova, Lightning Blast, basic attacks, wandering Spark hits per target and AI skill rotation are unmodeled. Multishot I, Multishot II and Pierce I are excluded by model convention because wandering Spark hits per target are unmodeled, and Magnified Area I is excluded because Spark has no Area tag. Because Powered Zealot casts native Lightning Spark (+150% increased Shock chance), it enables assumed Shock uptime when able to fire. It is a non-Undead Humanoid monster, so Muster credit rests on the Summon Spectre Undead skill type (medium confidence), sharing one Undead reviving type with every Spectre species.",
+      "Powered Zealot is an opt-in Bind Spectre spell estimate using pinned 1.0.0 actor and Spark tables with pre-1.0 default Spirit 55 (dagger variant 50, distinct actor from GhazzyTV's Chaos Zealot 34, editable under Custom base Spirit). Unsourced modeling assumption: scores Spark only as one hit per 1.2 s cast on the primary target (single target 1, pack 1) using ranged firing uptime and the 1.0 Summon Spectre ×1.25 spell estimate. Spark Nova, Lightning Blast, basic attacks, wandering Spark hits per target and AI skill rotation are unmodeled. Multishot I, Multishot II and Pierce I are excluded by model convention because wandering Spark hits per target are unmodeled, and Magnified Area I is excluded because Spark has no Area tag. Because Powered Zealot casts native Lightning Spark (+150% increased Shock chance), it enables assumed Shock uptime when able to fire. It is a non-Undead Humanoid monster, so Muster credit rests on the Summon Spectre Undead skill type (medium confidence), sharing one Undead reviving type with every Spectre species.",
       "Passive reservation presets (Lord of Horrors +12% Minion, Easy Going +25% Companion) and Beidat's Will (+1 maximum Spirit per 25 maximum Life, reserves 33% of Life) are verified in both GGG's 1.0.0 preview passive tree export (commit 73854d1d) and PoB2's 1.0 tree (commit dcfa74d1). In 1.0.0, The Soul Meridian (node 52971) affects non-Minion Skills only and gives modeled minions 0%.",
       "Covenant of Beidat sacrifices all your Undead minions on cast. Covenant of K'Tash minion damage is unmodeled (no number in 1.0.0 notes).",
       "Only automatic attacks/hits and native minion pools from the campaign
@@ -581,6 +584,11 @@ planning_catalog:
         costs: null
         constant: [ { $ref: actors.frost-wraith.pob_pre10_spectre_reservation }, { $ref: actors.frost-wraith.pob_pre10_spectre_reservation } ]
         source: spectres
+        evidence: &pre10_spectre_reservation_evidence
+          source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua
+          patch: 'pre-1.0 formula (unverified in 1.0.0)'
+          confidence: low
+          note: 'Default Spirit from PoB2 pre-1.0 ExperienceMultiplier formula (may be up to 35% lower in 1.0.0 depending on monster species). Editable under Custom base Spirit.'
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: scored, freeze: scored, durability: none }
       delivery:
@@ -618,6 +626,7 @@ planning_catalog:
         costs: null
         constant: [ { $ref: actors.lightning-wraith.pob_pre10_spectre_reservation }, { $ref: actors.lightning-wraith.pob_pre10_spectre_reservation } ]
         source: spectres
+        evidence: *pre10_spectre_reservation_evidence
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: scored, freeze: scored, durability: none }
       context_tip:
@@ -660,8 +669,23 @@ planning_catalog:
         scope: undead
         levels: [ 1, 40 ]
         costs: null
-        constant: [ { $ref: actors.vaal-guard.pob_pre10_spectre_reservation }, { $ref: actors.vaal-guard.pob_pre10_spectre_reservation } ]
-        source: spectres
+        constant:
+          - $ref: actors.vaal-guard.pob_pre10_spectre_reservation
+            override:
+              value: 32
+              reason: 'Adopted GhazzyTV 1.0 creator observation (https://youtu.be/_sgbRRJrWIw, uploaded 2026-12-13, Utzaal Act 3 overlay card, corroborated by poe-vault 1.0 leveling guide) replacing pre-1.0 formula 50 under 2026-12-14 owner decision. Base vs build-reduced Spirit is unknown (medium-low confidence) and editable under Custom base Spirit.'
+              references: 'REFERENCES.md#content-update-100--bind-spectre-spirit-costs-pos-5s5p6-checked-2026-12-14'
+          - $ref: actors.vaal-guard.pob_pre10_spectre_reservation
+            override:
+              value: 32
+              reason: 'Adopted GhazzyTV 1.0 creator observation (https://youtu.be/_sgbRRJrWIw, uploaded 2026-12-13, Utzaal Act 3 overlay card, corroborated by poe-vault 1.0 leveling guide) replacing pre-1.0 formula 50 under 2026-12-14 owner decision. Base vs build-reduced Spirit is unknown (medium-low confidence) and editable under Custom base Spirit.'
+              references: 'REFERENCES.md#content-update-100--bind-spectre-spirit-costs-pos-5s5p6-checked-2026-12-14'
+        source: ghazzy_10_spectres
+        evidence:
+          source: https://youtu.be/_sgbRRJrWIw
+          patch: '1.0.0 (2026-12-13 creator observation)'
+          confidence: low
+          note: 'GhazzyTV 1.0 creator observation (uploaded 2026-12-13, Utzaal Act 3 Vaal Guard overlay card at 2:46: 32 Spirit vs pre-1.0 50, medium-low confidence). Whether the overlay shows unreduced base Spirit or build-reduced Spirit is unknown. Editable under Custom base Spirit.'
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: scored, freeze: scored, durability: none }
       delivery:
@@ -700,6 +724,11 @@ planning_catalog:
         costs: null
         constant: [ { $ref: actors.gargantuan-wasp.pob_pre10_spectre_reservation }, { $ref: actors.gargantuan-wasp.pob_pre10_spectre_reservation } ]
         source: spectres
+        evidence:
+          source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua
+          patch: 'pre-1.0 formula (unverified in 1.0.0)'
+          confidence: low
+          note: 'Default Spirit 84 from PoB2 pre-1.0 ExperienceMultiplier formula (distinct actor TwilightOrderPlagueBringer, not extrapolated from Plague Harvester 60, may be up to 35% lower in 1.0.0). Editable under Custom base Spirit.'
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: scored, freeze: scored, durability: none }
       delivery:
@@ -736,8 +765,23 @@ planning_catalog:
         scope: undead
         levels: [ 1, 40 ]
         costs: null
-        constant: [ { $ref: actors.plague-harvester.pob_pre10_spectre_reservation }, { $ref: actors.plague-harvester.pob_pre10_spectre_reservation } ]
-        source: spectres
+        constant:
+          - $ref: actors.plague-harvester.pob_pre10_spectre_reservation
+            override:
+              value: 60
+              reason: 'Adopted GhazzyTV 1.0 creator observation (https://youtu.be/_sgbRRJrWIw, uploaded 2026-12-13, The Dreadnought Act 2 overlay card, superseding earlier poe-vault endgame guide 84) replacing pre-1.0 formula 84 under 2026-12-14 owner decision. Base vs build-reduced Spirit is unknown (medium-low confidence) and editable under Custom base Spirit.'
+              references: 'REFERENCES.md#content-update-100--bind-spectre-spirit-costs-pos-5s5p6-checked-2026-12-14'
+          - $ref: actors.plague-harvester.pob_pre10_spectre_reservation
+            override:
+              value: 60
+              reason: 'Adopted GhazzyTV 1.0 creator observation (https://youtu.be/_sgbRRJrWIw, uploaded 2026-12-13, The Dreadnought Act 2 overlay card, superseding earlier poe-vault endgame guide 84) replacing pre-1.0 formula 84 under 2026-12-14 owner decision. Base vs build-reduced Spirit is unknown (medium-low confidence) and editable under Custom base Spirit.'
+              references: 'REFERENCES.md#content-update-100--bind-spectre-spirit-costs-pos-5s5p6-checked-2026-12-14'
+        source: ghazzy_10_spectres
+        evidence:
+          source: https://youtu.be/_sgbRRJrWIw
+          patch: '1.0.0 (2026-12-13 creator observation)'
+          confidence: low
+          note: 'GhazzyTV 1.0 creator observation (uploaded 2026-12-13, The Dreadnought Act 2 Plague Harvester overlay card at 6:05: 60 Spirit vs pre-1.0 84, medium-low confidence, superseding earlier poe-vault guide 84). Whether the overlay shows unreduced base Spirit or build-reduced Spirit is unknown. Editable under Custom base Spirit.'
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: scored, freeze: scored, durability: none }
       delivery:
@@ -776,6 +820,11 @@ planning_catalog:
         costs: null
         constant: [ { $ref: actors.powered-zealot.pob_pre10_spectre_reservation }, { $ref: actors.powered-zealot.pob_pre10_spectre_reservation } ]
         source: spectres
+        evidence:
+          source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua
+          patch: 'pre-1.0 formula (unverified in 1.0.0)'
+          confidence: low
+          note: 'Default Spirit 55 from PoB2 pre-1.0 ExperienceMultiplier formula (distinct actor VaalZealotSpearLightning row 1193, separate from GhazzyTV Chaos Zealot 34 row 2348, may be up to 35% lower in 1.0.0). Editable under Custom base Spirit.'
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: scored, freeze: scored, durability: none }
       delivery:
@@ -814,6 +863,7 @@ planning_catalog:
         costs: null
         constant: [ { $ref: actors.unearthed-runecaster.pob_pre10_spectre_reservation }, { $ref: actors.unearthed-runecaster.pob_pre10_spectre_reservation } ]
         source: spectres
+        evidence: *pre10_spectre_reservation_evidence
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: scored, freeze: scored, durability: none }
       delivery:
@@ -852,6 +902,7 @@ planning_catalog:
         costs: null
         constant: [ { $ref: actors.faridun-impaler.pob_pre10_spectre_reservation }, { $ref: actors.faridun-impaler.pob_pre10_spectre_reservation } ]
         source: spectres
+        evidence: *pre10_spectre_reservation_evidence
       coverage: { damage: scored, freeze: scored, durability: scored }
       quality_coverage: { damage: scored, freeze: scored, durability: none }
       delivery:
