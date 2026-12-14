@@ -5610,6 +5610,109 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('near-tie pills and preset rank stability badges render cleanly with zero overflow across 390/1279/1280/1607 px viewports (pos-5s5p.9)', async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-pos-5s5p9-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    const stabilitySettled = `(() => {
+      const cards = document.querySelectorAll('.generated-card')
+      const badges = document.querySelectorAll('.generated-card .stability-badge')
+      return cards.length > 0 && badges.length === cards.length
+    })()`
+
+    for (const scenario of [
+      { label: 'S1 default', path: '/', expectNearTieOnSecond: false, expectTopBadge: 'Holds #1 across 5/5 presets' },
+      { label: 'S2 mid L10/180', path: '/?v=1&spirit=180&lvl=10', expectNearTieOnSecond: true, expectTopBadge: 'Rank depends on assumptions (#2 under Melee and ranged uptime 75%)' },
+    ]) {
+      for (const viewport of viewports) {
+        const page = await cdp.openPage(`${server.origin}${scenario.path}`, viewport)
+        try {
+          await cdp.until(page.sessionId, searchSettled, `${scenario.label} cards settled at ${viewport.width}px`)
+          await cdp.until(page.sessionId, stabilitySettled, `${scenario.label} stability badges settled at ${viewport.width}px`)
+          const report = await cdp.evaluate(page.sessionId, `(async () => {
+            const writes = []
+            Object.defineProperty(navigator, 'clipboard', {
+              configurable: true,
+              value: { writeText: async text => { writes.push(text) } },
+            })
+            const cards = [...document.querySelectorAll('.generated-card')]
+            // Expand #1 and #2 to inspect per-preset stability breakdown and zero overflow when expanded
+            for (const card of cards.slice(0, 2)) {
+              const details = card.querySelector(':scope > details')
+              if (details && !details.open) details.open = true
+            }
+            const first = cards[0]
+            const second = cards[1]
+            const third = cards[2]
+            const secondSuperBtn = second.querySelector('button[name="super-copy-combination"]')
+            secondSuperBtn.click()
+            await new Promise(resolve => setTimeout(resolve, 30))
+            const superText = writes[writes.length - 1] ?? ''
+            const cardChecks = cards.map((card, idx) => {
+              const identity = card.querySelector('.army-identity')
+              const breakdown = card.querySelector('.ranking-stability-detail')
+              return {
+                idx,
+                cardOverflow: card.scrollWidth - card.clientWidth,
+                identityOverflow: identity ? identity.scrollWidth - identity.clientWidth : 0,
+                breakdownOverflow: breakdown ? breakdown.scrollWidth - breakdown.clientWidth : 0,
+              }
+            })
+            return {
+              cardCount: cards.length,
+              topBadge: first.querySelector('.stability-badge')?.textContent?.trim() ?? '',
+              topTitle: first.querySelector('.stability-badge')?.getAttribute('title') ?? '',
+              secondNearTie: second.querySelector('.near-tie-badge')?.textContent?.trim() ?? '',
+              secondNearTieTitle: second.querySelector('.near-tie-badge')?.getAttribute('title') ?? '',
+              thirdNearTie: third?.querySelector('.near-tie-badge')?.textContent?.trim() ?? '',
+              firstBreakdownText: first.querySelector('.ranking-stability-detail')?.textContent?.trim() ?? '',
+              firstPresetRows: first.querySelectorAll('.ranking-stability-presets li').length,
+              faqScoreText: document.querySelector('#faq-score')?.textContent ?? '',
+              superText,
+              cardChecks,
+              pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            }
+          })()`)
+
+          assert.equal(report.pageOverflow, 0, `${scenario.label} ${viewport.width}px: zero page overflow`)
+          assert.equal(report.topBadge, scenario.expectTopBadge, `${scenario.label} ${viewport.width}px: top badge`)
+          assert.match(report.topTitle, /not a probability of survival or in-game accuracy/)
+          assert.doesNotMatch(report.topTitle, /;/)
+          assert.equal(report.firstPresetRows, 5, `${scenario.label} ${viewport.width}px: 5 distinct presets listed`)
+          assert.match(report.firstBreakdownText, /Near-tie band for this search:/)
+          assert.match(report.firstBreakdownText, /not a probability of survival or in-game accuracy/)
+          assert.match(report.faqScoreText, /About as good as #1/)
+          assert.match(report.faqScoreText, /derived near-tie band/)
+          assert.ok(report.superText.includes('**Preset rank stability**:'), `${scenario.label} ${viewport.width}px: Super copy includes preset stability`)
+          assert.doesNotMatch(report.superText, /;/, `${scenario.label} ${viewport.width}px: Super copy has zero semicolons`)
+          if (scenario.expectNearTieOnSecond) {
+            assert.equal(report.secondNearTie, 'About as good as #1', `${scenario.label} ${viewport.width}px: #2 shows near-tie pill`)
+            assert.match(report.secondNearTieTitle, /Melee and ranged uptime 75%/)
+            assert.equal(report.thirdNearTie, '', `${scenario.label} ${viewport.width}px: #3 has no near-tie pill`)
+            assert.ok(report.superText.includes('**Near-tie verdict**: About as good as #1'))
+          } else {
+            assert.equal(report.secondNearTie, '', `${scenario.label} ${viewport.width}px: #2 has no near-tie pill`)
+          }
+          for (const check of report.cardChecks) {
+            assert.equal(check.cardOverflow, 0, `${scenario.label} ${viewport.width}px card ${check.idx + 1}: zero card overflow`)
+            assert.equal(check.identityOverflow, 0, `${scenario.label} ${viewport.width}px card ${check.idx + 1}: zero army-identity overflow`)
+            assert.equal(check.breakdownOverflow, 0, `${scenario.label} ${viewport.width}px card ${check.idx + 1}: zero breakdown overflow`)
+          }
+        } finally {
+          await page.close()
+        }
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

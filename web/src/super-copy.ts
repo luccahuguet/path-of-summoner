@@ -84,6 +84,11 @@ import {
   type TraceSourceKind,
 } from './minion-trace.ts'
 import { monsterRarities, monsterTableLevelRange, type MonsterRarity } from './monster-tables.ts'
+import {
+  formatPresetRank,
+  stabilityDisclaimer,
+  type RankingStabilitySummary,
+} from './ranking-stability.ts'
 
 export type SuperCopyComparison = ReturnType<typeof compareMinionOptions>
 
@@ -95,6 +100,7 @@ export interface SuperCopyInput {
   rareKillThresholdSeconds?: number
   holdThresholdSeconds?: number
   inspectedAreaLevel?: number
+  stability?: RankingStabilitySummary
 }
 
 export const REFERENCES_URL = `${REPO_URL}/blob/main/REFERENCES.md`
@@ -639,6 +645,23 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
   lines.push('This section reports the exact headline numbers shown on the ranked card, including relative Score, DPS breakdown, Control and First Freeze, Durability pool, Armour Break, Muster, absolute Power ceilings, and active-area kill, hold, and discrete-hit cadence estimates.')
   lines.push('')
   lines.push(`- **Relative Score**: ${Math.round(row.fitScore * 10) / 10} / 100 (full precision: ${formatFullScore(trace.scores.fitScore)}) · ${fitBreakdownLine(row, objective)}`)
+  const stabilityVerdict = input.stability && input.stability.testedPresets > 0 ? input.stability.rows[rowIndex] : undefined
+  if (stabilityVerdict && input.stability) {
+    if (rowIndex === 0) {
+      lines.push(`- **Near-tie band**: ${twoDecimalFormat.format(input.stability.nearTieBand)} pts (derived median within-case margin shift across ${input.stability.testedPresets} distinct sensitivity presets)`)
+    } else if (stabilityVerdict.isNearTie) {
+      lines.push(`- **Near-tie verdict**: ${stabilityVerdict.nearTieLabel} — ${stabilityVerdict.nearTieReason} (gap ${twoDecimalFormat.format(stabilityVerdict.gapFromTop)} pts vs derived ${twoDecimalFormat.format(input.stability.nearTieBand)} pt band)`)
+    } else {
+      lines.push(`- **Near-tie verdict**: Not a near-tie (gap ${twoDecimalFormat.format(stabilityVerdict.gapFromTop)} pts vs derived ${twoDecimalFormat.format(input.stability.nearTieBand)} pt band across ${input.stability.testedPresets} distinct presets)`)
+    }
+    const presetBreakdown = stabilityVerdict.stability.presets
+      .map(p => `${p.label}${p.isActive ? ' [active]' : ''}: ${formatPresetRank(p.rank)}`)
+      .join(' · ')
+    const compositionScopePrefix = stabilityVerdict.activeCompositionRank !== stabilityVerdict.activeRank
+      ? `active variant #${stabilityVerdict.activeRank} of composition #${stabilityVerdict.activeCompositionRank} · `
+      : ''
+    lines.push(`- **Preset rank stability**: ${stabilityVerdict.stability.stabilityLabel} (${compositionScopePrefix}${presetBreakdown})`)
+  }
   lines.push(`- **Search reference maxima**: Best ${encounterLabels[result.metric]} ${traceNumber(result.reference.damage)} · Best Available minion HP pool ${traceNumber(result.reference.durability)}`)
   lines.push(`- **Active DPS (${encounterLabels[result.metric]})**: ${traceNumber(trace.metrics.damage[result.metric])}`)
   lines.push(`- **DPS breakdown**: Boss DPS ${traceNumber(trace.metrics.damage.singleTarget)} · Pack DPS (${assumptions.pack_targets} targets) ${traceNumber(trace.metrics.damage.multipleMobs)} · Average DPS ${traceNumber(trace.metrics.damage.averageDps)} · Boss DPS before defenses & Shock ${traceNumber(row.rawDamage.singleTarget)}`)
@@ -728,6 +751,16 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
       confidence: 'low',
       note: `User-selected Rare kill-time target (default ${defaultRareKillThresholdSeconds}s) and Minion hold target (default ${defaultHoldThresholdSeconds}s) for absolute Power ceilings.`,
     },
+    ...(stabilityVerdict && input.stability
+      ? [{
+          kind: 'Assumption' as const,
+          title: `Derived near-tie band (${twoDecimalFormat.format(input.stability.nearTieBand)} pts) & sensitivity preset stability`,
+          source: REFERENCES_URL,
+          patch: catalogPatch,
+          confidence: 'medium',
+          note: `Median strictly positive within-case margin shift across ${input.stability.testedPresets} distinct composition-level sensitivity presets without averaging cross-case scores or inventing ranks for omitted lineups. ${stabilityDisclaimer}`,
+        }]
+      : []),
   ]
 
   const allSources = [
@@ -752,6 +785,7 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
   const caveats: string[] = [
     automaticAttacksScopeNote,
     'Area Power and hold time are offence and minion-pool estimates only (low-medium confidence monster-DPS assumption), never guaranteed player or minion survivability. Generic Unique uses the 29× rarity Life multiplier while real bosses vary widely. Excludes player defences, minion resistances, monster variety multipliers, multi-attacker packs and AoE, pack AI focus-splitting, Cleric heals and revives, aggro, body-blocking, map mods, and player damage.',
+    ...(stabilityVerdict ? [stabilityDisclaimer] : []),
   ]
   const hasSpectre = candidate.allocations.some(a => a.count > 0 && snapshot.groups.find(g => g.id === a.group)?.species != null)
   if (hasSpectre) {

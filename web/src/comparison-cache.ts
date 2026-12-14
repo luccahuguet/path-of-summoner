@@ -46,6 +46,14 @@ export function comparisonCacheKey(
   })
 }
 
+export function stabilityCacheKey(
+  options: MinionComparisonOptions,
+  journal?: object,
+  research?: object,
+): string {
+  return comparisonCacheKey({ ...options, includeSupportVariants: false }, journal, research)
+}
+
 export class LruCache<K, V> {
   readonly maxEntries: number
   private readonly entries = new Map<K, V>()

@@ -108,7 +108,7 @@ function getSharedRenderer() {
   return sharedRendererPath
 }
 
-async function clientView(t, WorkerClass = class { postMessage() {} terminate() {} }, selectedCase = 'default', extraProps = {}, component = view => view.default({ metric: 'averageDps', case: selectedCase, compareFeedbackMinMs: 0, ...extraProps })) {
+async function clientView(t, WorkerClass = class { postMessage() {} terminate() {} }, selectedCase = 'default', extraProps = {}, component = view => view.default({ metric: 'averageDps', case: selectedCase, compareFeedbackMinMs: 0, stabilityDelayMs: null, ...extraProps })) {
   const renderer = getSharedRenderer()
   const originalWorker = globalThis.Worker
   globalThis.Worker = WorkerClass
@@ -8913,5 +8913,208 @@ test('Super copy button exports exact full Markdown, preserves short Copy, handl
     else delete globalThis.history
     if (prevLocation) Object.defineProperty(globalThis, 'location', prevLocation)
     else delete globalThis.location
+  }
+})
+
+test('async stability pass renders near-tie and stability badges, cancels cleanly on new search, ignores stale/partial/incompatible results, carries Copy caveats, and reuses preset cache', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const prevClipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard')
+  const copied = []
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    configurable: true,
+    value: { async writeText(value) { copied.push(value) } },
+  })
+  const workers = []
+  const requests = []
+  class TrackingWorker {
+    constructor() { this.terminated = false; this.requests = []; workers.push(this) }
+    postMessage(request) { this.request = request; this.requests.push(request); requests.push(request) }
+    terminate() { this.terminated = true }
+  }
+  const s2Share = {
+    state: {
+      overrides: {
+        ...defaultInputs,
+        spirit: 180,
+        effective_level: 10,
+        groups: { warrior: { effective_level: 10 } },
+      },
+      metric: 'averageDps',
+      objective: 'balanced',
+      case: 'default',
+      includeSupportVariants: false,
+    },
+    error: '',
+  }
+  try {
+    const view = await clientView(t, TrackingWorker, 'default', { share: s2Share, stabilityDelayMs: 40, compareFeedbackMinMs: 250 })
+    const primaryWorker = workers.at(-1)
+    const primaryReq = primaryWorker.request
+    assert.equal(primaryReq.kind, undefined, 'Primary search request fires immediately')
+    const primaryResult = compareMinionOptions(primaryReq.journal, primaryReq.research, primaryReq.options)
+    primaryWorker.onmessage({ data: { result: primaryResult, requestId: primaryReq.requestId } })
+
+    // Primary #1..#10 render before secondary stability delay elapses.
+    const cards = () => view.nodes().filter(n => n.type === 'article' && n.props?.class?.includes('generated-card'))
+    assert.equal(cards().length, 10, 'Primary #1..#10 render immediately')
+    assert.equal(primaryWorker.onmessage, null, 'Primary worker is idle immediately after primary completion')
+    assert.equal(view.nodes().filter(n => n.props?.class?.includes('stability-badge')).length, 0, 'No stability badges before secondary pass runs')
+
+    // Tick timer to trigger background stability request.
+    t.mock.timers.tick(40)
+    const stabReq = requests.at(-1)
+    assert.equal(stabReq.kind, 'stability', 'Background stability pass fires after delay')
+    assert.equal(stabReq.options.includeSupportVariants, false)
+    assert.equal(stabReq.cases.length, 4)
+
+    // Precompute a COMPLETE old stability response (all 4 cases) so completeness checks cannot mask a stale-response leak!
+    const completeOldPresets = stabReq.cases.map(caseKey => ({
+      caseKey,
+      result: compareMinionOptions(stabReq.journal, stabReq.research, { ...stabReq.options, case: caseKey, includeSupportVariants: false }),
+    }))
+    // Start an explicit Compare (nonzero compareFeedbackMinMs hold) interrupting in-flight stability.
+    const staleStabWorker = workers.at(-1)
+    const staleStabOnMessage = staleStabWorker.onmessage
+    view.control('spirit').props.onInput(inputEvent('100'))
+    view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning').props.onSubmit({ preventDefault() {} })
+    assert.equal(staleStabWorker.terminated, true, 'Starting a new search immediately terminates in-flight stability worker')
+    assert.equal(staleStabWorker.onmessage, null)
+
+    // Complete the new Spirit 100 search while explicit Compare is still inside its 250ms hold window.
+    const newWorker = workers.at(-1)
+    const newReq = newWorker.request
+    assert.equal(newReq.options.overrides.spirit, 100)
+    const newResult = compareMinionOptions(newReq.journal, newReq.research, newReq.options)
+    newWorker.onmessage({ data: { result: newResult, requestId: newReq.requestId } })
+    // Replay the COMPLETE stale S2 stability response during the nonzero hold -> must NEVER leak!
+    staleStabOnMessage?.({ data: { stability: completeOldPresets, requestId: stabReq.requestId } })
+    assert.equal(view.nodes().filter(n => n.props?.class?.includes('stability-badge')).length, 0, 'Complete stale stability response during explicit Compare hold never leaks')
+
+    // Finish explicit Compare reveal hold (250ms), verify both Copy and Super copy reflect clean Spirit 100 without stale badges.
+    t.mock.timers.tick(250)
+    assert.equal(view.nodes().filter(n => n.props?.class?.includes('stability-badge')).length, 0, 'Still no stale stability badges immediately upon reveal')
+    const firstCardCopyBtn = () => view.nodes().find(n => n.type === 'button' && text(n) === 'Copy')
+    const firstCardSuperBtn = () => view.nodes().find(n => n.type === 'button' && text(n) === 'Super copy')
+    await firstCardCopyBtn().props.onClick()
+    assert.ok(!copied.at(-1).includes('Preset stability:'), 'Short Copy has no stale stability before Spirit 100 stability completes')
+    await firstCardSuperBtn().props.onClick()
+    assert.ok(!copied.at(-1).includes('**Preset rank stability**:'), 'Super copy has no stale stability before Spirit 100 stability completes')
+
+    // Guard 2: Partial stability response on the active Spirit 100 search must NEVER render a partial denominator.
+    t.mock.timers.tick(40)
+    const s100StabReq = requests.at(-1)
+    assert.equal(s100StabReq.kind, 'stability')
+    workers.at(-1).onmessage({
+      data: {
+        stability: [{ caseKey: s100StabReq.cases[0], result: compareMinionOptions(s100StabReq.journal, s100StabReq.research, { ...s100StabReq.options, case: s100StabReq.cases[0], includeSupportVariants: false }) }],
+        requestId: s100StabReq.requestId,
+      },
+    })
+    assert.equal(view.nodes().filter(n => n.props?.class?.includes('stability-badge')).length, 0, 'Incomplete stability response leaves badges unavailable')
+
+    // Return to S2 via auto-compare (hits resultCache!) -> primary renders immediately, then stability completes cleanly.
+    view.control('spirit').props.onInput(inputEvent('180'))
+    t.mock.timers.tick(view.autoCompareDelayMs)
+    assert.equal(cards().length, 10, 'Cached S2 primary result renders immediately')
+    t.mock.timers.tick(40)
+    const s2StabReq = requests.at(-1)
+    assert.equal(s2StabReq.kind, 'stability')
+    const fullS2Presets = s2StabReq.cases.map(caseKey => ({
+      caseKey,
+      result: compareMinionOptions(s2StabReq.journal, s2StabReq.research, { ...s2StabReq.options, case: caseKey, includeSupportVariants: false }),
+    }))
+    workers.at(-1).onmessage({ data: { stability: fullS2Presets, requestId: s2StabReq.requestId } })
+
+    const stabilityBadges = view.nodes().filter(n => n.props?.class?.includes('stability-badge'))
+    const nearTieBadges = view.nodes().filter(n => n.props?.class?.includes('near-tie-badge'))
+    assert.equal(stabilityBadges.length, 10, 'All 10 cards display a stability badge after stability pass completes')
+    assert.equal(nearTieBadges.length, 1, 'Only S2 #2 displays the About as good as #1 pill')
+    assert.equal(text(nearTieBadges[0]), 'About as good as #1')
+    assert.match(nearTieBadges[0].props.title, /Melee and ranged uptime 75%/)
+    assert.doesNotMatch(nearTieBadges[0].props.title, /;/)
+    assert.match(text(stabilityBadges[0]), /Rank depends on assumptions \(#2 under Melee and ranged uptime 75%\)/)
+
+    // Both short Copy and Super copy carry the sensitivity caveat with zero semicolons.
+    await firstCardCopyBtn().props.onClick()
+    const shortCopyWithStability = copied.at(-1)
+    assert.match(shortCopyWithStability, /Preset stability: Rank depends on assumptions \(#2 under Melee and ranged uptime 75%\)\. Preset stability reflects sensitivity across the declared assumption presets and is not a probability of survival or in-game accuracy\./)
+    assert.doesNotMatch(shortCopyWithStability, /;/)
+    await firstCardSuperBtn().props.onClick()
+    const superCopyWithStability = copied.at(-1)
+    assert.match(superCopyWithStability, /\*\*Preset rank stability\*\*: Rank depends on assumptions \(#2 under Melee and ranged uptime 75%\)/)
+    assert.match(superCopyWithStability, /not a probability of survival or in-game accuracy/)
+    assert.doesNotMatch(superCopyWithStability, /;/)
+
+    // Expanded card details include the per-preset breakdown and discipline caveat.
+    const breakdowns = view.nodes().filter(n => n.props?.['data-stability-breakdown'] !== undefined)
+    assert.equal(breakdowns.length, 10)
+    assert.match(text(breakdowns[0]), /Preset rank stability:/)
+    assert.match(text(breakdowns[0]), /Melee and ranged uptime 75%/)
+    assert.match(text(breakdowns[0]), /not a probability of survival or in-game accuracy/)
+
+    // Toggling Support variants reuses cached preset results without issuing another stability worker run,
+    // and distinguishes composition rank from variant rank in badges and short Copy.
+    const requestsBeforeVariants = requests.length
+    view.control('support-variants').props.onChange({ currentTarget: { checked: true } })
+    const varReq = requests.at(-1)
+    assert.equal(varReq.kind, undefined, 'Primary support-variants search runs')
+    assert.equal(requests.length, requestsBeforeVariants + 1)
+    const varResult = compareMinionOptions(varReq.journal, varReq.research, varReq.options)
+    workers.at(-1).onmessage({ data: { result: varResult, requestId: varReq.requestId } })
+    t.mock.timers.tick(100)
+    assert.equal(requests.length, requestsBeforeVariants + 1, 'Preset cache supplies stability for support-variants view with 0 extra worker calls')
+    const variantBadges = view.nodes().filter(n => n.props?.class?.includes('stability-badge'))
+    assert.equal(variantBadges.length, varResult.rows.length)
+    assert.ok(variantBadges.some(b => /^Composition (holds #|rank \(#)/.test(text(b))), 'Support-variant cards whose rank differs from composition rank label Composition explicitly')
+
+    // Copy on a variant card whose rank differs from its composition rank carries both qualifications.
+    const copyBtns = view.nodes().filter(n => n.type === 'button' && text(n) === 'Copy')
+    const variantIdx = variantBadges.findIndex(b => /^Composition (holds #|rank \(#)/.test(text(b)))
+    assert.ok(variantIdx > 0)
+    await copyBtns[variantIdx].props.onClick()
+    assert.match(copied.at(-1), /Preset stability: Composition (holds #|rank \(#)/)
+    assert.match(copied.at(-1), /not a probability of survival or in-game accuracy/)
+
+    view.dispose()
+
+    // Guard 3: When any declared alternate preset fails preparation (skippedIncompatible > 0),
+    // UI leaves stability unavailable rather than emitting a partial denominator like 2/2.
+    const incompatibleShare = {
+      state: {
+        overrides: {
+          ...defaultInputs,
+          spirit: 100,
+          effective_level: 7,
+          groups: {
+            warrior: { effective_level: 7 },
+            'lightning-wraith': { summoned: true, presence: { present: 1, acting: 0.5 } },
+          },
+          combat: {
+            uptime_basis: 'encounter',
+            lightning_firing_uptime: 0.5,
+            ranged_firing_uptime: 0.5,
+            warrior_attack_uptime: 0.5,
+          },
+        },
+        metric: 'averageDps',
+        objective: 'balanced',
+        case: 'default',
+        includeSupportVariants: false,
+      },
+      error: '',
+    }
+    const incompatView = await clientView(t, TrackingWorker, 'default', { share: incompatibleShare, stabilityDelayMs: 40 })
+    const incompatWorker = workers.at(-1)
+    const incompatReq = incompatWorker.request
+    const incompatResult = compareMinionOptions(incompatReq.journal, incompatReq.research, incompatReq.options)
+    incompatWorker.onmessage({ data: { result: incompatResult, requestId: incompatReq.requestId } })
+    const reqCountBeforeTick = requests.length
+    t.mock.timers.tick(100)
+    assert.equal(requests.length, reqCountBeforeTick, 'Incompatible alternate presets prevent scheduling a partial stability batch')
+    assert.equal(incompatView.nodes().filter(n => n.props?.class?.includes('stability-badge')).length, 0, 'Incompatible alternate presets leave stability unavailable (no partial denominator)')
+    incompatView.dispose()
+  } finally {
+    if (prevClipboard) Object.defineProperty(globalThis.navigator, 'clipboard', prevClipboard)
+    else delete globalThis.navigator.clipboard
   }
 })

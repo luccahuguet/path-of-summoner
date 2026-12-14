@@ -362,6 +362,18 @@ The provisional thresholds scale with estimated/supplied enemy level: level 38 g
 
 Use **Sensitivity preset** to rerun the complete exact search at different uptimes, or **Default / custom inputs** with saved combat values. Compare winning compositions, raw DPS and projected timing. Each case normalizes damage and capacity against its own exact maxima, so Score values from different cases are not directly comparable. No preset shortlists support loadouts.
 
+### Near-tie label and sensitivity rank stability
+
+[ranking-stability.ts](../web/src/ranking-stability.ts) reuses the five declared sensitivity presets (`default`, `conservative`, `reducedUptime`, `rangedDowntime`, `equalUptime`) to annotate each ranked lineup card asynchronously after `#1..#10` render without slowing down the primary search or changing any score:
+
+1. **Effective-input deduplication:** Presets whose effective normalized inputs (active combat assumptions, active group effective levels, presence, and resources, plus metric and objective) match an already-included preset are collapsed while always keeping the active case as the anchor, so duplicate scenarios never inflate the denominator.
+2. **Composition-level tracking (`includeSupportVariants: false`):** Every sensitivity preset comparison runs with `includeSupportVariants: false` and tracks compositions by sorted `count×group` (`compositionKey`), keeping global composition stability independent of support-variant display mode.
+3. **Preset-derived near-tie band:** Across every distinct alternate preset `p` where the active `#1` composition (`topKey`) appears in `p`'s top 10, for every other composition `C` appearing in both the active top 10 and `p`'s top 10, compute the within-case margin shift `|(fitScore_active(#1) − fitScore_active(C)) − (fitScore_p(topKey) − fitScore_p(C))|`. This compares only within-case score gaps and never compares or averages raw Fit scores across cases. `nearTieBand` is the median of all strictly positive (`> 1e-6`) shifts (`0` when none exist).
+4. **Per-lineup verdicts:**
+   - **About as good as #1:** Shown on any non-`#1` lineup that either ranks strictly ahead of `topKey` in at least one distinct preset (including when `topKey` drops `outside top 10` while `C` remains in top 10) or has `gap_active(C) ≤ nearTieBand + 1e-9` (including exact `0`-gap ties).
+   - **Preset rank stability:** Shows `Holds #N across X/X presets` when the composition keeps its active composition rank across all `X > 1` distinct presets, `Rank depends on assumptions (<primary shift>)` naming the shifted preset and exact rank or `outside top 10` (never inventing a rank for omitted compositions), or `All presets match current inputs` when `X ≤ 1`.
+   - Expanded card details and **Super copy** list every distinct preset's exact rank or `outside top 10` alongside the explicit caveat that preset stability reflects sensitivity across declared assumption presets and is not a probability of survival or in-game accuracy. See [REFERENCES.md](../REFERENCES.md#near-tie-label-and-sensitivity-rank-stability-pos-5s5p9-checked-2026-12-14) for empirical S1–S4 measurements.
+
 ## Observed encounter baseline — 2026-10-11
 
 **Research outcome: useful partial mechanics evidence, no qualified campaign encounter traces.** `poe2-k2s.19` remains incomplete. The historical revival test and official changes below constrain future modeling, but supply no replacement firing, Freeze or availability values. The [references gate](../REFERENCES.md#observed-encounter-baseline-research) separates observations, imported data and calculator behavior. No executable observation fixtures or replay helper are added without a usable trace.

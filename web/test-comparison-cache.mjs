@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './src/comparison-cache.ts'
+import { comparisonCacheKey, defaultComparisonCacheSize, LruCache, stabilityCacheKey } from './src/comparison-cache.ts'
 
 test('comparisonCacheKey normalizes defaults, undefined fields, nested key order, and input object identity', () => {
   const journalA = { character: { spirit: 100 } }
@@ -39,6 +39,11 @@ test('comparisonCacheKey normalizes defaults, undefined fields, nested key order
   assert.notEqual(
     comparisonCacheKey({ includeSupportVariants: false, overrides: { spirit: 120 } }, journalA, researchA),
     comparisonCacheKey({ includeSupportVariants: true, overrides: { spirit: 120 } }, journalA, researchA),
+  )
+  assert.equal(
+    stabilityCacheKey({ includeSupportVariants: false, overrides: { spirit: 120 } }, journalA, researchA),
+    stabilityCacheKey({ includeSupportVariants: true, overrides: { spirit: 120 } }, journalA, researchA),
+    'stabilityCacheKey is independent of includeSupportVariants',
   )
   assert.notEqual(
     comparisonCacheKey({ damageOverrides: { shock_uptime: 0.25 } }, journalA, researchA),

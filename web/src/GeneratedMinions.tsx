@@ -3,7 +3,7 @@ import { minions } from './data'
 import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels, blackenedHeartMagnitudePer100Mana, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, minionActorCount, armyCode, defaultFreezeWindow, defaultRankingObjective, disciplineExtraShield, disciplineLevelRange, formatAscendancyBadge, formatAscendancyScoredSummary, formatAscendancySummary, formatSceptreMods, formatSceptreModsBadge, freezeThresholdSummary, iceArmourBaseMaxUptime, infernalistNodes, lichMaxManaLimit, lichNodes, packCoverageSummary, packFormationLabels, rankingObjectives, sceptreModLimits, unholyMightBaseGainPercent, unscoredAscendancyNotes, type ArmyArmourBreak, type AscendancyClass, type AscendancyOverrides, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MinionUnit, type RankingObjective, type SceptreMods } from './minion-budget'
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
-import { comparisonCacheKey, defaultComparisonCacheSize, LruCache } from './comparison-cache'
+import { comparisonCacheKey, defaultComparisonCacheSize, LruCache, stabilityCacheKey } from './comparison-cache'
 import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAscendancy, canonicalAttributeLimits, canonicalSceptreMods, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAscendancy, normalizeAttributeLimits, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
@@ -11,10 +11,11 @@ import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInpu
 import { buildWrongNumberIssueUrl, formatBrowserContext, readConfiguredIssuesUrl, resolveIssuesUrl } from './issue-link'
 import { exportGggBuild } from './ggg-build'
 import { exportLineupToPobCode, importPobCode, type PobImportSuccess } from './pob-code'
-import type { ComparisonRequest, ComparisonResponse } from './minion-comparison.worker'
+import type { ComparisonRequest, ComparisonResponse, StabilityRequest } from './minion-comparison.worker'
 import { CalculationTrace, type LineupIssueUrl } from './CalculationTrace'
 import { compactTraceLines } from './minion-trace'
 import { buildSuperCopyMarkdown } from './super-copy'
+import { formatPresetRank, planDistinctPresetCases, stabilityDisclaimer, summarizeRankingStability, type RankingStabilitySummary } from './ranking-stability'
 import { AreaPowerDrawer } from './AreaPowerDrawer'
 import {
   comparePowerLevels,
@@ -51,6 +52,8 @@ export const autoCompareDelayMs = 500
 // Minimum visible feedback duration on every explicit Compare click.
 export const compareFeedbackMinMs = 1000
 export const downloadRevokeDelayMs = 1000
+// Brief pause after primary #1..#10 render before starting the background sensitivity stability pass.
+export const stabilityStartDelayMs = 40
 // Some browsers cancel a download whose blob URL is revoked during the click, so revocation waits briefly and flushes on unmount.
 function useBlobDownload() {
   const pendingDownloads = new Map<ReturnType<typeof setTimeout>, string>()
@@ -1031,7 +1034,7 @@ function CustomArmySandbox(props: {
   </details>
 }
 
-export function GeneratedResults(props: { result: Comparison; completedProgress?: JSX.Element; lineupIssueUrl?: LineupIssueUrl; shareUrl?: () => string | undefined; displayedShareUrl?: () => string | undefined; importedSandbox?: { id: number; rows: readonly MinionAllocation[] }; onImportedSandboxApplied?: (id: number) => void; onDisableFullSupports?: () => void }) {
+export function GeneratedResults(props: { result: Comparison; stability?: RankingStabilitySummary; completedProgress?: JSX.Element; lineupIssueUrl?: LineupIssueUrl; shareUrl?: () => string | undefined; displayedShareUrl?: () => string | undefined; importedSandbox?: { id: number; rows: readonly MinionAllocation[] }; onImportedSandboxApplied?: (id: number) => void; onDisableFullSupports?: () => void }) {
   const result = () => props.result
   const downloadBlob = useBlobDownload()
   const groupFor = (id: string) => result().snapshot.groups.find(g => g.id === id)
@@ -1358,6 +1361,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
         const candidate = row.candidate
         const scoreIndex = () => scoreIndexById().get(candidate.id) ?? index()
         const scoreRank = () => scoreIndex() + 1
+        const stabilityVerdict = () => props.stability && props.stability.testedPresets > 0 ? props.stability.rows[scoreIndex()] : undefined
         const cadence = () => cadenceById().get(candidate.id) ?? null
         const power = () => powerById().get(candidate.id) ?? summarizePowerLevel(
           { units: candidate.units, assumptions: result().assumptions, extraShield: result().snapshot.resources.extraShield },
@@ -1488,6 +1492,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               ...(searchConstraintSummary(result().snapshot) ? [searchConstraintSummary(result().snapshot)!] : []),
               `Gem levels: Gem level ${result().commonGemLevel} · + Minion skill levels: +${result().gemLevelBonus}. Per-minion levels below include bonuses and overrides.`,
               `${encounterLabels[result().metric]}: ${number.format(candidate.metrics.damage[result().metric])} · Score: ${fitScore}/100 (relative)`,
+              ...(stabilityVerdict() ? [`Preset stability: ${stabilityVerdict()!.stability.stabilityLabel}${stabilityVerdict()!.isNearTie ? ` · ${stabilityVerdict()!.nearTieLabel} (${stabilityVerdict()!.nearTieReason})` : ''}. ${stabilityDisclaimer}`] : []),
               `${formatPowerHeadline(power())} (${formatPowerLimiter(power())} · ${formatPowerCeilings(power())}, low-med confidence)`,
               `Priority: ${rankingObjectiveLabel(result().objective)} · ${fitBreakdownLine(row, result().objective)}`,
               `Target: ${targetSummary()}`,
@@ -1528,6 +1533,7 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               rareKillThresholdSeconds: rareKillThreshold(),
               holdThresholdSeconds: holdThreshold(),
               inspectedAreaLevel: inspectedAreaLevel(),
+              stability: props.stability,
             })
             await navigator.clipboard.writeText(markdown)
             setSuperCopyStatus('Super copied')
@@ -1540,6 +1546,29 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
               <div class="army-overview">
                 <div class="army-identity">
                   <span class="generated-mechanic">{candidate.scenario.supportedGroups.length ? `Muster +${Math.round((candidate.scenario.multiplier - 1) * 100)}%` : 'Regular'}</span>
+                  <Show when={stabilityVerdict()?.isNearTie}>
+                    <span
+                      class="near-tie-badge"
+                      data-near-tie="true"
+                      title={`${stabilityVerdict()!.nearTieReason}. ${stabilityDisclaimer}`}
+                    >
+                      {stabilityVerdict()!.nearTieLabel}
+                    </span>
+                  </Show>
+                  <Show when={stabilityVerdict()}>{verdict => (
+                    <span
+                      class="stability-badge"
+                      classList={{
+                        'is-stable': verdict().stability.holdsRank,
+                        'is-sensitive': !verdict().stability.holdsRank && verdict().stability.testedPresets > 1,
+                        'is-single-preset': verdict().stability.testedPresets <= 1,
+                      }}
+                      data-stability-state={verdict().stability.testedPresets <= 1 ? 'single' : verdict().stability.holdsRank ? 'holds' : 'depends'}
+                      title={`${verdict().stability.stabilityLabel}. ${stabilityDisclaimer}`}
+                    >
+                      {verdict().stability.stabilityLabel}
+                    </span>
+                  )}</Show>
                   <Show when={cadence()}>{c => (
                     <span class="cadence-order-chip">
                       {resultsOrder() === 'discreteNormal' ? 'Discrete Normal' : 'Discrete Rare'} #{index() + 1}: {formatAreaSeconds(c().discreteSeconds)}
@@ -1556,6 +1585,31 @@ export function GeneratedResults(props: { result: Comparison; completedProgress?
             </summary>
             <div class="generated-detail">
               <p class="fit-breakdown" title={`Priority: ${rankingObjectiveLabel(result().objective)}. Weights are your ranking preference, not measured survival.`}>{fitBreakdownLine(row, result().objective)}</p>
+              <Show when={stabilityVerdict()}>{verdict => (
+                <div class="ranking-stability-detail" data-stability-breakdown>
+                  <p class="ranking-stability-heading">
+                    <strong>Preset rank stability:</strong> {verdict().stability.stabilityLabel}
+                    <Show when={verdict().isNearTie}>
+                      {' · '}
+                      <span class="ranking-stability-neartie">{verdict().nearTieLabel} ({verdict().nearTieReason})</span>
+                    </Show>
+                  </p>
+                  <Show when={result().includeSupportVariants}>
+                    <p class="army-score-note">Preset stability tracks each minion composition using its best supports across sensitivity presets.</p>
+                  </Show>
+                  <ul class="ranking-stability-presets">
+                    <For each={verdict().stability.presets}>{entry => (
+                      <li classList={{ 'is-active-preset': entry.isActive, 'is-outside-top10': entry.rank === null }}>
+                        <span class="ranking-stability-preset-label">{entry.label}{entry.isActive ? ' (active)' : ''}</span>
+                        <span class="ranking-stability-preset-rank">{formatPresetRank(entry.rank)}</span>
+                      </li>
+                    )}</For>
+                  </ul>
+                  <Show when={props.stability && props.stability.testedPresets > 1} fallback={<p class="army-score-note">{stabilityDisclaimer}</p>}>
+                    <p class="army-score-note">Near-tie band for this search: {decimal.format(props.stability!.nearTieBand)} pts (median within-case margin shift across {props.stability!.testedPresets} distinct presets). {stabilityDisclaimer}</p>
+                  </Show>
+                </div>
+              )}</Show>
               <Show when={result().snapshot.resources.disciplineLevel !== null}><p class="discipline-detail"><strong>Sceptre aura:</strong> Discipline Lv {result().snapshot.resources.disciplineLevel} (+{number.format(result().snapshot.resources.extraShield)} ES) · Total ES to minions in Presence · 0 Spirit natively</p></Show>
               <Show when={iceArmourMultiplier > 1}><p class="ice-armour-detail"><strong>Ice Armour (opt-in command):</strong> ×{decimal.format(iceArmourMultiplier)} Durability ({percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime · 40% less Hit damage taken) · 4 m area assumed · DPS, Freeze, retaliation and DoT unscored</p></Show>
               <Show when={result().snapshot.resources.sceptreMods}>{mods => <p class="sceptre-mods-detail"><strong>Sceptre ally mods:</strong> {formatSceptreMods(mods())} · Presence mods assume minions stay in your Presence</p>}</Show>
@@ -1710,6 +1764,7 @@ export default function GeneratedMinions(props: {
   forceStepsOpen?: boolean
   share?: ShareDecodeResult
   compareFeedbackMinMs?: number
+  stabilityDelayMs?: number | null
   issuesUrl?: string | null
 }) {
   const shared = untrack(() => props.share?.state)
@@ -1751,6 +1806,7 @@ export default function GeneratedMinions(props: {
   const [importedSandbox, setImportedSandbox] = createSignal<{ id: number; rows: readonly MinionAllocation[] }>()
   let nextImportedSandboxId = 0
   const [result, setResult] = createSignal<Comparison>()
+  const [stability, setStability] = createSignal<RankingStabilitySummary>()
   const [loading, setLoading] = createSignal(true)
   const [cancelled, setCancelled] = createSignal(false)
   const [searchRun, setSearchRun] = createSignal(0)
@@ -1795,6 +1851,7 @@ export default function GeneratedMinions(props: {
   )
   const showFloatingActions = createMemo(() => hasUnsaved())
   const minCompareFeedbackMs = () => props.compareFeedbackMinMs ?? compareFeedbackMinMs
+  const stabilityDelayMs = () => props.stabilityDelayMs === undefined ? stabilityStartDelayMs : props.stabilityDelayMs
   const [comparing, setComparing] = createSignal(false)
   const [compareFeedback, setCompareFeedback] = createSignal('')
   interface PendingCompare {
@@ -1805,6 +1862,8 @@ export default function GeneratedMinions(props: {
     previousResult: Comparison | undefined
     pendingResult: Comparison | undefined
     pendingShare: ShareState | undefined
+    pendingOptions?: MinionComparisonOptions
+    pendingBypassCache?: boolean
     pendingError: string | undefined
     hasPendingResult: boolean
   }
@@ -2678,8 +2737,12 @@ export default function GeneratedMinions(props: {
     if (pendingCompare !== pending || !pending.minElapsed || !pending.searchDone) return
     pendingCompare = undefined
     if (pending.timer !== undefined) clearTimeout(pending.timer)
+    let revealedResult: Comparison | undefined
+    let revealedOptions: MinionComparisonOptions | undefined
+    let revealedBypass = false
     batch(() => {
       if (pending.pendingError !== undefined) {
+        cancelStability(true)
         setResult(undefined)
         setError(pending.pendingError)
         setLoading(false)
@@ -2689,6 +2752,9 @@ export default function GeneratedMinions(props: {
       }
       const nextResult = pending.hasPendingResult ? pending.pendingResult : result()
       if (pending.hasPendingResult) {
+        revealedResult = pending.pendingResult
+        revealedOptions = pending.pendingOptions
+        revealedBypass = Boolean(pending.pendingBypassCache)
         setResult(pending.pendingResult)
         if (pending.pendingShare) setDisplayedShare(pending.pendingShare)
         setError('')
@@ -2700,6 +2766,9 @@ export default function GeneratedMinions(props: {
       setComparing(false)
       setCompareFeedback(`Compared ${formatLocalTime()} · ${updated ? 'results updated' : 'results unchanged'}`)
     })
+    if (revealedResult && revealedOptions) {
+      scheduleStability(revealedResult, revealedOptions, revealedBypass)
+    }
     scrollResultsIntoViewIfNeeded()
   }
   // Explicit per-skill levels survive common level edits. Blank per-skill levels follow the common level + bonus.
@@ -2957,19 +3026,32 @@ export default function GeneratedMinions(props: {
   }
   let warmWorker: Worker | undefined
   let workerBusy = false
+  let stabilityBusy = false
   let nextRequestId = 0
   let activeRequestId = 0
+  let activeStabilityRequestId = 0
+  let activeStabilityKey = ''
   let activeTimer: ReturnType<typeof setInterval> | undefined
+  let stabilityTimer: ReturnType<typeof setTimeout> | undefined
   let lastSearchRun = 0
   const resultCache = new LruCache<string, Comparison>(defaultComparisonCacheSize)
+  const stabilityCache = new LruCache<string, RankingStabilitySummary>(defaultComparisonCacheSize)
+  const presetResultCache = new LruCache<string, Comparison>(defaultComparisonCacheSize * 2)
   const clearTimer = () => {
     if (activeTimer !== undefined) {
       clearInterval(activeTimer)
       activeTimer = undefined
     }
   }
+  const clearStabilityTimer = () => {
+    if (stabilityTimer !== undefined) {
+      clearTimeout(stabilityTimer)
+      stabilityTimer = undefined
+    }
+  }
   const abortWorker = () => {
     workerBusy = false
+    stabilityBusy = false
     if (warmWorker) {
       warmWorker.onmessage = null
       warmWorker.onerror = null
@@ -2978,11 +3060,136 @@ export default function GeneratedMinions(props: {
       warmWorker = undefined
     }
   }
+  const cancelStability = (clearSummary = true) => {
+    clearStabilityTimer()
+    activeStabilityRequestId = 0
+    activeStabilityKey = ''
+    if (stabilityBusy) abortWorker()
+    if (clearSummary) setStability(undefined)
+  }
+  const scheduleStability = (activeRes: Comparison, options: MinionComparisonOptions, bypassCache = false) => {
+    cancelStability(true)
+    const delayMs = stabilityDelayMs()
+    if (delayMs === null) return
+    if (activeRes.completion !== 'complete' || activeRes.rows.length === 0) return
+    const summaryKey = comparisonCacheKey(options, defaultPublicJournal, minions)
+    const activePresetKey = stabilityCacheKey(options, defaultPublicJournal, minions)
+    if (!options.includeSupportVariants) presetResultCache.set(activePresetKey, activeRes)
+    if (!bypassCache) {
+      const cachedSummary = stabilityCache.get(summaryKey)
+      if (cachedSummary !== undefined) {
+        setStability(cachedSummary)
+        return
+      }
+    }
+    let plan: ReturnType<typeof planDistinctPresetCases>
+    try {
+      plan = planDistinctPresetCases(defaultPublicJournal, minions, options)
+    } catch {
+      return
+    }
+    if (plan.skippedIncompatible.length > 0) return
+    const presetResults = new Map<MinionComparisonCase, Comparison>()
+    const missingCases: MinionComparisonCase[] = []
+    for (const caseKey of plan.distinctCases) {
+      if (caseKey === activeRes.case && !options.includeSupportVariants) {
+        presetResults.set(caseKey, activeRes)
+        continue
+      }
+      if (!bypassCache) {
+        const presetKey = stabilityCacheKey({ ...options, case: caseKey }, defaultPublicJournal, minions)
+        const cachedPreset = resultCache.get(presetKey) ?? presetResultCache.get(presetKey)
+        if (cachedPreset !== undefined && cachedPreset.completion === 'complete') {
+          presetResults.set(caseKey, cachedPreset)
+          continue
+        }
+      }
+      missingCases.push(caseKey)
+    }
+    if (missingCases.length === 0) {
+      const orderedPresets = plan.distinctCases
+        .map(caseKey => presetResults.get(caseKey))
+        .filter((entry): entry is Comparison => entry !== undefined)
+      if (orderedPresets.length !== plan.distinctCases.length) return
+      const summary = summarizeRankingStability(activeRes, orderedPresets)
+      stabilityCache.set(summaryKey, summary)
+      setStability(summary)
+      return
+    }
+    const requestId = ++nextRequestId
+    activeStabilityRequestId = requestId
+    activeStabilityKey = summaryKey
+    const startStabilityWorker = () => {
+      stabilityTimer = undefined
+      if (activeStabilityRequestId !== requestId || activeStabilityKey !== summaryKey) return
+      if (activeRequestId !== 0 || workerBusy || result() !== activeRes) return
+      const request: StabilityRequest = {
+        kind: 'stability',
+        journal: defaultPublicJournal,
+        research: minions,
+        options: { ...options, includeSupportVariants: false },
+        cases: missingCases,
+        requestId,
+      }
+      const receiveStability = (data: ComparisonResponse) => {
+        if (requestId !== activeStabilityRequestId || activeStabilityKey !== summaryKey) return
+        if (data.requestId !== undefined && data.requestId !== requestId) return
+        if ('progress' in data || 'result' in data) return
+        if ('stability' in data) {
+          activeStabilityRequestId = 0
+          stabilityBusy = false
+          if (warmWorker) {
+            warmWorker.onmessage = null
+            warmWorker.onerror = null
+            warmWorker.onmessageerror = null
+          }
+          if (result() !== activeRes) return
+          const returnedByCase = new Map<MinionComparisonCase, Comparison>()
+          for (const entry of data.stability) {
+            if (entry.result.completion !== 'complete') return
+            returnedByCase.set(entry.caseKey, entry.result)
+            const presetKey = stabilityCacheKey({ ...options, case: entry.caseKey }, defaultPublicJournal, minions)
+            presetResultCache.set(presetKey, entry.result)
+          }
+          for (const caseKey of missingCases) {
+            const fetched = returnedByCase.get(caseKey)
+            if (!fetched) return
+            presetResults.set(caseKey, fetched)
+          }
+          const orderedPresets = plan.distinctCases
+            .map(caseKey => presetResults.get(caseKey))
+            .filter((entry): entry is Comparison => entry !== undefined)
+          if (orderedPresets.length !== plan.distinctCases.length) return
+          const summary = summarizeRankingStability(activeRes, orderedPresets)
+          stabilityCache.set(summaryKey, summary)
+          setStability(summary)
+        } else {
+          activeStabilityRequestId = 0
+          abortWorker()
+        }
+      }
+      try {
+        if (!warmWorker) warmWorker = new Worker(new URL('./minion-comparison.worker.ts', import.meta.url), { type: 'module' })
+        stabilityBusy = true
+        warmWorker.onmessage = ({ data }: MessageEvent<ComparisonResponse>) => receiveStability(data)
+        warmWorker.onerror = () => receiveStability({ kind: 'stability', error: 'Preset stability worker failed.', requestId })
+        warmWorker.onmessageerror = () => receiveStability({ kind: 'stability', error: 'Preset stability result could not be read.', requestId })
+        warmWorker.postMessage(request)
+      } catch {
+        activeStabilityRequestId = 0
+        abortWorker()
+      }
+    }
+    stabilityTimer = setTimeout(startStabilityWorker, Math.max(0, delayMs))
+  }
   onCleanup(() => {
     activeRequestId = 0
     clearTimer()
+    cancelStability(true)
     abortWorker()
     resultCache.clear()
+    stabilityCache.clear()
+    presetResultCache.clear()
   })
   createEffect(() => {
     const run = searchRun()
@@ -2995,15 +3202,20 @@ export default function GeneratedMinions(props: {
     compareEffectPending = false
     if (!fromExplicitCompare) cancelCompareFeedback(true)
     clearTimer()
+    const holdReveal = fromExplicitCompare && Boolean(pendingCompare) && !pendingCompare!.minElapsed
+    cancelStability(!holdReveal)
     if (!bypassCache) {
       const cached = resultCache.get(cacheKey)
       if (cached !== undefined) {
-        activeRequestId = ++nextRequestId
-        if (workerBusy) abortWorker()
+        ++nextRequestId
+        activeRequestId = 0
+        if (workerBusy || stabilityBusy) abortWorker()
         cancelSearch = () => {}
         if (fromExplicitCompare && pendingCompare) {
           pendingCompare.pendingResult = cached
           pendingCompare.pendingShare = requestShare
+          pendingCompare.pendingOptions = options
+          pendingCompare.pendingBypassCache = false
           pendingCompare.hasPendingResult = true
           pendingCompare.searchDone = true
           tryCompletePendingCompare(pendingCompare)
@@ -3018,14 +3230,14 @@ export default function GeneratedMinions(props: {
           setElapsedMs(0)
           setLoading(false)
         })
+        scheduleStability(cached, options, false)
         return
       }
     }
     const requestId = ++nextRequestId
     activeRequestId = requestId
-    if (workerBusy) abortWorker()
+    if (workerBusy || stabilityBusy) abortWorker()
     const request: ComparisonRequest = { journal: defaultPublicJournal, research: minions, options, requestId }
-    const holdReveal = fromExplicitCompare && Boolean(pendingCompare) && !pendingCompare!.minElapsed
     if (!holdReveal) setResult(undefined)
     setError('')
     setLoading(true)
@@ -3038,6 +3250,7 @@ export default function GeneratedMinions(props: {
       if (requestId !== activeRequestId) return
       if (data.requestId !== undefined && data.requestId !== requestId) return
       if ('progress' in data) { setProgress(data.progress); return }
+      if ('stability' in data) return
       clearTimer()
       setElapsedMs(performance.now() - started)
       if ('result' in data) {
@@ -3049,9 +3262,14 @@ export default function GeneratedMinions(props: {
           warmWorker.onmessageerror = null
         }
         resultCache.set(cacheKey, data.result)
+        if (!options.includeSupportVariants) {
+          presetResultCache.set(stabilityCacheKey(options, defaultPublicJournal, minions), data.result)
+        }
         if (fromExplicitCompare && pendingCompare) {
           pendingCompare.pendingResult = data.result
           pendingCompare.pendingShare = requestShare
+          pendingCompare.pendingOptions = options
+          pendingCompare.pendingBypassCache = bypassCache
           pendingCompare.hasPendingResult = true
           pendingCompare.searchDone = true
           if (pendingCompare.minElapsed) tryCompletePendingCompare(pendingCompare)
@@ -3061,6 +3279,9 @@ export default function GeneratedMinions(props: {
           setResult(data.result)
           setDisplayedShare(requestShare)
         })
+        setLoading(false)
+        scheduleStability(data.result, options, bypassCache)
+        return
       } else {
         activeRequestId = 0
         abortWorker()
@@ -3076,6 +3297,7 @@ export default function GeneratedMinions(props: {
     }
     cancelSearch = () => {
       clearAutoCompare()
+      cancelStability(holdReveal)
       const hadHeldPending = holdReveal && Boolean(pendingCompare)
       cancelCompareFeedback(true)
       if (requestId !== activeRequestId && !hadHeldPending) return
@@ -3104,8 +3326,9 @@ export default function GeneratedMinions(props: {
     } catch (e) { receive({ error: e instanceof Error ? e.message : 'The comparison worker could not start.', requestId }) }
     onCleanup(() => {
       clearTimer()
+      cancelStability(false)
       if (activeRequestId === requestId) activeRequestId = 0
-      if (workerBusy) abortWorker()
+      if (workerBusy || stabilityBusy) abortWorker()
     })
   })
   const showLiveProgress = () => (loading() || cancelled() || Boolean(error())) && result()?.completion !== 'unavailable'
@@ -4160,7 +4383,7 @@ export default function GeneratedMinions(props: {
           </div>
           </Show>
           <Show when={error()}><p class="generated-limit" role="alert">{error()}</p></Show>
-          <Show when={result()}>{value => <GeneratedResults result={value()} lineupIssueUrl={configuredIssuesUrl() ? lineupIssueUrl : undefined} shareUrl={appliedShareUrl} displayedShareUrl={displayedShareUrl} importedSandbox={importedSandbox()} onImportedSandboxApplied={id => setImportedSandbox(previous => previous?.id === id ? undefined : previous)} onDisableFullSupports={disableFullSupports} completedProgress={
+          <Show when={result()}>{value => <GeneratedResults result={value()} stability={stability()} lineupIssueUrl={configuredIssuesUrl() ? lineupIssueUrl : undefined} shareUrl={appliedShareUrl} displayedShareUrl={displayedShareUrl} importedSandbox={importedSandbox()} onImportedSandboxApplied={id => setImportedSandbox(previous => previous?.id === id ? undefined : previous)} onDisableFullSupports={disableFullSupports} completedProgress={
             <Show when={showCompletedProgress()}>
               <div class="search-progress">
                 <div class="search-progress-heading"><strong role="status">Search complete</strong><span>100%</span></div>
