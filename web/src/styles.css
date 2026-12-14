@@ -17,11 +17,9 @@ a:focus-visible { outline: 2px solid #ead099; outline-offset: 4px; }
 
 .page { width: min(100% - 4rem, 1120px); margin: auto; }
 .masthead { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.45rem 0; border-bottom: 1px solid #33312c; }
-.brand { display: flex; align-items: center; gap: 0.85rem; color: #acaba4; font-size: 0.73rem; font-weight: 750; letter-spacing: 0.14em; }
-.brand > span { min-width: 0; }
+.brand { min-width: 0; color: #acaba4; font-size: 0.73rem; font-weight: 750; letter-spacing: 0.14em; }
 .brand-name { display: block; text-transform: uppercase; }
 .brand strong { color: #f3ece0; font-weight: 750; }
-.brand-mark { display: block; flex: none; width: 2.875rem; height: 2.875rem; filter: drop-shadow(0 2px 6px rgb(0 0 0 / 45%)); }
 .brand-subtitle { display: block; margin-top: 0.2rem; color: #aaa99e; font-size: 0.76rem; font-weight: 400; letter-spacing: 0; }
 
 .intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem); align-items: end; gap: 3rem; padding: 3.2rem 0 2.5rem; }
@@ -698,8 +696,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
   .floating-action-bar .journal-button { padding: 0.45rem 0.7rem; }
   .combination-actions button { min-width: 2.5rem; padding: 0.55rem; }
   .copy-label { display: none; }
-  .brand { gap: 0.65rem; font-size: 0.66rem; }
-  .brand-mark { width: 2.5rem; height: 2.5rem; }
+  .brand { font-size: 0.66rem; }
   .intro { padding-top: 3rem; }
   .gear-heading { align-items: start; flex-direction: column; gap: 0.4rem; }
   .gear-resources { grid-template-columns: 1fr; }
@@ -787,7 +784,6 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 }
 
 /* Masthead GitHub link, footer links, and on-page FAQ section. */
-.masthead .brand { min-width: 0; }
 .masthead-source-link { display: inline-flex; align-items: center; gap: 0.4rem; flex: none; padding: 0.35rem 0.65rem; border: 1px solid #49402f; border-radius: var(--radius-sm); background: #141719; color: #dec590; font-size: 0.78rem; font-weight: 500; text-decoration: none; white-space: nowrap; }
 .masthead-source-link:hover { border-color: #8b734b; background: #1e1c17; color: #f3e6c8; }
 .masthead-github-icon { width: 0.95rem; height: 0.95rem; flex: none; }

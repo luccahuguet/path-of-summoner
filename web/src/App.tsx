@@ -1,4 +1,3 @@
-import BrandMark from './BrandMark'
 import { minions } from './data'
 import FaqSection, { ISSUES_CHOOSE_URL, REPO_URL } from './FaqSection'
 import MinionOptions from './MinionOptions'
@@ -8,11 +7,8 @@ export default function App() {
     <div class="page">
       <header class="masthead">
         <div class="brand">
-          <BrandMark class="brand-mark" />
-          <span>
-            <span class="brand-name"><strong>Summoner</strong> of Exile</span>
-            <span class="brand-subtitle">PoE2 Minion Calculator</span>
-          </span>
+          <span class="brand-name"><strong>Summoner</strong> of Exile</span>
+          <span class="brand-subtitle">PoE2 Minion Calculator</span>
         </div>
         <a
           class="masthead-source-link"
