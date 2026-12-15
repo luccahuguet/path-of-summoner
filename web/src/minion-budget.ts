@@ -1146,11 +1146,14 @@ export const supportValues = Object.freeze({
   brutalityGain: 0.25,
   brutalityIIGain: 0.3,
   brutalityElemental: 0.5,
+  controlledDestruction: 1.3,
   elementalArmamentI: 1.2,
   elementalArmament: 1.25,
   elementalPenetrationPercent: 30,
   heftMaximum: 1.3,
   heavySwing: 1.35,
+  heavySwingSpeed: 0.9,
+  loyaltyLife: 0.7,
   meatShieldIDamage: 0.65,
   meatShieldIIDamage: 0.6,
   meatShieldIDamageTaken: 0.65,
@@ -1161,6 +1164,7 @@ export const supportValues = Object.freeze({
   feedingFrenzyIIDamageTaken: 1.3,
   magnifiedAreaI: 1.35,
   magnifiedAreaII: 1.45,
+  musterPerType: 0.07,
   pierceIDamage: 0.8,
   pierceIIDamage: 1,
   multishotI: 0.65,
@@ -1187,7 +1191,7 @@ export const supportValues = Object.freeze({
 })
 // MORE multipliers on the whole supported hit, and MORE speed modifiers on action speed, in calculator order.
 const hitMoreFactors = [
-  ['Controlled Destruction', 1.3],
+  ['Controlled Destruction', supportValues.controlledDestruction],
   ['Multishot I', supportValues.multishotI],
   ['Multishot II', supportValues.multishotII],
   ['Meat Shield I', supportValues.meatShieldIDamage],
@@ -1197,7 +1201,7 @@ const hitMoreFactors = [
   ['Deadly Poison I', supportValues.deadlyPoisonIHit],
   ['Deadly Poison II', supportValues.deadlyPoisonIIHit],
 ] as const
-const actionSpeedMoreFactors = [['Multishot I', supportValues.multishotSpeed], ['Multishot II', supportValues.multishotSpeed], ['Heavy Swing', 0.9]] as const
+const actionSpeedMoreFactors = [['Multishot I', supportValues.multishotSpeed], ['Multishot II', supportValues.multishotSpeed], ['Heavy Swing', supportValues.heavySwingSpeed]] as const
 const spellProfiles = new Set(['mage_current', 'mage_boss', 'mage_clear', 'storm_mage', 'frost_wraith', 'lightning_wraith', 'powered_zealot', 'unearthed_runecaster'])
 export const isSpellProfile = (profile: string) => spellProfiles.has(profile)
 export const isMeleeProfile = (profile: string) => Object.hasOwn(meleeProfiles, profile)
@@ -2407,12 +2411,12 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   } else if (profile === 'wolf_pack' && supports.includes('Loyalty')) {
     poolRule = combineRule('Loyalty 30% less Life', lifeModRule)
     pool = minionLifePercent > 0
-      ? Math.max(1, Math.round(basePool * lifeInc * .7))
-      : Math.max(1, Math.round(basePool * .7))
+      ? Math.max(1, Math.round(basePool * lifeInc * supportValues.loyaltyLife))
+      : Math.max(1, Math.round(basePool * supportValues.loyaltyLife))
   } else if (profile === 'rhoa_companion') {
     // Quality (+1% per point) and Loyalty (-30%) are both Life MORE mods. PoB ModDB rounds their product
     // to two decimals before it applies (REFERENCES.md, Rhoa Companion).
-    const more = (1 + (unit.quality ?? 0) / 100) * (supports.includes('Loyalty') ? 1 + -30 / 100 : 1)
+    const more = (1 + (unit.quality ?? 0) / 100) * (supports.includes('Loyalty') ? supportValues.loyaltyLife : 1)
     const moreMod = Math.floor(more * 100 + .5) / 100
     poolRule = combineRule(unit.quality ? `${unit.quality}% quality adds Life` : null, supports.includes('Loyalty') ? 'Loyalty 30% less Life' : null, lifeModRule)
     pool = minionLifePercent > 0

@@ -15,6 +15,9 @@ import {
   allyLife,
   calculateArmyCapacityByUnit,
   calculateArmyHits,
+  corrosionArmourBreakPercent,
+  defaultArmourBreakHorizonSeconds,
+  defaultRageMode,
   firingUptimeScope,
   fullyBrokenArmourDurationSeconds,
   fullyBrokenArmourPhysicalDamageTakenIncrease,
@@ -30,6 +33,12 @@ import {
   poisonBaseDuration,
   poisonDamagePerSecond,
   poisonMaxStacks,
+  rageBaseMaximum,
+  rageDamageMorePerStack,
+  rageDecayDelaySeconds,
+  rageDecayPerSecond,
+  rageGainIcdSeconds,
+  rageSupportSpec,
   ravenousSwarmArmourBreakOnHit,
   shockDamageTaken,
   spectreSpellMultiplier,
@@ -48,14 +57,24 @@ import {
 import {
   actorsPerCountForSkillGem,
   appliesReservation,
+  attributeLabels,
   attributeShortLabels,
   isUndeadMinion,
   reservationPassives,
+  supportAttributes,
   supportGemLevels,
+  supportWikiSlug,
   usesUncutSkillGem,
 } from './src/minion-planning.ts'
-import { getRecommendedSupportsForSkill, recommendedSupportsData } from './src/recommended-supports.ts'
+import {
+  buildModeledSupportIndex,
+  getRecommendedSupportsForSkill,
+  normalizeSupportLookupName,
+  recommendedSupportsData,
+} from './src/recommended-supports.ts'
 import { publicDefaultBudget } from './src/share-url.ts'
+
+export { supportWikiSlug }
 
 const BRAND = 'Summoner of Exile'
 const ISSUES_CHOOSE_URL = `${REPO_URL}/issues/new/choose`
@@ -264,6 +283,158 @@ const SKILL_REFERENCE_ANCHORS = {
   'faridun-impaler': [
     { anchor: 'faridun-impaler-spectre-pos-t2062-checked-2026-12-12', label: 'Faridun Impaler Spectre gate' },
     { anchor: 'content-update-100--bind-spectre-spirit-costs-pos-5s5p6-checked-2026-12-14', label: 'Bind Spectre Spirit costs' },
+  ],
+}
+
+const SUPPORT_ATTRIBUTE_GROUPS = [
+  {
+    id: 'strength',
+    title: 'Strength support gems',
+    colorName: 'Red',
+    badgeClass: 'wiki-badge-str',
+    focus: 'Covers Melee Physical scaling, Elemental Armament, Brutality, Meat Shield, Rage, and Armour Demolisher.',
+  },
+  {
+    id: 'dexterity',
+    title: 'Dexterity support gems',
+    colorName: 'Green',
+    badgeClass: 'wiki-badge-dex',
+    focus: 'Covers Multishot, Pierce, Rapid Attacks, Maim, Lightning Attunement, Corrosion, and Poison-scaling supports.',
+  },
+  {
+    id: 'intelligence',
+    title: 'Intelligence support gems',
+    colorName: 'Blue',
+    badgeClass: 'wiki-badge-int',
+    focus: 'Covers Spell casting, Elemental Penetration, Feeding Frenzy, Magnified Area, Muster, Loyalty, Minion Mastery, and utility supports.',
+  },
+]
+
+const SUPPORT_BASE_REFERENCE_ANCHORS = [
+  { anchor: 'content-update-100--modeled-support-gems-audit-checked-2026-12-09', label: 'Content Update 1.0.0 modeled support gems audit' },
+  { anchor: 'uncut-support-gem-levels-and-support-tiers-checked-2026-12-12', label: 'Uncut support gem levels and tiers' },
+  { anchor: 'support-gem-attribute-requirements-checked-2026-12-12', label: 'Support gem attribute requirements' },
+]
+
+const SUPPORT_REFERENCE_ANCHORS = {
+  'Controlled Destruction': [
+    { anchor: '1-controlled-destruction-l1181', label: 'Controlled Destruction 1.0.0 audit' },
+  ],
+  'Brutality I': [
+    { anchor: '2-brutality-i-l1166', label: 'Brutality I 1.0.0 audit' },
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Brutality II': [
+    { anchor: '2-brutality-i-l1166', label: 'Brutality 1.0.0 audit' },
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Elemental Armament I': [
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Elemental Armament II': [
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Rapid Casting I': [
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Rapid Casting II': [
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Meat Shield I': [
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Meat Shield II': [
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Pierce I': [
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Pierce II': [
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Magnified Area I': [
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Magnified Area II': [
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Multishot I': [
+    { anchor: 'multishot-i-tier-1-support-gem-pos-ov8m-checked-2026-12-12', label: 'Multishot I Tier 1 gate' },
+    { anchor: 'cooldown-aware-multishot-ii-on-the-vaal-guard-spectre', label: 'Cooldown-aware Multishot on Vaal Guard' },
+  ],
+  'Multishot II': [
+    { anchor: 'multishot-i-tier-1-support-gem-pos-ov8m-checked-2026-12-12', label: 'Multishot I and II comparison' },
+    { anchor: 'cooldown-aware-multishot-ii-on-the-vaal-guard-spectre', label: 'Cooldown-aware Multishot on Vaal Guard' },
+  ],
+  'Elemental Penetration': [
+    { anchor: 'content-update-100--elemental-penetration-pos-yds7-checked-2026-12-13', label: 'Elemental Penetration 1.0.0 gate' },
+  ],
+  'Feeding Frenzy I': [
+    { anchor: 'content-update-100--feeding-frenzy-i-and-ii-pos-luk9-checked-2026-12-13', label: 'Feeding Frenzy I and II 1.0.0 gate' },
+  ],
+  'Feeding Frenzy II': [
+    { anchor: 'content-update-100--feeding-frenzy-i-and-ii-pos-luk9-checked-2026-12-13', label: 'Feeding Frenzy I and II 1.0.0 gate' },
+  ],
+  'Deep Freeze': [
+    { anchor: 'freeze', label: 'Freeze buildup and Poise thresholds' },
+  ],
+  Muster: [
+    { anchor: 'muster', label: 'Muster Undead rules' },
+    { anchor: '3-muster-l1256-and-the-new-undead-minion-skill-type-l850--l1870', label: 'Muster 1.0.0 Undead skill type' },
+  ],
+  'Rage I': [
+    { anchor: 'rage-support-rage-i', label: 'Rage I support mechanics' },
+    { anchor: 'ramped-rage-over-fight-horizon-pos-wfo4-checked-2026-12-14', label: 'Ramped Rage over fight horizon' },
+  ],
+  'Rage II': [
+    { anchor: 'content-update-1001--rage-ii-pos-0dub-checked-2026-12-14', label: 'Rage II 1.0.0.1 gate' },
+    { anchor: 'ramped-rage-over-fight-horizon-pos-wfo4-checked-2026-12-14', label: 'Ramped Rage over fight horizon' },
+  ],
+  'Rapid Attacks I': [
+    { anchor: 'rapid-attacks-support-rapid-attacks-i', label: 'Rapid Attacks I support mechanics' },
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Rapid Attacks II': [
+    { anchor: 'rapid-attacks-support-rapid-attacks-i', label: 'Rapid Attacks support mechanics' },
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  Corrosion: [
+    { anchor: 'armour-break-corrosion-and-armour-demolisher-i-pos-hfgg-checked-2026-12-12', label: 'Armour Break, Corrosion and Armour Demolisher' },
+    { anchor: 'derived-armour-break-uptime-from-break-time-pos-vclh-checked-2026-12-13', label: 'Derived Armour Break uptime' },
+    { anchor: 'poison', label: 'Poison mechanics' },
+  ],
+  'Armour Demolisher I': [
+    { anchor: 'armour-break-corrosion-and-armour-demolisher-i-pos-hfgg-checked-2026-12-12', label: 'Armour Break, Corrosion and Armour Demolisher' },
+    { anchor: 'derived-armour-break-uptime-from-break-time-pos-vclh-checked-2026-12-13', label: 'Derived Armour Break uptime' },
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Armour Demolisher II': [
+    { anchor: 'armour-break-corrosion-and-armour-demolisher-i-pos-hfgg-checked-2026-12-12', label: 'Armour Break, Corrosion and Armour Demolisher' },
+    { anchor: 'derived-armour-break-uptime-from-break-time-pos-vclh-checked-2026-12-13', label: 'Derived Armour Break uptime' },
+    { anchor: 'uncut-support-gem-tier-siblings-pos-8vf7-checked-2026-12-13', label: 'Uncut support gem tier siblings' },
+  ],
+  'Escalating Poison': [
+    { anchor: 'poison', label: 'Poison mechanics' },
+    { anchor: 'content-update-1001--poison-scaling-supports-escalating-poison-deadly-poison-iii-swift-affliction-iii-pos-7es4-checked-2026-12-14', label: 'Poison-scaling supports 1.0.0.1 gate' },
+  ],
+  'Deadly Poison I': [
+    { anchor: 'poison', label: 'Poison mechanics' },
+    { anchor: 'content-update-1001--poison-scaling-supports-escalating-poison-deadly-poison-iii-swift-affliction-iii-pos-7es4-checked-2026-12-14', label: 'Poison-scaling supports 1.0.0.1 gate' },
+  ],
+  'Deadly Poison II': [
+    { anchor: 'poison', label: 'Poison mechanics' },
+    { anchor: 'content-update-1001--poison-scaling-supports-escalating-poison-deadly-poison-iii-swift-affliction-iii-pos-7es4-checked-2026-12-14', label: 'Poison-scaling supports 1.0.0.1 gate' },
+  ],
+  'Swift Affliction I': [
+    { anchor: 'poison', label: 'Poison mechanics' },
+    { anchor: 'content-update-1001--poison-scaling-supports-escalating-poison-deadly-poison-iii-swift-affliction-iii-pos-7es4-checked-2026-12-14', label: 'Poison-scaling supports 1.0.0.1 gate' },
+  ],
+  'Swift Affliction II': [
+    { anchor: 'poison', label: 'Poison mechanics' },
+    { anchor: 'content-update-1001--poison-scaling-supports-escalating-poison-deadly-poison-iii-swift-affliction-iii-pos-7es4-checked-2026-12-14', label: 'Poison-scaling supports 1.0.0.1 gate' },
+  ],
+  'Minion Mastery': [
+    { anchor: 'content-update-1001--minion-mastery-pos-3l3t2-checked-2026-12-14', label: 'Minion Mastery 1.0.0.1 gate' },
   ],
 }
 
@@ -711,6 +882,564 @@ function buildSourcesForSkill(skill, catalog, rawMinions, validRefSlugs) {
   return { sources, refAnchors, deliveryDetails }
 }
 
+function formatPercentMore(multiplier) {
+  return `${formatNum(Math.round((multiplier - 1) * 10000) / 100)}%`
+}
+
+function formatPercentLess(multiplier) {
+  return `${formatNum(Math.round((1 - multiplier) * 10000) / 100)}%`
+}
+
+function describeSupportMechanics(support, { patch, pierceExtraTargets, impactRadiusSkills, legalMinions, skills }) {
+  const v = supportValues
+  switch (support.name) {
+    case 'Heavy Swing':
+      return {
+        shortSummary: `+${formatPercentMore(v.heavySwing)} more Melee Physical damage, ${formatPercentLess(v.heavySwingSpeed)} less Attack Speed`,
+        pinnedEffect: `${formatPercentMore(v.heavySwing)} more Melee Physical Damage and ${formatPercentLess(v.heavySwingSpeed)} less Attack Speed (×${formatNum(v.heavySwing)} Physical hit, ×${formatNum(v.heavySwingSpeed)} attack speed).`,
+        calculatorModel: `Multiplies Physical hit endpoints by ×${formatNum(v.heavySwing)} and applies a ×${formatNum(v.heavySwingSpeed)} More attack speed multiplier on melee Attack profiles. Raises Poison base damage from Physical hits, lowers Cold Freeze pressure via slower attack cadence when Cold is added, and changes hits per actor in ramped Rage.`,
+        confirmedBullets: [
+          `Pinned ${patch} multipliers: ×${formatNum(v.heavySwing)} Melee Physical damage and ×${formatNum(v.heavySwingSpeed)} Attack Speed.`,
+        ],
+        assumptionBullets: [],
+      }
+
+    case 'Heft':
+      return {
+        shortSummary: `+${formatPercentMore(v.heftMaximum)} more Maximum Physical damage`,
+        pinnedEffect: `${formatPercentMore(v.heftMaximum)} more Maximum Physical Damage (×${formatNum(v.heftMaximum)} upper Physical hit endpoint only).`,
+        calculatorModel: `Multiplies only the upper Physical damage roll by ×${formatNum(v.heftMaximum)} while keeping minimum Physical damage unchanged, raising average Physical hit damage and Poison base from Physical hits. Elemental hits and Cold Freeze buildup are unchanged.`,
+        confirmedBullets: [
+          `Pinned ${patch} multiplier: ×${formatNum(v.heftMaximum)} Maximum Physical hit damage only.`,
+        ],
+        assumptionBullets: [],
+      }
+
+    case 'Brutality I':
+    case 'Brutality II': {
+      const gain = support.name === 'Brutality II' ? v.brutalityIIGain : v.brutalityGain
+      const gainPct = formatNum(gain * 100)
+      return {
+        shortSummary: `Gain ${gainPct}% as Extra Physical, ${formatPercentLess(v.brutalityElemental)} less Elemental damage`,
+        pinnedEffect: `Gain ${gainPct}% of Damage as Extra Physical Damage and deal ${formatPercentLess(v.brutalityElemental)} less Elemental Damage (×${formatNum(v.brutalityElemental)} Cold, Fire, and Lightning).`,
+        calculatorModel: `Adds ${gainPct}% of the pre-support base hit total as Extra Physical damage (additive with other Gain as Extra modifiers, with no gain-of-gain double-dipping) and multiplies Cold, Fire, and Lightning damage by ×${formatNum(v.brutalityElemental)}. Halves Cold Freeze buildup on Cold-dealing minions while preserving native Lightning Shock eligibility.`,
+        confirmedBullets: [
+          `Pinned ${patch} values: +${gainPct}% of pre-support hit gained as Extra Physical and ×${formatNum(v.brutalityElemental)} Elemental hit damage.`,
+        ],
+        assumptionBullets: [],
+      }
+    }
+
+    case 'Cold Attunement':
+    case 'Lightning Attunement':
+    case 'Fire Attunement': {
+      const element = support.name.split(' ')[0]
+      const gainPct = formatNum(v.attunementGain * 100)
+      const freezeNote = element === 'Cold'
+        ? 'Adds Cold hit damage on any damaging minion, enabling First Freeze buildup even without native Cold damage.'
+        : 'Halves Cold hit damage on Cold-dealing minions, reducing First Freeze buildup by half.'
+      return {
+        shortSummary: `Gain ${gainPct}% as Extra ${element}, ${formatPercentLess(v.attunementOther)} less other Elemental`,
+        pinnedEffect: `Gain ${gainPct}% of Damage as Extra ${element} Damage and deal ${formatPercentLess(v.attunementOther)} less Damage of the other two Elemental types (×${formatNum(v.attunementOther)}).`,
+        calculatorModel: `Adds ${gainPct}% of the pre-support hit total as Extra ${element} damage (additive with Brutality and Unholy Might, no gain-of-gain double-dipping) and multiplies the other two Elemental types by ×${formatNum(v.attunementOther)} while leaving Physical and Chaos unchanged. ${freezeNote}`,
+        confirmedBullets: [
+          `Pinned ${patch} values: +${gainPct}% of pre-support hit gained as Extra ${element} and ×${formatNum(v.attunementOther)} other Elemental damage.`,
+        ],
+        assumptionBullets: [
+          'Calculator model exclusion: only one Attunement support may be socketed per skill (model exclusion group "attunement").',
+        ],
+      }
+    }
+
+    case 'Rapid Casting I':
+    case 'Rapid Casting II': {
+      const pct = support.name === 'Rapid Casting II' ? v.rapidCastingII : v.rapidCastingI
+      const noHitLegal = legalMinions.filter(m => m.skill.coverage.damage === 'none').map(m => m.name)
+      const noHitNote = noHitLegal.length > 0
+        ? ` Legal as a utility slot on ${formatList(noHitLegal)} with 0 modeled DPS gain.`
+        : ''
+      return {
+        shortSummary: `+${formatNum(pct)}% increased Cast Speed`,
+        pinnedEffect: `${formatNum(pct)}% increased Cast Speed on supported Spell skills.`,
+        calculatorModel: `Adds +${formatNum(pct)}% increased Cast Speed on Spell profiles, stacking additively with sceptre ally Cast Speed (×${formatNum(1 + pct / 100)} when no other increased Cast Speed is active) and multiplicatively with More speed modifiers such as Multishot (×${formatNum(v.multishotSpeed)}). Speeds up Cold Freeze buildup proportionally on Cold spells.${noHitNote}`,
+        confirmedBullets: [
+          `Pinned ${patch} value: +${formatNum(pct)}% increased Cast Speed (additive with other increased Cast Speed).`,
+        ],
+        assumptionBullets: [
+          'Unmodeled passive tree or gear increased minion Cast Speed dilutes the relative speed gain when present.',
+        ],
+      }
+    }
+
+    case 'Controlled Destruction':
+      return {
+        shortSummary: `+${formatPercentMore(v.controlledDestruction)} more Spell damage, cannot Crit`,
+        pinnedEffect: `${formatPercentMore(v.controlledDestruction)} more Spell Damage (×${formatNum(v.controlledDestruction)}) and supported Skills cannot deal Critical Hits (0% crit chance).`,
+        calculatorModel: `Multiplies Spell hit damage and Cold Freeze buildup by ×${formatNum(v.controlledDestruction)} while overriding critical strike chance to 0% on the supported Spell. Net gain depends on the spell's base critical strike chance and effective critical damage multiplier.`,
+        confirmedBullets: [
+          `Pinned ${patch} values: ×${formatNum(v.controlledDestruction)} Spell hit damage and 0% Critical Strike Chance.`,
+        ],
+        assumptionBullets: [],
+      }
+
+    case 'Multishot I':
+    case 'Multishot II': {
+      const dmg = support.name === 'Multishot II' ? v.multishotII : v.multishotI
+      const vaalTiming = minionActionTiming('vaal_guard')
+      const slowedVaalAttack = vaalTiming.attackTime / v.multishotSpeed
+      return {
+        shortSummary: `+${v.multishotProjectiles} projectiles, ${formatPercentLess(dmg)} less dmg, ${formatPercentLess(v.multishotSpeed)} less speed`,
+        pinnedEffect: `+${v.multishotProjectiles} Projectiles, ${formatPercentLess(dmg)} less Damage (×${formatNum(dmg)}), and ${formatPercentLess(v.multishotSpeed)} less Attack and Cast Speed (×${formatNum(v.multishotSpeed)}).`,
+        calculatorModel: `Multiplies hit damage by ×${formatNum(dmg)} and action speed by ×${formatNum(v.multishotSpeed)} across standard projectile profiles. On cooldown-bound Vaal Guard Explosive Grenade (${formatNum(vaalTiming.attackTime)} s attack time, ${formatNum(vaalTiming.cooldown)} s cooldown), the slowed attack time (${formatNum(slowedVaalAttack)} s) remains below the ${formatNum(vaalTiming.cooldown)} s cooldown so grenade cadence stays ${formatNum(vaalTiming.rate)}/s. Extra projectiles add up to +${v.multishotProjectiles} distinct pack targets only (capped by Pack targets) with zero single-target shotgun overlap.`,
+        confirmedBullets: [
+          `Pinned ${patch} values: +${v.multishotProjectiles} projectiles, ×${formatNum(dmg)} damage, and ×${formatNum(v.multishotSpeed)} attack and cast speed.`,
+        ],
+        assumptionBullets: [
+          'Pack targeting assumption: extra projectiles count distinct pack targets only and never grant single-target shotgun or explosion overlap.',
+        ],
+      }
+    }
+
+    case 'Elemental Armament I':
+    case 'Elemental Armament II': {
+      const mult = support.name === 'Elemental Armament II' ? v.elementalArmament : v.elementalArmamentI
+      return {
+        shortSummary: `+${formatPercentMore(mult)} more Elemental Attack damage`,
+        pinnedEffect: `${formatPercentMore(mult)} more Elemental Damage with Attacks (×${formatNum(mult)} Cold, Fire, and Lightning attack damage).`,
+        calculatorModel: `Multiplies Cold, Fire, and Lightning damage on Attack profiles by ×${formatNum(mult)}, including Cold Freeze buildup from elemental attack hits (such as Cold Attunement or added Attack Cold), while leaving Physical and Chaos damage unchanged.`,
+        confirmedBullets: [
+          `Pinned ${patch} multiplier: ×${formatNum(mult)} Elemental Damage on Attack hits.`,
+        ],
+        assumptionBullets: [],
+      }
+    }
+
+    case 'Elemental Penetration':
+      return {
+        shortSummary: `Penetrates ${formatNum(v.elementalPenetrationPercent)}% Elemental Resistances`,
+        pinnedEffect: `Supported Hits Penetrate ${formatNum(v.elementalPenetrationPercent)}% Elemental Resistances.`,
+        calculatorModel: `Reduces positive enemy Cold, Fire, and Lightning resistances on Hits by ${formatNum(v.elementalPenetrationPercent)} percentage points down to PoE2's 0% floor (max(resist - ${formatNum(v.elementalPenetrationPercent)}%, 0%) when resist > 0%). Leaves 0% or negative resistances, Physical, Chaos (including Lich Unholy Might Extra Chaos), and Poison unchanged. Automatically speeds up Cold Freeze buildup when enemy Cold resistance is positive.`,
+        confirmedBullets: [
+          `Pinned ${patch} penetration rule: lowers positive enemy Elemental hit resistances by ${formatNum(v.elementalPenetrationPercent)}% down to a 0% floor (never below 0%).`,
+        ],
+        assumptionBullets: [],
+      }
+
+    case 'Meat Shield I':
+    case 'Meat Shield II': {
+      const dmg = support.name === 'Meat Shield II' ? v.meatShieldIIDamage : v.meatShieldIDamage
+      const taken = support.name === 'Meat Shield II' ? v.meatShieldIIDamageTaken : v.meatShieldIDamageTaken
+      const capGain = 1 / taken
+      return {
+        shortSummary: `${formatPercentLess(taken)} less dmg taken (×${formatNum(capGain)} Durability), ${formatPercentLess(dmg)} less dmg dealt`,
+        pinnedEffect: `Supported Minions deal ${formatPercentLess(dmg)} less Damage (×${formatNum(dmg)}) and take ${formatPercentLess(taken)} less Damage (×${formatNum(taken)} incoming damage).`,
+        calculatorModel: `Multiplies modeled hit damage, Poison base, and Cold Freeze buildup by ×${formatNum(dmg)} while multiplying effective targetable Durability capacity by ×${formatNum(capGain)} (÷${formatNum(taken)} incoming damage, stacking multiplicatively with Feeding Frenzy, Discipline ES, and Ice Armour). Untargetable Ravenous Swarm stays at 0 Durability capacity.`,
+        confirmedBullets: [
+          `Pinned ${patch} values: ×${formatNum(dmg)} minion damage dealt and ×${formatNum(taken)} minion damage taken.`,
+        ],
+        assumptionBullets: [],
+      }
+    }
+
+    case 'Feeding Frenzy I':
+    case 'Feeding Frenzy II': {
+      const dmg = support.name === 'Feeding Frenzy II' ? v.feedingFrenzyIIDamage : v.feedingFrenzyIDamage
+      const taken = support.name === 'Feeding Frenzy II' ? v.feedingFrenzyIIDamageTaken : v.feedingFrenzyIDamageTaken
+      const capFactor = 1 / taken
+      return {
+        shortSummary: `+${formatPercentMore(dmg)} more minion dmg, +${formatPercentMore(taken)} more dmg taken`,
+        pinnedEffect: `Supported Minions deal ${formatPercentMore(dmg)} more Damage (×${formatNum(dmg)}) and take ${formatPercentMore(taken)} more Damage (×${formatNum(taken)} incoming damage).`,
+        calculatorModel: `Multiplies all modeled minion hit damage, Poison base, and Cold Freeze buildup by ×${formatNum(dmg)} while dividing effective targetable Durability capacity by ${formatNum(taken)} (×${formatNum(capFactor)} capacity, stacking multiplicatively with Meat Shield, Discipline ES, and Ice Armour). Excluded on untargetable Ravenous Swarm. Preserves the real DPS-vs-Durability trade-off between Tier 3 and Tier 4.`,
+        confirmedBullets: [
+          `Pinned ${patch} values: ×${formatNum(dmg)} minion damage dealt and ×${formatNum(taken)} minion damage taken. No Aggressive AI mechanic exists in PoE2 ${patch}.`,
+        ],
+        assumptionBullets: [],
+      }
+    }
+
+    case 'Deep Freeze':
+      return {
+        shortSummary: 'Increases Freeze duration (unscored utility)',
+        pinnedEffect: 'Increases Freeze duration on enemies Frozen by supported Skills.',
+        calculatorModel: 'Legal utility support on damaging minions. Contributes 0 direct DPS, 0 First Freeze buildup speed, and 0 Durability capacity because the calculator scores timely First Freeze buildup only and leaves Freeze duration unscored.',
+        confirmedBullets: [
+          `Pinned ${patch} classification: Cold utility support.`,
+        ],
+        assumptionBullets: [],
+      }
+
+    case 'Pierce I':
+    case 'Pierce II': {
+      const after = support.name === 'Pierce II' ? v.pierceIIDamage : v.pierceIDamage
+      const penaltyText = after < 1
+        ? `${formatPercentLess(after)} less damage after piercing (×${formatNum(after)})`
+        : 'no post-pierce damage penalty (×1)'
+      return {
+        shortSummary: `Projectiles Pierce (${penaltyText})`,
+        pinnedEffect: `Supported Projectiles Pierce enemies with ${penaltyText}.`,
+        calculatorModel: `Leaves single-target Boss DPS unchanged. In Pack mode when optional aligned Pierce follow-through is enabled, adds up to +${pierceExtraTargets} aligned direct target per projectile at ×${formatNum(after)} hit damage (scaling Pack DPS and Pack Cold Freeze pressure).`,
+        confirmedBullets: [
+          `Pinned ${patch} post-pierce damage modifier: ×${formatNum(after)} damage to pierced targets.`,
+        ],
+        assumptionBullets: [
+          `Pack follow-through assumption: when Pierce follow-through is enabled, each projectile scores up to +${pierceExtraTargets} aligned target without assuming extra explosion triggers.`,
+        ],
+      }
+    }
+
+    case 'Elemental Army':
+      return {
+        shortSummary: 'Grants minion Elemental Resistances (unscored utility)',
+        pinnedEffect: 'Grants Elemental Resistances to supported Minions.',
+        calculatorModel: `Legal utility support on all ${support.compatible_groups.length} modeled minion skills. Contributes 0 modeled DPS, 0 Freeze, and 0 Durability capacity because minion elemental resistances are explicitly unscored.`,
+        confirmedBullets: [
+          `Pinned ${patch} classification: defensive Elemental Resistance support for minions.`,
+        ],
+        assumptionBullets: [],
+      }
+
+    case 'Last Gasp':
+      return {
+        shortSummary: 'Delays minion death briefly (unscored utility)',
+        pinnedEffect: 'Supported Minions survive briefly before dying when their Life reaches 0.',
+        calculatorModel: `Legal utility support on all ${support.compatible_groups.length} modeled minion skills. Contributes 0 modeled DPS, 0 Freeze, and 0 Durability capacity because delayed minion death and survival uptime are explicitly unscored.`,
+        confirmedBullets: [
+          `Pinned ${patch} classification: delayed-death survivability support for minions.`,
+        ],
+        assumptionBullets: [],
+      }
+
+    case 'Maim':
+      return {
+        shortSummary: 'Maims enemies on Attack hit (unscored utility)',
+        pinnedEffect: 'Supported Attacks inflict Maim on Hit, reducing enemy movement speed.',
+        calculatorModel: 'Legal utility support on Attack minions. Contributes 0 modeled DPS, 0 Freeze, and 0 Durability capacity because enemy movement speed reduction is explicitly unscored.',
+        confirmedBullets: [
+          `Pinned ${patch} classification: Attack utility support applying movement slow (no increased Physical damage taken in PoE2 ${patch}).`,
+        ],
+        assumptionBullets: [],
+      }
+
+    case 'Magnified Area I':
+    case 'Magnified Area II': {
+      const areaMult = support.name === 'Magnified Area II' ? v.magnifiedAreaII : v.magnifiedAreaI
+      const radiusScale = Math.floor(100 * Math.sqrt(areaMult)) / 100
+      const examples = impactRadiusSkills
+        .map(item => {
+          const scaled = Math.floor(item.baseUnits * radiusScale)
+          return `${item.name}: ${formatNum(item.baseUnits / 10)} m → ${formatNum(scaled / 10)} m`
+        })
+        .join(', ')
+      const unknownRadiusNames = legalMinions.filter(m => m.impactArea === null).map(m => m.name)
+      const unknownRadiusClause = unknownRadiusNames.length > 0
+        ? `, and skills with unexported or non-damaging radii (${formatList(unknownRadiusNames)}) receive no modeled radius increase`
+        : ''
+      return {
+        shortSummary: `+${formatPercentMore(areaMult)} more Area of Effect`,
+        pinnedEffect: `${formatPercentMore(areaMult)} more Area of Effect (×${formatNum(areaMult)} area, ×${formatNum(radiusScale)} truncated radius scale).`,
+        calculatorModel: `Expands known base impact radii via floor(baseUnits × floor(100 × sqrt(${formatNum(areaMult)})) / 100), raising Pack target coverage under Compact and Spread pack formations (${examples}). Single-target Boss DPS stays unchanged${unknownRadiusClause}.`,
+        confirmedBullets: [
+          `Pinned ${patch} multiplier: ×${formatNum(areaMult)} Area of Effect.`,
+        ],
+        assumptionBullets: [
+          'Pack coverage assumption: area expansion increases expected distinct targets inside the configured pack disk without repeated explosion overlap.',
+        ],
+      }
+    }
+
+    case 'Muster': {
+      const pct = formatNum(v.musterPerType * 100)
+      const excludedNonUndead = skills.filter(m => !m.isUndead).map(m => m.name)
+      return {
+        shortSummary: `+${pct}% more dmg per distinct Undead reviving minion type`,
+        pinnedEffect: `Supported Undead Minions deal ${pct}% more Damage (×(1 + ${formatNum(v.musterPerType)} × N)) for each distinct Reviving Undead Minion type.`,
+        calculatorModel: `Supports Undead minions only in ${patch} (excludes ${formatList(excludedNonUndead)}). Multiplies supported Undead minion damage, Poison base, and Cold Freeze buildup by 1 + ${formatNum(v.musterPerType)} × N across distinct configured Undead reviving types in the lineup. All Bind Spectre species share one reviving type, and configured Undead types retain credit while dead or at reduced presence.`,
+        confirmedBullets: [
+          `Pinned ${patch} rule: supports Undead minions only and grants +${pct}% more damage per distinct Undead reviving minion type.`,
+        ],
+        assumptionBullets: [
+          'Death persistence has medium-confidence historical evidence without a controlled 1.0.0 runtime trace (configured Undead types retain credit even when presence is reduced).',
+          'All Bind Spectre species are assumed to share one Undead reviving Muster type via the Bind Spectre Undead skill type.',
+        ],
+      }
+    }
+
+    case 'Loyalty': {
+      const legalCompanionNames = legalMinions.map(m => m.name)
+      return {
+        shortSummary: `${formatPercentLess(v.loyaltyLife)} less Companion Life, redirects player hits (unscored)`,
+        pinnedEffect: `Supported Companion takes a portion of Hit damage for you and has ${formatPercentLess(v.loyaltyLife)} less Maximum Life (×${formatNum(v.loyaltyLife)}).`,
+        calculatorModel: `Legal only on Companion skills (${formatList(legalCompanionNames)}, because Infernal Hound lost Companion status in ${patch}). Multiplies Companion maximum Life by ×${formatNum(v.loyaltyLife)} in Durability (combining with Rhoa quality via PoB2 ModDB rounding) while leaving player hit redirection explicitly unscored.`,
+        confirmedBullets: [
+          `Pinned ${patch} values: Companion-only support with ×${formatNum(v.loyaltyLife)} Companion maximum Life.`,
+        ],
+        assumptionBullets: [],
+      }
+    }
+
+    case 'Rage I':
+    case 'Rage II': {
+      const spec = rageSupportSpec([support.name])
+      const maxMorePct = formatNum(spec.maxRage * rageDamageMorePerStack * 100)
+      const hitsToMax = Math.ceil(spec.maxRage / spec.ragePerHit)
+      return {
+        shortSummary: `+${spec.ragePerHit} Rage/melee hit (up to ${spec.maxRage} Rage = +${maxMorePct}% Attack dmg)`,
+        pinnedEffect: `Gain ${spec.ragePerHit} Rage on Melee Hit (up to ${spec.maxRage} maximum Rage at ${formatNum(rageDamageMorePerStack * 100)}% more Attack Damage per Rage = +${maxMorePct}% max, ${formatNum(rageGainIcdSeconds)} s gain ICD, decays ${rageDecayPerSecond} Rage/s after ${rageDecayDelaySeconds} s without gaining Rage).`,
+        calculatorModel: `Default mode (${defaultRageMode}) simulates deterministic hit-by-hit Rage ramp per actor over the shared editable fight horizon (default ${defaultArmourBreakHorizonSeconds} s) starting from 0 Rage on hit 1 (${hitsToMax} hits to reach ${spec.maxRage} Rage without decay), applying the resulting average Attack Damage multiplier (up to ×${formatNum(1 + spec.maxRage * rageDamageMorePerStack)}) and piecewise-linear ramped First Freeze when Cold attack damage is active. Attack speed modifiers (Rapid Attacks I/II, Heavy Swing, sceptre ally Attack Speed) directly change hits per actor and average Rage. Optional steady mode evaluates flat ×${formatNum(1 + spec.maxRage * rageDamageMorePerStack)} at full ${spec.maxRage} Rage.`,
+        confirmedBullets: [
+          `Pinned ${patch} constants: +${spec.ragePerHit} Rage per melee hit, ${spec.maxRage} max Rage, ${formatNum(rageDamageMorePerStack * 100)}% more Attack Damage per Rage, ${formatNum(rageGainIcdSeconds)} s ICD, ${rageDecayDelaySeconds} s decay delay, and ${rageDecayPerSecond} Rage/s decay.`,
+        ],
+        assumptionBullets: [
+          `Ramped Rage mode (default "${defaultRageMode}", ${defaultArmourBreakHorizonSeconds} s default horizon) assumes fresh-pull 0 Rage on hit 1, uniform hit spacing (dt = 1 / effectiveHitRatePerActor), and only subsequent hits benefiting from granted Rage for both DPS and First Freeze.`,
+        ],
+      }
+    }
+
+    case 'Rapid Attacks I':
+    case 'Rapid Attacks II': {
+      const pct = support.name === 'Rapid Attacks II' ? v.rapidAttacksII : v.rapidAttacksI
+      const vaalTiming = minionActionTiming('vaal_guard')
+      return {
+        shortSummary: `+${formatNum(pct)}% increased Attack Speed`,
+        pinnedEffect: `${formatNum(pct)}% increased Attack Speed on supported Attack skills with no damage penalty.`,
+        calculatorModel: `Adds +${formatNum(pct)}% increased Attack Speed on Attack profiles, stacking additively with sceptre ally Attack Speed (×${formatNum(1 + pct / 100)} with zero other increased minion attack speed) and multiplicatively with Heavy Swing (×${formatNum(v.heavySwingSpeed)}) and Multishot (×${formatNum(v.multishotSpeed)}). Faster swings also increase hits per actor for ramped Rage I/II (subject to the ${formatNum(rageGainIcdSeconds)} s ICD) and native Armour Break/s. On cooldown-bound Vaal Guard (${formatNum(vaalTiming.cooldown)} s Explosive Grenade cooldown), grenade cadence stays capped at ${formatNum(vaalTiming.rate)}/s.`,
+        confirmedBullets: [
+          `Pinned ${patch} value: +${formatNum(pct)}% increased Attack Speed (additive with other increased Attack Speed).`,
+        ],
+        assumptionBullets: [],
+      }
+    }
+
+    case 'Corrosion': {
+      const corrPct = formatNum(corrosionArmourBreakPercent * 100)
+      const physTakenPct = formatNum(fullyBrokenArmourPhysicalDamageTakenIncrease * 100)
+      return {
+        shortSummary: `Breaks Armour equal to ${corrPct}% of Poison dmg dealt`,
+        pinnedEffect: `Supported Skills Break Enemy Armour equal to ${corrPct}% of Poison Damage dealt.`,
+        calculatorModel: `Adds 0 direct flat DPS. Converts ${corrPct}% of single-target effective stack-capped Poison DPS into Armour Break per second (automatically reflecting Poison scaling from Escalating Poison, Deadly Poison I/II, and Swift Affliction I/II). Drives derived Fully Broken Armour uptime max(0, 1 - enemyArmour / breakPerSecond / horizon) over the editable fight horizon (default ${defaultArmourBreakHorizonSeconds} s), setting target Armour to 0 and granting +${physTakenPct}% Physical hit damage taken for ${fullyBrokenArmourDurationSeconds} s when target Armour > 0.`,
+        confirmedBullets: [
+          `Pinned ${patch} constants: ${corrPct}% of Poison damage as Armour Break, ${fullyBrokenArmourDurationSeconds} s Fully Broken Armour duration on monsters, 0 Armour override, and +${physTakenPct}% Physical hit damage taken.`,
+        ],
+        assumptionBullets: [
+          `Derived Fully Broken Armour uptime uses the editable fight horizon (default ${defaultArmourBreakHorizonSeconds} s) at the conservative Rare/Unique 1× break rate.`,
+        ],
+      }
+    }
+
+    case 'Escalating Poison': {
+      const capAfter = poisonMaxStacks + v.escalatingPoisonExtraStacks
+      const durAfter = poisonBaseDuration * v.escalatingPoisonDuration
+      return {
+        shortSummary: `+${v.escalatingPoisonExtraStacks} max Poison stack (${poisonMaxStacks} → ${capAfter}), ${formatPercentLess(v.escalatingPoisonDuration)} less Poison duration`,
+        pinnedEffect: `Supported Skills can inflict +${v.escalatingPoisonExtraStacks} additional Poison stack on a target (${poisonMaxStacks} → ${capAfter}) with ${formatPercentLess(v.escalatingPoisonDuration)} less Poison Duration (×${formatNum(v.escalatingPoisonDuration)}).`,
+        calculatorModel: `Raises the supported skill's Poison stack cap per target from ${poisonMaxStacks} to ${capAfter} and multiplies Poison duration by ×${formatNum(v.escalatingPoisonDuration)} (${formatNum(poisonBaseDuration)} s → ${formatNum(durAfter)} s base). Scales modeled Poison DPS and Corrosion Armour Break on Poison-inflicting minions like Ravenous Swarm without altering direct hit damage.`,
+        confirmedBullets: [
+          `Pinned ${patch} values: +${v.escalatingPoisonExtraStacks} max Poison stack per target and ×${formatNum(v.escalatingPoisonDuration)} Poison duration.`,
+        ],
+        assumptionBullets: [],
+      }
+    }
+
+    case 'Deadly Poison I':
+    case 'Deadly Poison II': {
+      const hitMult = support.name === 'Deadly Poison II' ? v.deadlyPoisonIIHit : v.deadlyPoisonIHit
+      const mag = support.name === 'Deadly Poison II' ? v.deadlyPoisonIIPoisonMagnitude : v.deadlyPoisonIPoisonMagnitude
+      const netPerStack = hitMult * mag
+      return {
+        shortSummary: `+${formatPercentMore(mag)} more Poison magnitude, ${formatPercentLess(hitMult)} less Hit dmg (net ×${formatNum(netPerStack)}/stack)`,
+        pinnedEffect: `${formatPercentLess(hitMult)} less Hit Damage (×${formatNum(hitMult)}) and ${formatPercentMore(mag)} more Magnitude of Poison inflicted (×${formatNum(mag)}).`,
+        calculatorModel: `Multiplies hit damage (and Cold Freeze buildup) by ×${formatNum(hitMult)} before computing the pre-mitigation Physical + Chaos Poison base, then multiplies Poison magnitude by ×${formatNum(mag)} for a net ×${formatNum(netPerStack)} Poison DPS per stack (scaling Poison DPS and Corrosion Armour Break while trading away direct hit damage). Preserves the direct-hit vs Poison trade-off between Tier 2 and Tier 4.`,
+        confirmedBullets: [
+          `Pinned ${patch} values: ×${formatNum(hitMult)} hit damage and ×${formatNum(mag)} Poison magnitude (net ×${formatNum(netPerStack)} per Poison stack).`,
+        ],
+        assumptionBullets: [],
+      }
+    }
+
+    case 'Swift Affliction I':
+    case 'Swift Affliction II': {
+      const mag = v.swiftAfflictionPoisonMagnitude
+      const dur = support.name === 'Swift Affliction II' ? v.swiftAfflictionIIDuration : v.swiftAfflictionIDuration
+      const durAfter = poisonBaseDuration * dur
+      return {
+        shortSummary: `+${formatPercentMore(mag)} more Ailment magnitude, ${formatPercentLess(dur)} less Ailment duration`,
+        pinnedEffect: `${formatPercentMore(mag)} more Magnitude of Damaging Ailments (×${formatNum(mag)}) and ${formatPercentLess(dur)} less Duration of Damaging Ailments (×${formatNum(dur)}).`,
+        calculatorModel: `Applies a single ×${formatNum(mag)} multiplier to Poison magnitude (non-Ailment DoT does not double-dip Poison in PoE2) and multiplies Poison duration by ×${formatNum(dur)} (${formatNum(poisonBaseDuration)} s → ${formatNum(durAfter)} s base). Boosts Poison DPS and Corrosion Armour Break on Poison-inflicting minions without penalizing direct hit damage.`,
+        confirmedBullets: [
+          `Pinned ${patch} values: ×${formatNum(mag)} Damaging Ailment magnitude and ×${formatNum(dur)} Damaging Ailment duration.`,
+        ],
+        assumptionBullets: [],
+      }
+    }
+
+    case 'Armour Demolisher I':
+    case 'Armour Demolisher II': {
+      const more = support.name === 'Armour Demolisher II' ? v.armourDemolisherIIMore : v.armourDemolisherIMore
+      return {
+        shortSummary: `+${formatPercentMore(more)} more Armour Break effect`,
+        pinnedEffect: `Supported Skills have ${formatPercentMore(more)} more Armour Break effect (×${formatNum(more)} Armour Break rate).`,
+        calculatorModel: `Adds 0 direct flat DPS. Multiplies the supported skill's Armour Break per second (from native Armour Break such as Ravenous Swarm and/or Corrosion Poison Armour Break) by ×${formatNum(more)}, shortening time to Fully Broken Armour and raising derived Fully Broken Armour uptime over the editable fight horizon (default ${defaultArmourBreakHorizonSeconds} s) when target Armour > 0.`,
+        confirmedBullets: [
+          `Pinned ${patch} multiplier: ×${formatNum(more)} Armour Break effect.`,
+        ],
+        assumptionBullets: [
+          `Derived Fully Broken Armour uptime uses the editable fight horizon (default ${defaultArmourBreakHorizonSeconds} s) at the conservative Rare/Unique 1× break rate.`,
+        ],
+      }
+    }
+
+    case 'Minion Mastery':
+      return {
+        shortSummary: `+${v.minionMasteryLevelBonus} to Level of Supported Minion Skills (capped at Lv ${maxEffectiveGemLevel})`,
+        pinnedEffect: `+${v.minionMasteryLevelBonus} to Level of Supported Minion Skills.`,
+        calculatorModel: `Raises the supported skill's effective combat level by +${v.minionMasteryLevelBonus} up to the Lv ${maxEffectiveGemLevel} ceiling, scaling minion hit damage, actor Life/ES, spell scaling, Ravenous Swarm count and Armour Break, Wolf Pack wolf count, Skeletal Cleric Life, and level-scaled Spirit reservation across breakpoints. Preserves explicit Custom base Spirit overrides, never unlocks skill engraving requirements, and never scales Stoic Sceptre's Discipline.`,
+        confirmedBullets: [
+          `Pinned ${patch} stat: +${v.minionMasteryLevelBonus} to Level of Supported Minion Skills.`,
+        ],
+        assumptionBullets: [
+          `Effective level bonus caps at Lv ${maxEffectiveGemLevel}. Applying to item- or ascendancy-granted skills (Skeletal Warrior, Infernal Hound) follows pinned Minion skill-type data with medium-high confidence pending live in-game tooltip confirmation.`,
+        ],
+      }
+
+    default:
+      throw new Error(`Missing wiki mechanics descriptor for support "${support.name}"`)
+  }
+}
+
+function buildSourcesForSupport(support, catalog, validRefSlugs, hasInGameRecs) {
+  const fileUrls = catalog.planning_catalog.source.files
+  const patch = catalog.planning_catalog.source.game_patch
+  const seenUrls = new Set()
+  const sources = []
+  const addSource = (label, url, sourcePatch, confidence) => {
+    if (!url || seenUrls.has(url)) return
+    if (!url.startsWith('https://')) {
+      throw new Error(`Wiki source "${label}" for support "${support.name}" resolved to non-HTTPS URL "${url}"`)
+    }
+    seenUrls.add(url)
+    sources.push({ label, url, patch: sourcePatch, confidence })
+  }
+
+  if (support.source && fileUrls[support.source]) {
+    const attrName = attributeLabels[support.attribute] ?? support.attribute
+    addSource(`Pinned ${attrName} support table (${support.source})`, fileUrls[support.source], patch, 'high')
+  }
+
+  const lowerName = support.name.toLowerCase()
+  const lowerFamily = support.family.toLowerCase()
+  for (const entry of catalog.sources ?? []) {
+    const lowerLabel = entry.label.toLowerCase()
+    if (lowerLabel.includes(lowerName) || lowerLabel.includes(lowerFamily)) {
+      addSource(entry.label, entry.url, patch, 'reference')
+    }
+  }
+
+  const refAnchors = []
+  const seenAnchors = new Set()
+  const addAnchor = (anchor, label) => {
+    if (!anchor || seenAnchors.has(anchor)) return
+    if (!validRefSlugs.has(anchor)) {
+      throw new Error(`Wiki reference anchor "${anchor}" for support "${support.name}" does not exist in REFERENCES.md`)
+    }
+    seenAnchors.add(anchor)
+    refAnchors.push({ anchor, label, url: `${REFERENCES_URL}#${anchor}` })
+  }
+
+  for (const entry of SUPPORT_REFERENCE_ANCHORS[support.name] ?? []) {
+    addAnchor(entry.anchor, entry.label)
+  }
+  if (hasInGameRecs) {
+    addAnchor('content-update-1002--in-game-recommended-support-gems-pos-iycn-checked-2026-12-14', `In-game Recommended Support Gems (${recommendedSupportsData.patch})`)
+  }
+  for (const entry of SUPPORT_BASE_REFERENCE_ANCHORS) {
+    addAnchor(entry.anchor, entry.label)
+  }
+
+  return { sources, refAnchors }
+}
+
+function buildSupportRecommendationIndex(skills, planningSupports) {
+  const modeledIndex = buildModeledSupportIndex(planningSupports)
+  const skillById = new Map(skills.map(entry => [entry.id, entry]))
+  const spectreSkills = skills.filter(entry => entry.isSpectre)
+
+  const modeledDirectBySupport = new Map()
+  const modeledSpectreBySupport = new Map()
+  const unmodeledMap = new Map()
+
+  for (const [recSkillId, record] of Object.entries(recommendedSupportsData.skills)) {
+    const isBindSpectre = recSkillId === 'bind-spectre'
+    const skillEntry = isBindSpectre ? null : skillById.get(recSkillId) ?? null
+    for (const tier of supportGemLevels) {
+      const items = record.tiers[String(tier)] ?? []
+      for (const item of items) {
+        const lookupKey = normalizeSupportLookupName(item.name)
+        const matched = modeledIndex.get(lookupKey) ?? null
+        if (matched) {
+          if (isBindSpectre) {
+            const speciesStatuses = spectreSkills.map(spec => {
+              const resolved = getRecommendedSupportsForSkill(spec.skill, planningSupports)
+              const recEntry = resolved?.tiers
+                .find(t => t.tier === tier)
+                ?.entries.find(e => e.canonicalName === matched.name)
+              return {
+                skillId: spec.id,
+                skillName: spec.name,
+                href: spec.href,
+                status: recEntry?.status ?? 'not-scored-for-minion',
+              }
+            })
+            modeledSpectreBySupport.set(matched.name, { tier, species: speciesStatuses })
+          } else if (skillEntry) {
+            const resolved = getRecommendedSupportsForSkill(skillEntry.skill, planningSupports)
+            const recEntry = resolved?.tiers
+              .find(t => t.tier === tier)
+              ?.entries.find(e => e.canonicalName === matched.name)
+            const list = modeledDirectBySupport.get(matched.name) ?? []
+            list.push({
+              skillId: skillEntry.id,
+              skillName: skillEntry.name,
+              href: skillEntry.href,
+              tier,
+              status: recEntry?.status ?? 'not-scored-for-minion',
+            })
+            modeledDirectBySupport.set(matched.name, list)
+          }
+        } else {
+          let entry = unmodeledMap.get(lookupKey)
+          if (!entry) {
+            entry = { name: item.name, tier: item.tier, skills: [] }
+            unmodeledMap.set(lookupKey, entry)
+          }
+          entry.skills.push({
+            skillId: recSkillId,
+            skillName: isBindSpectre ? 'Bind Spectre' : (skillEntry?.name ?? record.name),
+            href: isBindSpectre ? '/wiki/minions/#group-spectre' : (skillEntry?.href ?? '/wiki/minions/'),
+            tier: item.tier,
+            isBindSpectre,
+          })
+        }
+      }
+    }
+  }
+
+  for (const list of modeledDirectBySupport.values()) {
+    list.sort((a, b) => a.tier - b.tier || a.skillName.localeCompare(b.skillName))
+  }
+  const unmodeledRecommendedSupports = [...unmodeledMap.values()]
+    .map(entry => ({
+      ...entry,
+      skills: entry.skills.sort((a, b) => a.skillName.localeCompare(b.skillName)),
+    }))
+    .sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name))
+
+  return {
+    modeledDirectBySupport,
+    modeledSpectreBySupport,
+    unmodeledRecommendedSupports,
+  }
+}
+
 export function buildWikiModel({
   minionsPath = DEFAULT_MINIONS_PATH,
   referencesPath = DEFAULT_REFERENCES_PATH,
@@ -808,8 +1537,116 @@ export function buildWikiModel({
     minions: skills.filter(item => item.category === cat.id),
   })).filter(cat => cat.minions.length > 0)
 
+  const impactRadiusSkills = skills
+    .filter(entry => entry.impactArea !== null)
+    .map(entry => ({ id: entry.id, name: entry.name, baseUnits: entry.impactArea.baseUnits }))
+
+  const {
+    modeledDirectBySupport,
+    modeledSpectreBySupport,
+    unmodeledRecommendedSupports,
+  } = buildSupportRecommendationIndex(skills, planning.supports)
+
+  const seenSupportSlugs = new Set()
+  const supports = planning.supports.map(support => {
+    const slug = supportWikiSlug(support.name)
+    if (!slug || seenSupportSlugs.has(slug)) {
+      throw new Error(`Duplicate or empty support wiki slug "${slug}" for "${support.name}"`)
+    }
+    seenSupportSlugs.add(slug)
+
+    const iconSlug = gameIcons[support.name] ?? null
+    const iconPath = iconSlug ? `/icons/${iconSlug}.webp` : null
+    const legalMinions = skills.filter(
+      entry => support.compatible_groups.includes(entry.id) && (support.name !== 'Muster' || entry.isUndead),
+    )
+    const mechanics = describeSupportMechanics(support, {
+      patch,
+      pierceExtraTargets,
+      impactRadiusSkills,
+      legalMinions,
+      skills,
+    })
+    const familySiblings = planning.supports
+      .filter(other => other.family === support.family && other.name !== support.name)
+      .sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name))
+      .map(other => ({
+        name: other.name,
+        tier: other.tier,
+        attribute: other.attribute,
+        attributeCost: other.attribute_cost,
+        slug: supportWikiSlug(other.name),
+        href: `/wiki/supports/${supportWikiSlug(other.name)}/`,
+      }))
+    const exclusionSiblings = support.model_exclusion_group
+      ? planning.supports
+          .filter(other => other.model_exclusion_group === support.model_exclusion_group && other.name !== support.name)
+          .sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name))
+          .map(other => ({
+            name: other.name,
+            tier: other.tier,
+            attribute: other.attribute,
+            attributeCost: other.attribute_cost,
+            slug: supportWikiSlug(other.name),
+            href: `/wiki/supports/${supportWikiSlug(other.name)}/`,
+          }))
+      : []
+
+    const directRecommendations = modeledDirectBySupport.get(support.name) ?? []
+    const bindSpectreRecommendation = modeledSpectreBySupport.get(support.name) ?? null
+    const hasInGameRecs = directRecommendations.length > 0 || bindSpectreRecommendation !== null
+    const { sources, refAnchors } = buildSourcesForSupport(support, catalog, validRefSlugs, hasInGameRecs)
+
+    return {
+      support,
+      slug,
+      name: support.name,
+      href: `/wiki/supports/${slug}/`,
+      iconPath,
+      tier: support.tier,
+      attribute: support.attribute,
+      attributeLabel: attributeLabels[support.attribute],
+      attributeShort: attributeShortLabels[support.attribute],
+      attributeCost: support.attribute_cost,
+      family: support.family,
+      modelExclusionGroup: support.model_exclusion_group,
+      coverage: support.coverage,
+      unscoredEffects: support.unscored_effects,
+      context: support.context,
+      mechanics,
+      legalMinions,
+      familySiblings,
+      exclusionSiblings,
+      directRecommendations,
+      bindSpectreRecommendation,
+      recommendedSkillCount: directRecommendations.length + (bindSpectreRecommendation ? 1 : 0),
+      sources,
+      refAnchors,
+    }
+  }).sort((a, b) =>
+    supportAttributes.indexOf(a.attribute) - supportAttributes.indexOf(b.attribute)
+    || a.tier - b.tier
+    || a.name.localeCompare(b.name),
+  )
+
+  const supportAttributeGroups = SUPPORT_ATTRIBUTE_GROUPS.map(group => {
+    const groupSupports = supports.filter(item => item.attribute === group.id)
+    if (!groupSupports.length) return null
+    const costs = groupSupports.map(item => item.attributeCost)
+    const minCost = Math.min(...costs)
+    const maxCost = Math.max(...costs)
+    const costRange = minCost === maxCost ? `+${minCost}` : `+${minCost}–${maxCost}`
+    const attrLabel = attributeLabels[group.id]
+    return {
+      ...group,
+      description: `${group.colorName} ${attrLabel} support gems (${costRange} ${attrLabel} per socketed gem). ${group.focus}`,
+      supports: groupSupports,
+    }
+  }).filter(Boolean)
+
   return {
     patch: planning.source.game_patch,
+    recommendedSupportsPatch: recommendedSupportsData.patch,
     commit: planning.source.commit,
     shortCommit: planning.source.commit.slice(0, 8),
     checkedOn: catalog.checked_on,
@@ -817,6 +1654,9 @@ export function buildWikiModel({
     supportFamilyCount: new Set(planning.supports.map(s => s.family)).size,
     skills,
     categories,
+    supports,
+    supportAttributeGroups,
+    unmodeledRecommendedSupports,
     catalog,
   }
 }
@@ -860,6 +1700,7 @@ function renderShell({ title, description, path, siteUrl, model, activeNav, brea
     { href: '/', label: 'Calculator', key: 'calc' },
     { href: '/wiki/', label: 'Wiki', key: 'wiki' },
     { href: '/wiki/minions/', label: 'Minions', key: 'minions' },
+    { href: '/wiki/supports/', label: 'Supports', key: 'supports' },
   ]
   const navHtml = navLinks.map(item =>
     `<a class="wiki-nav-link${activeNav === item.key ? ' is-active' : ''}" href="${item.href}"${activeNav === item.key ? ' aria-current="page"' : ''}>${escapeHtml(item.label)}</a>`
@@ -911,6 +1752,8 @@ function renderShell({ title, description, path, siteUrl, model, activeNav, brea
         <span aria-hidden="true">·</span>
         <a href="/wiki/minions/">Minions</a>
         <span aria-hidden="true">·</span>
+        <a href="/wiki/supports/">Supports</a>
+        <span aria-hidden="true">·</span>
         <a href="${escapeHtml(REFERENCES_URL)}" target="_blank" rel="noopener noreferrer">References</a>
         <span aria-hidden="true">·</span>
         <a href="${escapeHtml(REPO_URL)}" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -925,13 +1768,15 @@ function renderShell({ title, description, path, siteUrl, model, activeNav, brea
 
 function renderWikiHubPage(model, siteUrl) {
   const categoryCounts = model.categories.map(cat => `${cat.minions.length} ${cat.title.toLowerCase()}`).join(', ')
+  const attrCounts = model.supportAttributeGroups.map(group => `${group.supports.length} ${attributeLabels[group.id]}`).join(', ')
   const bodyHtml = `
       <section class="wiki-hero">
         <p class="wiki-eyebrow">Data-driven PoE2 ${escapeHtml(model.patch)} reference</p>
         <h1>Summoner of Exile Wiki</h1>
-        <p class="wiki-lede">Static reference pages generated directly at build time from the exact calculator catalog and pinned PoE2 ${escapeHtml(model.patch)} game data. Every Spirit table, actor stat, legal support list, and scoring rule stays synchronized with the optimizer with zero hand-copied numbers.</p>
+        <p class="wiki-lede">Static reference pages generated directly at build time from the exact calculator catalog and pinned PoE2 ${escapeHtml(model.patch)} game data. Every Spirit table, actor stat, support multiplier, legal compatibility rule, and scoring detail stays synchronized with the optimizer with zero hand-copied numbers.</p>
         <div class="wiki-hero-actions">
           <a class="wiki-btn wiki-btn-primary" href="/wiki/minions/">Browse all ${model.skills.length} minions</a>
+          <a class="wiki-btn wiki-btn-primary" href="/wiki/supports/">Browse all ${model.supports.length} supports</a>
           <a class="wiki-btn" href="/">Open Spirit calculator</a>
         </div>
       </section>
@@ -944,10 +1789,11 @@ function renderWikiHubPage(model, siteUrl) {
           <p class="wiki-card-link"><a href="/wiki/minions/">Explore the Minions index →</a></p>
         </article>
 
-        <article class="wiki-card wiki-card-muted">
-          <p class="wiki-eyebrow">Coming next · ${model.supportCount} supports across ${model.supportFamilyCount} families</p>
-          <h2>Support Gems</h2>
-          <p>Dedicated support gem pages are queued next in the wiki roadmap. In the meantime, every minion page lists all legal modeled supports by tier and attribute alongside PoE2's official Tier 1–5 in-game recommendations.</p>
+        <article class="wiki-card">
+          <p class="wiki-eyebrow">Live now · ${model.supports.length} pages across ${model.supportFamilyCount} families</p>
+          <h2><a href="/wiki/supports/">Support Gems</a></h2>
+          <p>Dedicated pages covering ${escapeHtml(attrCounts)} support gems. Includes exact pinned multipliers, calculator scoring coverage, legal minion skills, family exclusions, unscored effects, official ${escapeHtml(model.recommendedSupportsPatch)} in-game recommendations, and the full list of ${model.unmodeledRecommendedSupports.length} unmodeled in-game recommended supports.</p>
+          <p class="wiki-card-link"><a href="/wiki/supports/">Explore the Support Gems index →</a></p>
         </article>
 
         <article class="wiki-card">
@@ -960,7 +1806,7 @@ function renderWikiHubPage(model, siteUrl) {
   `
   return renderShell({
     title: `PoE2 ${model.patch} Minion Wiki`,
-    description: `Data-driven Path of Exile 2 (${model.patch}) minion wiki generated from the Summoner of Exile calculator catalog. Browse Lv 1-40 Spirit costs, base stats, legal supports, and scoring coverage.`,
+    description: `Data-driven Path of Exile 2 (${model.patch}) minion and support gem wiki generated from the Summoner of Exile calculator catalog. Browse ${model.skills.length} minions, ${model.supports.length} modeled supports, Lv 1-40 Spirit costs, and scoring rules.`,
     path: '/wiki/',
     siteUrl,
     model,
@@ -1368,9 +2214,10 @@ function renderSupportsSection(entry) {
                 .map(k => k[0].toUpperCase() + k.slice(1))
                 .join(', ') || 'Utility / none directly'
               const unscored = support.unscored_effects.length ? support.unscored_effects.join(', ') : 'None listed'
+              const supportHref = `/wiki/supports/${supportWikiSlug(support.name)}/`
               return `
                 <tr data-legal-support="${escapeHtml(support.name)}">
-                  <th scope="row">${escapeHtml(support.name)}</th>
+                  <th scope="row"><a href="${escapeHtml(supportHref)}">${escapeHtml(support.name)}</a></th>
                   <td>+${support.attribute_cost} ${escapeHtml(attributeShortLabels[support.attribute])}</td>
                   <td>${escapeHtml(support.family)}</td>
                   <td>${escapeHtml(scored)}</td>
@@ -1401,7 +2248,7 @@ function renderSupportsSection(entry) {
             <ul class="wiki-recs-list">
               ${tierGroup.entries.map(item => `
                 <li>
-                  <span>${escapeHtml(item.name)}</span>
+                  <span>${item.canonicalName ? `<a href="${escapeHtml(`/wiki/supports/${supportWikiSlug(item.canonicalName)}/`)}">${escapeHtml(item.name)}</a>` : escapeHtml(item.name)}</span>
                   <span class="${statusClass(item.status)}">${escapeHtml(statusLabel(item.status))}</span>
                 </li>
               `).join('')}
@@ -1647,6 +2494,384 @@ function renderMinionPage(entry, model, siteUrl) {
   })
 }
 
+function attributeBadgeClass(attribute) {
+  return attribute === 'strength'
+    ? 'wiki-badge wiki-badge-str'
+    : attribute === 'dexterity'
+      ? 'wiki-badge wiki-badge-dex'
+      : 'wiki-badge wiki-badge-int'
+}
+
+function formatSupportCoverageBadges(coverage) {
+  const entries = [
+    ['Damage', coverage.damage],
+    ['Freeze', coverage.freeze],
+    ['Durability', coverage.durability],
+  ]
+  const scored = entries.filter(([, status]) => status === 'scored').map(([label]) => label)
+  if (scored.length) return scored
+  const unscored = entries.filter(([, status]) => status === 'unscored').map(([label]) => `${label} (unscored)`)
+  return unscored.length ? unscored : ['Utility']
+}
+
+function renderSupportsIndexPage(model, siteUrl) {
+  const groupNavHtml = [
+    ...model.supportAttributeGroups.map(group =>
+      `<a class="wiki-pill-link" href="#group-${escapeHtml(group.id)}">${escapeHtml(attributeLabels[group.id])} (${group.supports.length})</a>`,
+    ),
+    `<a class="wiki-pill-link" href="#unmodeled-recommendations">Unmodeled in-game recs (${model.unmodeledRecommendedSupports.length})</a>`,
+  ].join('')
+
+  const groupsHtml = model.supportAttributeGroups.map(group => {
+    const cardsHtml = group.supports.map(entry => {
+      const iconHtml = entry.iconPath
+        ? `<img class="wiki-minion-icon" src="${escapeHtml(entry.iconPath)}" alt="" width="36" height="36" loading="lazy" decoding="async" />`
+        : ''
+      const covPills = formatSupportCoverageBadges(entry.coverage)
+        .map(label => `<span class="wiki-badge${label.includes('unscored') ? ' wiki-badge-warn' : ' wiki-badge-ok'}">${escapeHtml(label)}</span>`)
+        .join('')
+      const recSummary = entry.recommendedSkillCount > 0
+        ? `${entry.recommendedSkillCount} skill${entry.recommendedSkillCount === 1 ? '' : 's'}`
+        : 'None'
+      return `
+        <article class="wiki-minion-card" data-support-card="${escapeHtml(entry.slug)}">
+          <div class="wiki-minion-card-head">
+            ${iconHtml}
+            <div class="wiki-minion-card-title">
+              <h3><a href="${escapeHtml(entry.href)}">${escapeHtml(entry.name)}</a></h3>
+              <p class="wiki-minion-role">Family: ${escapeHtml(entry.family)}</p>
+            </div>
+          </div>
+          <p class="wiki-support-summary">${escapeHtml(entry.mechanics.shortSummary)}</p>
+          <dl class="wiki-minion-meta">
+            <div><dt>Tier</dt><dd>T${entry.tier}</dd></div>
+            <div><dt>Legal on</dt><dd>${entry.legalMinions.length} skills</dd></div>
+            <div><dt>In-game recs</dt><dd>${escapeHtml(recSummary)}</dd></div>
+          </dl>
+          <div class="wiki-minion-badges">
+            <span class="${attributeBadgeClass(entry.attribute)}">+${entry.attributeCost} ${escapeHtml(entry.attributeShort)}</span>
+            ${covPills}
+          </div>
+        </article>
+      `
+    }).join('')
+
+    return `
+      <section class="wiki-section" id="group-${escapeHtml(group.id)}" aria-labelledby="heading-${escapeHtml(group.id)}">
+        <div class="wiki-section-head">
+          <h2 id="heading-${escapeHtml(group.id)}">${escapeHtml(group.title)} (${group.supports.length})</h2>
+          <p class="wiki-section-desc">${escapeHtml(group.description)}</p>
+        </div>
+        <div class="wiki-minion-grid">
+          ${cardsHtml}
+        </div>
+      </section>
+    `
+  }).join('')
+
+  const unmodeledRowsHtml = model.unmodeledRecommendedSupports.map(item => {
+    const skillLinks = item.skills.map(skill =>
+      `<a href="${escapeHtml(skill.href)}">${escapeHtml(skill.skillName)}</a>${skill.isBindSpectre ? ' <span class="wiki-muted-note">(inherited by Spectre species)</span>' : ''}`,
+    ).join(', ')
+    return `
+      <tr data-unmodeled-support="${escapeHtml(item.name)}" data-unmodeled-tier="${item.tier}">
+        <th scope="row">${escapeHtml(item.name)}</th>
+        <td>Tier ${item.tier}</td>
+        <td><span class="wiki-badge">Not modeled</span></td>
+        <td>${skillLinks}</td>
+      </tr>
+    `
+  }).join('')
+
+  const bodyHtml = `
+      <section class="wiki-hero">
+        <p class="wiki-eyebrow">Patch ${escapeHtml(model.patch)} · ${model.supports.length} modeled supports across ${model.supportFamilyCount} families</p>
+        <h1>Support Gems</h1>
+        <p class="wiki-lede">Every support gem modeled in Summoner of Exile, grouped by Attribute and ordered by Uncut Support Gem Tier (T1–T5). Open any support page for pinned multipliers, exact calculator formulas, legal minion skills, family exclusions, unscored effects, and official PoE2 ${escapeHtml(model.recommendedSupportsPatch)} in-game recommendations.</p>
+        <div class="wiki-jump-bar" aria-label="Support gem sections">
+          ${groupNavHtml}
+        </div>
+      </section>
+      ${groupsHtml}
+
+      <section class="wiki-section" id="unmodeled-recommendations" aria-labelledby="heading-unmodeled">
+        <div class="wiki-section-head">
+          <h2 id="heading-unmodeled">Unmodeled in-game recommended supports (${model.unmodeledRecommendedSupports.length})</h2>
+          <p class="wiki-section-desc">Supports listed in PoE2's official ${escapeHtml(model.recommendedSupportsPatch)} in-game Recommended Support Gems tables for modeled minion skills that are not yet modeled in Summoner of Exile. Listed explicitly as Not modeled with zero invented bonuses.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="wiki-table">
+            <thead>
+              <tr>
+                <th scope="col">Support Gem</th>
+                <th scope="col">Tier</th>
+                <th scope="col">Status</th>
+                <th scope="col">Recommended in-game for</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${unmodeledRowsHtml}
+            </tbody>
+          </table>
+        </div>
+      </section>
+  `
+
+  return renderShell({
+    title: `Support Gems Index (PoE2 ${model.patch})`,
+    description: `Index of all ${model.supports.length} modeled Path of Exile 2 (${model.patch}) support gems across ${model.supportFamilyCount} families plus ${model.unmodeledRecommendedSupports.length} unmodeled in-game recommended supports.`,
+    path: '/wiki/supports/',
+    siteUrl,
+    model,
+    activeNav: 'supports',
+    breadcrumbs: [
+      { label: 'Calculator', href: '/' },
+      { label: 'Wiki', href: '/wiki/' },
+      { label: 'Supports' },
+    ],
+    bodyHtml,
+  })
+}
+
+function renderSupportPage(entry, model, siteUrl) {
+  const { support, mechanics } = entry
+  const iconHtml = entry.iconPath
+    ? `<img class="wiki-detail-icon" src="${escapeHtml(entry.iconPath)}" alt="" width="56" height="56" />`
+    : ''
+
+  const allSiblingsHtml = []
+  if (entry.familySiblings.length > 0) {
+    const links = entry.familySiblings
+      .map(sib => `<a class="wiki-pill-link" href="${escapeHtml(sib.href)}">${escapeHtml(sib.name)} (Tier ${sib.tier} · +${sib.attributeCost} ${escapeHtml(attributeShortLabels[sib.attribute])})</a>`)
+      .join('')
+    allSiblingsHtml.push(`
+      <div class="wiki-sibling-group">
+        <h3>Same gem family (${escapeHtml(entry.family)}) — mutually exclusive on one skill</h3>
+        <div class="wiki-jump-bar">${links}</div>
+      </div>
+    `)
+  }
+  if (entry.exclusionSiblings.length > 0) {
+    const links = entry.exclusionSiblings
+      .map(sib => `<a class="wiki-pill-link" href="${escapeHtml(sib.href)}">${escapeHtml(sib.name)} (Tier ${sib.tier} · +${sib.attributeCost} ${escapeHtml(attributeShortLabels[sib.attribute])})</a>`)
+      .join('')
+    allSiblingsHtml.push(`
+      <div class="wiki-sibling-group">
+        <h3>Calculator model exclusion group (${escapeHtml(entry.modelExclusionGroup)}) — one per skill in model</h3>
+        <div class="wiki-jump-bar">${links}</div>
+      </div>
+    `)
+  }
+
+  const confirmedBullets = [
+    `Pinned PoE2 ${model.patch} support metadata: Tier ${entry.tier}, +${entry.attributeCost} ${entry.attributeLabel}, gem family "${entry.family}".`,
+    ...mechanics.confirmedBullets,
+  ]
+
+  const unscoredHtml = entry.unscoredEffects.length > 0
+    ? `
+      <h4>Deliberately ignored or unscored effects</h4>
+      <ul class="wiki-list" data-unscored-effects>
+        ${entry.unscoredEffects.map(note => `<li>${escapeHtml(note)}</li>`).join('')}
+      </ul>
+    `
+    : `<p class="wiki-note" data-unscored-effects>No extra secondary combat effects are omitted for ${escapeHtml(entry.name)} beyond the global calculator exclusions.</p>`
+
+  const assumptionBullets = [
+    ...mechanics.assumptionBullets,
+    'Automatic attacks and native minion pools only. Command skills, aggro, actual minion survival, and unrecorded gear or passive tree stats stay excluded.',
+  ]
+
+  const excludedCount = model.skills.length - entry.legalMinions.length
+  const legalMinionsRowsHtml = entry.legalMinions.map(minion => {
+    const mIcon = minion.iconPath
+      ? `<img class="wiki-inline-icon" src="${escapeHtml(minion.iconPath)}" alt="" width="24" height="24" loading="lazy" decoding="async" />`
+      : ''
+    const scopeFlags = [
+      minion.isUndead ? 'Undead' : 'Non-Undead',
+      minion.isCompanion ? 'Companion' : null,
+      minion.isSpectre ? 'Bind Spectre' : null,
+    ].filter(Boolean).join(' · ')
+    return `
+      <tr data-legal-minion="${escapeHtml(minion.id)}">
+        <th scope="row"><a class="wiki-entity-link" href="${escapeHtml(minion.href)}">${mIcon}<span>${escapeHtml(minion.name)}</span></a></th>
+        <td>${escapeHtml(minion.role.roleBadge)}</td>
+        <td>${escapeHtml(scopeFlags)}</td>
+      </tr>
+    `
+  }).join('')
+
+  const statusLabel = status => status === 'modeled' ? 'Modeled' : status === 'not-scored-for-minion' ? 'Not scored here' : 'Not modeled'
+  const statusClass = status => status === 'modeled' ? 'wiki-badge wiki-badge-ok' : status === 'not-scored-for-minion' ? 'wiki-badge wiki-badge-warn' : 'wiki-badge'
+
+  let inGameRecsHtml = `<p class="wiki-note">Not listed in the pinned ${escapeHtml(model.recommendedSupportsPatch)} in-game Recommended Support Gems tables for any modeled minion skill (still legal and evaluated by the calculator on all ${entry.legalMinions.length} compatible skills above).</p>`
+  if (entry.directRecommendations.length > 0 || entry.bindSpectreRecommendation !== null) {
+    const directRows = entry.directRecommendations.map(rec => `
+      <tr data-rec-minion="${escapeHtml(rec.skillId)}" data-rec-tier="${rec.tier}" data-rec-status="${escapeHtml(rec.status)}">
+        <th scope="row"><a href="${escapeHtml(rec.href)}">${escapeHtml(rec.skillName)}</a></th>
+        <td>Tier ${rec.tier}</td>
+        <td><span class="${statusClass(rec.status)}">${escapeHtml(statusLabel(rec.status))}</span></td>
+        <td>${rec.status === 'not-scored-for-minion' ? 'Recommended in-game, but outside this minion\'s modeled basic-attack or profile scope in the calculator.' : 'Modeled and eligible in the calculator.'}</td>
+      </tr>
+    `).join('')
+
+    const spectreBlock = entry.bindSpectreRecommendation
+      ? `
+        <div class="wiki-callout" data-rec-bind-spectre="true" data-rec-bind-spectre-tier="${entry.bindSpectreRecommendation.tier}">
+          <p><strong>Bind Spectre skill gem (Tier ${entry.bindSpectreRecommendation.tier}) — inherited by modeled Spectre species:</strong> PoE2's ${escapeHtml(model.recommendedSupportsPatch)} recommendation table attaches to the Bind Spectre skill gem rather than individual monster species. Status across modeled Spectre species:</p>
+          <ul class="wiki-chip-list">
+            ${entry.bindSpectreRecommendation.species.map(spec => `
+              <li data-rec-spectre="${escapeHtml(spec.skillId)}" data-rec-status="${escapeHtml(spec.status)}">
+                <a href="${escapeHtml(spec.href)}">${escapeHtml(spec.skillName)}</a>
+                <span class="${statusClass(spec.status)}">${escapeHtml(statusLabel(spec.status))}</span>
+              </li>
+            `).join('')}
+          </ul>
+        </div>
+      `
+      : ''
+
+    inGameRecsHtml = `
+      <p class="wiki-note">Official PoE2 ${escapeHtml(model.recommendedSupportsPatch)} in-game Recommended Support Gems relationships for ${escapeHtml(entry.name)}.</p>
+      ${directRows ? `
+        <div class="table-wrap">
+          <table class="wiki-table">
+            <thead>
+              <tr>
+                <th scope="col">Minion skill</th>
+                <th scope="col">Rec tier</th>
+                <th scope="col">Calculator status</th>
+                <th scope="col">Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${directRows}
+            </tbody>
+          </table>
+        </div>
+      ` : ''}
+      ${spectreBlock}
+    `
+  }
+
+  const bodyHtml = `
+      <header class="wiki-detail-hero">
+        <div class="wiki-detail-head">
+          ${iconHtml}
+          <div class="wiki-detail-title">
+            <p class="wiki-eyebrow">Support Gem · Tier ${entry.tier} · Patch ${escapeHtml(model.patch)}</p>
+            <h1>${escapeHtml(entry.name)}</h1>
+            <p class="wiki-detail-role">${escapeHtml(entry.mechanics.shortSummary)}</p>
+          </div>
+        </div>
+        <div class="wiki-minion-badges">
+          <span class="wiki-badge wiki-badge-ok" data-support-tier="Tier ${entry.tier}">Tier ${entry.tier}</span>
+          <span class="${attributeBadgeClass(entry.attribute)}" data-support-attribute="+${entry.attributeCost} ${escapeHtml(entry.attributeLabel)}">+${entry.attributeCost} ${escapeHtml(entry.attributeLabel)}</span>
+          <span class="wiki-badge" data-support-family="${escapeHtml(entry.family)}">Family: ${escapeHtml(entry.family)}</span>
+          <span class="wiki-badge">Legal on ${entry.legalMinions.length} skills</span>
+          ${entry.context === 'muster' ? '<span class="wiki-badge wiki-badge-warn">Context: Undead reviving types</span>' : ''}
+        </div>
+        <div class="wiki-hero-actions">
+          <a class="wiki-btn wiki-btn-primary" href="/">Optimize in calculator</a>
+          <a class="wiki-btn" href="/wiki/supports/">All supports</a>
+        </div>
+      </header>
+
+      <nav class="wiki-toc" aria-label="On this page">
+        <a href="#effect-model">Effect and calculator model</a>
+        <a href="#confirmed-vs-assumptions">Confirmed vs assumptions</a>
+        <a href="#legal-minions">Legal minion skills</a>
+        <a href="#in-game-recommendations">In-game recommendations</a>
+        <a href="#sources">Sources</a>
+      </nav>
+
+      <section class="wiki-section" id="effect-model" aria-labelledby="heading-effect">
+        <h2 id="heading-effect">Exact effect and how the calculator models ${escapeHtml(entry.name)}</h2>
+        <dl class="wiki-dl wiki-dl-grid">
+          <div><dt>Uncut support tier</dt><dd>Tier ${entry.tier} (requires Level ${entry.tier}+ Uncut Support Gem)</dd></div>
+          <div><dt>Attribute cost</dt><dd>+${entry.attributeCost} ${escapeHtml(entry.attributeLabel)} (+${entry.attributeCost} ${escapeHtml(entry.attributeShort)})</dd></div>
+          <div><dt>Gem family</dt><dd>${escapeHtml(entry.family)}${entry.familySiblings.length ? ` (mutually exclusive with ${escapeHtml(formatList(entry.familySiblings.map(s => s.name)))})` : ' (single modeled tier)'}</dd></div>
+          <div><dt>Damage coverage</dt><dd>${escapeHtml(COVERAGE_LABELS[entry.coverage.damage])}</dd></div>
+          <div><dt>Freeze coverage</dt><dd>${escapeHtml(COVERAGE_LABELS[entry.coverage.freeze])}</dd></div>
+          <div><dt>Durability coverage</dt><dd>${escapeHtml(COVERAGE_LABELS[entry.coverage.durability])}</dd></div>
+        </dl>
+
+        <h3>Pinned ${escapeHtml(model.patch)} effect</h3>
+        <p class="wiki-callout">${escapeHtml(mechanics.pinnedEffect)}</p>
+
+        <h3>Calculator behavior</h3>
+        <p class="wiki-note">${escapeHtml(mechanics.calculatorModel)}</p>
+
+        ${allSiblingsHtml.join('')}
+      </section>
+
+      <section class="wiki-section" id="confirmed-vs-assumptions" aria-labelledby="heading-separation">
+        <h2 id="heading-separation">Confirmed data vs modeling assumptions</h2>
+        <div class="wiki-split-cards">
+          <article class="wiki-card" data-card="confirmed">
+            <p class="wiki-eyebrow">Confirmed ${escapeHtml(model.patch)} data</p>
+            <h3>Verified from pinned game data</h3>
+            <ul class="wiki-list">
+              ${confirmedBullets.map(item => `<li>${escapeHtml(item)}</li>`).join('')}
+            </ul>
+          </article>
+          <article class="wiki-card wiki-card-warn" data-card="assumptions">
+            <p class="wiki-eyebrow">Modeling assumptions and unscored mechanics</p>
+            <h3>What the calculator deliberately ignores or assumes</h3>
+            ${unscoredHtml}
+            <h4>Model scope and assumptions</h4>
+            <ul class="wiki-list">
+              ${assumptionBullets.map(item => `<li>${escapeHtml(item)}</li>`).join('')}
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <section class="wiki-section" id="legal-minions" aria-labelledby="heading-legal-minions">
+        <h2 id="heading-legal-minions">Legal minion skills (${entry.legalMinions.length} of ${model.skills.length} modeled)</h2>
+        <p class="wiki-note">Computed with the exact calculator support compatibility rules${entry.name === 'Muster' ? ` (including the PoE2 ${escapeHtml(model.patch)} Undead-only Muster rule excluding ${escapeHtml(formatList(model.skills.filter(s => !s.isUndead).map(s => s.name)))})` : ''}.${excludedCount > 0 ? ` ${excludedCount} modeled skill${excludedCount === 1 ? ' is' : 's are'} excluded.` : ' Compatible with every modeled minion skill.'}</p>
+        <div class="table-wrap">
+          <table class="wiki-table">
+            <thead>
+              <tr>
+                <th scope="col">Minion skill</th>
+                <th scope="col">Role and damage</th>
+                <th scope="col">Tags / scope</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${legalMinionsRowsHtml}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="wiki-section" id="in-game-recommendations" aria-labelledby="heading-in-game-recs">
+        <h2 id="heading-in-game-recs">In-game Recommended Support Gems (${escapeHtml(model.recommendedSupportsPatch)})</h2>
+        ${inGameRecsHtml}
+      </section>
+
+      ${renderSourcesSection(entry, model)}
+  `
+
+  const description = `${entry.name} support gem in Path of Exile 2 (${model.patch}): Tier ${entry.tier}, +${entry.attributeCost} ${entry.attributeLabel}, ${mechanics.shortSummary}. Legal on ${entry.legalMinions.length} modeled minion skills.`
+  return renderShell({
+    title: `${entry.name} Support Gem (PoE2 ${model.patch})`,
+    description,
+    path: entry.href,
+    siteUrl,
+    model,
+    activeNav: 'supports',
+    breadcrumbs: [
+      { label: 'Calculator', href: '/' },
+      { label: 'Wiki', href: '/wiki/' },
+      { label: 'Supports', href: '/wiki/supports/' },
+      { label: entry.name },
+    ],
+    bodyHtml,
+  })
+}
+
 function normalizeSitemapSiteUrl(siteUrl) {
   if (typeof siteUrl !== 'string') return null
   const trimmed = siteUrl.trim().replace(/\/+$/, '')
@@ -1668,6 +2893,8 @@ function renderSitemapXml(model, siteUrl) {
     '/wiki/',
     '/wiki/minions/',
     ...model.skills.map(entry => entry.href),
+    '/wiki/supports/',
+    ...model.supports.map(entry => entry.href),
   ]
   const urls = paths.map(path => `  <url><loc>${escapeHtml(`${prefix}${path}`)}</loc></url>`).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -1782,7 +3009,17 @@ code { padding: 0.08rem 0.3rem; border-radius: 4px; background: #181b1d; color: 
 .wiki-badge, .wiki-tag { display: inline-flex; align-items: center; max-width: 100%; padding: 0.18rem 0.5rem; border: 1px solid #454642; border-radius: var(--radius-sm); background: #181b1d; color: #c4c4ba; font-size: 0.73rem; line-height: 1.3; overflow-wrap: anywhere; }
 .wiki-badge-ok { border-color: #4f6b55; background: #142019; color: #aed6b3; }
 .wiki-badge-warn { border-color: #7c5e36; background: #201911; color: #e6ba7d; }
+.wiki-badge-str { border-color: #7c403c; background: #211414; color: #ebb1aa; }
+.wiki-badge-dex { border-color: #3f6d4c; background: #132018; color: #a7d9b3; }
+.wiki-badge-int { border-color: #3d5d84; background: #131c28; color: #aac9ec; }
 .wiki-tag { border-color: #36393b; background: #121517; color: #9fa39b; text-transform: lowercase; }
+.wiki-support-summary { margin: 0; color: #c8c5ba; font-size: 0.84rem; line-height: 1.5; }
+.wiki-sibling-group { margin-top: 1.1rem; }
+.wiki-inline-icon { flex: none; width: 24px; height: 24px; border-radius: 4px; border: 1px solid #49402f; background: #0b0d0e; object-fit: cover; }
+.wiki-entity-link { display: inline-flex; align-items: center; gap: 0.5rem; }
+.wiki-chip-list { list-style: none; margin: 0.75rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.wiki-chip-list li { display: inline-flex; align-items: center; gap: 0.45rem; max-width: 100%; padding: 0.3rem 0.55rem; border: 1px solid #35342f; border-radius: var(--radius-sm); background: #121517; font-size: 0.82rem; }
+.wiki-muted-note { color: #94978f; font-size: 0.78rem; }
 
 .wiki-detail-hero { padding: 1.25rem 1.45rem; border: 1px solid #49402f; border-radius: var(--radius-lg); background: #111416; }
 @media (max-width: 520px) {
@@ -1856,6 +3093,10 @@ export function renderWikiSite({
   files.set('wiki/minions/index.html', renderMinionsIndexPage(model, normalizedSiteUrl))
   for (const entry of model.skills) {
     files.set(`wiki/minions/${entry.id}/index.html`, renderMinionPage(entry, model, normalizedSiteUrl))
+  }
+  files.set('wiki/supports/index.html', renderSupportsIndexPage(model, normalizedSiteUrl))
+  for (const entry of model.supports) {
+    files.set(`wiki/supports/${entry.slug}/index.html`, renderSupportPage(entry, model, normalizedSiteUrl))
   }
   // Emit sitemap.xml only when a public siteUrl is configured so <loc> entries always carry absolute URLs per sitemaps.org.
   if (normalizedSiteUrl) {

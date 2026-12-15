@@ -86,6 +86,13 @@ export type Attribute = 'strength' | 'dexterity' | 'intelligence'
 export const supportAttributes = ['strength', 'dexterity', 'intelligence'] as const
 export const attributeLabels: Record<Attribute, string> = { strength: 'Strength', dexterity: 'Dexterity', intelligence: 'Intelligence' }
 export const attributeShortLabels: Record<Attribute, string> = { strength: 'Str', dexterity: 'Dex', intelligence: 'Int' }
+export function supportWikiSlug(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
 export type AttributeLimits = Partial<Record<Attribute, number>>
 export type AttributeLimitTuple = readonly [number | null, number | null, number | null]
 export type AttributeCostTuple = readonly [number, number, number]

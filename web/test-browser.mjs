@@ -6725,7 +6725,7 @@ if (!hasSmokeUrlFlag) {
     }
   })
 
-  test('Static wiki hub, minions index, and sample minion pages render cleanly across 390/1279/1280/1607 px with zero console errors and zero horizontal overflow', { timeout: 120000 }, async t => {
+  test('Static wiki hub, minions index, supports index, and sample minion/support pages render cleanly across 390/1279/1280/1607 px with zero console errors and zero horizontal overflow', { timeout: 120000 }, async t => {
     if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
     const directory = mkdtempSync(join(tmpdir(), 'poe2-wiki-minions-'))
     let server, cdp
@@ -6744,6 +6744,11 @@ if (!hasSmokeUrlFlag) {
       { path: '/wiki/minions/frost-mage/', expectedH1: 'Skeletal Frost Mage' },
       { path: '/wiki/minions/vaal-guard/', expectedH1: 'Vaal Guard' },
       { path: '/wiki/minions/ravenous-swarm/', expectedH1: 'Ravenous Swarm' },
+      { path: '/wiki/supports/', expectedH1: 'Support Gems' },
+      { path: '/wiki/supports/multishot-ii/', expectedH1: 'Multishot II' },
+      { path: '/wiki/supports/corrosion/', expectedH1: 'Corrosion' },
+      { path: '/wiki/supports/minion-mastery/', expectedH1: 'Minion Mastery' },
+      { path: '/wiki/supports/magnified-area-ii/', expectedH1: 'Magnified Area II' },
     ]
     for (const viewport of viewports) {
       // Check main calculator header & footer Wiki links without disturbing calculator layout.

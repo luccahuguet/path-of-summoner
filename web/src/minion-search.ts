@@ -1373,7 +1373,7 @@ function measure(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, all
     }
   }
   for (const [id, multiplier] of Object.entries(policy.damageMultipliers ?? {})) {
-    const muster = policy.fixedSupports?.[id]?.includes('Muster') && multiplier === 1 + 0.07 * undeadRevivingTypes.length
+    const muster = policy.fixedSupports?.[id]?.includes('Muster') && multiplier === 1 + supportValues.musterPerType * undeadRevivingTypes.length
     assumptionsUsed.push({ scope: `${id}.damageMultiplier`, value: multiplier, source: muster ? snapshot.catalog.source.files.sup_int : 'Caller-supplied search policy', patch, confidence: muster ? 'medium' : 'low', note: muster ? 'Muster: 7% more damage for Undead minions per distinct configured Undead reviving type, including selected Undead types with zero living presence. Non-Undead minions do not supply credit. Spectre species share one Undead type. The 1.0.0 rule is high confidence. Death persistence has medium-confidence historical evidence, without a controlled 0.5.5 or 1.0.0 trace. See REFERENCES.md#muster.' : 'Fixed policy multiplier. Not an independently verified mechanic.' })
   }
   return {
@@ -1783,7 +1783,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   const started = performance.now(), context = prepare(snapshot, policy)
   const freeWarriorForced = isFreeWarriorForced(snapshot, assumptions, context, fullSupportSets)
   const required = freeWarriorForced ? new Set([...context.required, 'warrior']) : context.required
-  const musterMultiplier = musterContext && policy.requiredTypes?.length ? 1 + .07 * policy.requiredTypes.length : undefined
+  const musterMultiplier = musterContext && policy.requiredTypes?.length ? 1 + supportValues.musterPerType * policy.requiredTypes.length : undefined
   const diagnostics = [...snapshot.diagnostics]
   const excludedGroups = snapshot.groups.filter(g => !context.allowed(g) || !context.eligible(g)).map(g => ({ group: g.id, reasons: [...(context.eligible(g) ? [] : g.missing), ...(context.allowed(g) ? [] : ['excluded by scenario policy or unconfirmed/disabled summoning'])] }))
   const groups = snapshot.groups.filter(g => context.allowed(g) && context.eligible(g)).sort((a, b) => a.id.localeCompare(b.id))

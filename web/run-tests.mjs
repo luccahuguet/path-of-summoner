@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 // Each phase's heap limit is a tripwire that fails a runaway file fast, well before the cgroup cap.
 const webDir = fileURLToPath(new URL('.', import.meta.url))
 const uiFile = name => /^test-(?:browser|generated-minions|recommended-supports|unique-items|ui-.*)\.mjs$/.test(name)
-const distFile = name => /^test-(?:browser|public-bundle|recommended-supports|unique-items|wiki-minions)\.mjs$/.test(name)
+const distFile = name => /^test-(?:browser|public-bundle|recommended-supports|unique-items|wiki-(?:minions|supports))\.mjs$/.test(name)
 const tiers = [
   { name: 'unit', files: name => !uiFile(name), concurrency: 3, heapMb: 768 },
   { name: 'ui', files: uiFile, concurrency: 1, heapMb: 1536 },
