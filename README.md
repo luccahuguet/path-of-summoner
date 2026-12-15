@@ -120,6 +120,8 @@ Options:
 - `--hold-seconds N` — Set the Minion hold target in seconds (`1`–`600`, default `30`) used by `--area-levels`.
 - `--map-ele-res N`, `--map-life N`, `--map-ailment N`, `--map-crit-red N`, `--map-dmg N`, `--map-speed N`, `--map-extra-dmg N` — Apply optional pinned `1.0.0.1` Waystone map modifiers (`0` by default) to DPS, Freeze, kill time, discrete cadence, holding time, and Power level.
 - `--boss-preset ID` — Target one of the 8 pinned PoE2 `1.0.0.1` endgame boss presets (`map-boss-t15`, `map-boss-t16`, `arbiter-of-ash`, `xesht`, `olroth`, `king-in-the-mists`, `trialmaster`, or `zarokh`) and print Boss kill time, discrete hits, Armour Break time, and low-confidence boss hold readouts.
+- `--target-chaos-res N` — Override target effective Chaos resistance (`-100` to `100`, default `0` or the active boss preset's Chaos resistance) for Poison Chaos DoT, Corrosion Armour Break speed, and Chaos hits such as Lich Unholy Might without affecting elemental resistances or Freeze.
+- `--rage-mode MODE` — Switch Rage supports between `ramped` (default, hit-by-hit over the fight horizon) and `steady` (flat 30 Rage).
 
 Diagnostic scripts in `web/` include `node benchmark-minions.mjs --help` for opt-in performance benchmarks and `node minion-responsiveness.mjs` for theoretical equal-DPS action-timing checks.
 

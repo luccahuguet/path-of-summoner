@@ -1903,7 +1903,7 @@ test('each combination copies only essential lineup information with independent
   assert.ok(writes[0].includes(`Score: ${Math.round(row.fitScore * 10) / 10}/100`))
   assert.doesNotMatch(writes[0], /\bSafety\b/)
   assert.ok(writes[0].includes(`Average DPS: ${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(row.candidate.metrics.damage.averageDps)}`))
-  assert.match(writes[0], /Target: Generic campaign boss \(assumption\).*enemy level 38 \(supplied\).*armour 250\.5.*Cold \/ Fire \/ Lightning -25% \/ 0% \/ 100%/)
+  assert.match(writes[0], /Target: Generic campaign boss \(assumption\).*enemy level 38 \(supplied\).*armour 250\.5.*Cold \/ Fire \/ Lightning -25% \/ 0% \/ 100% · Chaos 0%/)
   assert.match(writes[0], /Combat: 75% melee.*80% ranged.*80% Lightning Wraith firing.*30% assumed Shock.*4 pack targets/)
   assert.match(writes[0], /firing basis: conditional on ability to act/)
   assert.match(writes[0], /Capacity: .*full-count raw \/ .*available/)
@@ -1919,7 +1919,7 @@ test('each combination copies only essential lineup information with independent
   assert.doesNotMatch(writes[0], /;/)
   for (const a of row.candidate.allocations) assert.ok(writes[0].includes(minionActionSummary(result.snapshot.groups.find(g => g.id === a.group).skill, a.supports)))
   // Per-minion share lines add about 110 characters each. Catalog or ID dumps would run to many thousands.
-  assert.ok(writes[0].length < 2500, `A summary must not include the catalog or generated IDs (${writes[0].length})`)
+  assert.ok(writes[0].length < 2600, `A summary must not include the catalog or generated IDs (${writes[0].length})`)
   for (const unit of result.rows[0].candidate.units) {
     assert.ok(writes[0].includes(`${unit.count} × ${unit.name} · level ${unit.effective_level} · quality ${unit.quality}%`))
     for (const support of unit.supports) assert.ok(writes[0].includes(support))
@@ -9986,6 +9986,131 @@ test('Advanced assumptions Fight horizon and Rage mode selector persist via loca
   assert.equal(valueOf(view.control('rage-mode')), 'ramped')
   assert.equal(requests.at(-1).options.overrides.combat?.rage_mode, undefined)
   assert.equal(address.location.search, '')
+
+  view.dispose()
+})
+
+test('Advanced assumptions Effective Chaos resistance input updates worker overrides, boss preview, target summary, Copy, Super copy, AreaPowerDrawer, Save/Reset, and share URL with zero semicolons', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t)
+  const requests = []
+  const WorkerClass = class {
+    postMessage(request) {
+      requests.push(request)
+      const result = compareMinionOptions(journal, research, request.options)
+      this.onmessage?.({ data: { type: 'result', id: request.id, result } })
+    }
+    terminate() {}
+  }
+  const mount = (share = undefined) => clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 0, share }, v => v.MinionOptions({ compareFeedbackMinMs: 0, share }))
+  let view = await mount()
+  const submit = name => view.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name } })
+
+  // Default state: input exists beside Cold/Fire/Lightning, placeholder is 0, share URL is empty, target summary shows Chaos 0%.
+  const chaosInput = view.control('enemy-chaos-resistance')
+  assert.ok(chaosInput, 'Effective Chaos resistance input exists')
+  assert.equal(chaosInput.props.min, '-100')
+  assert.equal(chaosInput.props.max, '100')
+  assert.equal(chaosInput.props.step, 'any')
+  assert.equal(chaosInput.props.placeholder, '0')
+  assert.equal(valueOf(chaosInput), '')
+  assert.match(text(chaosInput.parent), /Effective Chaos resistance %/)
+  assert.match(text(chaosInput.parent), /Blank uses the target default\. Affects Poison and Chaos hits\./)
+  assert.doesNotMatch(text(chaosInput.parent), /;/)
+  const fullText = () => view.nodes().map(text).join('\n')
+  assert.equal(address.location.search, '')
+  assert.match(fullText(), /Cold \/ Fire \/ Lightning 30% \/ 30% \/ 30% · Chaos 0%/)
+
+  // Editing Effective Chaos resistance to 50 with a Boss preset updates Boss preview, Current overrides, worker payload, target summary, Copy, Super copy, AreaPowerDrawer, localStorage, and share URL.
+  view.control('boss-preset').props.onChange({ currentTarget: { value: 'arbiter-of-ash' } })
+  chaosInput.props.onInput(inputEvent('50'))
+  const bossPreview = view.nodes().find(n => n.props?.['data-boss-preset-preview'] === 'arbiter-of-ash')
+  assert.ok(bossPreview, 'Boss preset preview renders')
+  assert.match(text(bossPreview), /Cold -15% · Fire 45% · Ltng 0% · Chaos 50%/)
+  assert.match(text(bossPreview), /Custom override \(preset Cold -15% · Fire 45% · Lightning 0% · Chaos 0%\)/)
+
+  const overridesPanel = view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')
+  assert.match(text(overridesPanel), /Effective Chaos resistance.*50%/)
+
+  submit('save-inputs')
+  assert.equal(requests.at(-1).options.overrides.target?.chaos_resistance, 50)
+  assert.equal(requests.at(-1).options.overrides.target?.boss_preset, 'arbiter-of-ash')
+  assert.equal(address.location.search, '?v=1&boss=arbiter-of-ash&target=chaos_resistance:50')
+  const saved = JSON.parse(items.get(savedInputsKey))
+  assert.equal(saved.target?.chaos_resistance, 50)
+  assert.match(fullText(), /Cold \/ Fire \/ Lightning -15% \/ 45% \/ 0% · Chaos 50%/)
+
+  // Open AreaPowerDrawer on #1 card and verify both Boss panel and scope note show Chaos 50%.
+  const areaDrawer = view.nodes().find(n => n.type === 'details' && n.props?.class === 'area-power-drawer')
+  assert.ok(areaDrawer, 'AreaPowerDrawer renders')
+  areaDrawer.props.onToggle({ currentTarget: { open: true } })
+  assert.match(text(areaDrawer), /Cold -15% · Fire 45% · Lightning 0% · Chaos 50%/)
+  assert.doesNotMatch(text(areaDrawer), /;/)
+
+  // Copy and Super copy on #1 card both report Chaos 50% with zero semicolons.
+  const copyBtn = view.nodes().find(n => n.type === 'button' && text(n) === 'Copy')
+  const superCopyBtn = view.nodes().find(n => n.type === 'button' && text(n) === 'Super copy')
+  assert.ok(copyBtn && superCopyBtn)
+  await copyBtn.props.onClick()
+  const copiedShort = address.copied.at(-1)
+  assert.match(copiedShort, /Target: .*Cold \/ Fire \/ Lightning -15% \/ 45% \/ 0% · Chaos 50%/)
+  assert.doesNotMatch(copiedShort, /;/)
+
+  await superCopyBtn.props.onClick()
+  const copiedSuper = address.copied.at(-1)
+  assert.match(copiedSuper, /\*\*Enemy Resistances\*\*: Cold -15% · Fire 45% · Lightning 0% · Chaos 50%/)
+  assert.doesNotMatch(copiedSuper, /;/)
+
+  // Export JSON and Export YAML both serialize target.chaos_resistance cleanly.
+  const exportedBlobs = []
+  const origCreateObj = URL.createObjectURL
+  const origRevokeObj = URL.revokeObjectURL
+  const origDoc = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  URL.createObjectURL = blob => { exportedBlobs.push(blob); return `blob:chaos-${exportedBlobs.length}` }
+  URL.revokeObjectURL = () => {}
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({ click() {} }) } })
+  t.after(() => {
+    URL.createObjectURL = origCreateObj
+    URL.revokeObjectURL = origRevokeObj
+    if (origDoc) Object.defineProperty(globalThis, 'document', origDoc); else delete globalThis.document
+  })
+  view.control('export-planning-json').props.onClick()
+  await view.control('export-planning-yaml').props.onClick()
+  assert.equal(exportedBlobs.length, 2)
+  const exportedJson = JSON.parse(await exportedBlobs[0].text())
+  assert.equal(exportedJson.target?.chaos_resistance, 50)
+  const exportedYamlText = await exportedBlobs[1].text()
+  assert.match(exportedYamlText, /chaos_resistance:\s*50/)
+
+  // Invalid Chaos resistance (> 100) is rejected on save without overwriting saved inputs.
+  const beforeCount = requests.length
+  view.control('enemy-chaos-resistance').props.onInput(inputEvent('101'))
+  submit('save-inputs')
+  assert.equal(requests.length, beforeCount)
+  assert.equal(JSON.parse(items.get(savedInputsKey)).target?.chaos_resistance, 50)
+
+  // Reloading from localStorage restores Effective Chaos resistance = 50 cleanly.
+  view.dispose()
+  view = await mount()
+  assert.equal(valueOf(view.control('enemy-chaos-resistance')), 50)
+
+  // Reloading from share URL with empty localStorage restores chaos_resistance = 50 cleanly.
+  const sharedQuery = address.location.search
+  view.dispose()
+  items.clear()
+  address.location.search = sharedQuery
+  const decoded = decodeShareUrl(sharedQuery, research)
+  assert.equal(decoded.error, undefined)
+  view = await mount(decoded)
+  assert.equal(valueOf(view.control('enemy-chaos-resistance')), 50)
+
+  // Reset default assumptions clears target.chaos_resistance back to blank (0% placeholder) and clean share URL.
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(valueOf(view.control('enemy-chaos-resistance')), '')
+  assert.equal(view.control('enemy-chaos-resistance').props.placeholder, '0')
+  assert.equal(requests.at(-1).options.overrides.target?.chaos_resistance, undefined)
+  assert.equal(address.location.search, '')
+  assert.match(fullText(), /Cold \/ Fire \/ Lightning 30% \/ 30% \/ 30% · Chaos 0%/)
 
   view.dispose()
 })

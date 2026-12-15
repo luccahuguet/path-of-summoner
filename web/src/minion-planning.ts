@@ -191,7 +191,7 @@ export interface PlanningOverrides {
   bones_of_ullr_efficiency_percent?: number
   reservation_efficiency?: { passives?: number[]; custom?: CustomReservationModifier[] }
   combat?: Partial<Pick<DamageAssumptions, 'uptime_basis' | 'warrior_attack_uptime' | 'ranged_firing_uptime' | 'lightning_firing_uptime' | 'shock_uptime' | 'ice_armour_uptime' | 'armour_break_uptime' | 'armour_break_horizon_seconds' | 'rage_mode' | 'pack_targets' | 'pack_formation' | 'pack_radius_metres' | 'unknown_pack_coverage' | 'pierce_followthrough' | 'freeze_threshold' | 'enemy_cold_resistance' | 'freeze_window'>>
-  target?: { boss_preset?: BossPresetId; level?: number; armour?: number; cold_resistance?: number; fire_resistance?: number; lightning_resistance?: number; freeze_threshold?: number; life?: number }
+  target?: { boss_preset?: BossPresetId; level?: number; armour?: number; cold_resistance?: number; fire_resistance?: number; lightning_resistance?: number; chaos_resistance?: number; freeze_threshold?: number; life?: number }
   attributes?: AttributeLimits // Optional cumulative support attribute limits (Str/Dex/Int), blank by default.
   groups?: Record<string, {
     base_level?: number; effective_level?: number; quality?: number; summoned?: boolean // Group quality is accepted for older files; ignored.
@@ -923,7 +923,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   for (const key of Object.keys(research.damage_assumptions)) ensure(Object.hasOwn(research.assumption_evidence, key), `Missing assumption evidence: ${key}`)
   for (const entry of Object.values(research.model_assumptions)) ensure(Object.hasOwn(entry, 'value') && entry.value !== undefined, 'Missing model assumption value')
   keys(overrides, ['spirit', 'free_warriors_from_sceptre', 'discipline_level', 'sceptre_mods', 'ascendancy', 'map_mods', 'support_sockets', 'max_support_gems', 'support_gems_by_level', 'skill_gems_by_level', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'warrior_sceptre_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases', 'required_groups', 'excluded_supports'], 'planning override')
-  keys(overrides.target, ['boss_preset', 'level', 'armour', 'cold_resistance', 'fire_resistance', 'lightning_resistance', 'freeze_threshold', 'life'], 'target override')
+  keys(overrides.target, ['boss_preset', 'level', 'armour', 'cold_resistance', 'fire_resistance', 'lightning_resistance', 'chaos_resistance', 'freeze_threshold', 'life'], 'target override')
   for (const [key, value] of Object.entries(overrides.target ?? {})) {
     if (value === undefined) continue
     if (key === 'boss_preset') {

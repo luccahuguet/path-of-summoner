@@ -43,6 +43,7 @@ const { positionals, values } = parseArgs({
     'map-speed': { type: 'string' },
     'map-extra-dmg': { type: 'string' },
     'boss-preset': { type: 'string' },
+    'target-chaos-res': { type: 'string' },
     'rage-mode': { type: 'string' },
   },
 })
@@ -81,6 +82,21 @@ if (cliBossPreset !== undefined) {
     }
   }
 }
+const cliTargetChaosResRaw = values['target-chaos-res']
+let cliTargetChaosRes
+if (cliTargetChaosResRaw !== undefined) {
+  assert.ok(cliTargetChaosResRaw.trim() !== '', 'Target Chaos resistance must be a finite number from -100 to 100')
+  cliTargetChaosRes = Number(cliTargetChaosResRaw)
+  assert.ok(Number.isFinite(cliTargetChaosRes) && cliTargetChaosRes >= -100 && cliTargetChaosRes <= 100, 'Target Chaos resistance must be a finite number from -100 to 100')
+  assert.ok(rawOverrides && typeof rawOverrides === 'object' && !Array.isArray(rawOverrides), 'Planning overrides must be a mapping object')
+  if (rawOverrides.target !== undefined) {
+    assert.ok(rawOverrides.target && typeof rawOverrides.target === 'object' && !Array.isArray(rawOverrides.target), 'Target overrides must be a mapping object')
+    if (rawOverrides.target.chaos_resistance !== undefined) {
+      const rawChaos = rawOverrides.target.chaos_resistance
+      assert.ok(typeof rawChaos === 'number' && Number.isFinite(rawChaos) && rawChaos >= -100 && rawChaos <= 100, 'Planning target chaos_resistance must be a finite number from -100 to 100')
+    }
+  }
+}
 const cliRageMode = values['rage-mode']
 if (cliRageMode !== undefined) {
   assert.ok(isRageMode(cliRageMode), `Rage mode must be one of ${rageModes.join(', ')}`)
@@ -92,11 +108,18 @@ if (cliRageMode !== undefined) {
     }
   }
 }
-const overrides = hasCliMapMods || cliBossPreset !== undefined || cliRageMode !== undefined
+const hasCliTarget = cliBossPreset !== undefined || cliTargetChaosRes !== undefined
+const overrides = hasCliMapMods || hasCliTarget || cliRageMode !== undefined
   ? {
       ...rawOverrides,
       ...(hasCliMapMods ? { map_mods: { ...(rawOverrides.map_mods ?? {}), ...cliMapMods } } : {}),
-      ...(cliBossPreset !== undefined ? { target: { ...(rawOverrides.target ?? {}), boss_preset: cliBossPreset } } : {}),
+      ...(hasCliTarget ? {
+        target: {
+          ...(rawOverrides.target ?? {}),
+          ...(cliBossPreset !== undefined ? { boss_preset: cliBossPreset } : {}),
+          ...(cliTargetChaosRes !== undefined ? { chaos_resistance: cliTargetChaosRes } : {}),
+        },
+      } : {}),
       ...(cliRageMode !== undefined ? { combat: { ...(rawOverrides.combat ?? {}), rage_mode: cliRageMode } } : {}),
     }
   : rawOverrides
@@ -178,13 +201,14 @@ console.log(`Pack coverage: ${packCoverageSummary(generated.assumptions)}. Boss/
 const effColdRes = effectiveMapElementalResistance(generated.assumptions.enemy_cold_resistance ?? 0, activeMapMods)
 const effFireRes = effectiveMapElementalResistance(generated.assumptions.enemy_fire_resistance ?? 0, activeMapMods)
 const effLightningRes = effectiveMapElementalResistance(generated.assumptions.enemy_lightning_resistance ?? 0, activeMapMods)
+const effChaosRes = generated.assumptions.enemy_chaos_resistance ?? 0
 const targetLifeText = generated.assumptions.enemy_life === undefined
   ? 'unknown (kill-before-Freeze unmodeled)'
   : activeMapLifeMult > 1
     ? `${generated.assumptions.enemy_life} (effective ${Math.round(generated.assumptions.enemy_life * activeMapLifeMult * 100) / 100} with +${activeMapMods.monster_more_life_pct}% map Life)`
     : String(generated.assumptions.enemy_life)
 const targetLifeLabel = generated.target.bossPreset ? 'Freeze-cap Target Life' : 'Life'
-console.log(`Target: ${generated.target.name}; enemy level ${generated.target.level ?? 'unknown'} (${generated.target.levelSource}); armour ${generated.assumptions.enemy_armour}; Cold / Fire / Lightning ${effColdRes}% / ${effFireRes}% / ${effLightningRes}%; ${targetLifeLabel} ${targetLifeText}. Pack targets share these assumed defenses. DPS includes resistance, hit-size armour and assumed Shock.`)
+console.log(`Target: ${generated.target.name}; enemy level ${generated.target.level ?? 'unknown'} (${generated.target.levelSource}); armour ${generated.assumptions.enemy_armour}; Cold / Fire / Lightning ${effColdRes}% / ${effFireRes}% / ${effLightningRes}%, Chaos ${effChaosRes}%; ${targetLifeLabel} ${targetLifeText}. Pack targets share these assumed defenses. DPS includes resistance, hit-size armour and assumed Shock.`)
 if (generated.target.bossPreset) {
   const bp = generated.target.bossPreset
   console.log(`Endgame boss preset (1.0.0.1): ${formatBossPresetSummary(bp)}. ${bp.sourceNote} ${bp.unmodeledNote}`)

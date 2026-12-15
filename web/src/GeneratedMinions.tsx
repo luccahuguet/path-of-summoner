@@ -177,7 +177,7 @@ const planningLabels: Record<string, string> = {
   warrior_sceptre_level: 'Warrior sceptre level',
   bones_of_ullr_efficiency_percent: 'Bones of Ullr efficiency',
   'target.boss_preset': 'Endgame boss preset', 'target.level': 'Enemy level', 'target.armour': 'Enemy armour', 'target.life': 'Target Life',
-  cold_resistance: 'Effective Cold resistance', fire_resistance: 'Effective Fire resistance', lightning_resistance: 'Effective Lightning resistance',
+  cold_resistance: 'Effective Cold resistance', fire_resistance: 'Effective Fire resistance', lightning_resistance: 'Effective Lightning resistance', chaos_resistance: 'Effective Chaos resistance',
   warrior_attack_uptime: 'Melee uptime', ranged_firing_uptime: 'Ranged uptime', lightning_firing_uptime: 'Lightning Wraith firing uptime', shock_uptime: 'Assumed Shock uptime', ice_armour_uptime: 'Ice Armour uptime (opt-in)', armour_break_horizon_seconds: 'Fight horizon (Armour Break & Rage)', armour_break_uptime: 'Armour Break uptime override', rage_mode: 'Rage mode',
   uptime_basis: 'Firing basis', pack_targets: 'Pack targets', freeze_threshold: 'Target Freeze threshold', pack_freeze_threshold: 'Pack Freeze threshold', freeze_window: 'Freeze usefulness window',
   pack_formation: 'Pack formation', pack_radius_metres: 'Pack radius (m)', unknown_pack_coverage: 'Unknown Wraith coverage', pierce_followthrough: 'Aligned Pierce follow-up',
@@ -1170,6 +1170,7 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
     const cold = effectiveMapElementalResistance(result().assumptions.enemy_cold_resistance ?? 0, mapMods)
     const fire = effectiveMapElementalResistance(result().assumptions.enemy_fire_resistance ?? 0, mapMods)
     const lightning = effectiveMapElementalResistance(result().assumptions.enemy_lightning_resistance ?? 0, mapMods)
+    const chaos = result().assumptions.enemy_chaos_resistance ?? 0
     const baseLife = result().assumptions.enemy_life
     const lifeMult = mapLifeMultiplier(mapMods)
     const lifeText = baseLife === undefined
@@ -1177,7 +1178,7 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
       : lifeMult > 1
         ? `${baseLife} (effective ${decimal.format(baseLife * lifeMult)} with +${mapMods!.monster_more_life_pct}% map Life)`
         : String(baseLife)
-    return `${result().target.name} · enemy level ${result().target.level ?? 'unknown'} (${result().target.levelSource}) · armour ${result().assumptions.enemy_armour ?? 'unknown'} · Cold / Fire / Lightning ${cold}% / ${fire}% / ${lightning}% · Life ${lifeText}`
+    return `${result().target.name} · enemy level ${result().target.level ?? 'unknown'} (${result().target.levelSource}) · armour ${result().assumptions.enemy_armour ?? 'unknown'} · Cold / Fire / Lightning ${cold}% / ${fire}% / ${lightning}% · Chaos ${chaos}% · Life ${lifeText}`
   }
   const combatSummary = () => {
     const abUptime = result().assumptions.armour_break_uptime
@@ -4159,6 +4160,10 @@ export default function GeneratedMinions(props: {
                       const v = draft().target?.lightning_resistance
                       return isFiniteRes(v) ? v : undefined
                     }
+                    const customChaos = () => {
+                      const v = draft().target?.chaos_resistance
+                      return isFiniteRes(v) ? v : undefined
+                    }
                     const customPoise = () => {
                       const v = draft().target?.freeze_threshold ?? draft().combat?.freeze_threshold
                       return isFinitePositive(v) ? v : undefined
@@ -4167,8 +4172,9 @@ export default function GeneratedMinions(props: {
                     const effCold = () => effectiveMapElementalResistance(customCold() ?? bp().resistances.cold, activeMap())
                     const effFire = () => effectiveMapElementalResistance(customFire() ?? bp().resistances.fire, activeMap())
                     const effLtng = () => effectiveMapElementalResistance(customLtng() ?? bp().resistances.lightning, activeMap())
+                    const effChaos = () => customChaos() ?? bp().resistances.chaos
                     const effPoise = () => effectiveMapFreezeThreshold(customPoise() ?? bp().freezeThreshold, activeMap())
-                    const hasResOverride = () => customCold() !== undefined || customFire() !== undefined || customLtng() !== undefined
+                    const hasResOverride = () => customCold() !== undefined || customFire() !== undefined || customLtng() !== undefined || customChaos() !== undefined
                     const resSubtitle = () => {
                       const hasMapRes = Boolean(activeMap()?.monster_elemental_resistance_pct)
                       if (hasResOverride() && hasMapRes) return `Custom override + map res (preset ${formatBossPresetResistances(bp().resistances)})`
@@ -4199,7 +4205,7 @@ export default function GeneratedMinions(props: {
                         </div>
                         <div>
                           <dt>Effective resistances</dt>
-                          <dd><strong>Cold {effCold()}% · Fire {effFire()}% · Ltng {effLtng()}% · Chaos {bp().resistances.chaos}%</strong><small>{resSubtitle()}</small></dd>
+                          <dd><strong>Cold {effCold()}% · Fire {effFire()}% · Ltng {effLtng()}% · Chaos {effChaos()}%</strong><small>{resSubtitle()}</small></dd>
                         </div>
                         <div>
                           <dt>Boss Freeze Poise</dt>
@@ -4738,6 +4744,7 @@ export default function GeneratedMinions(props: {
                   <label>Enemy armour<NumberInput name="enemy-armour" min="0" step="any" placeholder={String(draftTarget()?.enemy_armour ?? 'Unknown')} value={draft().target?.armour ?? ''} onValue={value => setTarget({ armour: value })} /><small>Blank uses the target default. Reduction depends on each hit.</small></label>
                   <label>Target Life<NumberInput name="enemy-life" min="0" step="any" placeholder="Unknown" value={draft().target?.life ?? ''} onValue={value => setTarget({ life: value })} /><small>Optional. Limits useful Freeze to estimated kill time. Boss preset kill time uses the boss preset Life.</small></label>
                   <For each={['cold', 'fire', 'lightning'] as const}>{type => <label>Effective {type[0].toUpperCase() + type.slice(1)} resistance %<NumberInput name={`enemy-${type}-resistance`} min="-100" max="100" step="any" placeholder={String(draftTarget()?.[`enemy_${type}_resistance`] ?? 30)} value={draft().target?.[`${type}_resistance`] ?? (type === 'cold' ? draft().combat?.enemy_cold_resistance : undefined) ?? ''} onValue={value => setTarget({ [`${type}_resistance`]: value })} /><small>Blank uses the target default.{type === 'cold' ? ' Also affects Freeze.' : ''}</small></label>}</For>
+                  <label>Effective Chaos resistance %<NumberInput name="enemy-chaos-resistance" min="-100" max="100" step="any" placeholder={String(draftTarget()?.enemy_chaos_resistance ?? 0)} value={draft().target?.chaos_resistance ?? ''} onValue={value => setTarget({ chaos_resistance: value })} /><small>Blank uses the target default. Affects Poison and Chaos hits.</small></label>
                 </div>
               </details>
               <details class="calibration-inputs">

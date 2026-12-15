@@ -833,10 +833,12 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
       )
       const cap = hit.poison.maxStacks ?? poisonMaxStacks
       const supportPart = poisonSupports.length ? ` · ${poisonSupports.join(', ')}` : ''
+      const chaosRes = assumptions.enemy_chaos_resistance ?? 0
+      const chaosPart = ` · Enemy Chaos resistance ${fine.format(chaosRes)}% → ${factor(1 - chaosRes / 100)}`
       return [{
         label: 'Poison',
-        value: `${pct(hit.poison.chance)} chance · ${traceNumber(hit.poison.duration)}s · ${pct(hit.poison.perSecond)} of the Physical and Chaos hit per second · max ${cap} ${cap === 1 ? 'stack' : 'stacks'}/target${supportPart}`,
-        sources: [src.model, ...poisonSupports.map(s => src.support(s))],
+        value: `${pct(hit.poison.chance)} chance · ${traceNumber(hit.poison.duration)}s · ${pct(hit.poison.perSecond)} of the Physical and Chaos hit per second · max ${cap} ${cap === 1 ? 'stack' : 'stacks'}/target${supportPart}${chaosPart}`,
+        sources: known([src.model, ...poisonSupports.map(s => src.support(s)), src.scope('enemy_chaos_resistance', 'Enemy Chaos resistance')]),
       }]
     })() : []),
     { label: 'DPS · boss', value: hit.packOnly ? 'Pack only' : traceNumber(damage.singleTarget) },
@@ -900,7 +902,7 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
           : String(effLevel)
       return `${unit.count} × ${unit.name} · level ${levelText}${muster}${ragePart} · per summon boss ${traceNumber(contribution.damage.singleTarget)}, pack ${traceNumber(contribution.damage.multipleMobs)}, Freeze ${traceNumber(contribution.freezePressure.singleTarget)} · supports ${unit.supports?.length ? unit.supports.join(', ') : 'none'}`
     }),
-    `Target · level ${context.assumptions.enemy_level ?? 'unknown'} · armour ${traceNumber(context.assumptions.enemy_armour ?? 0)} · Cold / Fire / Lightning ${effColdRes}% / ${effFireRes}% / ${effLightningRes}%${(context.assumptions.rage_mode ?? defaultRageMode) === 'steady' ? ' · Rage mode: steady-state 30 Rage' : ` · Fight horizon: ${traceNumber(context.assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds)}s`}`,
+    `Target · level ${context.assumptions.enemy_level ?? 'unknown'} · armour ${traceNumber(context.assumptions.enemy_armour ?? 0)} · Cold / Fire / Lightning ${effColdRes}% / ${effFireRes}% / ${effLightningRes}% · Chaos ${context.assumptions.enemy_chaos_resistance ?? 0}%${(context.assumptions.rage_mode ?? defaultRageMode) === 'steady' ? ' · Rage mode: steady-state 30 Rage' : ` · Fight horizon: ${traceNumber(context.assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds)}s`}`,
   ]
 }
 
