@@ -538,7 +538,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .minion-pool-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.2rem 0.5rem; border-bottom: 1px solid #262a29; }
 .minion-pool-row > .minion-pool-option { flex: 1 1 11rem; min-width: 0; border-bottom: 0; }
 .minion-pool-row.is-pinned { background: #1a1813; }
-.minion-pool-controls { display: flex; flex: none; align-items: center; gap: 0.35rem; margin-left: auto; padding: 0.25rem 0; max-width: 100%; }
+.minion-pool-controls { display: flex; flex-wrap: wrap; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 0.35rem; margin-left: auto; padding: 0.25rem 0; max-width: 100%; }
 .minion-context-tip { flex: 1 0 100%; min-width: 0; margin: 0 0 0.45rem; padding: 0 0.25rem; color: #b8aa8a; font-size: 0.72rem; line-height: 1.45; overflow-wrap: anywhere; }
 .minion-context-tip.is-unavailable { color: #8c8f89; }
 .minion-warrior-level-tip { flex: 1 0 100%; min-width: 0; margin: 0 0 0.5rem; padding: 0 0.25rem; color: #b8aa8a; font-size: 0.72rem; line-height: 1.4; overflow-wrap: anywhere; }
@@ -559,6 +559,11 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .minion-level-reset { border: 1px solid #4a4335; border-radius: var(--radius-sm); background: #181713; color: #c7b58d; font-size: 0.92rem; cursor: pointer; }
 .minion-level-reset:hover { border-color: #d1b77d; background: #2a2418; color: #f3e6c8; }
 .minion-level-step:focus-visible, .minion-level-readout:focus-visible, .minion-level-reset:focus-visible { outline: 2px solid #ead099; outline-offset: -2px; }
+.minion-sockets-select { flex: none; min-height: 44px; max-width: 100%; padding: 0.3rem 0.45rem; border: 1px solid #4a4335; border-radius: var(--radius-sm); background: #15140f; color: #a8aba4; font: inherit; font-size: 0.72rem; font-variant-numeric: tabular-nums; cursor: pointer; }
+.minion-sockets-select option { background: #111416; color: #f3e6c8; }
+.minion-sockets-select:hover { border-color: #8b734b; color: #eae4d7; }
+.minion-sockets-select.is-custom { border-color: #d1b77d; background: #221d14; color: #f5eddb; font-weight: 700; }
+.minion-sockets-select:focus-visible { outline: 2px solid #ead099; outline-offset: 2px; }
 .minion-pin { flex: none; min-width: 4.3rem; min-height: 44px; padding: 0.3rem 0.55rem; border: 1px solid #4a4335; border-radius: var(--radius-sm); background: transparent; color: #c7b58d; font: inherit; font-size: 0.72rem; cursor: pointer; }
 .minion-pin:hover:not(:disabled) { border-color: #8b734b; color: #f3e6c8; }
 .minion-pin[aria-pressed="true"] { border-color: #d1b77d; background: #2a2418; color: #f3e6c8; }
@@ -682,10 +687,11 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 }
 
 @media (max-width: 520px) {
-  .minion-pool-row:has(.minion-level-control) .minion-pool-controls { width: 100%; justify-content: space-between; gap: 0.2rem; margin-left: 0; padding: 0 0 0.45rem; }
+  .minion-pool-controls { width: 100%; justify-content: flex-start; gap: 0.3rem; margin-left: 0; padding: 0 0 0.45rem; }
   .minion-level-control { gap: 0.2rem; }
   .minion-level-readout { padding: 0 0.25rem; font-size: 0.68rem; }
-  .minion-pin { min-width: 3.4rem; padding: 0.3rem 0.4rem; }
+  .minion-sockets-select { min-width: 0; padding: 0.3rem 0.35rem; font-size: 0.7rem; }
+  .minion-pin { min-width: 3.4rem; padding: 0.3rem 0.4rem; margin-left: auto; }
 }
 
 @media (max-width: 420px) {

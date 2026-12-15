@@ -678,8 +678,11 @@ export function supportAttributeBudgetSummary(snapshot: PlanningSnapshot) {
 }
 export function supportSocketSummary(snapshot: PlanningSnapshot) {
   const active = snapshot.groups.filter(g => g.eligible && g.inputs.summoned.value !== false)
-  const scoped = active.length ? active : snapshot.groups
-  const counts = new Set(scoped.map(g => g.inputs.supportSockets.value ?? snapshot.resources.supportSockets))
+  if (active.length === 0) {
+    const fallback = snapshot.resources.supportSockets
+    return { min: fallback, max: fallback, mixed: false }
+  }
+  const counts = new Set(active.map(g => g.inputs.supportSockets.value ?? snapshot.resources.supportSockets))
   if (counts.size === 1) {
     const [sockets] = counts
     return { min: sockets, max: sockets, mixed: false }

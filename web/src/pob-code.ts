@@ -887,6 +887,7 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
   const effectiveSockets = canonical.support_sockets ?? defaultSupportSockets
   const effectiveFreeWarriors = canonical.free_warriors_from_sceptre ?? publicDefaultBudget.free_warriors_from_sceptre
   const sandboxRows = minions.map(m => {
+    const groupSockets = canonical.groups?.[m.groupId]?.support_sockets ?? effectiveSockets
     const seenFamilies = new Set<string>()
     const seenExclusionGroups = new Set<string>()
     const validSupports: string[] = []
@@ -901,8 +902,8 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
         ignored.push(`${supportName} on ${m.name} (calculator models one Attunement per skill)`)
         continue
       }
-      if (validSupports.length >= effectiveSockets) {
-        ignored.push(`${supportName} on ${m.name} (exceeds ${effectiveSockets} support sockets)`)
+      if (validSupports.length >= groupSockets) {
+        ignored.push(`${supportName} on ${m.name} (exceeds ${groupSockets} support sockets)`)
         continue
       }
       seenFamilies.add(support.family)

@@ -6214,6 +6214,184 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Per-minion support sockets control sets mixed 2–4 allocation, restores via Share URL, and has zero overflow across 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-per-minion-sockets-'))
+    let server, cdp
+    t.after(async () => { await cdp?.close(); await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+    server = await serveDist()
+    cdp = await openCdpChrome(directory)
+
+    for (const viewport of [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `per-minion sockets initial page settled at ${viewport.width}px`)
+        const setup = await cdp.evaluate(page.sessionId, `(async () => {
+          const step2 = document.querySelector('details[data-step="step2"]')
+          if (step2) step2.open = true
+          const pool = document.querySelector('.minion-pool')
+          if (pool) pool.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const globalSockets = document.querySelector('select[name="support-sockets"]')
+          globalSockets.value = '2'
+          globalSockets.dispatchEvent(new Event('change', { bubbles: true }))
+          const frostSelect = document.querySelector('select[name="frost-mage-support-sockets"]')
+          frostSelect.value = '4'
+          frostSelect.dispatchEvent(new Event('change', { bubbles: true }))
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const poolRect = pool.getBoundingClientRect()
+          const selects = [...pool.querySelectorAll('select.minion-sockets-select')].map(sel => {
+            const r = sel.getBoundingClientRect()
+            return {
+              name: sel.name,
+              value: sel.value,
+              defaultLabel: sel.options[0]?.textContent?.trim() ?? '',
+              isCustom: sel.classList.contains('is-custom'),
+              insidePool: r.left >= poolRect.left - 1 && r.right <= poolRect.right + 1,
+              height: r.height,
+            }
+          })
+          const rowGeometry = [...pool.querySelectorAll('.minion-pool-row')].map(row => {
+            const rr = row.getBoundingClientRect()
+            const controls = [...row.querySelectorAll('.minion-pool-controls > *')].map(el => {
+              const r = el.getBoundingClientRect()
+              return { cls: el.className, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }
+            })
+            let overlaps = 0
+            for (let i = 0; i < controls.length; i++) {
+              for (let j = i + 1; j < controls.length; j++) {
+                const a = controls[i], b = controls[j]
+                if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) overlaps++
+              }
+            }
+            const outOfRow = controls.some(c => c.width <= 0 || c.height <= 0 || c.left < rr.left - 1 || c.right > rr.right + 1 || c.top < rr.top - 1 || c.bottom > rr.bottom + 1)
+            return { overflow: row.scrollWidth - row.clientWidth, overlaps, outOfRow }
+          })
+          const maxRowOverflow = Math.max(0, ...rowGeometry.map(g => g.overflow))
+          const totalControlOverlaps = rowGeometry.reduce((sum, g) => sum + g.overlaps, 0)
+          const anyOutOfRow = rowGeometry.some(g => g.outOfRow)
+          const step2Summary = step2?.querySelector('.step-collapsed-summary')?.innerText ?? ''
+          const sidebarText = document.querySelector('.setup-sidebar')?.innerText ?? ''
+          document.querySelector('button[type="submit"][form="minion-planning"]:not([name])')?.click()
+          return {
+            selects,
+            maxRowOverflow,
+            totalControlOverlaps,
+            anyOutOfRow,
+            poolOverflow: pool.scrollWidth - pool.clientWidth,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            step2Summary,
+            sidebarText,
+          }
+        })()`)
+
+        assert.ok(setup.selects.some(s => s.name === 'frost-mage-support-sockets' && s.value === '4' && s.isCustom), `${viewport.width}px: Frost Mage select is set to 4 with is-custom`)
+        assert.ok(setup.selects.some(s => s.name === 'sniper-support-sockets' && s.value === '' && s.defaultLabel === 'Default (2)' && !s.isCustom), `${viewport.width}px: Sniper stays on Default (2)`)
+        assert.ok(setup.selects.some(s => s.name === 'frost-wraith-support-sockets' && s.value === '' && s.defaultLabel === 'Default (2)' && !s.isCustom), `${viewport.width}px: Bind Spectre row renders per-minion socket select`)
+        for (const sel of setup.selects) {
+          assert.equal(sel.insidePool, true, `${viewport.width}px: ${sel.name} stays inside Minion pool`)
+          assert.ok(sel.height >= 43.5, `${viewport.width}px: ${sel.name} keeps 44px touch target (${sel.height}px)`)
+        }
+        assert.equal(setup.maxRowOverflow, 0, `${viewport.width}px: zero .minion-pool-row horizontal overflow`)
+        assert.equal(setup.totalControlOverlaps, 0, `${viewport.width}px: zero control overlaps inside .minion-pool-row`)
+        assert.equal(setup.anyOutOfRow, false, `${viewport.width}px: all .minion-pool-controls stay within row bounds`)
+        assert.equal(setup.poolOverflow, 0, `${viewport.width}px: zero .minion-pool horizontal overflow`)
+        assert.equal(setup.pageOverflow, 0, `${viewport.width}px: zero page horizontal overflow after setting override`)
+        assert.match(setup.step2Summary, /2–4 sockets/, `${viewport.width}px: Step 2 summary reflects mixed 2–4 sockets`)
+        assert.match(setup.sidebarText, /2–4 sockets/, `${viewport.width}px: setup sidebar reflects mixed 2–4 sockets`)
+
+        await cdp.until(page.sessionId, `location.search.includes('sock=2') && location.search.includes('groups=') && (${searchSettled})`, `per-minion sockets compare settled at ${viewport.width}px`)
+        const compared = await cdp.evaluate(page.sessionId, `(async () => {
+          const drawer = document.querySelector('.results-coverage-drawer')
+          if (drawer) drawer.open = true
+          const firstCardDetails = document.querySelector('.generated-card > details')
+          if (firstCardDetails) firstCardDetails.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const drawerText = drawer?.innerText ?? ''
+          const card = document.querySelector('.generated-card')
+          const cardText = card?.innerText ?? ''
+          const frostRow = card?.querySelector('li[data-minion="Skeletal Frost Mage"]')
+          const frostFilledSlots = frostRow?.querySelectorAll('.generated-supports li:not(.empty-support)').length ?? 0
+          const frostRowText = frostRow?.innerText ?? ''
+          const defaultedRows = [...(card?.querySelectorAll('li[data-minion]:not([data-minion="Skeletal Frost Mage"])') ?? [])].map(row => ({
+            minion: row.getAttribute('data-minion'),
+            text: row.innerText,
+            totalSlots: row.querySelectorAll('.generated-supports li').length,
+            filledSlots: row.querySelectorAll('.generated-supports li:not(.empty-support)').length,
+          }))
+          return {
+            shareHref: location.href,
+            shareSearch: location.search,
+            drawerText,
+            cardText,
+            frostRowText,
+            frostFilledSlots,
+            defaultedRows,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+
+        assert.match(compared.drawerText, /2–4 support sockets per active skill \(per-skill overrides\)/, `${viewport.width}px: Results drawer shows mixed socket range`)
+        assert.match(compared.frostRowText, /Skeletal Frost Mage/, `${viewport.width}px: top lineup includes Skeletal Frost Mage row`)
+        assert.match(compared.frostRowText, /4 planned sockets/, `${viewport.width}px: Frost Mage row shows 4 planned sockets`)
+        assert.equal(compared.frostFilledSlots, 4, `${viewport.width}px: Frost Mage receives 4 filled support slots`)
+        assert.ok(compared.defaultedRows.length >= 1, `${viewport.width}px: top card includes a defaulted non-Frost-Mage row`)
+        for (const row of compared.defaultedRows) {
+          assert.match(row.text, /2 planned sockets/, `${viewport.width}px: defaulted row ${row.minion} stays at 2 planned sockets`)
+          assert.ok(row.totalSlots <= 2 && row.filledSlots <= 2, `${viewport.width}px: defaulted row ${row.minion} stays at <= 2 support slots (total=${row.totalSlots}, filled=${row.filledSlots})`)
+        }
+        assert.equal(compared.pageOverflow, 0, `${viewport.width}px: zero page horizontal overflow on results`)
+
+        // Reload directly from Share URL and confirm per-minion select restoration and zero overflow.
+        const reloadedPage = await cdp.openPage(compared.shareHref, viewport)
+        try {
+          await cdp.until(reloadedPage.sessionId, searchSettled, `per-minion sockets share reload settled at ${viewport.width}px`)
+          const reloaded = await cdp.evaluate(reloadedPage.sessionId, `(async () => {
+            const step2 = document.querySelector('details[data-step="step2"]')
+            if (step2) step2.open = true
+            const pool = document.querySelector('.minion-pool')
+            if (pool) pool.open = true
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const globalSelect = document.querySelector('select[name="support-sockets"]')
+            const frostSelect = document.querySelector('select[name="frost-mage-support-sockets"]')
+            const sniperSelect = document.querySelector('select[name="sniper-support-sockets"]')
+            const wraithSelect = document.querySelector('select[name="frost-wraith-support-sockets"]')
+            const maxRowOverflow = Math.max(0, ...[...pool.querySelectorAll('.minion-pool-row')].map(row => row.scrollWidth - row.clientWidth))
+            return {
+              globalValue: globalSelect?.value ?? '',
+              frostValue: frostSelect?.value ?? '',
+              frostCustom: frostSelect?.classList.contains('is-custom') ?? false,
+              sniperValue: sniperSelect?.value ?? '',
+              sniperDefaultLabel: sniperSelect?.options[0]?.textContent?.trim() ?? '',
+              wraithValue: wraithSelect?.value ?? '',
+              poolOverflow: pool.scrollWidth - pool.clientWidth,
+              maxRowOverflow,
+              pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            }
+          })()`)
+          assert.equal(reloaded.globalValue, '2', `${viewport.width}px: Share reload restores global support sockets=2`)
+          assert.equal(reloaded.frostValue, '4', `${viewport.width}px: Share reload restores Frost Mage=4`)
+          assert.equal(reloaded.frostCustom, true, `${viewport.width}px: Share reload marks Frost Mage is-custom`)
+          assert.equal(reloaded.sniperValue, '', `${viewport.width}px: Share reload leaves Sniper on Default`)
+          assert.equal(reloaded.sniperDefaultLabel, 'Default (2)', `${viewport.width}px: Share reload shows Default (2) on Sniper`)
+          assert.equal(reloaded.wraithValue, '', `${viewport.width}px: Share reload leaves Bind Spectre on Default`)
+          assert.equal(reloaded.maxRowOverflow, 0, `${viewport.width}px: zero .minion-pool-row overflow after share reload`)
+          assert.equal(reloaded.poolOverflow, 0, `${viewport.width}px: zero .minion-pool overflow after share reload`)
+          assert.equal(reloaded.pageOverflow, 0, `${viewport.width}px: zero page overflow after share reload`)
+        } finally {
+          await reloadedPage.close()
+        }
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

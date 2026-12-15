@@ -3067,7 +3067,7 @@ test('Support sockets control (2–5) updates labels, worker/CLI results, render
     assert.equal(valueOf(socketSelect()), String(count))
     assert.match(fullToggleLabel(), new RegExp(`Require full support sets \\(${count} per skill\\)`))
     assert.match(fullToggleLabel(), new RegExp(`allow 0–${count} supports per skill`))
-    assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), new RegExp(`Support sockets per skill${count}`))
+    assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), new RegExp(`Default support sockets per skill${count}`))
   }
   // Test 2-socket full-set search, Copy summary, rendered slots, Save/restore, and CLI parity.
   socketSelect().props.onChange({ currentTarget: { value: '2' } })
@@ -5583,7 +5583,7 @@ test('plain hero badge, monochrome setup input SVG icons, and collapsed Bones of
     ['effective-level', 'Gem level'],
     ['gem-level-bonus', '+ Minion skill levels'],
     ['quality', 'Common gem quality %'],
-    ['support-sockets', 'Support sockets per skill'],
+    ['support-sockets', 'Default support sockets per skill'],
   ]
   for (const [controlName, expectedLabel] of iconTargets) {
     const control = view.control(controlName)
@@ -9664,6 +9664,206 @@ test('Skill gems by level pre-shows blank Lv 1-5 rows by default without alterin
   assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5])
   assert.equal(valueOf(view.control('skill-level-add-select')), '6')
   assertAbsent(view.control('clear-skill-inventory'))
+
+  view.dispose()
+})
+
+test('Per-minion support sockets control in MinionPool updates summaries, worker overrides, results, Save, Share URL, Default revert, and Reset', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t, '')
+  const requests = []
+  const workers = []
+  class ControlledWorker {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request; requests.push(request) }
+    terminate() {}
+  }
+  const mount = (share = undefined) => clientView(t, ControlledWorker, 'default', { compareFeedbackMinMs: 0, share }, v => v.MinionOptions({ compareFeedbackMinMs: 0, share }))
+  let view = await mount()
+  const form = () => view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning')
+  const submit = (name = 'compare-inputs') => form().props.onSubmit({ preventDefault() {}, submitter: { name } })
+  const respond = () => {
+    const worker = workers.at(-1)
+    const result = compareMinionOptions(worker.request.journal, worker.request.research, worker.request.options)
+    worker.onmessage({ data: { result, requestId: worker.request.requestId } })
+    return result
+  }
+  const summaryText = step => text(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === step).children[0].children[0].children.find(c => c.props?.class === 'step-collapsed-summary'))
+  const sidebar = () => view.nodes().find(n => n.type === 'aside' && n.props?.class?.includes('setup-sidebar'))
+  const optionLabels = control => control.children.filter(c => c.type === 'option').map(c => text(c))
+
+  // Default state: select renders for minions and Spectres, defaults to Default (4), no custom class, Reset all sockets hidden.
+  for (const id of ['warrior', 'frost-mage', 'sniper', 'frost-wraith', 'lightning-wraith']) {
+    const select = view.control(`${id}-support-sockets`)
+    assert.ok(select, `${id}-support-sockets select renders`)
+    assert.equal(valueOf(select), '', `${id}-support-sockets defaults to empty Default value`)
+    assert.equal(Boolean(select.props.classList?.['is-custom']), false, `${id}-support-sockets is not marked is-custom by default`)
+    assert.deepEqual(optionLabels(select), ['Default (4)', '2 sockets', '3 sockets', '4 sockets', '5 sockets'])
+    assert.match(select.props['aria-label'], /^Support sockets for /)
+    assert.match(select.props.title, /Default support sockets per skill.*2 to 5 sockets/)
+    assert.doesNotMatch(select.props.title, /Jeweller/)
+    assert.doesNotMatch(`${select.props['aria-label']} ${select.props.title}`, /;/)
+  }
+  assertAbsent(view.control('reset-all-sockets'))
+  assert.deepEqual(requests.at(-1).options.overrides, publicDefaultInputs)
+  assert.equal(address.location.search, '')
+
+  // Switching global support sockets to 2 updates every Default option label to Default (2).
+  view.control('support-sockets').props.onChange({ currentTarget: { value: '2' } })
+  assert.equal(optionLabels(view.control('frost-mage-support-sockets'))[0], 'Default (2)')
+  assert.equal(optionLabels(view.control('sniper-support-sockets'))[0], 'Default (2)')
+  assert.equal(optionLabels(view.control('frost-wraith-support-sockets'))[0], 'Default (2)')
+  assert.match(summaryText('step2'), /2 sockets/)
+  assert.match(text(view.control('require-full-supports').parent), /Require full support sets \(2 per skill\)/)
+
+  // Setting Frost Mage to 4 sockets writes groups['frost-mage'].support_sockets: 4 without touching other minions.
+  view.control('frost-mage-support-sockets').props.onChange({ currentTarget: { value: '4' } })
+  assert.equal(valueOf(view.control('frost-mage-support-sockets')), '4')
+  assert.equal(Boolean(view.control('frost-mage-support-sockets').props.classList?.['is-custom']), true)
+  assert.equal(valueOf(view.control('sniper-support-sockets')), '')
+  assert.equal(Boolean(view.control('sniper-support-sockets').props.classList?.['is-custom']), false)
+  assert.ok(view.control('reset-all-sockets'), 'Reset all sockets appears when a per-minion override is active')
+
+  // Step 2 summary, Require full support sets label, setup sidebar, and Current overrides all reflect 2–4 mixed range.
+  assert.match(summaryText('step2'), /2–4 sockets/)
+  assert.match(text(sidebar()), /2–4 sockets/)
+  assert.match(text(sidebar()), /limit · 2–4 sockets/)
+  const fullLabel = text(view.control('require-full-supports').parent)
+  assert.match(fullLabel, /Require full support sets \(2–4 per skill · per-minion overrides\)/)
+  assert.match(fullLabel, /allow 0–4 supports per skill/)
+  assert.match(fullLabel, /require every active skill to fill all of its configured sockets/)
+  assert.doesNotMatch(`${summaryText('step2')} ${text(sidebar())} ${fullLabel}`, /;/)
+  assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Skeletal Frost Mage · Support sockets4/)
+
+  // Compare applies mixed overrides to worker, updates Share URL, and renders mixed results header.
+  submit('compare-inputs')
+  const applied = requests.at(-1).options.overrides
+  assert.equal(applied.support_sockets, 2)
+  assert.equal(applied.groups?.['frost-mage']?.support_sockets, 4)
+  assert.equal(applied.groups?.sniper, undefined)
+  assert.equal(applied.groups?.['frost-wraith'], undefined)
+  const sharedQuery = address.location.search
+  assert.match(sharedQuery, /sock=2/)
+  assert.match(sharedQuery, /groups=/)
+  assert.match(decodeURIComponent(sharedQuery), /"frost-mage":\{"support_sockets":4\}/)
+
+  const computed = respond()
+  const resultsDrawerText = text(view.nodes().find(n => n.props?.class?.includes('results-coverage-drawer')))
+  assert.match(resultsDrawerText, /2–4 support sockets per active skill \(per-skill overrides\)\./)
+  assert.match(resultsDrawerText, /Support sockets: 2–4 per skill \(per-skill overrides\)/)
+  const cardsText = text(view.nodes().find(n => n.props?.id === 'generated-minion-options'))
+  assert.match(cardsText, /4 planned sockets/)
+  assert.match(cardsText, /2 planned sockets/)
+  assert.ok(computed.rows.some(r => r.candidate.allocations.some(a => a.group === 'frost-mage' && a.supports.length === 4)))
+  for (const row of computed.rows) {
+    for (const alloc of row.candidate.allocations) {
+      assert.ok(alloc.supports.length <= (alloc.group === 'frost-mage' ? 4 : 2))
+    }
+  }
+
+  // Save inputs persists groups['frost-mage'].support_sockets in localStorage and restores cleanly on remount.
+  submit('save-inputs')
+  const savedPayload = JSON.parse(items.get(savedInputsKey))
+  assert.equal(savedPayload.support_sockets, 2)
+  assert.equal(savedPayload.groups?.['frost-mage']?.support_sockets, 4)
+  assert.equal(savedPayload.groups?.sniper, undefined)
+  view.dispose()
+
+  const restoredFromSave = await mount()
+  assert.equal(valueOf(restoredFromSave.control('support-sockets')), '2')
+  assert.equal(valueOf(restoredFromSave.control('frost-mage-support-sockets')), '4')
+  assert.equal(Boolean(restoredFromSave.control('frost-mage-support-sockets').props.classList?.['is-custom']), true)
+  assert.equal(valueOf(restoredFromSave.control('sniper-support-sockets')), '')
+  restoredFromSave.dispose()
+
+  // Share URL round-trip restores per-minion select value even when localStorage is empty.
+  items.clear()
+  const decodedShare = decodeShareUrl(sharedQuery, research)
+  assert.equal(decodedShare.error, undefined)
+  view = await mount(decodedShare)
+  assert.equal(valueOf(view.control('support-sockets')), '2')
+  assert.equal(valueOf(view.control('frost-mage-support-sockets')), '4')
+  assert.equal(Boolean(view.control('frost-mage-support-sockets').props.classList?.['is-custom']), true)
+  assert.equal(valueOf(view.control('sniper-support-sockets')), '')
+  assert.equal(valueOf(view.control('frost-wraith-support-sockets')), '')
+
+  // Setting Frost Mage back to Default deletes groups['frost-mage'].support_sockets and strips groups from Share URL.
+  view.control('frost-mage-support-sockets').props.onChange({ currentTarget: { value: '' } })
+  assert.equal(valueOf(view.control('frost-mage-support-sockets')), '')
+  assert.equal(Boolean(view.control('frost-mage-support-sockets').props.classList?.['is-custom']), false)
+  assertAbsent(view.control('reset-all-sockets'))
+  assert.match(summaryText('step2'), /2 sockets/)
+  assert.doesNotMatch(summaryText('step2'), /2–4 sockets/)
+  submit('compare-inputs')
+  assert.equal(requests.at(-1).options.overrides.groups?.['frost-mage'], undefined)
+  assert.equal(address.location.search, '?v=1&sock=2')
+
+  // Explicit 3 vs Default (3) through the actual select controls: changing global default to 4 keeps explicit 3 pinned.
+  view.control('support-sockets').props.onChange({ currentTarget: { value: '3' } })
+  view.control('frost-mage-support-sockets').props.onChange({ currentTarget: { value: '3' } })
+  assert.equal(valueOf(view.control('frost-mage-support-sockets')), '3')
+  assert.equal(Boolean(view.control('frost-mage-support-sockets').props.classList?.['is-custom']), true)
+  assert.equal(valueOf(view.control('sniper-support-sockets')), '')
+  assert.equal(optionLabels(view.control('sniper-support-sockets'))[0], 'Default (3)')
+  view.control('support-sockets').props.onChange({ currentTarget: { value: '4' } })
+  assert.equal(valueOf(view.control('frost-mage-support-sockets')), '3')
+  assert.equal(Boolean(view.control('frost-mage-support-sockets').props.classList?.['is-custom']), true)
+  assert.equal(valueOf(view.control('sniper-support-sockets')), '')
+  assert.equal(optionLabels(view.control('sniper-support-sockets'))[0], 'Default (4)')
+  assert.match(summaryText('step2'), /3–4 sockets/)
+  view.control('reset-all-sockets').props.onClick()
+
+  // Disable all with a custom override falls back to the global default (no disabled override leak in summaries).
+  view.control('support-sockets').props.onChange({ currentTarget: { value: '2' } })
+  view.control('frost-mage-support-sockets').props.onChange({ currentTarget: { value: '4' } })
+  assert.match(summaryText('step2'), /2–4 sockets/)
+  assert.match(text(view.nodes().find(n => n.type === 'label' && n.children.some(c => c?.props?.name === 'require-full-supports'))), /require every active skill to fill all of its configured sockets/)
+  view.control('minion-pool-disable-all').props.onClick()
+  assert.match(summaryText('step2'), /2 sockets/)
+  assert.doesNotMatch(summaryText('step2'), /2–4 sockets/)
+  assert.doesNotMatch(text(view.nodes().find(n => n.props?.class?.includes('setup-sidebar'))), /2–4 sockets/)
+  view.control('minion-pool-enable-all').props.onClick()
+
+  // Hidden Spectre with both support_sockets and effective_level: Reset all sockets clears only support_sockets on the applied payload.
+  view.dispose()
+  items.clear()
+  const hiddenQuery = encodeShareUrl({
+    overrides: {
+      ...publicDefaultInputs,
+      effective_level: 5,
+      support_sockets: 2,
+      groups: {
+        'frost-mage': { effective_level: 8, support_sockets: 5 },
+        'vaal-guard': { effective_level: 10, support_sockets: 3 },
+      },
+    },
+    metric: 'averageDps',
+    case: 'default',
+    includeSupportVariants: false,
+  }, research)
+  address.location.search = hiddenQuery
+  view = await mount(decodeShareUrl(hiddenQuery, research))
+  assertAbsent(view.control('vaal-guard-support-sockets'))
+  assert.ok(view.control('reset-all-sockets'), 'Reset all sockets appears even when a hidden Spectre holds an override')
+  view.control('reset-all-sockets').props.onClick()
+  assert.equal(valueOf(view.control('frost-mage-support-sockets')), '')
+  assertAbsent(view.control('reset-all-sockets'))
+  assert.ok(view.control('reset-all-levels'), 'Reset all sockets preserves custom per-minion levels')
+  submit('compare-inputs')
+  assert.equal(requests.at(-1).options.overrides.groups?.['frost-mage']?.support_sockets, undefined)
+  assert.equal(requests.at(-1).options.overrides.groups?.['frost-mage']?.effective_level, 8)
+  assert.equal(requests.at(-1).options.overrides.groups?.['vaal-guard']?.support_sockets, undefined)
+  assert.equal(requests.at(-1).options.overrides.groups?.['vaal-guard']?.effective_level, 10)
+
+  // Global Reset clears per-minion overrides, global sockets, and Share URL cleanly.
+  view.control('frost-mage-support-sockets').props.onChange({ currentTarget: { value: '5' } })
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(valueOf(view.control('support-sockets')), '4')
+  assert.equal(valueOf(view.control('frost-mage-support-sockets')), '')
+  assert.equal(optionLabels(view.control('frost-mage-support-sockets'))[0], 'Default (4)')
+  assertAbsent(view.control('reset-all-sockets'))
+  assert.equal(requests.at(-1).options.overrides.groups?.['frost-mage'], undefined)
+  assert.equal(address.location.search, '')
 
   view.dispose()
 })

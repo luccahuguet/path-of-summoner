@@ -6,6 +6,8 @@ import { compareMinionOptions, prepareMinionComparison, rankMinionCandidates } f
 import { createMusterRankingSearch, evaluateMusterCandidate } from './src/minion-muster.ts'
 import { defaultPublicJournal, defaultSupportSockets, normalizeMinionPlanning, supportGemBudgetSummary, supportSocketRange, supportSocketSummary } from './src/minion-planning.ts'
 import { createMinionRankingSearch, evaluateMinionCandidate, searchRegularMinions } from './src/minion-search.ts'
+import { encodeXmlToPobCode, importPobCode } from './src/pob-code.ts'
+import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
 import { createTestJournal } from './test-fixtures.mjs'
 
 const read = name => { if (name !== 'minions') throw new Error(`Unexpected catalog ${name}`); return loadResolvedMinionCatalog() }
@@ -257,4 +259,125 @@ test('supportSocketSummary ignores disabled or ineligible group overrides', () =
     groups: { hound: { summoned: false, support_sockets: 2 }, brute: { support_sockets: 5 } },
   })
   assert.deepEqual(supportSocketSummary(snapshot), { min: 4, max: 4, mixed: false })
+})
+
+test('mixed Frost Mage 4 sockets + Sniper Default 2 sockets caps each skill independently and round-trips share URLs', () => {
+  const overrides = {
+    ...publicDefaultInputs,
+    spirit: 120,
+    free_warriors_from_sceptre: 0,
+    effective_level: 7,
+    support_sockets: 2,
+    groups: {
+      ...Object.fromEntries(research.planning_catalog.skills.map(s => [
+        s.id,
+        s.id === 'frost-mage'
+          ? { summoned: true, support_sockets: 4 }
+          : s.id === 'sniper'
+            ? { summoned: true }
+            : { summoned: false },
+      ])),
+      warrior: { effective_level: 7, summoned: false },
+    },
+  }
+  const result = compareMinionOptions(defaultPublicJournal, research, { overrides })
+  assert.equal(result.completion, 'complete')
+  assert.ok(result.rows.length > 0)
+  assert.deepEqual(supportSocketSummary(result.snapshot), { min: 2, max: 4, mixed: true })
+  assert.equal(supportGemBudgetSummary(result.snapshot), 'Support gem limit: Unlimited · 0–4 supports per skill (per-skill sockets)')
+  assert.equal(result.snapshot.groups.find(g => g.id === 'frost-mage').inputs.supportSockets.value, 4)
+  assert.equal(result.snapshot.groups.find(g => g.id === 'sniper').inputs.supportSockets.value, 2)
+  assert.ok(result.rows.some(row => row.candidate.allocations.some(a => a.group === 'frost-mage' && a.supports.length === 4)), 'Frost Mage uses up to 4 supports')
+  assert.ok(result.rows.some(row => row.candidate.allocations.some(a => a.group === 'sniper' && a.supports.length === 2)), 'Sniper stays active at 2 supports')
+  for (const row of result.rows) {
+    for (const alloc of row.candidate.allocations) {
+      if (alloc.group === 'frost-mage') assert.ok(alloc.supports.length <= 4, 'Frost Mage capped at 4 supports')
+      else assert.ok(alloc.supports.length <= 2, `${alloc.group} stays capped at 2 supports`)
+    }
+  }
+
+  // Share URL round-trips Frost Mage override cleanly and omits Sniper support_sockets.
+  const shareState = {
+    overrides: {
+      ...publicDefaultInputs,
+      support_sockets: 2,
+      groups: {
+        ...publicDefaultInputs.groups,
+        'frost-mage': { support_sockets: 4 },
+      },
+    },
+    metric: 'averageDps',
+    case: 'default',
+    includeSupportVariants: false,
+  }
+  const query = encodeShareUrl(shareState, research)
+  assert.match(query, /sock=2/)
+  assert.match(query, /groups=/)
+  const decoded = decodeShareUrl(query, research)
+  assert.equal(decoded.error, undefined)
+  assert.equal(decoded.state.overrides.support_sockets, 2)
+  assert.equal(decoded.state.overrides.groups?.['frost-mage']?.support_sockets, 4)
+  assert.equal(decoded.state.overrides.groups?.sniper?.support_sockets, undefined)
+  assert.equal(encodeShareUrl(decoded.state, research), query)
+
+  // Explicitly pinning a minion to the current global value stays encoded so later global edits keep it pinned.
+  const pinnedSame = {
+    ...shareState,
+    overrides: {
+      ...publicDefaultInputs,
+      support_sockets: 2,
+      groups: { ...publicDefaultInputs.groups, 'frost-mage': { support_sockets: 2 } },
+    },
+  }
+  const pinnedQuery = encodeShareUrl(pinnedSame, research)
+  const pinnedDecoded = decodeShareUrl(pinnedQuery, research)
+  assert.equal(pinnedDecoded.error, undefined)
+  assert.equal(pinnedDecoded.state.overrides.groups?.['frost-mage']?.support_sockets, 2)
+})
+
+test('supportSocketSummary falls back to global default when all groups are disabled', () => {
+  const allDisabled = Object.fromEntries(research.planning_catalog.skills.map(s => [
+    s.id,
+    s.id === 'frost-mage' ? { summoned: false, support_sockets: 4 } : { summoned: false },
+  ]))
+  const snapshot = normalizeMinionPlanning(defaultPublicJournal, research, {
+    support_sockets: 2,
+    groups: allDisabled,
+  })
+  assert.deepEqual(supportSocketSummary(snapshot), { min: 2, max: 2, mixed: false })
+})
+
+test('PoB2 import caps sandbox supports to preserved per-minion socket overrides and reports dropped links', async () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="70" targetVersion="0_1">
+    <PlayerStat stat="Spirit" value="180" />
+  </Build>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" slot="Body Armour" mainActiveSkill="1" includeInFullDPS="true">
+        <Gem nameSpec="Skeletal Frost Mage" skillId="SummonSkeletalFrostMagesPlayer" level="10" quality="0" count="2" enabled="true" />
+        <Gem nameSpec="Rapid Casting I" skillId="SupportRapidCastingPlayer" level="1" quality="0" enabled="true" />
+        <Gem nameSpec="Controlled Destruction" skillId="SupportControlledDestructionPlayer" level="1" quality="0" enabled="true" />
+        <Gem nameSpec="Multishot I" skillId="SupportMultishotPlayer" level="1" quality="0" enabled="true" />
+        <Gem nameSpec="Elemental Penetration" skillId="SupportElementalPenetrationPlayer" level="1" quality="0" enabled="true" />
+      </Skill>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>`
+  const code = await encodeXmlToPobCode(xml)
+  const imported = await importPobCode(code, research, {
+    ...publicDefaultInputs,
+    groups: { 'frost-mage': { support_sockets: 2 } },
+  })
+  assert.equal(imported.ok, true)
+  assert.equal(imported.overrides.groups?.['frost-mage']?.support_sockets, 2)
+  const frostRow = imported.sandboxRows.find(r => r.group === 'frost-mage')
+  assert.ok(frostRow)
+  assert.equal(frostRow.supports.length, 2, 'Sandbox caps Frost Mage supports at its preserved 2-socket override')
+  assert.equal(imported.ignored.filter(msg => msg.includes('exceeds 2 support sockets')).length, 2, 'Reports the two dropped supports')
+
+  const prepared = prepareMinionComparison(defaultPublicJournal, research, { metric: 'averageDps', case: 'default', overrides: imported.overrides })
+  const evaluated = evaluateMinionCandidate(prepared.snapshot, prepared.assumptions, imported.sandboxRows)
+  assert.ok(evaluated.candidate, `Imported sandbox army stays valid: ${evaluated.reasons.join(', ')}`)
 })

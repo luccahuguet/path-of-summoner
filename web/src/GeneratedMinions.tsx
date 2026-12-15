@@ -169,7 +169,7 @@ function migrateLegacyWarriorLevel(inputs: PlanningOverrides): PlanningOverrides
   return next
 }
 const planningLabels: Record<string, string> = {
-  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', discipline_level: 'Discipline aura (Stoic Sceptre)', sceptre_mods: 'Sceptre ally mods', ascendancy: 'Ascendancy', map_mods: 'Map modifiers', support_sockets: 'Support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
+  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', discipline_level: 'Discipline aura (Stoic Sceptre)', sceptre_mods: 'Sceptre ally mods', ascendancy: 'Ascendancy', map_mods: 'Map modifiers', support_sockets: 'Default support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
   gem_level_bonus: '+ Minion skill levels',
   warrior_follows_common_level: 'Warrior follows Gem level + Minion skill levels',
   warrior_sceptre_level: 'Warrior sceptre level',
@@ -566,17 +566,22 @@ function MinionPool(props: {
   pinned: string[]
   commonCombatLevel: number
   gemLevelBonus: number
+  defaultSupportSockets: number
   hasCustomLevels: boolean
+  hasCustomSockets: boolean
   hasFinalCustomLevels: boolean
   hasWarriorSceptreCustom: boolean
   hasSkillInventory: boolean
   levelStateFor: (id: string) => { level: number; isCustom: boolean; autoLevel: number; sceptreLevel?: number; legacyFinal?: boolean }
+  customSocketsFor: (id: string) => number | undefined
   spectreLevelState: { level: number; isCustom: boolean; autoLevel: number; mixed: boolean }
   onSetLevel: (id: string, level: number) => void
   onResetLevel: (id: string) => void
+  onSetSockets: (id: string, sockets: number | undefined) => void
   onSetSpectreLevel: (level: number) => void
   onResetSpectreLevel: () => void
   onResetAllLevels: () => void
+  onResetAllSockets: () => void
   onInclude: (id: string, included: boolean) => void
   onIncludeAll: (ids: string[], included: boolean) => void
   onLoyalPack: (enabled: boolean) => void
@@ -589,12 +594,15 @@ function MinionPool(props: {
   const disableAllDisabled = () => !props.snapshot || (!eligibleGroups().some(isGroupIncluded) && props.pinned.length === 0)
   return <details class="minion-pool army-guidance" aria-labelledby="minion-pool-title" open>
     <summary id="minion-pool-title">Minion pool</summary>
-    <p class="army-score-note">Choose what the search may use and adjust individual gem levels. Pin a minion to require it in every ranked lineup. Disable all clears any pins. Lineups update once you pause editing.</p>
+    <p class="army-score-note">Choose what the search may use and adjust individual gem levels or support sockets. Pin a minion to require it in every ranked lineup. Disable all clears any pins. Lineups update once you pause editing.</p>
     <div class="minion-pool-actions">
       <button type="button" name="minion-pool-enable-all" class="journal-button" disabled={enableAllDisabled()} onClick={() => props.onIncludeAll(eligibleIds(), true)}>Enable all</button>
       <button type="button" name="minion-pool-disable-all" class="journal-button" disabled={disableAllDisabled()} onClick={() => props.onIncludeAll(eligibleIds(), false)}>Disable all</button>
       <Show when={props.hasCustomLevels}>
         <button type="button" name="reset-all-levels" class="journal-button" title="Also clears levels on locked minions" onClick={() => props.onResetAllLevels()}>Reset all levels</button>
+      </Show>
+      <Show when={props.hasCustomSockets}>
+        <button type="button" name="reset-all-sockets" class="journal-button" title="Reset every minion back to the default support socket count" onClick={() => props.onResetAllSockets()}>Reset all sockets</button>
       </Show>
       <label class="army-ranking"><input name="show-unavailable-minions" type="checkbox" checked={showUnavailable()} onChange={event => setShowUnavailable(event.currentTarget.checked)} />Show unavailable</label>
     </div>
@@ -631,6 +639,7 @@ function MinionPool(props: {
               const included = () => isGroupIncluded(group())
               const pinned = () => props.pinned.includes(id)
               const levelState = () => props.levelStateFor(id)
+              const customSockets = () => props.customSocketsFor(id)
               const showLevel = () => !spectres && canShowLevelControl(group())
               return <>
                 <div class="minion-pool-row" classList={{ 'is-pinned': pinned() }}>
@@ -655,6 +664,24 @@ function MinionPool(props: {
                       onReset={() => props.onResetLevel(id)}
                     />
                   </Show>
+                  <select
+                    name={`${id}-support-sockets`}
+                    class="minion-sockets-select"
+                    classList={{ 'is-custom': customSockets() !== undefined }}
+                    aria-label={`Support sockets for ${group().skill.name}`}
+                    title="Support sockets for this skill. Choose Default to follow the Default support sockets per skill setting, or pick 2 to 5 sockets."
+                    value={customSockets() === undefined ? '' : String(customSockets())}
+                    onChange={event => {
+                      const raw = event.currentTarget.value
+                      props.onSetSockets(id, raw === '' ? undefined : Number(raw))
+                    }}
+                  >
+                    <option value="" selected={customSockets() === undefined}>Default ({props.defaultSupportSockets})</option>
+                    <option value="2" selected={customSockets() === 2}>2 sockets</option>
+                    <option value="3" selected={customSockets() === 3}>3 sockets</option>
+                    <option value="4" selected={customSockets() === 4}>4 sockets</option>
+                    <option value="5" selected={customSockets() === 5}>5 sockets</option>
+                  </select>
                   {/* A pinned minion stays unpinnable even when locked, so a stale pin never blocks editing. */}
                   <button type="button" name={`${id}-pin`} class="minion-pin" aria-pressed={pinned()} aria-label={`${pinned() ? 'Unpin' : 'Pin'} ${group().skill.name}`} aria-describedby={pinned() && !included() ? `${id}-pin-warning` : undefined} title="Require at least one in every ranked lineup" disabled={!pinned() && !included()} onClick={() => props.onPin(id, !pinned())}>{pinned() ? 'Pinned' : 'Pin'}</button>
                 </div>
@@ -2314,8 +2341,21 @@ export default function GeneratedMinions(props: {
   let cancelSearch = () => {}
   const setGroup = (id: string, change: GroupOverride) => setDraft(previous => ({ ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], ...change } } }))
   const setGroupValue = <K extends keyof GroupOverride>(id: string, key: K, value: GroupOverride[K] | undefined) => value === undefined
-    ? setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, [id], key) }))
+    ? setDraft(previous => {
+      const groups = withoutGroupKeys(previous.groups, [id], key)
+      const { groups: _oldGroups, ...rest } = previous
+      return Object.keys(groups).length ? { ...rest, groups } : rest
+    })
     : setGroup(id, { [key]: value })
+  const allSkillIds = minions.planning_catalog.skills.map(s => s.id)
+  const customSocketsFor = (id: string) => draft().groups?.[id]?.support_sockets
+  const hasCustomSockets = () => allSkillIds.some(id => draft().groups?.[id]?.support_sockets !== undefined)
+  const setPoolGroupSockets = (id: string, sockets: number | undefined) => setGroupValue(id, 'support_sockets', sockets)
+  const resetAllSockets = () => setDraft(previous => {
+    const groups = withoutGroupKeys(previous.groups, allSkillIds, 'support_sockets')
+    const { groups: _oldGroups, ...rest } = previous
+    return Object.keys(groups).length ? { ...rest, groups } : rest
+  })
   const allModeledLevelSkillIds = minions.planning_catalog.skills.filter(s => s.model_levels !== null).map(s => s.id)
   const spectreSkillIds = minions.planning_catalog.skills.filter(s => s.species !== null && s.model_levels !== null).map(s => s.id)
   const commonCombatLevel = () => gemLevel() + gemLevelBonus()
@@ -2610,6 +2650,16 @@ export default function GeneratedMinions(props: {
     try { return prepareDraft({ ...inputs, groups }).snapshot } catch { return undefined }
   })
   const draftTarget = () => draftComparison()?.assumptions
+  const draftSocketSummary = createMemo(() => {
+    const snapshot = draftComparison()?.snapshot ?? poolSnapshot()
+    if (snapshot) return supportSocketSummary(snapshot)
+    const fallback = supportSockets()
+    return { min: fallback, max: fallback, mixed: false }
+  })
+  const sidebarSocketsLabel = createMemo(() => {
+    const summary = draftSocketSummary()
+    return summary.mixed ? `${summary.min}–${summary.max} sockets` : `${summary.max} sockets`
+  })
   const enabledMinionCount = createMemo(() => {
     const snapshot = draftComparison()?.snapshot
     if (!snapshot) return null
@@ -2652,7 +2702,7 @@ export default function GeneratedMinions(props: {
     } else {
       parts.push('Gem level unset')
     }
-    parts.push(`${supportSockets()} sockets`)
+    parts.push(sidebarSocketsLabel())
     if (hasSkillInventory()) parts.push(`Skill gems ${sidebarSkillInventory()}`)
     if (hasSupportInventory()) parts.push(sidebarSupportInventory())
     if (hasAttributeLimits()) parts.push(sidebarAttributeLimits())
@@ -4293,14 +4343,14 @@ export default function GeneratedMinions(props: {
               </span>
               <small>Applied to all minions. Values over 20% reflect corruption or bonuses.</small>
             </label>
-            <label><span class="field-label"><InputIcon path={inputIconPaths.sockets} />Support sockets per skill</span>
+            <label><span class="field-label"><InputIcon path={inputIconPaths.sockets} />Default support sockets per skill</span>
               <select name="support-sockets" value={String(supportSockets())} onChange={event => setDraft(previous => ({ ...previous, support_sockets: Number(event.currentTarget.value) }))}>
                 <option value="2">2 sockets (Uncut gem)</option>
                 <option value="3">3 sockets (Lesser Jeweller's)</option>
                 <option value="4">4 sockets (Greater Jeweller's)</option>
                 <option value="5">5 sockets (Perfect Jeweller's)</option>
               </select>
-              <small>Uncut gems start at 2. Jeweller's Orbs upgrade to 3, 4 or 5.</small>
+              <small>Applies to every minion set to Default in the Minion pool. Override individual minions below.</small>
             </label>
             <label><span class="field-label"><InputIcon path={inputIconPaths.supportLimit} />Support gem limit</span>
               <NumberInput name="max-support-gems" min="0" step="1" placeholder="Unlimited" disabled={hasSupportInventory()} value={hasSupportInventory() ? (draftSupportTotal() ?? '') : (draft().max_support_gems ?? '')} onValue={value => setDraft(previous => ({ ...previous, max_support_gems: value }))} />
@@ -4455,7 +4505,7 @@ export default function GeneratedMinions(props: {
             </fieldset>
           </div>
           <div class="planning-toggle-bar">
-            <label class="planning-toggle"><input name="require-full-supports" type="checkbox" checked={requireFullSupports()} onChange={event => setDraft(previous => ({ ...previous, require_full_supports: event.currentTarget.checked }))} /><span>Require full support sets ({supportSockets()} per skill)<small>Off by default to allow 0–{supportSockets()} supports per skill. Turn on to require all {supportSockets()} sockets filled on every active skill.</small></span></label>
+            <label class="planning-toggle"><input name="require-full-supports" type="checkbox" checked={requireFullSupports()} onChange={event => setDraft(previous => ({ ...previous, require_full_supports: event.currentTarget.checked }))} /><span>Require full support sets ({draftSocketSummary().mixed ? `${draftSocketSummary().min}–${draftSocketSummary().max} per skill · per-minion overrides` : `${draftSocketSummary().max} per skill`})<small>Off by default to allow 0–{draftSocketSummary().max} supports per skill. {draftSocketSummary().mixed ? 'Turn on to require every active skill to fill all of its configured sockets.' : `Turn on to require all ${draftSocketSummary().max} sockets filled on every active skill.`}</small></span></label>
           </div>
 
           <MinionPool
@@ -4464,17 +4514,22 @@ export default function GeneratedMinions(props: {
             pinned={pinnedGroups()}
             commonCombatLevel={commonCombatLevel()}
             gemLevelBonus={gemLevelBonus()}
+            defaultSupportSockets={supportSockets()}
             hasCustomLevels={hasCustomLevels()}
+            hasCustomSockets={hasCustomSockets()}
             hasFinalCustomLevels={hasFinalCustomLevels()}
             hasWarriorSceptreCustom={hasWarriorSceptreCustom()}
             hasSkillInventory={hasSkillInventory()}
             levelStateFor={levelStateFor}
+            customSocketsFor={customSocketsFor}
             spectreLevelState={spectreLevelState()}
             onSetLevel={setPoolGroupLevel}
             onResetLevel={resetPoolGroupLevel}
+            onSetSockets={setPoolGroupSockets}
             onSetSpectreLevel={setSpectreLevel}
             onResetSpectreLevel={resetSpectreLevel}
             onResetAllLevels={resetAllLevels}
+            onResetAllSockets={resetAllSockets}
             onInclude={(id, included) => setDraft(previous => {
               let next: PlanningOverrides = { ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], summoned: included } } }
               if (id === 'hound' && !included) delete next.loyal_pack
@@ -4661,7 +4716,7 @@ export default function GeneratedMinions(props: {
           <div>
             <dt><span class="setup-sidebar-static">Sockets</span><span class="setup-sidebar-quick">Supports</span></dt>
             <dd>
-              <span class="setup-sidebar-static">{supportSockets()} sockets{hasSupportInventory() ? ` · ${sidebarSupportInventory()}` : ''}</span>
+              <span class="setup-sidebar-static">{sidebarSocketsLabel()}{hasSupportInventory() ? ` · ${sidebarSupportInventory()}` : ''}</span>
               <Show when={hasSupportInventory()} fallback={
                 <>
                   <div class="sidebar-stepper setup-sidebar-quick" role="group" aria-label="Support gem limit">
@@ -4671,14 +4726,14 @@ export default function GeneratedMinions(props: {
                     </div>
                     <button type="button" name="sidebar-support-limit-increase" class="sidebar-step" aria-label="Increase Support gem limit" onClick={() => stepSupportLimit(1)}>+</button>
                   </div>
-                  <small class="setup-sidebar-note setup-sidebar-quick">limit · {supportSockets()} sockets</small>
+                  <small class="setup-sidebar-note setup-sidebar-quick">limit · {sidebarSocketsLabel()}</small>
                 </>
               }>
                 <button type="button" name="sidebar-open-support-inventory" class="setup-sidebar-pool-link setup-sidebar-quick" aria-label={`Edit Support gems by level (${sidebarSupportInventory()})`} onClick={openSupportInventory}>
                   <span>{sidebarSupportInventory()}</span>
                   <span class="setup-sidebar-pool-arrow" aria-hidden="true">→</span>
                 </button>
-                <small class="setup-sidebar-note setup-sidebar-quick">by level · {supportSockets()} sockets</small>
+                <small class="setup-sidebar-note setup-sidebar-quick">by level · {sidebarSocketsLabel()}</small>
               </Show>
               <Show when={fullSupportsLimitWarning()}>{warning => <small class="setup-sidebar-warning setup-sidebar-quick">{warning()}</small>}</Show>
             </dd>
