@@ -2342,6 +2342,10 @@ export function disciplineExtraShield(level: number) {
   return disciplineTotalEsTable[level - 1]
 }
 
+export const nativeEsLifeFraction = 0.85
+export const nativeEsShieldFraction = 0.15
+export const hasNativeEsProfile = (profile: string) => profile === 'storm_mage' || profile === 'cleric'
+
 function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield: number, iceArmourFactor: number, trace?: PoolTrace[]) {
   if (!Number.isFinite(extraShield) || extraShield < 0) throw new Error('Extra shield must be a nonnegative finite number')
   const sceptreMods = validateSceptreMods(assumptions.sceptre_mods)
@@ -2355,7 +2359,7 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
   if (unit.count === 0) return { raw: 0, available: 0 }
   const profile = unit.damage_profile ?? ''
   const mage = isFrostMageProfile(profile)
-  const nativeEs = profile === 'storm_mage' || profile === 'cleric'
+  const nativeEs = hasNativeEsProfile(profile)
   const lifeMultiplier = mage || nativeEs ? 0.53 : meleeProfiles[profile]?.life ?? ({ frost_wraith: 1.25, lightning_wraith: 1.6, vaal_guard: 1, powered_zealot: 1.15, unearthed_runecaster: 1.3, arsonist: 0.55, sniper: 0.55 } as Record<string, number>)[profile]
   if (typeof lifeMultiplier !== 'number') throw new Error(`Missing durability profile for ${unit.name}`)
   const baseLevel = unit.effective_level ?? (mage ? mageLevel : profile === 'warrior' ? assumptions.warrior_effective_level : profile === 'arsonist' ? assumptions.arsonist_effective_level : spectreProfiles.includes(profile) ? assumptions.spectre_effective_level : NaN)
@@ -2393,8 +2397,8 @@ function unitCapacity(unit: MinionUnit, mageLevel: number, assumptions: DamageAs
     // Storm Mage quality adds ES from final Life. Cleric quality has no pool effect.
     // % increased maximum Life scales the 85% Life portion only, leaving native 15% ES unscaled,
     // rounding once over base * 0.85 * (1 + inc) to match PoB CalcPerform.lua.
-    const life = minionLifePercent > 0 ? Math.round(basePool * .85 * lifeInc) : Math.round(basePool * .85)
-    pool = life + (Math.round(basePool * .15) + (profile === 'storm_mage' ? Math.round(life * (unit.quality ?? 0) / 100) : 0))
+    const life = minionLifePercent > 0 ? Math.round(basePool * nativeEsLifeFraction * lifeInc) : Math.round(basePool * nativeEsLifeFraction)
+    pool = life + (Math.round(basePool * nativeEsShieldFraction) + (profile === 'storm_mage' ? Math.round(life * (unit.quality ?? 0) / 100) : 0))
   } else if (profile === 'hound') {
     poolRule = combineRule(unit.quality ? `${unit.quality}% quality adds Life` : null, lifeModRule)
     pool = minionLifePercent > 0

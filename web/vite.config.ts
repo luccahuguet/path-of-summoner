@@ -5,6 +5,7 @@ import { defineConfig, type Plugin } from 'vite'
 import solid from 'vite-plugin-solid'
 import { parse as parseYaml } from 'yaml'
 import { hasCatalogOverlayDirectives, resolveMinionCatalogWithMetadata } from './load-catalog.mjs'
+import { renderWikiSite, writeWikiSite } from './generate-wiki.mjs'
 
 export function yamlJsonPlugin(): Plugin {
   return {
@@ -102,6 +103,77 @@ export function resolveAppCommit(
   return 'dev'
 }
 
+export function staticWikiPlugin(
+  renderer: typeof renderWikiSite = renderWikiSite,
+): Plugin {
+  let outDir = resolve(import.meta.dirname, 'dist')
+  let cached: { siteUrl: string | null; files: Map<string, string> } | null = null
+  const invalidate = () => {
+    cached = null
+  }
+  const getFiles = (siteUrl: string | null) => {
+    if (!cached || cached.siteUrl !== siteUrl) {
+      cached = { siteUrl, files: renderer({ siteUrl }).files }
+    }
+    return cached.files
+  }
+
+  return {
+    name: 'static-wiki',
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir)
+    },
+    configureServer(server) {
+      const repoRoot = resolve(import.meta.dirname, '..')
+      server.watcher.add([
+        resolve(repoRoot, 'data'),
+        resolve(repoRoot, 'REFERENCES.md'),
+        resolve(import.meta.dirname, 'generate-wiki.mjs'),
+      ])
+      server.watcher.on('change', invalidate)
+      server.watcher.on('add', invalidate)
+      server.watcher.on('unlink', invalidate)
+
+      server.middlewares.use((req, res, next) => {
+        const rawUrl = req.url ?? '/'
+        const pathname = new URL(rawUrl, 'http://127.0.0.1').pathname
+        if (pathname !== '/sitemap.xml' && pathname !== '/wiki' && !pathname.startsWith('/wiki/')) {
+          return next()
+        }
+        const siteUrl = resolvePublicSiteUrl(process.env)
+        const files = getFiles(siteUrl)
+        const key = pathname === '/sitemap.xml'
+          ? 'sitemap.xml'
+          : pathname.endsWith('.css') || pathname.endsWith('/index.html')
+            ? pathname.slice(1)
+            : `${pathname.replace(/^\/+|\/+$/g, '')}/index.html`
+        const content = files.get(key)
+        if (content === undefined) return next()
+        if (pathname !== '/sitemap.xml' && !pathname.endsWith('.css') && !pathname.endsWith('.html') && !pathname.endsWith('/')) {
+          res.statusCode = 301
+          res.setHeader('Location', `${pathname}/`)
+          res.end()
+          return
+        }
+        const contentType = key.endsWith('.css')
+          ? 'text/css; charset=utf-8'
+          : key.endsWith('.xml')
+            ? 'application/xml; charset=utf-8'
+            : 'text/html; charset=utf-8'
+        res.statusCode = 200
+        res.setHeader('Content-Type', contentType)
+        res.end(content)
+      })
+    },
+    handleHotUpdate() {
+      invalidate()
+    },
+    closeBundle() {
+      writeWikiSite(outDir, { siteUrl: resolvePublicSiteUrl(process.env) })
+    },
+  }
+}
+
 export default defineConfig({
   define: {
     __APP_COMMIT__: JSON.stringify(resolveAppCommit()),
@@ -109,6 +181,7 @@ export default defineConfig({
   plugins: [
     solid(),
     yamlJsonPlugin(),
+    staticWikiPlugin(),
     {
       name: 'public-share-meta',
       transformIndexHtml: html => rewriteShareMetaHtml(html, resolvePublicSiteUrl(process.env)),

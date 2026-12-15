@@ -43,7 +43,7 @@ export function resolveSmokeBypassHeaders(env = process.env) {
 }
 
 const distDir = fileURLToPath(new URL('./dist/', import.meta.url))
-const contentTypes = { '.css': 'text/css', '.html': 'text/html', '.ico': 'image/x-icon', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' }
+const contentTypes = { '.css': 'text/css', '.html': 'text/html', '.ico': 'image/x-icon', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json', '.webp': 'image/webp', '.woff2': 'font/woff2', '.xml': 'application/xml' }
 
 // Serve the production build that run-tests.mjs makes before this file, with one checker injected into
 // index.html. A plain node:http server per Chrome run replaces a Vite dev server and its native Rolldown
@@ -80,9 +80,13 @@ async function serveDist({ check, phone, onReport, onApiBuild, requireBypassToke
       return
     }
     const file = normalize(join(dir, decodeURIComponent(pathname)))
+    const dirIndex = join(file, 'index.html')
     if (pathname !== '/' && file.startsWith(dir) && existsSync(file) && statSync(file).isFile()) {
       response.setHeader('Content-Type', contentTypes[extname(file)] ?? 'application/octet-stream')
       response.end(readFileSync(file))
+    } else if (pathname !== '/' && file.startsWith(dir) && existsSync(dirIndex) && statSync(dirIndex).isFile()) {
+      response.setHeader('Content-Type', 'text/html')
+      response.end(readFileSync(dirIndex))
     } else if (extname(pathname)) {
       response.statusCode = 404
       response.end()
@@ -2698,8 +2702,13 @@ async function openCdpChrome(directory) {
   await new Promise((resolve, reject) => { ws.addEventListener('open', resolve, { once: true }); ws.addEventListener('error', reject, { once: true }) })
   let nextId = 1
   const pending = new Map()
+  const eventListeners = new Map()
   ws.addEventListener('message', event => {
     const message = JSON.parse(String(event.data))
+    if (message.method && message.sessionId) {
+      const list = eventListeners.get(message.sessionId)
+      if (list) for (const fn of list) fn(message)
+    }
     const entry = message.id && pending.get(message.id)
     if (!entry) return
     pending.delete(message.id)
@@ -2724,15 +2733,38 @@ async function openCdpChrome(directory) {
     }
     throw new Error(`Timed out waiting for ${label}`)
   }
-  const openPage = async (url, { width, height, mobile }) => {
+  const openPage = async (url, { width, height, mobile }, { readySelector = '#minion-planning', trackErrors = false } = {}) => {
     const { browserContextId } = await send('Target.createBrowserContext')
     const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId })
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
+    const consoleErrors = []
+    const pageErrors = []
+    if (trackErrors) {
+      eventListeners.set(sessionId, [message => {
+        if (message.method === 'Runtime.consoleAPICalled' && message.params?.type === 'error') {
+          consoleErrors.push(message.params.args?.map(a => a.value ?? a.description ?? '').join(' ') ?? 'console.error')
+        } else if (message.method === 'Runtime.exceptionThrown') {
+          pageErrors.push(message.params?.exceptionDetails?.exception?.description ?? message.params?.exceptionDetails?.text ?? 'exception')
+        } else if (message.method === 'Log.entryAdded' && message.params?.entry?.level === 'error') {
+          consoleErrors.push(message.params.entry.text ?? 'log.error')
+        }
+      }])
+      await send('Runtime.enable', {}, sessionId)
+      await send('Log.enable', {}, sessionId)
+    }
     await send('Page.enable', {}, sessionId)
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }, sessionId)
     await send('Page.navigate', { url }, sessionId)
-    await until(sessionId, `document.readyState === 'complete' && Boolean(document.querySelector('#minion-planning'))`, `page load at ${width}px`)
-    return { sessionId, close: () => send('Target.disposeBrowserContext', { browserContextId }).catch(() => {}) }
+    await until(sessionId, `document.readyState === 'complete' && Boolean(document.querySelector(${JSON.stringify(readySelector)}))`, `page load (${readySelector}) at ${width}px`)
+    return {
+      sessionId,
+      consoleErrors,
+      pageErrors,
+      close: () => {
+        eventListeners.delete(sessionId)
+        return send('Target.disposeBrowserContext', { browserContextId }).catch(() => {})
+      },
+    }
   }
   const close = async () => { try { ws.close() } catch {} browser.kill(); await exited }
   return { send, evaluate, until, openPage, close }
@@ -6689,6 +6721,93 @@ if (!hasSmokeUrlFlag) {
         }
       } finally {
         await page.close()
+      }
+    }
+  })
+
+  test('Static wiki hub, minions index, and sample minion pages render cleanly across 390/1279/1280/1607 px with zero console errors and zero horizontal overflow', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-wiki-minions-'))
+    let server, cdp
+    t.after(async () => { await cdp?.close(); await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+    server = await serveDist()
+    cdp = await openCdpChrome(directory)
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    const wikiRoutes = [
+      { path: '/wiki/', expectedH1: 'Summoner of Exile Wiki' },
+      { path: '/wiki/minions/', expectedH1: 'Minions, Companions and Spectres' },
+      { path: '/wiki/minions/frost-mage/', expectedH1: 'Skeletal Frost Mage' },
+      { path: '/wiki/minions/vaal-guard/', expectedH1: 'Vaal Guard' },
+      { path: '/wiki/minions/ravenous-swarm/', expectedH1: 'Ravenous Swarm' },
+    ]
+    for (const viewport of viewports) {
+      // Check main calculator header & footer Wiki links without disturbing calculator layout.
+      const calcPage = await cdp.openPage(`${server.origin}/`, viewport, { trackErrors: true })
+      try {
+        const calcLinks = await cdp.evaluate(calcPage.sessionId, `(() => {
+          const mastheadWiki = document.querySelector('.masthead .masthead-wiki-link')
+          const footerWiki = [...document.querySelectorAll('footer a')].find(a => a.textContent.trim() === 'Wiki')
+          return {
+            mastheadVisible: Boolean(mastheadWiki?.checkVisibility()),
+            mastheadHref: mastheadWiki?.getAttribute('href') ?? '',
+            footerVisible: Boolean(footerWiki?.checkVisibility()),
+            footerHref: footerWiki?.getAttribute('href') ?? '',
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(calcLinks.mastheadVisible, true, `${viewport.width}px: calculator masthead Wiki link visible`)
+        assert.equal(calcLinks.mastheadHref, '/wiki/', `${viewport.width}px: calculator masthead Wiki link points to /wiki/`)
+        assert.equal(calcLinks.footerVisible, true, `${viewport.width}px: calculator footer Wiki link visible`)
+        assert.equal(calcLinks.footerHref, '/wiki/', `${viewport.width}px: calculator footer Wiki link points to /wiki/`)
+        assert.equal(calcLinks.pageOverflow, 0, `${viewport.width}px: zero calculator horizontal overflow with Wiki link`)
+        assert.deepEqual(calcPage.consoleErrors, [], `${viewport.width}px: zero console errors on calculator`)
+        assert.deepEqual(calcPage.pageErrors, [], `${viewport.width}px: zero page errors on calculator`)
+      } finally {
+        await calcPage.close()
+      }
+
+      for (const route of wikiRoutes) {
+        const wikiPage = await cdp.openPage(`${server.origin}${route.path}`, viewport, { readySelector: 'main.wiki-main h1', trackErrors: true })
+        try {
+          const report = await cdp.evaluate(wikiPage.sessionId, `(async () => {
+            for (const img of document.querySelectorAll('img')) {
+              if (img.loading === 'lazy') img.loading = 'eager'
+            }
+            await Promise.all([...document.querySelectorAll('img')].map(img => img.complete
+              ? Promise.resolve()
+              : new Promise(resolve => {
+                  const timer = setTimeout(resolve, 5000)
+                  const done = () => { clearTimeout(timer); resolve() }
+                  img.addEventListener('load', done, { once: true })
+                  img.addEventListener('error', done, { once: true })
+                })))
+            const firstDetails = document.querySelector('details.wiki-details')
+            if (firstDetails) firstDetails.open = true
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const h1 = document.querySelector('main h1')?.textContent?.trim() ?? ''
+            const h2Count = document.querySelectorAll('main h2').length
+            const brokenImages = [...document.querySelectorAll('img')].filter(img => !img.complete || img.naturalWidth === 0).map(img => img.getAttribute('src'))
+            const bodyBg = getComputedStyle(document.body).backgroundColor
+            const pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+            const scriptCount = document.querySelectorAll('script').length
+            return { h1, h2Count, brokenImages, bodyBg, pageOverflow, scriptCount }
+          })()`)
+          assert.equal(report.h1, route.expectedH1, `${viewport.width}px ${route.path}: expected <h1> "${route.expectedH1}"`)
+          assert.ok(report.h2Count >= 1, `${viewport.width}px ${route.path}: expected at least one <h2>`)
+          assert.deepEqual(report.brokenImages, [], `${viewport.width}px ${route.path}: all images loaded cleanly`)
+          assert.equal(report.bodyBg, 'rgb(11, 13, 14)', `${viewport.width}px ${route.path}: dark theme wiki stylesheet applied`)
+          assert.equal(report.scriptCount, 0, `${viewport.width}px ${route.path}: zero scripts on static wiki page`)
+          assert.equal(report.pageOverflow, 0, `${viewport.width}px ${route.path}: zero horizontal overflow (including expanded Lv 1-40 details)`)
+          assert.deepEqual(wikiPage.consoleErrors, [], `${viewport.width}px ${route.path}: zero console errors`)
+          assert.deepEqual(wikiPage.pageErrors, [], `${viewport.width}px ${route.path}: zero uncaught page errors`)
+        } finally {
+          await wikiPage.close()
+        }
       }
     }
   })

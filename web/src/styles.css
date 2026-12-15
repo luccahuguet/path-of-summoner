@@ -797,7 +797,10 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
   .generated-detail .trace-section { padding-left: 0.45rem; }
 }
 
-/* Masthead GitHub link, footer links, and on-page FAQ section. */
+/* Masthead Wiki and GitHub links, footer links, and on-page FAQ section. */
+.masthead-links { display: inline-flex; align-items: center; gap: 0.45rem; flex: none; }
+.masthead-wiki-link { display: inline-flex; align-items: center; flex: none; padding: 0.35rem 0.65rem; border: 1px solid #393630; border-radius: var(--radius-sm); background: #111416; color: #c7b58d; font-size: 0.78rem; font-weight: 500; text-decoration: none; white-space: nowrap; }
+.masthead-wiki-link:hover { border-color: #8b734b; background: #1e1c17; color: #f3e6c8; }
 .masthead-source-link { display: inline-flex; align-items: center; gap: 0.4rem; flex: none; padding: 0.35rem 0.65rem; border: 1px solid #49402f; border-radius: var(--radius-sm); background: #141719; color: #dec590; font-size: 0.78rem; font-weight: 500; text-decoration: none; white-space: nowrap; }
 .masthead-source-link:hover { border-color: #8b734b; background: #1e1c17; color: #f3e6c8; }
 .masthead-github-icon { width: 0.95rem; height: 0.95rem; flex: none; }
@@ -833,6 +836,8 @@ footer a:hover, footer a:focus-visible { color: #ead099; }
 
 @media (max-width: 420px) {
   .masthead { gap: 0.6rem; }
+  .masthead-links { gap: 0.35rem; }
+  .masthead-wiki-link { padding: 0.3rem 0.5rem; font-size: 0.74rem; }
   .masthead-source-link { padding: 0.3rem 0.55rem; font-size: 0.74rem; }
 }
 

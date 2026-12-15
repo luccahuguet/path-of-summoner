@@ -1,9 +1,34 @@
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { parse } from 'yaml'
+import { renderWikiSite } from './generate-wiki.mjs'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
+
+function extractVisibleWikiText(html) {
+  return html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replaceAll('&amp;', '&')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+}
+
+function walkHtmlFiles(dir) {
+  const results = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name)
+    if (entry.isDirectory()) results.push(...walkHtmlFiles(fullPath))
+    else if (entry.isFile() && entry.name.endsWith('.html')) results.push(fullPath)
+  }
+  return results
+}
 
 test('authored website copy contains no semicolons', () => {
   const directory = new URL('./src/', import.meta.url)
@@ -31,4 +56,19 @@ test('authored website copy contains no semicolons', () => {
   }
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
   assert.ok(!readme.includes(';'), 'README.md contains a semicolon in public prose')
+
+  const { files: generatedWikiFiles } = renderWikiSite()
+  for (const [relPath, content] of generatedWikiFiles) {
+    if (!relPath.endsWith('.html')) continue
+    const visible = extractVisibleWikiText(content)
+    assert.ok(!visible.includes(';'), `${relPath} contains a semicolon in generated wiki prose`)
+  }
+
+  const distWikiDir = fileURLToPath(new URL('./dist/wiki/', import.meta.url))
+  if (existsSync(distWikiDir)) {
+    for (const filePath of walkHtmlFiles(distWikiDir)) {
+      const visible = extractVisibleWikiText(readFileSync(filePath, 'utf8'))
+      assert.ok(!visible.includes(';'), `${filePath} contains a semicolon in built wiki prose`)
+    }
+  }
 })
