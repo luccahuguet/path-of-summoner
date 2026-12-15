@@ -498,7 +498,13 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .presence-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: 0.8rem; }
 .presence-fields fieldset { min-width: 0; margin: 0; padding: 0.8rem; border: 1px solid #49402f; border-radius: var(--radius-lg); }
 .presence-fields legend { padding: 0 0.3rem; color: #eae4d7; font-size: 0.85rem; }
-.reservation-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0.5rem 1.5rem; }
+.reservation-passive-groups { display: grid; gap: 0.85rem; margin-top: 1rem; padding-top: 0.85rem; border-top: 1px solid #262a29; }
+.reservation-passive-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+.reservation-passive-group legend { margin-bottom: 0.2rem; padding: 0; color: #c7b58d; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.02em; }
+.reservation-passive-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.reservation-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0.5rem 1.25rem; }
+.reservation-presets .planning-toggle { margin-top: 0.35rem; min-width: 0; }
+.reservation-presets .planning-toggle span { overflow-wrap: anywhere; }
 .reservation-custom { display: grid; gap: 0.8rem; margin: 0.8rem 0; }
 .reservation-row { min-width: 0; margin: 0; padding: 0.8rem; border: 1px solid #49402f; border-radius: var(--radius-lg); }
 .reservation-row legend { padding: 0 0.3rem; color: #eae4d7; font-size: 0.85rem; }

@@ -576,10 +576,17 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
     }
   }
   const hasTreeSpec = activeSpec !== undefined && allocatedNodes.size > 0
+  // Nodes 2745, 41753, 46171, 49107 and 54562 became Spirit Reservation Efficiency in 1.0.0 (Critical Hit Chance in 0.5.5).
+  const treeVersion = (activeSpec?.attrs.treeVersion ?? '').trim()
+  const supports10ReservationIds = /^([1-9]\d*)(?:_|$)/.test(treeVersion)
+  const reservation10OnlyNodeIds = new Set([41753, 2745, 46171, 49107, 54562])
   const matchedPassives: { nodeId: number; name: string }[] = []
   for (const preset of reservationPassives) {
-    if (allocatedNodes.has(preset.node_id)) matchedPassives.push({ nodeId: preset.node_id, name: preset.name })
+    if (!allocatedNodes.has(preset.node_id)) continue
+    if (!supports10ReservationIds && reservation10OnlyNodeIds.has(preset.node_id)) continue
+    matchedPassives.push({ nodeId: preset.node_id, name: preset.name })
   }
+  const matchedPassiveIds = new Set(matchedPassives.map(p => p.nodeId))
   for (const retired of retiredReservationPassives) {
     if (allocatedNodes.has(retired.node_id)) {
       ignored.push(`${retired.name} (node ${retired.node_id}): ${retired.reason}`)
@@ -587,7 +594,7 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
   }
   const hasLoyalPackNode = allocatedNodes.has(pobLoyalPackNodeId)
   const unmodeledTreeCount = [...allocatedNodes].filter(id =>
-    !reservationPassives.some(p => p.node_id === id)
+    !matchedPassiveIds.has(id)
     && !retiredReservationPassives.some(p => p.node_id === id)
     && id !== pobLoyalPackNodeId,
   ).length

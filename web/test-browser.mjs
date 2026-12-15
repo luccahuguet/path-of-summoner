@@ -1716,7 +1716,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     recheckedState: true,
   }, '3-way sceptre selector switches cleanly across Rattling, Other, and Stoic (+ Discipline Lv 5) and updates sidebar Spirit note live')
   assert.equal(spiritHelper.hasUnsourcedMax, false, 'Spirit helper omits unsourced slot maxima')
-  assert.match(spiritHelper.text, /1\.0\.0 preview rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
+  assert.match(spiritHelper.text, /1\.0\.0 rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
   assert.match(spiritHelper.summaryText, /297 Spirit/)
   assert.match(spiritHelper.summaryText, /Beidat's Will: \+32 Spirit/)
   assert.equal(spiritHelper.appliedSpirit, '297', 'Use this total fills Total Spirit directly')
@@ -6383,6 +6383,143 @@ if (!hasSmokeUrlFlag) {
           assert.equal(reloaded.wraithValue, '', `${viewport.width}px: Share reload leaves Bind Spectre on Default`)
           assert.equal(reloaded.maxRowOverflow, 0, `${viewport.width}px: zero .minion-pool-row overflow after share reload`)
           assert.equal(reloaded.poolOverflow, 0, `${viewport.width}px: zero .minion-pool overflow after share reload`)
+          assert.equal(reloaded.pageOverflow, 0, `${viewport.width}px: zero page overflow after share reload`)
+        } finally {
+          await reloadedPage.close()
+        }
+      } finally {
+        await page.close()
+      }
+    }
+  })
+
+  test('Step 1 Bones of Ullr & gear reservation drawer groups all 8 verified 1.0.0 reservation passives, round-trips Share URL, and has zero overflow across 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-reservation-passives-'))
+    let server, cdp
+    t.after(async () => { await cdp?.close(); await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+    server = await serveDist()
+    cdp = await openCdpChrome(directory)
+
+    for (const viewport of [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `reservation passives initial page settled at ${viewport.width}px`)
+        const toggled = await cdp.evaluate(page.sessionId, `(async () => {
+          const drawer = document.querySelector('details.gear-reservation')
+          const initiallyClosed = Boolean(drawer && !drawer.open)
+          drawer.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const legends = [...drawer.querySelectorAll('fieldset.reservation-passive-group > legend')].map(el => el.textContent.trim())
+          const presets = [...drawer.querySelectorAll('input[name^="reservation-passive-"]')].map(el => el.name)
+          const targetIds = [41753, 2745, 46171, 49107, 54562, 44699]
+          for (const id of targetIds) {
+            const box = drawer.querySelector('input[name="reservation-passive-' + id + '"]')
+            box.click()
+          }
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const toggleOverflows = [...drawer.querySelectorAll('.planning-toggle')].map(el => el.scrollWidth - el.clientWidth)
+          const drawerOverflow = drawer.scrollWidth - drawer.clientWidth
+          const pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+          const summaryText = drawer.querySelector(':scope > summary')?.innerText?.trim() ?? ''
+          const hasClearBtn = Boolean(drawer.querySelector('button[name="clear-reservation-passives"]'))
+          document.querySelector('button[type="submit"][form="minion-planning"]:not([name])')?.click()
+          return {
+            initiallyClosed,
+            legends,
+            presets,
+            summaryText,
+            hasClearBtn,
+            maxToggleOverflow: Math.max(0, ...toggleOverflows),
+            drawerOverflow,
+            pageOverflow,
+          }
+        })()`)
+
+        assert.equal(toggled.initiallyClosed, true, `${viewport.width}px: Step 1 gear-reservation drawer starts collapsed`)
+        assert.deepEqual(toggled.legends, ['Passive tree notables', 'Passive tree small nodes'], `${viewport.width}px: Step 1 drawer groups Notables and Small nodes`)
+        assert.deepEqual(toggled.presets, [
+          'reservation-passive-33240',
+          'reservation-passive-10315',
+          'reservation-passive-41753',
+          'reservation-passive-2745',
+          'reservation-passive-46171',
+          'reservation-passive-49107',
+          'reservation-passive-54562',
+          'reservation-passive-44699',
+        ], `${viewport.width}px: All 8 verified 1.0.0 reservation passives render inside Step 1 drawer`)
+        assert.match(toggled.summaryText, /6 passives/, `${viewport.width}px: Drawer summary badge updates to 6 passives`)
+        assert.equal(toggled.hasClearBtn, true, `${viewport.width}px: Clear passives button appears when presets are checked`)
+        assert.equal(toggled.maxToggleOverflow, 0, `${viewport.width}px: zero horizontal overflow inside passive toggle labels`)
+        assert.equal(toggled.drawerOverflow, 0, `${viewport.width}px: zero horizontal overflow inside Step 1 gear-reservation drawer`)
+        assert.equal(toggled.pageOverflow, 0, `${viewport.width}px: zero page horizontal overflow with Step 1 drawer open`)
+
+        await cdp.until(page.sessionId, `location.search.includes('passives=2745,41753,44699,46171,49107,54562') && (${searchSettled})`, `reservation passives compare settled at ${viewport.width}px`)
+        const shareHref = await cdp.evaluate(page.sessionId, `location.href`)
+
+        const reloadedPage = await cdp.openPage(shareHref, viewport)
+        try {
+          await cdp.until(reloadedPage.sessionId, searchSettled, `reservation passives share reload settled at ${viewport.width}px`)
+          const beforeClear = await cdp.evaluate(reloadedPage.sessionId, `(async () => {
+            const drawer = document.querySelector('details.gear-reservation')
+            drawer.open = true
+            const adv = document.querySelector('details.calibration-details')
+            if (adv) adv.open = true
+            const ullrInput = drawer.querySelector('input[name="bones-of-ullr-efficiency"]')
+            ullrInput.value = '25'
+            ullrInput.dispatchEvent(new Event('input', { bubbles: true }))
+            document.querySelector('button[name="add-reservation-modifier"]')?.click()
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const checkedIds = [...drawer.querySelectorAll('input[name^="reservation-passive-"]:checked')].map(el => el.name)
+            const clearBtn = drawer.querySelector('button[name="clear-reservation-passives"]')
+            clearBtn.focus()
+            return {
+              checkedIds,
+              focusedClear: document.activeElement === clearBtn,
+              customRowsBefore: document.querySelectorAll('.reservation-row').length,
+            }
+          })()`)
+          assert.deepEqual(beforeClear.checkedIds, [
+            'reservation-passive-41753',
+            'reservation-passive-2745',
+            'reservation-passive-46171',
+            'reservation-passive-49107',
+            'reservation-passive-54562',
+            'reservation-passive-44699',
+          ], `${viewport.width}px: Share reload restores all 6 new 1.0.0 reservation passives`)
+          assert.equal(beforeClear.focusedClear, true, `${viewport.width}px: Clear passives button receives keyboard focus`)
+          assert.equal(beforeClear.customRowsBefore, 1, `${viewport.width}px: Custom reservation row added before Clear passives`)
+
+          await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }, reloadedPage.sessionId)
+          await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }, reloadedPage.sessionId)
+
+          const reloaded = await cdp.evaluate(reloadedPage.sessionId, `(async () => {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const drawer = document.querySelector('details.gear-reservation')
+            const afterClear = [...drawer.querySelectorAll('input[name^="reservation-passive-"]:checked')].length
+            const active = document.activeElement
+            return {
+              afterClear,
+              clearRemoved: drawer.querySelector('button[name="clear-reservation-passives"]') === null,
+              focusInsideDrawer: Boolean(active && active !== document.body && drawer.contains(active)),
+              activeName: active?.getAttribute?.('name') ?? active?.tagName ?? '',
+              ullrValue: drawer.querySelector('input[name="bones-of-ullr-efficiency"]')?.value ?? '',
+              customRowsAfter: document.querySelectorAll('.reservation-row').length,
+              drawerOverflow: drawer.scrollWidth - drawer.clientWidth,
+              pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            }
+          })()`)
+          assert.equal(reloaded.afterClear, 0, `${viewport.width}px: Keyboard Enter on Clear passives unchecks all presets`)
+          assert.equal(reloaded.clearRemoved, true, `${viewport.width}px: Clear passives unmounts once cleared`)
+          assert.equal(reloaded.focusInsideDrawer, true, `${viewport.width}px: Focus returns to a stable control inside gear-reservation drawer (active=${reloaded.activeName})`)
+          assert.equal(reloaded.ullrValue, '25', `${viewport.width}px: Clear passives retains Bones of Ullr roll (25)`)
+          assert.equal(reloaded.customRowsAfter, 1, `${viewport.width}px: Clear passives retains custom reservation modifier row`)
+          assert.equal(reloaded.drawerOverflow, 0, `${viewport.width}px: zero drawer overflow after share reload`)
           assert.equal(reloaded.pageOverflow, 0, `${viewport.width}px: zero page overflow after share reload`)
         } finally {
           await reloadedPage.close()

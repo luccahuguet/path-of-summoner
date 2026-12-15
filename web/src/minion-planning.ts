@@ -211,9 +211,25 @@ export interface CustomReservationModifier {
 interface ReservationModifier extends CustomReservationModifier { source: string; evidence?: AssumptionEvidence }
 export const orderReservationModifiers = (modifiers: ReservationModifier[]) => [...modifiers].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const reservationTreeSource = 'https://github.com/grindinggear/poe2-skilltree-export/blob/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json'
-export const reservationPassives = [
-  { node_id: 33240, name: 'Lord of Horrors', percent: 12, scope: 'minion' },
-  { node_id: 10315, name: 'Easy Going', percent: 25, scope: 'companion' },
+export const reservationTreePatch = '1.0.0 skill tree export (tag 1.0.0, 73854d1d34)'
+export type ReservationPassiveKind = 'notable' | 'small'
+export interface ReservationPassivePreset {
+  readonly node_id: number
+  readonly name: string
+  readonly shortLabel: string
+  readonly kind: ReservationPassiveKind
+  readonly percent: number
+  readonly scope: 'minion' | 'companion'
+}
+export const reservationPassives: readonly ReservationPassivePreset[] = [
+  { node_id: 33240, name: 'Lord of Horrors', shortLabel: 'Lord of Horrors', kind: 'notable', percent: 12, scope: 'minion' },
+  { node_id: 10315, name: 'Easy Going', shortLabel: 'Easy Going', kind: 'notable', percent: 25, scope: 'companion' },
+  { node_id: 41753, name: 'Evocational Practitioner', shortLabel: 'Evocational Practitioner', kind: 'notable', percent: 5, scope: 'minion' },
+  { node_id: 2745, name: 'The Noble Wolf', shortLabel: 'The Noble Wolf', kind: 'notable', percent: 5, scope: 'minion' },
+  { node_id: 46171, name: 'Spirit Reservation Efficiency (46171)', shortLabel: 'Spirit Reservation Efficiency (46171)', kind: 'small', percent: 2, scope: 'minion' },
+  { node_id: 49107, name: 'Spirit Reservation Efficiency (49107)', shortLabel: 'Spirit Reservation Efficiency (49107)', kind: 'small', percent: 2, scope: 'minion' },
+  { node_id: 54562, name: 'Spirit Reservation Efficiency (54562)', shortLabel: 'Spirit Reservation Efficiency (54562)', kind: 'small', percent: 2, scope: 'minion' },
+  { node_id: 44699, name: 'Companion Reservation (44699)', shortLabel: 'Companion Reservation (44699)', kind: 'small', percent: 8, scope: 'companion' },
 ] as const
 export const retiredReservationPassives = [
   { node_id: 52971, name: 'The Soul Meridian', reason: 'Changed in Content Update 1.0.0 to non-Minion Skills only, so it gives modeled minions 0%.' },
@@ -227,7 +243,7 @@ export const isUndeadMinion = (skill: Pick<PlanningCatalog['skills'][number], 't
 // Excludes Uncut Spirit Gems (Wolf Pack, Rhoa Companion, Ravenous Swarm) and granted skills (sceptre Warrior, Ascendancy Hound).
 export const usesUncutSkillGem = (skill: Pick<PlanningCatalog['skills'][number], 'grant' | 'min_cut_level' | 'tags'>) =>
   skill.grant === null && skill.min_cut_level !== null && !skill.tags.includes('companion') && !skill.tags.includes('buff')
-const appliesReservation = (skill: Pick<PlanningCatalog['skills'][number], 'id' | 'tags' | 'reservation'>, modifier: CustomReservationModifier) =>
+export const appliesReservation = (skill: Pick<PlanningCatalog['skills'][number], 'id' | 'tags' | 'reservation'>, modifier: CustomReservationModifier) =>
   modifier.scope === 'minion' ? skill.tags.includes('minion') : modifier.scope === 'undead' ? skill.reservation.scope === 'undead' : modifier.scope === 'companion' ? skill.tags.includes('companion') : modifier.scope === 'group' && modifier.group === skill.id
 
 export function reservationEfficiency(skill: Pick<PlanningCatalog['skills'][number], 'id' | 'tags' | 'reservation'>, modifiers: ReservationModifier[]) {
@@ -289,18 +305,41 @@ export function nextSpiritBreakpoints(snapshot: PlanningSnapshot, allocations: r
     return total + calculateArmy([{ name: group.skill.name, count, free_count: group.freeCount, base_spirit: base, role: 'Breakpoint' }], reservationEfficiency(group.skill, modifiers)).max
   }, 0)
   const current = snapshot.resources.reservationModifiers, spentNow = spent(current)
-  const passives = reservationPassives.filter(p => !current.some(m => m.id === `passive:${p.node_id}`)).flatMap(p => {
-    const modifiers = [...current, { ...p, id: `passive:${p.node_id}`, source: `breakpoint check: ${p.name}` }]
-    const spiritSaved = spentNow - spent(modifiers)
-    if (spiritSaved <= 0) return []
-    const fits = additions(modifiers, spareSpirit + spiritSaved).filter(a => a.extraSpiritNeeded === 0).map(a => a.name)
-    return [{ nodeId: p.node_id, name: p.name, percent: p.percent, spiritSaved, fits }]
+  const currentAdditions = additions(current, spareSpirit)
+  const currentlyAffordable = new Set(currentAdditions.filter(a => a.extraSpiritNeeded === 0).map(a => a.group))
+  const evaluated = reservationPassives.filter(p => !current.some(m => m.id === `passive:${p.node_id}`)).flatMap(p => {
+    const modifiers = [
+      ...current.filter(m => m.node_id !== p.node_id),
+      { id: `passive:${p.node_id}`, node_id: p.node_id, name: p.name, percent: p.percent, scope: p.scope, source: `breakpoint check: ${p.name}` },
+    ]
+    let spiritSaved: number, fits: string[]
+    try {
+      spiritSaved = spentNow - spent(modifiers)
+      fits = additions(modifiers, spareSpirit + spiritSaved)
+        .filter(a => a.extraSpiritNeeded === 0 && !currentlyAffordable.has(a.group))
+        .map(a => a.name)
+    } catch {
+      return []
+    }
+    if (spiritSaved <= 0 && !fits.length) return []
+    return [{ nodeId: p.node_id, name: p.name, kind: p.kind, scope: p.scope, percent: p.percent, spiritSaved, fits }]
   })
-  return { spare: spareSpirit, additions: additions(current, spareSpirit), passives }
+  const notableScopes = new Set(evaluated.filter(p => p.kind === 'notable').map(p => p.scope))
+  const seenSmallBuckets = new Set<string>()
+  const passives = evaluated.flatMap(p => {
+    if (p.kind === 'small') {
+      const bucket = `${p.scope}:${p.percent}:${p.spiritSaved}:${p.fits.join('\0')}`
+      if (seenSmallBuckets.has(bucket)) return []
+      seenSmallBuckets.add(bucket)
+      if (!p.fits.length && notableScopes.has(p.scope)) return []
+    }
+    return [{ nodeId: p.nodeId, name: p.name, percent: p.percent, spiritSaved: p.spiritSaved, fits: p.fits }]
+  })
+  return { spare: spareSpirit, additions: currentAdditions, passives }
 }
 export function formatSpiritBreakpoints(breakpoints: ReturnType<typeof nextSpiritBreakpoints>) {
   const additions = breakpoints.additions.map(a => a.extraSpiritNeeded ? `+${a.extraSpiritNeeded} Spirit adds 1 ${a.name}` : `1 more ${a.name} fits now`)
-  const passives = breakpoints.passives.map(p => `${p.name} (+${p.percent}%) saves ${p.spiritSaved} Spirit${p.fits.length ? ` (fits +1 ${p.fits.join(' or ')})` : ''}`)
+  const passives = breakpoints.passives.map(p => `${p.name} (+${p.percent}%) ${p.spiritSaved > 0 ? `saves ${p.spiritSaved} Spirit` : 'lowers next cost'}${p.fits.length ? ` (fits +1 ${p.fits.join(' or ')})` : ''}`)
   return {
     additions: additions.length ? `Next Spirit breakpoints: ${breakpoints.spare} spare · ${additions.join(' · ')}` : null,
     passives: passives.length ? `Efficiency check: ${passives.join(' · ')}` : null,
@@ -951,13 +990,27 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   const passives = efficiency?.passives ?? []
   ensure(efficiency?.passives === undefined || Array.isArray(efficiency.passives) && [...passives].every(id => isKnownReservationPassive(id)) && new Set(passives).size === passives.length, 'Invalid or duplicate reservation passive IDs')
   for (const preset of reservationPassives.filter(p => passives.includes(p.node_id))) {
-    reservationModifiers.push({ ...preset, id: `passive:${preset.node_id}`, source: `planning override: ${preset.name}`, evidence: { source: reservationTreeSource, patch: '1.0.0 preview skill tree export (73854d1d)', confidence: 'medium', note: 'Declared efficiency effect only. Verified in GGG 1.0.0 preview skill tree JSON export (commit 73854d1d, 2026-12-11), preview status until launch release confirmation. Allocation, prerequisites and other node effects are not verified.' } })
+    reservationModifiers.push({
+      id: `passive:${preset.node_id}`,
+      node_id: preset.node_id,
+      name: preset.name,
+      percent: preset.percent,
+      scope: preset.scope,
+      source: `planning override: ${preset.name}`,
+      evidence: {
+        source: reservationTreeSource,
+        patch: reservationTreePatch,
+        confidence: 'high',
+        note: 'Declared efficiency effect only. Verified in GGG tagged 1.0.0 skill tree JSON export (tag 1.0.0, commit 73854d1d34, verified 2026-12-14). Allocation, prerequisites and other node effects are not verified.',
+      },
+    })
   }
   for (const retired of retiredReservationPassives.filter(p => passives.includes(p.node_id))) {
     diagnostic('reservation', 'retired-reservation-passive', `${retired.name} (node ${retired.node_id}) no longer affects Minion Skills in Content Update 1.0.0 (non-Minion Skills only). This saved or shared selection applies 0% efficiency to modeled minions.`)
   }
   ensure(efficiency?.custom === undefined || Array.isArray(efficiency.custom), 'Custom reservation modifiers must be an array')
   const ids = new Set<string>(), nodes = new Set<number>()
+  const originalPresetNodeIds = new Set([33240, 10315])
   for (const row of efficiency?.custom ?? []) {
     keys(row, ['id', 'name', 'percent', 'scope', 'group', 'node_id'], 'custom reservation modifier')
     ensure(object(row) && typeof row.id === 'string' && row.id.trim() && row.id !== 'bones-of-ullr' && !row.id.startsWith('passive:') && !ids.has(row.id), 'Invalid or duplicate custom reservation ID')
@@ -966,9 +1019,14 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     ensure(typeof row.scope === 'string' && Object.hasOwn(reservationScopeLabels, row.scope), 'Invalid custom reservation scope')
     ensure(row.scope === 'group' ? catalog.skills.some(s => s.id === row.group) : row.group === undefined, 'Custom reservation group must match its selected-skill scope')
     ensure(row.node_id === undefined || integer(row.node_id, 1) && !nodes.has(row.node_id), 'Invalid or duplicate reservation node identity')
-    ensure(!reservationPassives.some(p => p.node_id === row.node_id), 'Use the named reservation checkbox for this passive instead of a custom duplicate')
+    ensure(row.node_id === undefined || !originalPresetNodeIds.has(row.node_id), 'Use the named reservation checkbox for this passive instead of a custom duplicate')
     ids.add(row.id)
     if (row.node_id !== undefined) nodes.add(row.node_id)
+    const promotedPreset = row.node_id !== undefined ? reservationPassives.find(p => p.node_id === row.node_id) : undefined
+    if (promotedPreset && passives.includes(promotedPreset.node_id)) {
+      diagnostic('reservation', 'deduped-custom-reservation-passive', `Custom reservation row ${row.name} (node ${row.node_id}) matches selected preset ${promotedPreset.name} and was counted once.`)
+      continue
+    }
     reservationModifiers.push({ ...row, source: `planning override: ${row.name}` })
   }
   reservationModifiers.splice(1, reservationModifiers.length - 1, ...orderReservationModifiers(reservationModifiers.slice(1)))

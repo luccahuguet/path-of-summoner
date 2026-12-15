@@ -881,9 +881,52 @@ test('reservation checkboxes and multiple custom rows preserve drafts, saves, ex
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(items.has(savedInputsKey), false)
   assertAbsent(view.control('reservation-custom-2-percent'))
-  for (const id of [33240, 10315]) assert.equal(view.control(`reservation-passive-${id}`).props.checked, false)
+  for (const id of [33240, 10315, 41753, 2745, 46171, 49107, 54562, 44699]) assert.equal(view.control(`reservation-passive-${id}`).props.checked, false)
   assert.equal(requests.at(-1).options.overrides.reservation_efficiency, undefined)
   assert.equal(readFileSync(researchPath, 'utf8'), source.research)
+})
+
+test('Step 1 Bones of Ullr & gear reservation drawer groups 1.0.0 Notables and Small nodes with Save, Clear, Copy and Reset', async t => {
+  const { items } = browserStorage(t)
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { requests.push(request) } terminate() {} }
+  let view = await clientView(t, WorkerClass)
+  const descendants = node => (node?.children ?? []).flatMap(child => [child, ...descendants(child)])
+  const gearDrawer = view.nodes().find(n => n.type === 'details' && n.props?.class === 'gear-reservation army-guidance')
+  assert.ok(gearDrawer, 'Step 1 gear-reservation drawer exists')
+  const groups = descendants(gearDrawer).filter(n => n.type === 'fieldset' && n.props?.class === 'reservation-passive-group')
+  assert.deepEqual(groups.map(g => text(g.children.find(c => c.type === 'legend'))), ['Passive tree notables', 'Passive tree small nodes'])
+  const notableNames = descendants(groups[0]).filter(n => n.type === 'input').map(n => n.props.name)
+  const smallNames = descendants(groups[1]).filter(n => n.type === 'input').map(n => n.props.name)
+  assert.deepEqual(notableNames, ['reservation-passive-33240', 'reservation-passive-10315', 'reservation-passive-41753', 'reservation-passive-2745'])
+  assert.deepEqual(smallNames, ['reservation-passive-46171', 'reservation-passive-49107', 'reservation-passive-54562', 'reservation-passive-44699'])
+
+  const newIds = [41753, 2745, 46171, 49107, 54562, 44699]
+  for (const id of newIds) view.control(`reservation-passive-${id}`).props.onChange({ currentTarget: { checked: true } })
+  assert.match(text(gearDrawer.children.find(c => c.type === 'summary')), /Bones of Ullr & gear reservation · 6 passives/)
+
+  const submit = save => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  submit(true)
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).reservation_efficiency, { passives: newIds })
+
+  const response = await runWorker(requests.at(-1))
+  workers.at(-1).onmessage({ data: response })
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  let copied = ''
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async contents => { copied = contents } } })
+  t.after(() => { if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard); else delete navigator.clipboard })
+  await view.control('copy-combination').props.onClick()
+  for (const label of ['Evocational Practitioner', 'The Noble Wolf', 'Spirit Reservation Efficiency (46171)', 'Spirit Reservation Efficiency (49107)', 'Spirit Reservation Efficiency (54562)', 'Companion Reservation (44699)']) {
+    assert.ok(copied.includes(label), `Copy output includes ${label}`)
+  }
+  assert.doesNotMatch(copied, /;/)
+
+  view = await reloadSavedInputs(t, view, items, JSON.parse(items.get(savedInputsKey)), WorkerClass)
+  for (const id of newIds) assert.equal(view.control(`reservation-passive-${id}`).props.checked, true, `Saved passive ${id} restores checked`)
+
+  view.control('clear-reservation-passives').props.onClick()
+  for (const id of newIds) assert.equal(view.control(`reservation-passive-${id}`).props.checked, false, `Clear passives unchecks ${id}`)
+  assertAbsent(view.control('clear-reservation-passives'))
 })
 
 test('one collapsed input summary preserves readable drafts and saved status through edits, save and reset', async t => {
@@ -2535,7 +2578,7 @@ test('planning controls, public shell copy, patch badge, assumptions panel, and 
   assert.match(page, /2\.<\/span> Your unlocked minions and options/)
   assert.match(page, /3\.<\/span> Your best lineups/)
   assert.match(page, /Calculate Spirit from gear and campaign/)
-  assert.match(page, /1\.0\.0 preview rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
+  assert.match(page, /1\.0\.0 rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
   assert.match(page, /Summoner of Exile finds the best minion and companion lineups for your Spirit budget using level-scaled, sourced costs/)
   assert.ok(page.includes(`Patch ${research.planning_catalog.source.game_patch}`))
   assert.ok(page.includes(`Checked ${research.checked_on}`))
@@ -3016,7 +3059,7 @@ test("Your sceptre renders the 3-way sceptre selector with zero Spirit inputs wh
     assert.ok(drawerControls.includes(input), `${name} lives inside Spirit helper`)
   }
   assert.match(text(view.control('spirit-helper-sceptre').parent), /SceptreTotal Spirit printed on your Sceptre\./)
-  assert.match(text(view.control('spirit-helper-beidats-will').parent), /Beidat's Will \(Max Life\)1\.0\.0 preview rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
+  assert.match(text(view.control('spirit-helper-beidats-will').parent), /Beidat's Will \(Max Life\)1\.0\.0 rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
   // Flat Sceptre Spirit inside the helper updates the summary badge and computed total cleanly.
   view.control('spirit-helper-sceptre').props.onInput(inputEvent('115'))
   assert.match(text(helper().children[0]), /Calculate Spirit from gear and campaign · 115 Spirit/)

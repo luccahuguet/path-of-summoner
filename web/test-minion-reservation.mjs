@@ -51,8 +51,8 @@ test('reservation files reject malformed, duplicate and unsupported effects with
   const row = custom('a', 10)
   const invalid = [null, [], { other: 10 }, { passives: null }, { passives: [33240, 33240] }, { passives: ['33240'] }, { passives: [1] }, { custom: null }, { custom: {} }, { custom: [null] },
     ...[NaN, Infinity, null, '10'].map(percent => ({ custom: [{ ...row, percent }] })),
-    ...[{ id: '' }, { id: 'bones-of-ullr' }, { id: 'passive:33240' }, { name: ' ' }, { scope: 'all' }, { scope: 'constructor' }, { scope: 'group' }, { scope: 'group', group: 'missing' }, { group: 'warrior' }, { kind: 'more' }, { node_id: null }, { node_id: 33240 }].map(change => ({ custom: [{ ...row, ...change }] })),
-    { custom: [row, row] }, { custom: [{ ...row, node_id: 44699 }, { ...row, id: 'b', node_id: 44699 }] },
+    ...[{ id: '' }, { id: 'bones-of-ullr' }, { id: 'passive:33240' }, { name: ' ' }, { scope: 'all' }, { scope: 'constructor' }, { scope: 'group' }, { scope: 'group', group: 'missing' }, { group: 'warrior' }, { kind: 'more' }, { node_id: null }, { node_id: 33240 }, { node_id: 10315 }].map(change => ({ custom: [{ ...row, ...change }] })),
+    { custom: [row, row] }, { custom: [{ ...row, node_id: 37778 }, { ...row, id: 'b', node_id: 37778 }] },
     { custom: [custom('a', -100)] }, { custom: [custom('a', -101, 'companion')] }, { custom: [custom('a', 1e308)] },
   ]
   for (const reservation_efficiency of invalid) assert.throws(() => normalizeMinionPlanning(journal, research, { reservation_efficiency }), undefined, JSON.stringify(reservation_efficiency))
@@ -173,8 +173,10 @@ test('1.0.0 Spirit, Spectre, Beidat, passive and Covenant provenance stays expli
   assert.ok(urls.has('https://pathofexile2.com/community/post/683'))
   assert.ok(urls.has('https://github.com/grindinggear/poe2-skilltree-export/blob/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json'))
   const limitsText = research.planning_catalog.limits.join(' ')
-  assert.match(limitsText, /Beidat's Will.*1 maximum Spirit per 25 maximum Life.*1\.0\.0 preview/)
+  assert.match(limitsText, /Beidat's Will.*1 maximum Spirit per 25 maximum Life.*tagged 1\.0\.0/)
   assert.match(limitsText, /reserves 33% of Life/)
+  assert.match(limitsText, /Evocational Practitioner \+5% Minion, The Noble Wolf \+5% Minion/)
+  assert.match(limitsText, /46171, 49107 and 54562, plus Companion Reservation \+8% Companion 44699/)
   assert.match(limitsText, /The Soul Meridian.*52971.*non-Minion Skills only.*0%/)
   assert.match(limitsText, /Bind Spectre.*pre-1\.0.*up to 35%/)
   assert.match(limitsText, /Covenant of Beidat sacrifices all your Undead minions on cast/)
@@ -182,7 +184,8 @@ test('1.0.0 Spirit, Spectre, Beidat, passive and Covenant provenance stays expli
   const snapshot = normalizeMinionPlanning(journal, research, { reservation_efficiency: { passives: [33240, 52971, 10315] } })
   const passiveModifiers = snapshot.resources.reservationModifiers.filter(m => m.id.startsWith('passive:'))
   assert.deepEqual(passiveModifiers.map(m => m.node_id), [10315, 33240], 'Only active 1.0.0 minion/companion presets emit modifiers')
-  assert.ok(passiveModifiers.every(m => m.evidence?.patch === '1.0.0 preview skill tree export (73854d1d)'))
+  assert.ok(passiveModifiers.every(m => m.evidence?.patch === '1.0.0 skill tree export (tag 1.0.0, 73854d1d34)'))
+  assert.ok(passiveModifiers.every(m => m.evidence?.confidence === 'high'))
   assert.ok(passiveModifiers.every(m => m.evidence?.source === 'https://github.com/grindinggear/poe2-skilltree-export/blob/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json'))
   assert.ok(snapshot.diagnostics.some(d => d.code === 'retired-reservation-passive' && d.message.includes('The Soul Meridian')))
 })

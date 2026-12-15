@@ -121,24 +121,35 @@ test('efficiency check reports exact passive savings and unlocked additions only
   const now = spentWith(snapshot.resources.reservationModifiers)
   assert.equal(now, 2 * 25 + 49 + 60)
   const passives = nextSpiritBreakpoints(snapshot, army, 5).passives
-  // Lord of Horrors: 2 × 22 + 44 + 54 = 142 (saves 17, 5 + 17 fits a 22-Spirit Warrior). Easy Going: Wolf Pack 48 (saves 12). Soul Meridian is non-Minion only in 1.0.0 and never suggested.
+  // Notables: Lord of Horrors (+12% saves 17, fits Warrior), Easy Going (+25% saves 12), Evocational Practitioner (+5% saves 7), The Noble Wolf (+5% saves 7).
+  // Small nodes (+2% saves 2, Companion Reservation +8% saves 4) do not unlock a unit at 5 spare and are suppressed while notables remain unallocated.
   assert.deepEqual(passives, [
     { nodeId: 33240, name: 'Lord of Horrors', percent: 12, spiritSaved: 17, fits: ['Skeletal Warrior'] },
     { nodeId: 10315, name: 'Easy Going', percent: 25, spiritSaved: 12, fits: [] },
+    { nodeId: 41753, name: 'Evocational Practitioner', percent: 5, spiritSaved: 7, fits: [] },
+    { nodeId: 2745, name: 'The Noble Wolf', percent: 5, spiritSaved: 7, fits: [] },
   ])
   for (const p of passives) {
-    const modifiers = [...snapshot.resources.reservationModifiers, { id: `passive:${p.nodeId}`, name: p.name, percent: p.percent, scope: p.nodeId === 10315 ? 'companion' : 'minion', source: 'fixture' }]
+    const modifiers = [...snapshot.resources.reservationModifiers, { id: `passive:${p.nodeId}`, name: p.name, percent: p.percent, scope: p.nodeId === 10315 || p.nodeId === 44699 ? 'companion' : 'minion', source: 'fixture' }]
     assert.equal(p.spiritSaved, now - spentWith(modifiers), p.name)
   }
   // Easy Going fits a 25-Spirit Warrior at 13 spare + 12 saved = 25, using the unreduced Warrior cost.
   assert.deepEqual(nextSpiritBreakpoints(snapshot, army, 13).passives.find(p => p.nodeId === 10315).fits, ['Skeletal Warrior'])
   assert.deepEqual(nextSpiritBreakpoints(snapshot, army, 12).passives.find(p => p.nodeId === 10315).fits, [], '12 + 12 = 24 is short of 25')
-  assert.equal(formatSpiritBreakpoints(nextSpiritBreakpoints(snapshot, army, 5)).passives, 'Efficiency check: Lord of Horrors (+12%) saves 17 Spirit (fits +1 Skeletal Warrior) · Easy Going (+25%) saves 12 Spirit')
+  // A small node surfaces immediately when it unlocks +1 minion, deduplicated once per (scope, percent) bucket.
+  const smallUnlocks = nextSpiritBreakpoints(snapshot, army, 21).passives
+  assert.deepEqual(smallUnlocks.find(p => p.nodeId === 44699), { nodeId: 44699, name: 'Companion Reservation (44699)', percent: 8, spiritSaved: 4, fits: ['Skeletal Warrior'] })
+  assert.equal(smallUnlocks.filter(p => p.percent === 2).length, 0, 'At 21 spare, +2% small nodes save 2 (23 < 25) and stay quiet while notables remain')
+  const twoPctUnlocks = nextSpiritBreakpoints(snapshot, army, 23).passives.filter(p => p.percent === 2)
+  assert.deepEqual(twoPctUnlocks, [{ nodeId: 46171, name: 'Spirit Reservation Efficiency (46171)', percent: 2, spiritSaved: 2, fits: ['Skeletal Warrior'] }], 'Three identical +2% small nodes deduplicate to one representative when unlocking a unit')
+  assert.equal(formatSpiritBreakpoints(nextSpiritBreakpoints(snapshot, army, 5)).passives, 'Efficiency check: Lord of Horrors (+12%) saves 17 Spirit (fits +1 Skeletal Warrior) · Easy Going (+25%) saves 12 Spirit · Evocational Practitioner (+5%) saves 7 Spirit · The Noble Wolf (+5%) saves 7 Spirit')
   const lordOnly = plan({ reservation_efficiency: { passives: [33240] } })
-  assert.deepEqual(nextSpiritBreakpoints(lordOnly, army, 3).passives.map(p => p.name), ['Easy Going'], 'Allocated Lord of Horrors is filtered out while unallocated Easy Going remains')
-  const allocated = plan({ reservation_efficiency: { passives: [33240, 10315] } })
-  assert.deepEqual(nextSpiritBreakpoints(allocated, army, 3).passives, [], 'Allocated passives are never suggested again')
-  assert.deepEqual(nextSpiritBreakpoints(snapshot, [{ group: 'warrior', count: 4 }], 3).passives.map(p => p.name), ['Lord of Horrors'], 'Easy Going saves nothing without a Companion')
+  assert.deepEqual(nextSpiritBreakpoints(lordOnly, army, 3).passives.map(p => p.name), ['Easy Going', 'Evocational Practitioner', 'The Noble Wolf'], 'Allocated Lord of Horrors is filtered out while remaining unallocated notables stay')
+  const allNotables = plan({ reservation_efficiency: { passives: [33240, 10315, 41753, 2745] } })
+  assert.deepEqual(nextSpiritBreakpoints(allNotables, army, 3).passives.map(p => p.nodeId), [46171, 44699], 'When all notables are allocated, one representative +2% small node and Companion Reservation surface')
+  const allAllocated = plan({ reservation_efficiency: { passives: [33240, 10315, 41753, 2745, 46171, 49107, 54562, 44699] } })
+  assert.deepEqual(nextSpiritBreakpoints(allAllocated, army, 3).passives, [], 'Allocated passives are never suggested again')
+  assert.deepEqual(nextSpiritBreakpoints(snapshot, [{ group: 'warrior', count: 4 }], 3).passives.map(p => p.name), ['Lord of Horrors', 'Evocational Practitioner', 'The Noble Wolf'], 'Companion passives save nothing without a Companion')
   assert.deepEqual(nextSpiritBreakpoints(snapshot, [{ group: 'warrior', count: 2 }, { group: 'hound', count: 1 }], 3).passives, [], 'Free-only lineups save nothing')
 })
 

@@ -1215,6 +1215,8 @@ The mandatory references gate **passes** with high confidence in the confirmed l
 - `33240` (**Lord of Horrors**, +12% Minion), `10315` (**Easy Going**, +25% Companion), and `46644` (**Beidat's Will**, +1 Spirit per 25 Max Life, 33% Life reserved) were directly verified in the same export.
 - Authorized scope for `pos-n9ku`: re-pin `reservationTreeSource` to `73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18`, remove `52971` from active `reservationPassives` while keeping legacy saved inputs and share links containing `52971` loading cleanly with 0% minion efficiency and a visible notice, update `data/minions.yml` / UI / docs copy (zero semicolons), and cover with tests. Adding presets for the newly discovered `1.0.0 preview` general Spirit Reservation Efficiency nodes (`41753`, `2745`, `46171`/`49107`/`54562`) and `44699` is tracked as a separate follow-up bead rather than bundled into this P0 wrong-number fix.
 
+- **Final `1.0.0` confirmation (`pos-bbjv`, checked 2026-12-14):** GGG tagged `1.0.0` directly on commit `73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18` ([tag `1.0.0`](https://github.com/grindinggear/poe2-skilltree-export/tree/1.0.0)). See [Verified 1.0.0 passive tree Spirit Reservation Efficiency presets (`pos-bbjv`, checked 2026-12-14)](#content-update-100--verified-100-passive-tree-spirit-reservation-efficiency-presets-pos-bbjv-checked-2026-12-14) below for the full 8-preset implementation and confidence update.
+
 ## Path of Building PoE2 code format (checked 2026-12-11)
 
 Mandatory references gate for **pos-am55**, checked **2026-12-11** against Path of Building PoE2 tag **[v0.25.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/tag/v0.25.0)** (commit `9a094f80853e72e5ca4a71530363dd5ea478dcb0`, MIT licensed, released 2026-12-11). This is a software input/export adapter with no game-mechanics changes.
@@ -2451,6 +2453,31 @@ Verified directly against pinned PoE2 `1.0.0.1` `.datc64` game tables (`BaseItem
     - **#1:** `1× Storm Mage + 8× Vaal Guard` (`295` Spirit, Fit `65.9654`) → **`1× Cleric + 1× Storm Mage + 7× Vaal Guard + 1× Warrior`** (`300` Spirit exact vs `303` without Minion Mastery, 4-type Undead Muster `+28%`, Boss DPS `9506.98`, Pack DPS `28458.38`, Durability `20874.87`, Fit `66.7534`).
     - **#3:** `1× Storm Mage + 7× Vaal Guard + 1× Warrior` (`283` Spirit, Fit `63.1545`) → **`1× Frost Mage + 1× Storm Mage + 7× Vaal Guard`** (`300` Spirit exact vs `302` without Minion Mastery, Fit `63.9253`).
   - **Scenario 4 (Attribute-limited Lv `10`, `support_gems_by_level: { 1: 4, 2: 3, 3: 2 }`):** **100% unchanged** because Tier 5 `Minion Mastery` is strictly gated out when no Level 5 uncut support gems are owned.
+
+## Content Update 1.0.0 — Verified 1.0.0 passive tree Spirit Reservation Efficiency presets (`pos-bbjv`, checked 2026-12-14)
+
+Mandatory references gate for **`pos-bbjv`** (**PASSED 2026-12-14**). Verified directly against GGG's official public GitHub repository `grindinggear/poe2-skilltree-export`:
+
+- **Official tagged `1.0.0` skill tree export:** [tag `1.0.0`](https://github.com/grindinggear/poe2-skilltree-export/tree/1.0.0) points directly to commit [`73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18`](https://github.com/grindinggear/poe2-skilltree-export/commit/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18) ([raw `data.json`](https://github.com/grindinggear/poe2-skilltree-export/blob/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json), sha256 `765bcfa6f95d7361d8f0dbd820a38b32fe0a02ecf616bfbac75eba4b8e0f5966`), confirming that the previously pinned `1.0.0 preview` export is GGG's official final `1.0.0` passive tree export.
+- **Unchanged existing nodes in tagged `1.0.0`:** `33240` **Lord of Horrors** (`+12%` Minion), `10315` **Easy Going** (`+25%` Companion), retired `52971` **The Soul Meridian** (`10% increased Reservation Efficiency of non-Minion Skills` → `0%` for modeled minions, retained in `retiredReservationPassives` so legacy saves and share links load cleanly with a notice), and `46644` **Beidat's Will** (`Reserves 33% of Life`, `+1 to Maximum Spirit per 25 Maximum Life`). Unplaced `skillOverrides["15373"]` (`AscendancyAltWitch3Small4`) remains unallocatable and excluded.
+
+### All 8 active `1.0.0` reservation passive presets (`reservationPassives`)
+
+| Node ID | Name | Kind | Exact tagged `1.0.0` (`73854d1d34`) stat text | Scope & value | Status |
+| --- | --- | --- | --- | --- | --- |
+| `33240` | **Lord of Horrors** | Notable | `12% increased [Reservation] [Efficiency] of [Minion] Skills` | `minion` (`+12%`) | Existing, confirmed in `tag 1.0.0` |
+| `10315` | **Easy Going** | Notable | `25% increased [Reservation] [Efficiency] of [Companion] Skills` | `companion` (`+25%`) | Existing, confirmed in `tag 1.0.0` |
+| `41753` | **Evocational Practitioner** | Notable | `5% increased [Spirit] [Reservation] [Efficiency] of Skills` (+ Meta energy on crit) | `minion` (`+5%`) | Added in `pos-bbjv` |
+| `2745` | **The Noble Wolf** | Notable | `5% increased [Spirit] [Reservation] [Efficiency] of Skills` (+ Mark ailment magnitude, +10 Dexterity) | `minion` (`+5%`) | Added in `pos-bbjv` |
+| `46171` | **Spirit Reservation Efficiency (46171)** | Small | `2% increased [Spirit] [Reservation] [Efficiency] of Skills` | `minion` (`+2%`) | Added in `pos-bbjv` |
+| `49107` | **Spirit Reservation Efficiency (49107)** | Small | `2% increased [Spirit] [Reservation] [Efficiency] of Skills` | `minion` (`+2%`) | Added in `pos-bbjv` |
+| `54562` | **Spirit Reservation Efficiency (54562)** | Small | `2% increased [Spirit] [Reservation] [Efficiency] of Skills` | `minion` (`+2%`) | Added in `pos-bbjv` |
+| `44699` | **Companion Reservation (44699)** | Small | `8% increased [Reservation] [Efficiency] of [Companion] Skills` | `companion` (`+8%`) | Added in `pos-bbjv` |
+
+### Confidence, limits & calculator behavior
+
+- **Confidence:** **High** for all 8 exported node IDs, labels, and stat values in GGG's official tagged `1.0.0` export (`tag 1.0.0`, commit `73854d1d34`). General `"Spirit Reservation Efficiency of Skills"` nodes (`41753`, `2745`, `46171`, `49107`, `54562`) use `scope: 'minion'` so they apply uniformly across all modeled Spirit-reserving Minion, Companion, and Ravenous Swarm skills (`+16%` combined, `+28%` with `Lord of Horrors`), while `44699` (`Companion Reservation`) uses `scope: 'companion'` so it applies strictly to Companions (`Wolf Pack`, `Rhoa Companion`; `+33%` combined with `Easy Going`). Checking a preset declares its stated efficiency effect only; passive-tree allocation, pathing prerequisites, and other node effects (Meta energy, Mark ailment magnitude, Dexterity) remain unmodeled.
+- **Calculator & UI ([minion-planning.ts](web/src/minion-planning.ts), [pob-code.ts](web/src/pob-code.ts), [share-url.ts](web/src/share-url.ts), [minion-trace.ts](web/src/minion-trace.ts), [GeneratedMinions.tsx](web/src/GeneratedMinions.tsx)):** All 8 presets are grouped cleanly into **Passive tree notables** and **Passive tree small nodes** inside Step 1's collapsed **Bones of Ullr & gear reservation** drawer (with custom reservation modifiers remaining under Advanced assumptions). Each small node includes its node ID so UI labels, PoB2 import summaries, `Current overrides`, calculation traces, Super copy, and CLI distinguish `46171`, `49107`, `54562`, and `44699` cleanly. `importPobCode` automatically imports all 6 new node IDs from PoB2 passive trees and excludes them from `unmodeledTreeCount` while retaining retired `52971` handling. Share URLs round-trip all 8 IDs in `passives=...` while keeping default URLs unchanged. `nextSpiritBreakpoints` surfaces unallocated notables and deduplicates identical small-node buckets (showing a small node only when it unlocks `+1` minion or when no unallocated notable remains in that scope). Default golden rankings stay 100% byte-identical because all passive presets default unchecked.
 
 ## Maintaining references
 

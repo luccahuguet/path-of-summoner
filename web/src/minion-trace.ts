@@ -2,7 +2,7 @@ import { bossPresetProvenanceNote, formatBossPresetSummary, type ResolvedBossPre
 import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, effectiveElementalHitResistance, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, hasMinionMastery, iceArmourHitDamageReduction, infernalistNodes, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifiersProvenanceNote, maxEffectiveGemLevel, monsterBaseMaxResistancePercent, normalizeMapModifiers, pobUnholyMightSourceUrl, rankingObjectiveWeights, resolveEffectiveMapModifiers, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
-import type { PlanningSnapshot } from './minion-planning.ts'
+import { appliesReservation, reservationEfficiency, reservationScopeLabels, type PlanningSnapshot } from './minion-planning.ts'
 
 // Calculation trace for one ranked lineup. Every number comes from the scoring functions themselves:
 // calculateArmyMetrics records its intermediate values, metricsFor scales per-summon contributions exactly
@@ -13,7 +13,7 @@ export interface TraceSource { kind: TraceSourceKind; title: string; source: str
 export interface TraceLine { label: string; value: string; sources?: TraceSource[] }
 export interface TraceSection { title: string; summary?: string; lines: TraceLine[]; sections?: TraceSection[] }
 export interface TraceContext {
-  snapshot: Pick<PlanningSnapshot, 'catalog' | 'groups'> & { resources?: Partial<Pick<PlanningSnapshot['resources'], 'disciplineLevel' | 'extraShield' | 'sceptreMods' | 'ascendancy' | 'mapMods'>> }
+  snapshot: Pick<PlanningSnapshot, 'catalog' | 'groups'> & { resources?: Partial<Pick<PlanningSnapshot['resources'], 'disciplineLevel' | 'extraShield' | 'sceptreMods' | 'ascendancy' | 'mapMods' | 'reservationModifiers'>> }
   assumptions: DamageAssumptions
   reference: ArmyScoreReference
   metric: DamageMetric
@@ -100,7 +100,7 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
       : scope.endsWith('.damageMultiplier') && entry.confidence !== 'low' ? '1.0 note'
       : entry.confidence === 'low' ? 'Assumption'
       : entry.source.startsWith(patchNotes) ? '1.0 note'
-      : /PathOfBuilding|^Pinned 1\.0\.0\.1 /i.test(entry.source) ? 'Imported' : 'Assumption'
+      : /PathOfBuilding|poe2-skilltree-export|^Pinned 1\.0\.0\.1 /i.test(entry.source) ? 'Imported' : 'Assumption'
   const scope = (key: string, title = key): TraceSource | undefined => {
     const entry = entries.get(key)
     if (!entry) return undefined
@@ -337,6 +337,11 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
   const { metric } = context
   const src = traceSources(context, candidate)
   const one = (source: TraceSource | undefined) => source ? [source] : []
+  const appliedReservationModifierIds = new Set<string>()
+  const formatReservationPercent = (v: number) => `${v > 0 ? `+${traceNumber(v)}` : traceNumber(v)}%`
+  const reservationModifierSource = (m: PlanningSnapshot['resources']['reservationModifiers'][number]): TraceSource => m.evidence
+    ? { kind: 'Imported', title: m.name, source: m.evidence.source, patch: m.evidence.patch, confidence: m.evidence.confidence, note: m.evidence.note }
+    : { kind: 'Your input', title: m.name, source: m.source, patch: context.snapshot.catalog.source.game_patch, confidence: 'low', note: 'User-entered reservation efficiency modifier.' }
   const unitSections: TraceSection[] = trace.units.map(entry => {
     const { unit, group, contribution, scaled } = entry
     const name = unit.name
@@ -352,6 +357,16 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
           : 'pre-1.0 PoB2 formula · unverified in 1.0.0'
       return [{ label: 'Base Spirit', value: `${span(unit.base_spirit)} (${suffix})`, sources: [baseSource] }]
     })()
+    const reservationEfficiencyLines: TraceLine[] = (() => {
+      const modifiers = context.snapshot.resources?.reservationModifiers
+      if (!snapshotGroup || !modifiers?.length) return []
+      const applied = modifiers.filter(m => (m.id !== 'bones-of-ullr' || m.percent !== 0) && appliesReservation(snapshotGroup.skill, m))
+      if (!applied.length) return []
+      for (const m of applied) appliedReservationModifierIds.add(m.id)
+      const total = reservationEfficiency(snapshotGroup.skill, modifiers)
+      const parts = applied.map(m => `${m.name} (${formatReservationPercent(m.percent)})`)
+      return [{ label: 'Reservation efficiency', value: `${formatReservationPercent(total)} (${parts.join(' + ')})`, sources: applied.map(reservationModifierSource) }]
+    })()
     const components: TraceSection[] = entry.hits.map(({ hit, damage, freeze }) => componentSection(hit, damage, freeze, unit.supports ?? [], group, src, assumptions))
     const hasMastery = hasMinionMastery(unit.supports)
     const effectiveLevel = unit.effective_level == null ? null : effectiveGemLevelWithSupports(unit.effective_level, unit.supports)
@@ -366,6 +381,7 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
       { label: 'Gem level', value: gemLevelText, sources: [src.group(group, 'effectiveLevel', `${name} gem level`), ...(hasMastery ? [src.support('Minion Mastery')] : [])] },
       { label: 'Quality', value: `${unit.quality ?? 0}%`, sources: [src.group(group, 'quality', `${name} quality`)] },
       ...spectreBaseSpiritLines,
+      ...reservationEfficiencyLines,
       { label: 'Present · able to act', value: `${pct(unit.presence?.present ?? 1)} · ${pct(unit.presence?.acting ?? unit.presence?.present ?? 1)}`, sources: [src.group(group, 'presence', `${name} presence`)] },
       ...(unit.supports?.length ? [{ label: 'Supports', value: unit.supports.join(', ') }] : []),
       ...(unit.damage_profile === 'ravenous_swarm' ? [{ label: 'Coverage limit', value: ravenousSwarmCoverageWarning, sources: [src.base('ravenous_swarm')] }] : []),
@@ -435,9 +451,25 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
   const mapModsTraceSource = activeMapMods ? src.mapMod('Map modifiers (1.0.0.1 Waystone)', mapModifiersProvenanceNote) : undefined
   const activeBossPreset = context.target?.bossPreset ?? null
   const bossPresetTraceSource = activeBossPreset ? src.bossPreset(activeBossPreset) : undefined
+  const outOfScopeReservationLines: TraceLine[] = (() => {
+    const modifiers = context.snapshot.resources?.reservationModifiers
+    if (!modifiers?.length) return []
+    const unused = modifiers.filter(m => m.percent !== 0 && !appliedReservationModifierIds.has(m.id))
+    if (!unused.length) return []
+    const scopeText = (m: typeof unused[number]) => m.scope === 'group' && m.group
+      ? (context.snapshot.groups.find(g => g.id === m.group)?.skill.name ?? m.group)
+      : reservationScopeLabels[m.scope]
+    const parts = unused.map(m => `${m.name} (${formatReservationPercent(m.percent)}, ${scopeText(m)} only)`)
+    return [{
+      label: 'Reservation efficiency (out of scope)',
+      value: `${parts.join(' · ')} — 0% applied to this lineup`,
+      sources: unused.map(reservationModifierSource),
+    }]
+  })()
   const army: TraceSection = { title: 'Army damage', summary: `Boss ${traceNumber(metrics.damage.singleTarget)} · Pack ${traceNumber(metrics.damage.multipleMobs)}`, lines: [
     ...(activeBossPreset ? [{ label: 'Endgame boss preset', value: formatBossPresetSummary(activeBossPreset), sources: one(bossPresetTraceSource) }] : []),
     ...(mapModsSummary ? [{ label: 'Map modifiers', value: `${mapModsSummary}${mapModMultipliers.length ? ` (${mapModMultipliers.join(' · ')})` : ''}`, sources: one(mapModsTraceSource) }] : []),
+    ...outOfScopeReservationLines,
     ...armourBreakLines,
     { label: 'Sum before Shock', value: `Boss ${traceNumber(beforeShock.damage.singleTarget)} · Pack ${traceNumber(beforeShock.damage.multipleMobs)}` },
     { label: 'Assumed Shock', value: shock > 1 ? `${factor(shock)} = 1 + ${pct(shockDamageTaken)} × ${pct(assumptions.shock_uptime)} uptime` : '×1 (no firing native Lightning hit or zero uptime)', sources: one(src.scope('shock_uptime', 'Assumed Shock uptime')) },

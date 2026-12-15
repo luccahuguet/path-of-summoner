@@ -452,6 +452,8 @@ const catalogBaseSpirit = (skill: PlanningSnapshot['groups'][number]['skill'], l
   }
   return ''
 }
+const notableReservationPassives = reservationPassives.filter(p => p.kind === 'notable')
+const smallReservationPassives = reservationPassives.filter(p => p.kind === 'small')
 const poolCommandNotes: Record<string, string> = {
   sniper: 'Gas Arrow command not scored',
   arsonist: 'Explosive Demise command not scored',
@@ -1917,6 +1919,7 @@ export default function GeneratedMinions(props: {
   const initialStepsPref = untrack(() => readStepsOpenPreference())
   const [stepsOpen, setStepsOpen] = createSignal<StepsOpenState>(props.forceStepsOpen ? { step1: true, step2: true } : initialStepsPref.state)
   let step2Element: HTMLDetailsElement | undefined
+  let reservationDrawerElement: HTMLDetailsElement | undefined
   let step2AutoCollapseDone = Boolean(untrack(() => props.forceStepsOpen)) || initialStepsPref.hasStoredPreference
   let ignoredRestoredStep2Signature: string | undefined
   const markStep2Interacted = () => { step2AutoCollapseDone = true }
@@ -2665,6 +2668,22 @@ export default function GeneratedMinions(props: {
     if (!snapshot) return null
     return snapshot.groups.filter(isGroupIncluded).length
   })
+  const activeReservationPassives = createMemo(() => {
+    const selected = draft().reservation_efficiency?.passives ?? []
+    return reservationPassives.filter(p => selected.includes(p.node_id))
+  })
+  const gearReservationBadge = createMemo(() => {
+    const parts: string[] = []
+    if (Number.isInteger(ullrEfficiency()) && ullrEfficiency() > 0) parts.push(`${number.format(ullrEfficiency())}%`)
+    const count = activeReservationPassives().length
+    if (count > 0) parts.push(`${count} ${count === 1 ? 'passive' : 'passives'}`)
+    return parts.join(' · ')
+  })
+  const toggleReservationPassive = (nodeId: number, checked: boolean) => {
+    const existing = draft().reservation_efficiency?.passives ?? []
+    const next = checked ? (existing.includes(nodeId) ? existing : [...existing, nodeId]) : existing.filter(id => id !== nodeId)
+    setReservation({ passives: next })
+  }
   const step1Summary = createMemo(() => {
     const inputs = currentInputs()
     const parts: string[] = []
@@ -2691,6 +2710,8 @@ export default function GeneratedMinions(props: {
     if (bossBadge) parts.push(`Boss: ${bossBadge}`)
     const ullr = ullrEfficiency()
     if (Number.isFinite(ullr) && ullr > 0) parts.push(`${decimal.format(ullr)}% Ullr`)
+    const passiveCount = activeReservationPassives().length
+    if (passiveCount > 0) parts.push(`${passiveCount} reservation ${passiveCount === 1 ? 'passive' : 'passives'}`)
     return parts.join(' · ')
   })
   const step2Summary = createMemo(() => {
@@ -4220,8 +4241,8 @@ export default function GeneratedMinions(props: {
                   </div>
                 </div>
               </details>
-              <details class="gear-reservation army-guidance">
-                <summary>Bones of Ullr & gear reservation<Show when={Number.isInteger(ullrEfficiency()) && ullrEfficiency() > 0}><span class="per-skill-count"> · {number.format(ullrEfficiency())}%</span></Show></summary>
+              <details class="gear-reservation army-guidance" ref={el => { reservationDrawerElement = el }}>
+                <summary>Bones of Ullr & gear reservation<Show when={gearReservationBadge()}>{badge => <span class="per-skill-count"> · {badge()}</span>}</Show></summary>
                 <div class="generated-detail">
                   <div class="planning-fields">
                     <label><span class="field-label"><InputIcon path={inputIconPaths.ullr} />Bones of Ullr efficiency %</span>
@@ -4231,6 +4252,38 @@ export default function GeneratedMinions(props: {
                       </span>
                       <small>Optional Undead Spirit reservation efficiency (20–30% roll). Leave at 0% if unequipped.</small>
                     </label>
+                  </div>
+                  <div class="reservation-passive-groups">
+                    <fieldset class="reservation-passive-group">
+                      <legend>Passive tree notables</legend>
+                      <div class="reservation-presets"><For each={notableReservationPassives}>{preset => <label class="planning-toggle">
+                        <input name={`reservation-passive-${preset.node_id}`} type="checkbox" checked={draft().reservation_efficiency?.passives?.includes(preset.node_id) ?? false} onChange={event => toggleReservationPassive(preset.node_id, event.currentTarget.checked)} />
+                        <span>{preset.shortLabel}<small>+{preset.percent}% · {reservationScopeLabels[preset.scope]}</small></span>
+                      </label>}</For></div>
+                    </fieldset>
+                    <fieldset class="reservation-passive-group">
+                      <legend>Passive tree small nodes</legend>
+                      <div class="reservation-presets"><For each={smallReservationPassives}>{preset => <label class="planning-toggle">
+                        <input name={`reservation-passive-${preset.node_id}`} type="checkbox" checked={draft().reservation_efficiency?.passives?.includes(preset.node_id) ?? false} onChange={event => toggleReservationPassive(preset.node_id, event.currentTarget.checked)} />
+                        <span>{preset.shortLabel}<small>+{preset.percent}% · {reservationScopeLabels[preset.scope]}</small></span>
+                      </label>}</For></div>
+                    </fieldset>
+                    <For each={retiredReservationPassives.filter(p => draft().reservation_efficiency?.passives?.includes(p.node_id))}>{retired => <p class="generated-limit" role="status">
+                      <span>{retired.name} (node {retired.node_id}): {retired.reason}</span>{' '}
+                      <button type="button" name={`remove-retired-passive-${retired.node_id}`} class="journal-button" onClick={() => setReservation({ passives: (draft().reservation_efficiency?.passives ?? []).filter(id => id !== retired.node_id) })}>Remove</button>
+                    </p>}</For>
+                    <Show when={activeReservationPassives().length > 0}>
+                      <div class="reservation-passive-actions">
+                        <button type="button" name="clear-reservation-passives" class="journal-button" onClick={() => {
+                          setReservation({ passives: [] })
+                          if (reservationDrawerElement && typeof reservationDrawerElement.querySelector === 'function') {
+                            const nextFocus = reservationDrawerElement.querySelector<HTMLElement>('input[name^="reservation-passive-"], input[name="bones-of-ullr-efficiency"], summary')
+                            nextFocus?.focus()
+                          }
+                        }}>Clear passives</button>
+                      </div>
+                    </Show>
+                    <p class="army-score-note">Verified against GGG's tagged 1.0.0 passive tree export (tag 1.0.0, 73854d1d34). Only the stated efficiency effect is included. Other node effects and prerequisites are unmodeled. In 1.0.0, The Soul Meridian affects non-Minion Skills only and gives modeled minions 0%.</p>
                   </div>
                 </div>
               </details>
@@ -4261,7 +4314,7 @@ export default function GeneratedMinions(props: {
                 </label>
                 <label>Beidat's Will (Max Life)
                   <NumberInput form="spirit-helper-form" name="spirit-helper-beidats-will" min="0" step="1" placeholder="0" value={spiritHelper().beidatsWillMaxLife ?? ''} onValue={value => setSpiritField('beidatsWillMaxLife', value)} />
-                  <small>1.0.0 preview rate: 1 Spirit per 25 max Life. Reserves 33% max Life.</small>
+                  <small>1.0.0 rate: 1 Spirit per 25 max Life. Reserves 33% max Life.</small>
                 </label>
                 <label>Other Spirit
                   <NumberInput form="spirit-helper-form" name="spirit-helper-other" min="0" step="1" placeholder="0" value={spiritHelper().other ?? ''} onValue={value => setSpiritField('other', value)} />
@@ -4594,16 +4647,7 @@ export default function GeneratedMinions(props: {
               </details>
               <details class="calibration-inputs">
                 <summary>Spirit reservation efficiency</summary>
-                <p>Declare your passive effects and other sources. Add each source once. These controls model increased or reduced efficiency only.</p>
-                <div class="reservation-presets"><For each={reservationPassives}>{preset => <label class="planning-toggle">
-                  <input name={`reservation-passive-${preset.node_id}`} type="checkbox" checked={draft().reservation_efficiency?.passives?.includes(preset.node_id) ?? false} onChange={event => setReservation({ passives: event.currentTarget.checked ? [...(draft().reservation_efficiency?.passives ?? []), preset.node_id] : (draft().reservation_efficiency?.passives ?? []).filter(id => id !== preset.node_id) })} />
-                  <span>{preset.name}<small>+{preset.percent}% · {reservationScopeLabels[preset.scope]}</small></span>
-                </label>}</For></div>
-                <For each={retiredReservationPassives.filter(p => draft().reservation_efficiency?.passives?.includes(p.node_id))}>{retired => <p class="generated-limit" role="status">
-                  <span>{retired.name} (node {retired.node_id}): {retired.reason}</span>{' '}
-                  <button type="button" name={`remove-retired-passive-${retired.node_id}`} class="journal-button" onClick={() => setReservation({ passives: (draft().reservation_efficiency?.passives ?? []).filter(id => id !== retired.node_id) })}>Remove</button>
-                </p>}</For>
-                <p class="army-score-note">Only the stated efficiency effect is included. Other node effects and prerequisites are unmodeled. In 1.0.0, The Soul Meridian affects non-Minion Skills only and gives modeled minions 0%.</p>
+                <p>Named passive tree presets live under Bones of Ullr & gear reservation in Step 1. Add custom reservation efficiency sources below (one entry per source). These controls model increased or reduced efficiency only.</p>
                 <div class="reservation-custom"><Index each={draft().reservation_efficiency?.custom ?? []}>{(row, index) => <fieldset class="reservation-row">
                   <legend>Custom modifier {index + 1}</legend>
                   <div class="planning-fields">
