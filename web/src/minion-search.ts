@@ -402,6 +402,7 @@ interface PreparedLoadout {
   readonly iceArmour: number
   readonly nativeBreakRate: number
   readonly corrosionBreakFactor: number
+  readonly singleCorrosionBreakRate: number
   readonly maxSingleBreakRate: number
   readonly identity: string
   readonly suffixes: TierTuple
@@ -707,11 +708,17 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
             const brokenContribution = computeBroken ? contributionFor(unit, assumptions, cache, context.extraShield, 1, aKey1, activePrefix, assumptions1) : contribution
             let nativeBreakRate = 0
             let corrosionBreakFactor = 0
+            let singleCorrosionBreakRate = 0
             let maxSingleBreakRate = 0
             if (computeBroken && (groupHasNativeBreak || groupHasPoison && hasCorrosion)) {
               const ab = calculateArmyArmourBreak([unit], 1, assumptions0, {}).byUnit[0]
               nativeBreakRate = ab.nativeBreakPerSecond * ab.demolisherMultiplier
               corrosionBreakFactor = ab.hasCorrosion ? corrosionArmourBreakPercent * ab.demolisherMultiplier : 0
+              const p = contribution.poison
+              if (corrosionBreakFactor > 0 && p) {
+                const scale = combinePoisonSources([p])!.scaleFor(p.capacity.singleTarget, 'singleTarget')
+                singleCorrosionBreakRate = corrosionBreakFactor * p.singleTarget.damage * scale
+              }
               maxSingleBreakRate = ab.armourBreakPerSecond
             }
             const suffixes = supportInventorySuffixes(runningTierCounts)
@@ -724,6 +731,7 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
               iceArmour: groupIceArmour,
               nativeBreakRate,
               corrosionBreakFactor,
+              singleCorrosionBreakRate,
               maxSingleBreakRate,
               identity: JSON.stringify(sortedSupports),
               suffixes,
@@ -1811,6 +1819,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   const potentialShock = groups.some(g => g.skill.profiles.some(hasNativeLightningHit)) ? shockMultiplierFor(assumptions.shock_uptime) : 1
   const potentialIceArmour = iceArmourUptime > 0 && groups.some(groupCanCastIceArmour) ? iceArmourCapacityMultiplier(iceArmourUptime) : 1
   const potentialArmourBreak = groups.some(groupCanBreakArmour)
+  const poisonGroupCount = groups.filter(grp => Boolean(grp.skill.poison)).length
+  const singlePoisonPool = poisonGroupCount <= 1
   const shockMultipliers = [...new Set([1, shockMultiplierFor(assumptions.shock_uptime)])]
   const iceArmourMultipliers = [...new Set([1, iceArmourCapacityMultiplier(iceArmourUptime)])]
   const armourBreakStates: readonly boolean[] = potentialArmourBreak ? [false, true] : [false]
@@ -1824,7 +1834,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   // Shared mode keeps the fewest-supports, smallest-ID winner per cost-undominated state.
   // Variant mode groups equal-length equivalent states and emits only the smallest IDs that can still fill the ranked rows.
   const alternatives = scoreReference && (shareEquivalentLoadouts || variantLimit !== undefined) ? new Map<string[], string[][]>() : null
-  const orderKey = JSON.stringify([scoreReference, boundMetric, potentialShock, potentialIceArmour, potentialArmourBreak, Boolean(canImprove && loadoutFit), Boolean(alternatives), shareEquivalentLoadouts, objective])
+  const orderKey = JSON.stringify([scoreReference, boundMetric, potentialShock, potentialIceArmour, potentialArmourBreak, Boolean(canImprove && loadoutFit), Boolean(alternatives), shareEquivalentLoadouts, objective, singlePoisonPool])
   const attrLimits = context.attributeLimits
   const hasInv = context.inventorySuffixes !== null
   const hasCap = !hasInv && context.effectiveCap !== null
@@ -1845,6 +1855,24 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       for (let k = 0; k < 3; k++) if (attrLimits[k] !== null && a.attrCosts[k] > b.attrCosts[k]) return false
     }
     return true
+  }
+  const metricParts = (c: Metrics, key: 'singleTarget' | 'multipleMobs'): [number, number] =>
+    c.poison
+      ? [c.poison.direct[key], cappedPoison(c.poison[key], c.poison.capacity[key])]
+      : [c.damage[key], 0]
+  // Componentwise direct + Poison dominance is monotone under IEEE-754 addition
+  // ((otherDirect + direct) + poison), unlike standalone (direct + poison) sums within ULP noise.
+  const poisonComponentsDominate = (a: Metrics, b: Metrics, metric: DamageMetric): boolean => {
+    if (metric === 'singleTarget' || metric === 'multipleMobs') {
+      const [aDir, aPoi] = metricParts(a, metric)
+      const [bDir, bPoi] = metricParts(b, metric)
+      return aDir >= bDir && aPoi >= bPoi
+    }
+    const [aDirSt, aPoiSt] = metricParts(a, 'singleTarget')
+    const [bDirSt, bPoiSt] = metricParts(b, 'singleTarget')
+    const [aDirMm, aPoiMm] = metricParts(a, 'multipleMobs')
+    const [bDirMm, bPoiMm] = metricParts(b, 'multipleMobs')
+    return aDirSt >= bDirSt && aPoiSt >= bPoiSt && aDirMm >= bDirMm && aPoiMm >= bPoiMm
   }
   const costWeight = (loadout: PreparedLoadout, len: number) => {
     let total = 0
@@ -1882,10 +1910,9 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       }
     }
     // Absence differs from explicit 1 when resolving contextual supports.
-    const poisonGroupCount = snapshot.groups.filter(grp => Boolean(grp.skill.poison)).length
     const skipDominatedLowerTiers: ReadonlySet<string> = (() => {
       if (context.inventorySuffixes !== null) return EMPTY_DOMINATED_TIERS
-      const singleOrNoPoison = !g.skill.poison || poisonGroupCount <= 1
+      const singleOrNoPoison = !g.skill.poison || singlePoisonPool
       const profile = g.skill.profiles[0]
       const rageMode = assumptions.rage_mode ?? defaultRageMode
       // Under ramped Rage, crossing the 0.5 s Rage-on-hit ICD can make Rapid Attacks II skip every second
@@ -1995,7 +2022,10 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const equivalents = new Map<string[], string[][]>()
       if (alternatives) {
         if (shareEquivalentLoadouts) {
-          const runPareto = assumptions.enemy_life === undefined && boundMetric !== undefined && scoreReference && !g.skill.poison
+          // Exact Pareto dominance applies to non-Poison groups and to a lone Poison group capped at count 1
+          // (where Poison has zero cross-group or multi-count cap sharing and scales linearly with Shock).
+          const singlePoisonExact = !g.skill.poison || (singlePoisonPool && g.skill.max_count === 1)
+          const runPareto = assumptions.enemy_life === undefined && boundMetric !== undefined && scoreReference && singlePoisonExact
           // In shared mode each composition keeps one winner, breaking exact ties by fewest support gems, then smallest ID.
           // When the exact Pareto pass below runs, it strictly subsumes identical-metric deduplication (same tie-breaks).
           if (!runPareto) {
@@ -2025,19 +2055,21 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
             }
             sets = filtered
           }
-          // Exact Pareto dominance in composition-grouped mode (Pass 2, enemy_life unset, non-Poison):
-          // drop any loadout B dominated by another loadout A with the same Muster placement, >= on
-          // damage[boundMetric] (unbroken and broken), durability, all Freeze pressure metrics, shock,
-          // iceArmour and Armour Break rate, and <= on every constrained resource cost, whenever A is
-          // guaranteed to win on Fit (strictly higher weighted damage or durability, which cannot saturate
-          // because A is itself feasible under scoreReference) or on exact tie-breaks (fewer supports or
-          // earlier UTF-16 identity). Subsumes strict Tier I -> Tier II upgrades too while preserving
-          // Meat Shield I vs II, Feeding Frenzy I vs II, and all support_gems_by_level trade-offs.
+          // Exact Pareto dominance in composition-grouped mode (Pass 2, enemy_life unset, non-Poison or
+          // lone Poison group with max_count === 1): drop any loadout B dominated by another loadout A with
+          // the same Muster placement, >= on damage[boundMetric] (unbroken and broken), durability, all
+          // Freeze pressure metrics, shock, iceArmour, native Armour Break rate, and exact single-source
+          // Corrosion break rate, and <= on every constrained resource cost, whenever A is guaranteed to win
+          // on Fit (strictly higher weighted damage or durability, which cannot saturate because A is itself
+          // feasible under scoreReference) or on exact tie-breaks (fewer supports or earlier UTF-16
+          // identity). Subsumes strict Tier I -> Tier II upgrades too while preserving Meat Shield I vs II,
+          // Feeding Frenzy I vs II, Deadly Poison I vs II, and all support_gems_by_level trade-offs.
           if (runPareto && sets.length > 1) {
             const byMuster: [string[][], string[][]] = [[], []]
             for (const supports of sets) byMuster[includeMusterTag && supports.includes('Muster') ? 1 : 0].push(supports)
             const checkDmg = weights.damage > 0 && scoreReference.damage > 0
             const checkDur = weights.durability > 0 && scoreReference.durability > 0
+            const isPoisonGroup = Boolean(g.skill.poison)
             interface ParetoItem {
               supports: string[]
               loadout: PreparedLoadout
@@ -2082,7 +2114,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
                   shk: loadout.shock,
                   ice: loadout.iceArmour,
                   nbrk: loadout.nativeBreakRate,
-                  cbrk: loadout.corrosionBreakFactor,
+                  cbrk: loadout.singleCorrosionBreakRate,
                   fit,
                   weight: costWeight(loadout, supports.length),
                 }
@@ -2102,9 +2134,18 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
               for (const b of items) {
                 let dominated = false
                 for (const a of frontier) {
+                  const dmgMargin = Math.max(scoreReference.damage, a.dmg, b.dmg, a.bdmg, b.bdmg, 1) * 1e-11
+                  const durMargin = Math.max(scoreReference.durability, a.dur, b.dur, 1) * 1e-11
+                  const dmgNonWorse = !isPoisonGroup
+                    ? a.dmg >= b.dmg && a.bdmg >= b.bdmg
+                    : (a.dmg - b.dmg > dmgMargin || (a.dmg >= b.dmg && poisonComponentsDominate(a.loadout.contribution, b.loadout.contribution, boundMetric)))
+                      && (
+                        !potentialArmourBreak
+                        || a.bdmg - b.bdmg > dmgMargin
+                        || (a.bdmg >= b.bdmg && poisonComponentsDominate(a.loadout.brokenContribution, b.loadout.brokenContribution, boundMetric))
+                      )
                   if (
-                    a.dmg >= b.dmg
-                    && a.bdmg >= b.bdmg
+                    dmgNonWorse
                     && a.dur >= b.dur
                     && freezeDominates(a.loadout.contribution, b.loadout.contribution, declaredFreezeWindow, false)
                     && a.shk >= b.shk
@@ -2113,8 +2154,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
                     && a.cbrk >= b.cbrk
                     && costNoWorse(a.loadout, a.len, b.loadout, b.len)
                     && (
-                      (checkDmg && a.dmg > b.dmg && a.bdmg > b.bdmg)
-                      || (checkDur && a.dur > b.dur)
+                      (checkDmg && a.dmg - b.dmg > dmgMargin && a.bdmg - b.bdmg > dmgMargin)
+                      || (checkDur && a.dur - b.dur > durMargin)
                       || a.len < b.len
                       || (a.len === b.len && compareCodeUnits(a.loadout.identity, b.loadout.identity) < 0)
                     )
@@ -2129,7 +2170,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
             }
             sets = paretoKept
           } else if (assumptions.enemy_life === undefined && boundMetric !== undefined && scoreReference && scoreReference.damage > 0 && weights.damage > 0) {
-            // Poison fallback: check exact tier-upgrade dominance when single Poison source.
+            // Multi-count single-Poison fallback (max_count > 1): check exact tier-upgrade dominance.
             sets = sets.filter(supports => {
               const loadout = targetLoadouts.get(supports)!
               for (const [lower, higher] of DOMINATED_SUPPORT_TIERS) {
@@ -2141,7 +2182,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
                 if (!costNoWorse(upgrade, supports.length, loadout, supports.length)) continue
                 const uc = upgrade.contribution, lc = loadout.contribution
                 const ubc = upgrade.brokenContribution, lbc = loadout.brokenContribution
-                if (upgrade.shock < loadout.shock || upgrade.iceArmour < loadout.iceArmour || upgrade.nativeBreakRate < loadout.nativeBreakRate || upgrade.corrosionBreakFactor < loadout.corrosionBreakFactor || uc.durability < lc.durability) continue
+                if (upgrade.shock < loadout.shock || upgrade.iceArmour < loadout.iceArmour || upgrade.nativeBreakRate < loadout.nativeBreakRate || upgrade.corrosionBreakFactor < loadout.corrosionBreakFactor || upgrade.singleCorrosionBreakRate < loadout.singleCorrosionBreakRate || uc.durability < lc.durability) continue
                 let nonWorse = freezeDominates(uc, lc, declaredFreezeWindow, false)
                 for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
                   if (!nonWorse || uc.damage[key] < lc.damage[key] || ubc.damage[key] < lbc.damage[key]) {
@@ -2150,7 +2191,8 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
                   }
                 }
                 if (!nonWorse) continue
-                if (uc.damage[boundMetric] > lc.damage[boundMetric] && ubc.damage[boundMetric] > lbc.damage[boundMetric]) return false
+                const dmgMargin = Math.max(scoreReference.damage, uc.damage[boundMetric], lc.damage[boundMetric], ubc.damage[boundMetric], lbc.damage[boundMetric], 1) * 1e-11
+                if (uc.damage[boundMetric] - lc.damage[boundMetric] > dmgMargin && ubc.damage[boundMetric] - lbc.damage[boundMetric] > dmgMargin) return false
               }
               return true
             })
@@ -2593,6 +2635,9 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     })
     return searchLoadoutSets[i].some(supports => searchPerGroup[i].contribution(supports).poison)
   })
+  // Shared-cap Poison is non-linear across multiple Poison groups or across count >= 2 of one group.
+  // A lone Poison group with max_count === 1 can only appear at count 0 or 1, so exact Pareto pruning applies.
+  const searchGroupHasNonLinearPoison = searchGroups.map((g, i) => searchGroupHasPoison[i] && (!singlePoisonPool || g.skill.max_count !== 1))
   // Verify per-group monotonicity across owned skill gem levels in O(|loadouts|) (cached per batch)
   // so top-M gem dominance is provably exact across all legal support loadouts.
   const pairDominates = (high: PreparedGroup, low: PreparedGroup) => {
@@ -2612,7 +2657,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         if (!highLoadout) { ok = false; break }
         const hc = highLoadout.contribution, lc = lowLoadout.contribution
         const hbc = highLoadout.brokenContribution, lbc = lowLoadout.brokenContribution
-        if (highLoadout.unitCost.max > lowLoadout.unitCost.max || highLoadout.unitCost.min > lowLoadout.unitCost.min || highLoadout.shock < lowLoadout.shock || highLoadout.iceArmour < lowLoadout.iceArmour || highLoadout.nativeBreakRate < lowLoadout.nativeBreakRate || highLoadout.corrosionBreakFactor < lowLoadout.corrosionBreakFactor || (highLoadout.maxSingleBreakRate - highLoadout.nativeBreakRate) < (lowLoadout.maxSingleBreakRate - lowLoadout.nativeBreakRate) || hc.durability < lc.durability) { ok = false; break }
+        if (highLoadout.unitCost.max > lowLoadout.unitCost.max || highLoadout.unitCost.min > lowLoadout.unitCost.min || highLoadout.shock < lowLoadout.shock || highLoadout.iceArmour < lowLoadout.iceArmour || highLoadout.nativeBreakRate < lowLoadout.nativeBreakRate || highLoadout.corrosionBreakFactor < lowLoadout.corrosionBreakFactor || highLoadout.singleCorrosionBreakRate < lowLoadout.singleCorrosionBreakRate || hc.durability < lc.durability) { ok = false; break }
         if (!freezeDominates(hc, lc, declaredFreezeWindow, isPass1)) { ok = false; break }
         for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
           if (hc.damage[key] < lc.damage[key] || hbc.damage[key] < lbc.damage[key]) { ok = false; break }
@@ -2897,7 +2942,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           const l = preparedForAllocation(alloc).loadouts.get(alloc.supports)!
           return blendMetrics(l.contribution, l.brokenContribution, upperUptime)
         }
-        if (tightenRemaining && i >= index && !searchGroupHasPoison[i] && !searchAutoVariants[i]) {
+        if (tightenRemaining && i >= index && !searchGroupHasNonLinearPoison[i] && !searchAutoVariants[i]) {
           // Without potentialArmourBreak, sets[i] is sorted by descending unbroken objective value so the first
           // fitting loadout bounds group i exactly. With potentialArmourBreak, sets[i] is sorted by max(val, bval),
           // so scan all fitting loadouts to obtain the true maximum unbroken referenceObjective contribution.
@@ -3512,8 +3557,16 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     }
     visit(0, 0, 0, 0, 1)
   }
-  const paretoFrontierFor = (target: PreparedLoadoutsResult, sets: string[][], value: (c: Metrics) => number) => {
-    if (!hasInv && !hasCap && attrLimits === null && !potentialArmourBreak) {
+  const pass1DamageScale = referenceMetric === undefined ? 0 : searchGroups.reduce((sum, g, i) => {
+    const cost = searchPerGroup[i].cost.max
+    const maxCount = cost === 0 ? g.skill.max_count : Math.min(g.skill.max_count, g.freeCount + Math.floor((snapshot.resources.spirit.value ?? 0) / cost))
+    const maxDmg = potentialArmourBreak
+      ? Math.max(searchPerGroup[i].upper.damage[referenceMetric], searchPerGroup[i].upperBroken.damage[referenceMetric])
+      : searchPerGroup[i].upper.damage[referenceMetric]
+    return sum + maxCount * maxDmg
+  }, 0) * searchPotentialShock
+  const paretoFrontierFor = (target: PreparedLoadoutsResult, sets: string[][], value: (c: Metrics) => number, isPoisonDamage = false) => {
+    if (!hasInv && !hasCap && attrLimits === null && !potentialArmourBreak && !isPoisonDamage) {
       // Unconstrained support resources & no Armour Break: shock and iceArmour are constant per group,
       // so exact Pareto dominance depends only on (val, unitCost.max, unitCost.min).
       // Keep the single best loadout per distinct unitCost pair in O(N), then prune dominated cost buckets.
@@ -3556,14 +3609,26 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const loadout = target.loadouts.get(supports)!
       const val = value(loadout.contribution)
       const bval = potentialArmourBreak ? value(loadout.brokenContribution) : val
-      return { supports, loadout, val, bval, shk: loadout.shock, ice: loadout.iceArmour, nbrk: loadout.nativeBreakRate, cbrk: loadout.corrosionBreakFactor, weight: costWeight(loadout, supports.length) }
+      return { supports, loadout, val, bval, shk: loadout.shock, ice: loadout.iceArmour, nbrk: loadout.nativeBreakRate, cbrk: loadout.singleCorrosionBreakRate, weight: costWeight(loadout, supports.length) }
     })
     scored.sort((a, b) => Math.max(b.val, b.bval) - Math.max(a.val, a.bval) || b.bval - a.bval || b.val - a.val || b.shk - a.shk || b.ice - a.ice || b.nbrk - a.nbrk || b.cbrk - a.cbrk || a.loadout.unitCost.max - b.loadout.unitCost.max || a.loadout.unitCost.min - b.loadout.unitCost.min || a.weight - b.weight || a.supports.length - b.supports.length || compareCodeUnits(a.loadout.identity, b.loadout.identity))
     const frontier: typeof scored = []
     for (const item of scored) {
       let dominated = false
       for (const kept of frontier) {
-        if (kept.val >= item.val && kept.bval >= item.bval && kept.shk >= item.shk && kept.ice >= item.ice && kept.nbrk >= item.nbrk && kept.cbrk >= item.cbrk && costNoWorse(kept.loadout, kept.supports.length, item.loadout, item.supports.length)) {
+        let valDominates: boolean
+        if (!isPoisonDamage) {
+          valDominates = kept.val >= item.val && kept.bval >= item.bval
+        } else {
+          const margin = Math.max(pass1DamageScale, Math.abs(kept.val), Math.abs(item.val), Math.abs(kept.bval), Math.abs(item.bval), 1) * 1e-11
+          valDominates = (kept.val - item.val > margin || (kept.val >= item.val && poisonComponentsDominate(kept.loadout.contribution, item.loadout.contribution, referenceMetric!)))
+            && (
+              !potentialArmourBreak
+              || kept.bval - item.bval > margin
+              || (kept.bval >= item.bval && poisonComponentsDominate(kept.loadout.brokenContribution, item.loadout.brokenContribution, referenceMetric!))
+            )
+        }
+        if (valDominates && kept.shk >= item.shk && kept.ice >= item.ice && kept.nbrk >= item.nbrk && kept.cbrk >= item.cbrk && costNoWorse(kept.loadout, kept.supports.length, item.loadout, item.supports.length)) {
           dominated = true
           break
         }
@@ -3572,20 +3637,20 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     }
     return frontier.map(item => item.supports)
   }
-  const computeFrontier = (variant: PreparedGroup, variantSets: string[][], hasPoison: boolean, value: (c: Metrics) => number, frontierKey: string) => {
-    const cached = variant.referenceFrontiers.get(frontierKey)
+  const computeFrontier = (variant: PreparedGroup, variantSets: string[][], hasNonLinearPoison: boolean, isPoisonDamage: boolean, value: (c: Metrics) => number, frontierKey: string) => {
+    const cached = !isPoisonDamage ? variant.referenceFrontiers.get(frontierKey) : undefined
     if (cached) return cached
-    // Shared-cap Poison is not linear in count, so a per-loadout maximum can lose the army maximum.
-    if (hasPoison) {
+    // Shared-cap Poison is not linear across multiple Poison groups or count >= 2, so keep all loadouts there.
+    if (hasNonLinearPoison) {
       variant.referenceFrontiers.set(frontierKey, variantSets)
       return variantSets
     }
     // Exact Pareto frontier: drop any loadout L dominated by some L2 with value >= L (both unbroken and broken Armour),
-    // shock >= L, iceArmour >= L, nativeBreakRate >= L, corrosionBreakFactor >= L and every constrained resource cost <= L.
+    // shock >= L, iceArmour >= L, nativeBreakRate >= L, singleCorrosionBreakRate >= L and every constrained resource cost <= L.
     // Because Pareto dominance is associative (Pareto(A U B) = Pareto(Pareto(A) U Pareto(B))), Muster variants reuse
     // baseGroup's cached non-Muster frontier across every Muster multiplier and only filter their Muster-only loadouts.
     let result: string[][]
-    if (variant.baseGroup !== undefined && variant.baseOrdering !== undefined && variant.musterOnlySets !== undefined) {
+    if (!isPoisonDamage && variant.baseGroup !== undefined && variant.baseOrdering !== undefined && variant.musterOnlySets !== undefined) {
       let baseFrontier = variant.baseOrdering.referenceFrontiers.get(frontierKey)
       if (!baseFrontier) {
         baseFrontier = paretoFrontierFor(variant.baseGroup, variant.baseOrdering.sets, value)
@@ -3594,9 +3659,9 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       const musterFrontier = paretoFrontierFor(variant, variant.musterOnlySets, value)
       result = paretoFrontierFor(variant, [...baseFrontier, ...musterFrontier], value)
     } else {
-      result = paretoFrontierFor(variant, variantSets, value)
+      result = paretoFrontierFor(variant, variantSets, value, isPoisonDamage)
     }
-    variant.referenceFrontiers.set(frontierKey, result)
+    if (!isPoisonDamage) variant.referenceFrontiers.set(frontierKey, result)
     return result
   }
   if (snapshot.resources.spirit.value !== null) {
@@ -3620,16 +3685,17 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           const auto = searchAutoVariants[index]
           if (!auto) return null
           const byLevel = new Map<number, string[][]>()
+          const isPoisonDmg = i === 0 && searchGroupHasPoison[index]
           for (const lv of auto.levels) {
             const variant = auto.byLevel.get(lv)!
-            byLevel.set(lv, computeFrontier(variant, variant.sets, searchGroupHasPoison[index], value, frontierKey))
+            byLevel.set(lv, computeFrontier(variant, variant.sets, searchGroupHasNonLinearPoison[index], isPoisonDmg, value, frontierKey))
           }
           return byLevel
         })
         const sets = searchGroups.map((_, index) => {
           const auto = searchAutoVariants[index]
           if (auto) return auto.levels.length ? levelSets[index]!.get(auto.levels[0])! : []
-          return computeFrontier(searchPerGroup[index], searchLoadoutSets[index], searchGroupHasPoison[index], value, frontierKey)
+          return computeFrontier(searchPerGroup[index], searchLoadoutSets[index], searchGroupHasNonLinearPoison[index], i === 0 && searchGroupHasPoison[index], value, frontierKey)
         })
         selectGroups(0, [], i / referenceObjectives.length, 1 / referenceObjectives.length, sets, levelSets)
       })

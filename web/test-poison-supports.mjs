@@ -21,7 +21,7 @@ import {
 import { compareCustomArmy, compareMinionOptions, prepareMinionComparison, rankMinionCandidates } from './src/minion-comparison.ts'
 import { searchMusterMinions } from './src/minion-muster.ts'
 import { createDefaultPlanningJournal, normalizeMinionPlanning } from './src/minion-planning.ts'
-import { evaluateMinionCandidate, metricsFor } from './src/minion-search.ts'
+import { createMinionRankingSearch, evaluateMinionCandidate, metricsFor, searchRegularMinions } from './src/minion-search.ts'
 import { traceLineup, traceSections } from './src/minion-trace.ts'
 import { exportLineupToPobCode, findPobSupportMapping, importPobCode } from './src/pob-code.ts'
 import { decodeShareUrl, encodeShareUrl } from './src/share-url.ts'
@@ -746,4 +746,453 @@ test('PoB2 export/import, GGG .build export, share URL nosup, calculation trace,
   assert.equal(md.includes(';'), false, 'Super copy Markdown contains zero semicolons')
   assert.ok(md.includes('Escalating Poison'), 'Super copy includes Escalating Poison')
   assert.ok(md.includes('Swift Affliction I'), 'Super copy includes Swift Affliction I')
+})
+
+test('exact single-Poison Pareto pruning matches brute-force oracle across all objectives, metrics, buffs, Rage, Target Life, caps, and synthetic guards', () => {
+  const allObjectives = ['balanced', 'dps', 'dpsControl', 'defensive']
+  const allMetrics = ['averageDps', 'singleTarget', 'multipleMobs']
+
+  const assertOracleParity = (label, res, overrides, damageOverrides, objectives, metrics, checkVariants = false) => {
+    const compareOpts = { overrides, ...(damageOverrides ? { damageOverrides } : {}) }
+    const { snapshot, assumptions } = prepareMinionComparison(journal, res, compareOpts)
+    const rawExhaustive = searchMusterMinions(snapshot, assumptions).candidates
+    const sockets = overrides.support_sockets ?? 4
+    const exhaustive = overrides.require_full_supports
+      ? rawExhaustive.filter(c => c.allocations.every(a => a.supports.length === sockets))
+      : rawExhaustive
+    assert.ok(exhaustive.length > 0, `${label}: exhaustive domain must be nonempty`)
+    for (const metric of metrics) {
+      for (const objective of objectives) {
+        for (const includeSupportVariants of checkVariants ? [false, true] : [false]) {
+          const oracle = rankMinionCandidates(consume => exhaustive.forEach(consume), metric, includeSupportVariants, assumptions, objective)
+          const actual = compareMinionOptions(journal, res, { ...compareOpts, metric, includeSupportVariants, objective })
+          near(actual.reference.damage, oracle.reference.damage, `${label}/${metric}/${objective}/${includeSupportVariants} ref.damage`)
+          near(actual.reference.durability, oracle.reference.durability, `${label}/${metric}/${objective}/${includeSupportVariants} ref.durability`)
+          near(actual.reference.freezePressure, oracle.reference.freezePressure, `${label}/${metric}/${objective}/${includeSupportVariants} ref.freeze`)
+          assert.deepEqual(
+            actual.rows.map(r => r.candidate.id),
+            oracle.rows.map(r => r.candidate.id),
+            `${label}/${metric}/${objective}/${includeSupportVariants} exact row ID parity`,
+          )
+          for (let i = 0; i < actual.rows.length; i++) {
+            near(actual.rows[i].fitScore, oracle.rows[i].fitScore, `${label}/${metric}/${objective}/${includeSupportVariants} row ${i} fitScore`)
+            near(actual.rows[i].protectionScore, oracle.rows[i].protectionScore, `${label}/${metric}/${objective}/${includeSupportVariants} row ${i} protectionScore`)
+          }
+        }
+      }
+    }
+  }
+
+  // 1. Single-Poison (Ravenous Swarm, max_count = 1) + Physical ally Sniper with derived Armour Break:
+  // exercises Corrosion + Deadly Poison I/II vs Brutality II vs Escalating Poison vs Swift Affliction I/II
+  // (identical corrosionBreakFactor = 0.3, distinct singleCorrosionBreakRate!) across ALL 4 objectives & ALL 3 metrics.
+  assertOracleParity(
+    'Single-Poison Corrosion break-rate tradeoff + Sniper (derived Armour Break, partial)',
+    research,
+    {
+      spirit: 70,
+      effective_level: 10,
+      free_warriors_from_sceptre: 0,
+      support_sockets: 2,
+      require_full_supports: false,
+      target: { armour: 1500 },
+      combat: { armour_break_horizon_seconds: 10 },
+      excluded_supports: smallPool(['Corrosion', 'Escalating Poison', 'Deadly Poison I', 'Deadly Poison II', 'Swift Affliction I', 'Swift Affliction II', 'Brutality II', 'Armour Demolisher I']),
+      groups: onlyGroups(['ravenous-swarm', 'sniper']),
+    },
+    { warrior_attack_uptime: 0.25 },
+    allObjectives,
+    allMetrics,
+    true,
+  )
+
+  // 2. Single-Poison with manual Armour Break + max_support_gems cap + full supports
+  assertOracleParity(
+    'Single-Poison manual Armour Break + max_support_gems + full supports',
+    research,
+    {
+      spirit: 70,
+      effective_level: 10,
+      free_warriors_from_sceptre: 0,
+      support_sockets: 2,
+      max_support_gems: 4,
+      require_full_supports: true,
+      target: { armour: 1200 },
+      combat: { armour_break_uptime: 0.6 },
+      excluded_supports: smallPool(['Corrosion', 'Escalating Poison', 'Deadly Poison I', 'Deadly Poison II', 'Swift Affliction I', 'Swift Affliction II', 'Brutality I', 'Brutality II']),
+      groups: onlyGroups(['ravenous-swarm', 'sniper']),
+    },
+    undefined,
+    allObjectives,
+    allMetrics,
+  )
+
+  // 3. Single-Poison with Shock + Ice Armour + Frost Mage + Storm Mage + support_gems_by_level + attributes
+  // Storm Mage unlocks at Lv 11; Spirit 120 fits Ravenous Swarm (30) + Frost Mage (43) + Storm Mage (42) = 115 simultaneously!
+  const threeGroupOverrides = {
+    spirit: 120,
+    effective_level: 11,
+    free_warriors_from_sceptre: 0,
+    support_sockets: 2,
+    require_full_supports: false,
+    support_gems_by_level: { 1: 2, 2: 1, 3: 1, 4: 0 },
+    attributes: { strength: 10, dexterity: 10, intelligence: 10 },
+    target: { armour: 800 },
+    combat: { shock_uptime: 0.5, ice_armour_uptime: 0.5 },
+    excluded_supports: smallPool(['Corrosion', 'Escalating Poison', 'Deadly Poison I', 'Swift Affliction I', 'Swift Affliction II', 'Cold Attunement']),
+    groups: onlyGroups(['ravenous-swarm', 'frost-mage', 'storm-mage']),
+  }
+  const { snapshot: threeSnap, assumptions: threeAssump } = prepareMinionComparison(journal, research, { overrides: threeGroupOverrides })
+  const threeExhaustive = searchMusterMinions(threeSnap, threeAssump).candidates
+  const threeAllPresent = threeExhaustive.filter(c => {
+    const ids = new Set(c.allocations.map(a => a.group))
+    return ids.has('ravenous-swarm') && ids.has('frost-mage') && ids.has('storm-mage')
+  })
+  assert.ok(threeAllPresent.length >= 1, `Shock + Ice Armour fixture must emit >= 1 feasible army with all 3 groups (got ${threeAllPresent.length})`)
+  assertOracleParity(
+    'Single-Poison + Shock + Ice Armour + tier inventory + attribute limits',
+    research,
+    threeGroupOverrides,
+    undefined,
+    allObjectives,
+    allMetrics,
+  )
+
+  // 4. Single-Poison with Rage I/II (both ramped and steady) + Cold Attunement + Armour Break
+  for (const rageMode of ['ramped', 'steady']) {
+    assertOracleParity(
+      `Single-Poison Rage I/II (${rageMode}) + derived Armour Break`,
+      research,
+      {
+        spirit: 65,
+        effective_level: 10,
+        free_warriors_from_sceptre: 0,
+        support_sockets: 2,
+        require_full_supports: false,
+        target: { armour: 900 },
+        combat: { rage_mode: rageMode, armour_break_horizon_seconds: 12 },
+        excluded_supports: smallPool(['Rage I', 'Rage II', 'Rapid Attacks I', 'Rapid Attacks II', 'Cold Attunement', 'Corrosion', 'Escalating Poison', 'Deadly Poison II']),
+        groups: onlyGroups(['ravenous-swarm', 'warrior']),
+      },
+      { warrior_attack_uptime: 0.5 },
+      allObjectives,
+      allMetrics,
+    )
+  }
+
+  // 5. Mutation-sensitive Target Life (enemy_life) guard: without enemy_life, ['Brutality II', 'Escalating Poison']
+  // strictly Pareto-dominates bare [] on Ravenous Swarm, yet at life=1600 under defensive objective bare [] wins
+  // because lower DPS avoids clipping Frost Mage's Freeze control window (fails if enemy_life === undefined guard is removed!).
+  const enemyLifeOverrides = {
+    spirit: 80,
+    effective_level: 14,
+    free_warriors_from_sceptre: 0,
+    support_sockets: 2,
+    require_full_supports: false,
+    target: { armour: 0, life: 1600 },
+    excluded_supports: smallPool(['Brutality II', 'Escalating Poison']),
+    required_groups: ['ravenous-swarm', 'frost-mage'],
+    groups: onlyGroups(['ravenous-swarm', 'frost-mage']),
+  }
+  const enemyLifeDamage = { warrior_attack_uptime: 1, ranged_firing_uptime: 1, shock_uptime: 0, enemy_cold_resistance: 0, freeze_threshold: 1000, freeze_window: 5 }
+  const enemyLifeActual = compareMinionOptions(journal, research, {
+    metric: 'singleTarget',
+    objective: 'defensive',
+    overrides: enemyLifeOverrides,
+    damageOverrides: enemyLifeDamage,
+  })
+  assert.deepEqual(
+    enemyLifeActual.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm').supports,
+    [],
+    'Target Life guard preserves lower-DPS bare [] on Ravenous Swarm when higher DPS clips Freeze window',
+  )
+  assertOracleParity(
+    'Single-Poison + Frost Mage with Target Life (enemy_life) inversion',
+    research,
+    enemyLifeOverrides,
+    enemyLifeDamage,
+    allObjectives,
+    allMetrics,
+  )
+
+  // 6. Mutation-sensitive Synthetic guard #1 (max_count = 2): at low melee uptime (0.04), bare [] strictly
+  // Pareto-dominates ['Escalating Poison'] at count = 1 (17.93 > 16.33 DPS, len 0 < 1), yet ['Escalating Poison']
+  // strictly beats bare [] at count = 2 (32.67 > 28.64 DPS). Fails immediately if max_count === 1 guard is removed!
+  const maxCount2Research = structuredClone(research)
+  maxCount2Research.planning_catalog.skills.find(s => s.id === 'ravenous-swarm').max_count = 2
+  const mc2InversionOverrides = {
+    spirit: 60,
+    effective_level: 10,
+    free_warriors_from_sceptre: 0,
+    support_sockets: 2,
+    require_full_supports: false,
+    target: { armour: 0 },
+    excluded_supports: smallPool(['Escalating Poison']),
+    groups: onlyGroups(['ravenous-swarm']),
+  }
+  const mc2InversionDamage = { warrior_attack_uptime: 0.04, shock_uptime: 0 }
+  const mc2Actual = compareMinionOptions(journal, maxCount2Research, {
+    metric: 'singleTarget',
+    objective: 'dps',
+    overrides: mc2InversionOverrides,
+    damageOverrides: mc2InversionDamage,
+  })
+  assert.deepEqual(
+    mc2Actual.rows[0].candidate.allocations,
+    [{ group: 'ravenous-swarm', count: 2, supports: ['Escalating Poison'] }],
+    'max_count = 2 guard preserves count-1 Pareto-dominated Escalating Poison so it wins at count = 2',
+  )
+  assertOracleParity(
+    'Synthetic max_count = 2 single-Poison inversion guard',
+    maxCount2Research,
+    mc2InversionOverrides,
+    mc2InversionDamage,
+    allObjectives,
+    allMetrics,
+    true,
+  )
+  assertOracleParity(
+    'Synthetic max_count = 2 single-Poison guard (derived Armour Break, all objectives & metrics)',
+    maxCount2Research,
+    {
+      spirit: 65,
+      effective_level: 10,
+      free_warriors_from_sceptre: 0,
+      support_sockets: 2,
+      require_full_supports: false,
+      target: { armour: 1200 },
+      combat: { armour_break_horizon_seconds: 10 },
+      excluded_supports: smallPool(['Corrosion', 'Escalating Poison', 'Deadly Poison I', 'Deadly Poison II', 'Swift Affliction I', 'Swift Affliction II', 'Rapid Attacks I', 'Rapid Attacks II', 'Brutality II']),
+      groups: onlyGroups(['ravenous-swarm']),
+    },
+    { warrior_attack_uptime: 0.08 },
+    allObjectives,
+    allMetrics,
+    true,
+  )
+
+  // 7. Mutation-sensitive Synthetic guard #2 (2-group multi-Poison): Ravenous Swarm at melee uptime 0.04 has
+  // bare [] strictly Pareto-dominating ['Escalating Poison'] standalone, yet paired with Poison Sniper (ranged uptime 1)
+  // Ravenous Swarm MUST pick ['Escalating Poison'] to raise the shared cap! Fails if poisonGroupCount <= 1 guard is removed!
+  const multiPoisonResearch = structuredClone(research)
+  multiPoisonResearch.planning_catalog.skills.find(s => s.id === 'sniper').poison = {
+    chance: 1,
+    magnitude: 4,
+    source: 'minion_skills#L79-L115',
+    confidence: 'low',
+    note: 'Synthetic second Poison source for mutation-sensitive multi-Poison guard.',
+  }
+  const multiInversionOverrides = {
+    spirit: 70,
+    effective_level: 10,
+    free_warriors_from_sceptre: 0,
+    support_sockets: 2,
+    require_full_supports: false,
+    target: { armour: 0 },
+    excluded_supports: smallPool(['Escalating Poison']),
+    required_groups: ['ravenous-swarm', 'sniper'],
+    groups: onlyGroups(['ravenous-swarm', 'sniper']),
+  }
+  const multiInversionDamage = { warrior_attack_uptime: 0.04, ranged_firing_uptime: 1, shock_uptime: 0 }
+  const multiActual = compareMinionOptions(journal, multiPoisonResearch, {
+    metric: 'singleTarget',
+    objective: 'dps',
+    overrides: multiInversionOverrides,
+    damageOverrides: multiInversionDamage,
+  })
+  assert.deepEqual(
+    multiActual.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm').supports,
+    ['Escalating Poison'],
+    'Multi-Poison guard preserves standalone-dominated Escalating Poison on Ravenous Swarm for shared-cap win',
+  )
+  assertOracleParity(
+    'Synthetic 2-group multi-Poison inversion guard',
+    multiPoisonResearch,
+    multiInversionOverrides,
+    multiInversionDamage,
+    allObjectives,
+    allMetrics,
+    true,
+  )
+
+  // 8. Mutation-sensitive Cache isolation guard: reusing one createMinionRankingSearch across 1-Poison-group and
+  // 2-Poison-group policies must never leak single-Poison Pareto pruning (which drops Escalating Poison on Swarm
+  // at melee uptime 0.04!) into a subsequent 2-Poison-group call (fails if singlePoisonPool is removed from orderKey!).
+  // Setting support_gems_by_level makes skipDominatedLowerTiers empty so both policies share identical skipMask
+  // and variantKey, ensuring orderKey (specifically singlePoisonPool) is the sole cache separator.
+  const { snapshot: multiSnap, assumptions: multiAssump } = prepareMinionComparison(journal, multiPoisonResearch, {
+    overrides: {
+      spirit: 70,
+      effective_level: 10,
+      free_warriors_from_sceptre: 0,
+      support_sockets: 2,
+      support_gems_by_level: { 1: 2 },
+      require_full_supports: false,
+      target: { armour: 0 },
+      excluded_supports: smallPool(['Escalating Poison']),
+      groups: onlyGroups(['ravenous-swarm', 'warrior', 'sniper']),
+    },
+    damageOverrides: multiInversionDamage,
+  })
+  const sharedSearch = createMinionRankingSearch(multiSnap, multiAssump, 'singleTarget', true, false, undefined, 'dps')
+  const runPolicy = policy => rankMinionCandidates(
+    (consume, canImprove, reference) => sharedSearch(policy, consume, undefined, canImprove, reference ? undefined : 'singleTarget', reference),
+    'singleTarget',
+    false,
+    multiAssump,
+    'dps',
+  )
+  const oraclePolicy = policy => {
+    const all = searchRegularMinions(multiSnap, multiAssump, policy).candidates
+    return rankMinionCandidates(consume => all.forEach(consume), 'singleTarget', false, multiAssump, 'dps')
+  }
+  const singlePolicy = { allowedGroups: ['ravenous-swarm', 'warrior'], requiredGroups: ['ravenous-swarm', 'warrior'], allowedSupports: ['Escalating Poison'] }
+  const bothPolicy = { allowedGroups: ['ravenous-swarm', 'sniper'], requiredGroups: ['ravenous-swarm', 'sniper'], allowedSupports: ['Escalating Poison'] }
+  const singleRes = runPolicy(singlePolicy)
+  const singleOracle = oraclePolicy(singlePolicy)
+  assert.deepEqual(
+    singleRes.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm').supports,
+    [],
+    'Single-Poison policy drops standalone-dominated Escalating Poison on Ravenous Swarm',
+  )
+  assert.deepEqual(singleRes.rows.map(r => r.candidate.id), singleOracle.rows.map(r => r.candidate.id), 'Shared search single-Poison policy matches oracle')
+  const bothRes = runPolicy(bothPolicy)
+  const bothOracle = oraclePolicy(bothPolicy)
+  assert.deepEqual(
+    bothRes.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm').supports,
+    ['Escalating Poison'],
+    'Subsequent multi-Poison policy on same search instance must recover Escalating Poison (orderKey isolates singlePoisonPool)',
+  )
+  assert.deepEqual(bothRes.rows.map(r => r.candidate.id), bothOracle.rows.map(r => r.candidate.id), 'Shared search multi-Poison policy matches oracle after single-Poison call')
+  assert.equal(bothRes.reference.damage, bothOracle.reference.damage, 'Shared search multi-Poison ref.damage matches oracle bit-identically')
+  // Also replay Pass 2 with an identical scoreReference across singlePolicy -> bothPolicy so every other field
+  // of orderKey is bit-identical and removing singlePoisonPool from orderKey guarantees an immediate cache collision!
+  const sharedRef = bothOracle.reference
+  const singlePass2 = []
+  sharedSearch(singlePolicy, c => singlePass2.push(c), undefined, () => true, undefined, sharedRef)
+  assert.equal(
+    singlePass2.some(c => c.allocations.some(a => a.group === 'ravenous-swarm' && a.supports.includes('Escalating Poison'))),
+    false,
+    'Single-Poison Pass 2 caches Pareto-pruned Ravenous Swarm without Escalating Poison under sharedRef',
+  )
+  const bothPass2 = []
+  sharedSearch(bothPolicy, c => bothPass2.push(c), undefined, () => true, undefined, sharedRef)
+  assert.equal(
+    bothPass2.some(c => c.allocations.some(a => a.group === 'ravenous-swarm' && a.supports.includes('Escalating Poison'))),
+    true,
+    'Multi-Poison Pass 2 under identical sharedRef must NOT reuse single-Poison cached ordering (orderKey isolates singlePoisonPool)',
+  )
+
+  // 9. Exact Corrosion break-rate regression guard: Corrosion + Brutality II has strictly higher unbroken & broken
+  // own DPS than Corrosion + Escalating Poison with identical corrosionBreakFactor (0.3) and nativeBreakRate,
+  // yet Corrosion + Escalating Poison wins rank #1 for a 10-Sniper army via higher singleCorrosionBreakRate!
+  const corrBreakGuardOpts = {
+    objective: 'dps',
+    damageOverrides: { warrior_attack_uptime: 0.25, shock_uptime: 0 },
+    overrides: {
+      spirit: 360,
+      effective_level: 10,
+      free_warriors_from_sceptre: 0,
+      support_sockets: 2,
+      target: { armour: 515 },
+      combat: { armour_break_horizon_seconds: 15 },
+      excluded_supports: smallPool(['Corrosion', 'Brutality II', 'Escalating Poison']),
+      groups: onlyGroups(['ravenous-swarm', 'sniper']),
+    },
+  }
+  const corrBreakActual = compareMinionOptions(journal, research, corrBreakGuardOpts)
+  assert.deepEqual(
+    corrBreakActual.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm').supports,
+    ['Corrosion', 'Escalating Poison'],
+    'Pareto frontier preserves Corrosion + Escalating Poison over higher-own-DPS Corrosion + Brutality II via singleCorrosionBreakRate',
+  )
+  const { snapshot: cbSnap, assumptions: cbAssump } = prepareMinionComparison(journal, research, corrBreakGuardOpts)
+  const cbExhaustive = searchMusterMinions(cbSnap, cbAssump).candidates
+  const cbOracle = rankMinionCandidates(consume => cbExhaustive.forEach(consume), 'averageDps', false, cbAssump, 'dps')
+  assert.deepEqual(
+    corrBreakActual.rows.map(r => r.candidate.id),
+    cbOracle.rows.map(r => r.candidate.id),
+    'Corrosion break-rate frontier regression guard matches brute-force oracle 100%',
+  )
+
+  // 10. Exact IEEE-754 non-associativity & ULP tie-break regressions (Lv 14 Ravenous Swarm + Sniper):
+  // - Melee uptime 0.15: standalone direct+poison rounds Swift Affliction I & II to equal float64 (90.32099999999998),
+  //   yet (sniperDirect + direct) + poison gives 238.02099999999996 (Tier I) vs 238.021 (Tier II). Pass 1 must keep Tier II!
+  // - Melee uptime 0.25: standalone Tier II leads Tier I by 1 ULP, yet with 2 Snipers both round to exact 284.221
+  //   and exhaustive ranking selects Swift Affliction I by UTF-16 ID. Pass 2 must not bypass UTF-16 tie-break on 1 ULP!
+  for (const [uptime, expectedRef, expectedSupport] of [
+    [0.15, 238.021, 'Swift Affliction II'],
+    [0.25, 284.221, 'Swift Affliction I'],
+  ]) {
+    const ulpOpts = {
+      metric: 'singleTarget',
+      objective: 'dps',
+      damageOverrides: { warrior_attack_uptime: uptime, ranged_firing_uptime: 1, shock_uptime: 0 },
+      overrides: {
+        spirit: 100,
+        effective_level: 14,
+        free_warriors_from_sceptre: 0,
+        support_sockets: 2,
+        target: { armour: 0 },
+        excluded_supports: smallPool(['Swift Affliction I', 'Swift Affliction II']),
+        required_groups: ['ravenous-swarm', 'sniper'],
+        groups: onlyGroups(['ravenous-swarm', 'sniper']),
+      },
+    }
+    const { snapshot: ulpSnap, assumptions: ulpAssump } = prepareMinionComparison(journal, research, ulpOpts)
+    const ulpExhaustive = searchMusterMinions(ulpSnap, ulpAssump).candidates
+    const ulpOracle = rankMinionCandidates(consume => ulpExhaustive.forEach(consume), 'singleTarget', false, ulpAssump, 'dps')
+    const ulpActual = compareMinionOptions(journal, research, ulpOpts)
+    assert.equal(ulpOracle.reference.damage, expectedRef, `Lv14 uptime=${uptime} oracle ref.damage=${expectedRef}`)
+    assert.equal(ulpActual.reference.damage, ulpOracle.reference.damage, `Lv14 uptime=${uptime} bit-exact ref.damage parity`)
+    assert.equal(ulpActual.rows[0].candidate.metrics.damage.singleTarget, expectedRef, `Lv14 uptime=${uptime} bit-exact top-1 singleTarget DPS`)
+    assert.deepEqual(
+      ulpActual.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm').supports,
+      [expectedSupport],
+      `Lv14 uptime=${uptime} top-1 selects ${expectedSupport}`,
+    )
+    assert.deepEqual(
+      ulpActual.rows.map(r => r.candidate.id),
+      ulpOracle.rows.map(r => r.candidate.id),
+      `Lv14 uptime=${uptime} exact row ID parity`,
+    )
+  }
+
+  // 11. Positive control: verify BOTH Pass 1 (damage computeFrontier) and Pass 2 (runPareto) actually prune Ravenous Swarm!
+  // Use supports without any DOMINATED_SUPPORT_TIERS lower tiers so any reduction vs unpruned proves Pareto pruning itself.
+  const posSupports = ['Corrosion', 'Escalating Poison', 'Deadly Poison I', 'Deadly Poison II', 'Swift Affliction I', 'Swift Affliction II', 'Brutality II']
+  const { snapshot: posSnap, assumptions: posAssump } = prepareMinionComparison(journal, research, {
+    overrides: {
+      spirit: 40,
+      effective_level: 10,
+      free_warriors_from_sceptre: 0,
+      support_sockets: 3,
+      target: { armour: 1000 },
+      excluded_supports: smallPool(posSupports),
+      groups: onlyGroups(['ravenous-swarm']),
+    },
+  })
+  const posPolicy = { allowedGroups: ['ravenous-swarm'], requiredGroups: ['ravenous-swarm'], allowedSupports: posSupports }
+  const unpruned = searchRegularMinions(posSnap, posAssump, posPolicy).candidates
+  assert.ok(unpruned.length >= 25, `Positive control unpruned Ravenous Swarm domain must be nontrivial (got ${unpruned.length})`)
+  const posSearch = createMinionRankingSearch(posSnap, posAssump, 'averageDps', true, false, undefined, 'dps')
+  let pass1DamageEmitted = 0
+  let pass1MaxDmg = 0
+  // Accept only the Pass 1 damage objective (durability & freeze passes pass zero damage to canImprove),
+  // with zero B&B pruning inside the damage pass, so pass1DamageEmitted equals the exact Pass 1 damage frontier size!
+  posSearch(posPolicy, c => {
+    pass1DamageEmitted++
+    if (c.metrics.damage.averageDps > pass1MaxDmg) pass1MaxDmg = c.metrics.damage.averageDps
+  }, undefined, upper => upper.damage.averageDps > 0, 'averageDps', undefined)
+  assert.ok(
+    pass1DamageEmitted > 0 && pass1DamageEmitted < unpruned.length / 3,
+    `Pass 1 single-Poison damage Pareto frontier must drastically prune Ravenous Swarm (got ${pass1DamageEmitted} vs ${unpruned.length} unpruned)`,
+  )
+  let pass2Emitted = 0
+  posSearch(posPolicy, () => { pass2Emitted++ }, undefined, () => true, undefined, { damage: pass1MaxDmg, durability: 0, freezePressure: 0 })
+  // Pass 2 with canImprove = () => true has zero B&B pruning, so any reduction below unpruned.length proves runPareto pruned!
+  assert.ok(
+    pass2Emitted > 0 && pass2Emitted < unpruned.length / 3,
+    `Pass 2 single-Poison Pareto frontier must drastically prune Ravenous Swarm (got ${pass2Emitted} vs ${unpruned.length} unpruned)`,
+  )
 })
