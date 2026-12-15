@@ -99,6 +99,18 @@ function extractProvenanceBadge(html, label) {
   return decodeHtmlEntities(match[1]).trim()
 }
 
+function extractUndeadBadge(html, label) {
+  const matches = [...html.matchAll(/<span\b([^>]*\bdata-undead="(true|false)"[^>]*)>([\s\S]*?)<\/span>/gi)]
+  assert.equal(matches.length, 1, `${label}: expected exactly 1 [data-undead] badge, found ${matches.length}`)
+  const [, attrs, flag, rawText] = matches[0]
+  const classMatch = attrs.match(/\bclass="([^"]*)"/i)
+  return {
+    flag,
+    text: decodeHtmlEntities(rawText).trim(),
+    className: classMatch ? classMatch[1] : '',
+  }
+}
+
 function assertExistsInDist(distRoot, assetPath, sourceLabel) {
   const clean = assetPath.split('#')[0].split('?')[0]
   if (!clean || clean === '/') {
@@ -467,6 +479,78 @@ test('strict data-parity check: every generated minion page matches loadResolved
     [...assumedIntervalSkillIds].sort(),
     'Expected exact set of assumed-interval skills (Frost Wraith, Vaal Guard, Gargantuan Wasp, Plague Harvester) verified',
   )
+})
+
+test('minions index and every minion detail page show Undead / Not Undead badges matching isUndeadMinion() plus Muster legend', () => {
+  const catalog = loadResolvedMinionCatalog()
+  const skills = catalog.planning_catalog.skills
+  assert.equal(skills.length, 20, `Expected 20 modeled skills, got ${skills.length}`)
+
+  const indexHtml = readFileSync(join(distDir, 'wiki', 'minions', 'index.html'), 'utf8')
+
+  // 1. Muster legend near top of /wiki/minions/ with valid Muster rules links and honest Bind Spectre note.
+  const legendMatch = indexHtml.match(/<div\b[^>]*\bdata-muster-legend\b[^>]*>([\s\S]*?)<\/div>/i)
+  assert.ok(legendMatch, '/wiki/minions/: missing Muster legend container [data-muster-legend]')
+  const legendHtml = legendMatch[1]
+  const legendText = extractVisibleText(legendHtml).replace(/\s+/g, ' ').trim()
+  assert.ok(legendText.includes('Muster supports Undead minions only'), '/wiki/minions/: legend must state "Muster supports Undead minions only"')
+  assert.ok(legendText.includes('Bind Spectre'), '/wiki/minions/: legend must explain Bind Spectre Undead inheritance')
+  assert.ok(!legendText.includes(';'), '/wiki/minions/: legend must contain zero semicolons')
+  assert.ok(legendHtml.includes('href="/wiki/supports/muster/"'), '/wiki/minions/: legend must link directly to /wiki/supports/muster/')
+  assert.ok(legendHtml.includes('#muster"'), '/wiki/minions/: legend must link to REFERENCES.md#muster')
+  assertAllLinksValid(legendHtml, '/wiki/minions/ muster legend', distDir)
+
+  // 2. Every single one of the 20 minion cards on /wiki/minions/ carries a matching Undead / Not Undead text badge.
+  const cardMatches = [...indexHtml.matchAll(/<article\b[^>]*\bdata-minion-card="([^"]+)"[^>]*>([\s\S]*?)<\/article>/gi)]
+  assert.equal(cardMatches.length, skills.length, `/wiki/minions/: expected ${skills.length} minion cards, got ${cardMatches.length}`)
+  const allIndexUndeadBadges = [...indexHtml.matchAll(/\bdata-undead="(true|false)"/gi)]
+  assert.equal(allIndexUndeadBadges.length, skills.length, `/wiki/minions/: expected exactly ${skills.length} [data-undead] badges on index`)
+
+  const cardsById = new Map(cardMatches.map(([, id, cardHtml]) => [id, cardHtml]))
+  for (const skill of skills) {
+    const cardHtml = cardsById.get(skill.id)
+    assert.ok(cardHtml, `/wiki/minions/: missing card for "${skill.id}"`)
+    const expectedUndead = isUndeadMinion(skill)
+    const expectedText = expectedUndead ? 'Undead' : 'Not Undead'
+    const expectedClass = expectedUndead ? 'wiki-badge-undead' : 'wiki-badge-not-undead'
+
+    const indexBadge = extractUndeadBadge(cardHtml, `/wiki/minions/ card ${skill.id}`)
+    assert.equal(indexBadge.flag, String(expectedUndead), `/wiki/minions/ card ${skill.id}: data-undead mismatch`)
+    assert.equal(indexBadge.text, expectedText, `/wiki/minions/ card ${skill.id}: badge text mismatch`)
+    assert.ok(indexBadge.className.split(/\s+/).includes(expectedClass), `/wiki/minions/ card ${skill.id}: missing ${expectedClass} class`)
+
+    // 3. Matching badge near the title / header pills of every /wiki/minions/<id>/ detail page.
+    const detailHtml = readFileSync(join(distDir, 'wiki', 'minions', skill.id, 'index.html'), 'utf8')
+    const heroMatch = detailHtml.match(/<header\b[^>]*\bclass="wiki-detail-hero"[^>]*>([\s\S]*?)<\/header>/i)
+    assert.ok(heroMatch, `${skill.id}: missing .wiki-detail-hero header`)
+    const detailBadge = extractUndeadBadge(heroMatch[1], `${skill.id} detail hero`)
+    assert.equal(detailBadge.flag, String(expectedUndead), `${skill.id} detail hero: data-undead mismatch`)
+    assert.equal(detailBadge.text, expectedText, `${skill.id} detail hero: badge text mismatch`)
+    assert.ok(detailBadge.className.split(/\s+/).includes(expectedClass), `${skill.id} detail hero: missing ${expectedClass} class`)
+  }
+
+  // 4. Explicit regression checks for non-Undead minions, all 8 Skeletal minions, and all 8 Bind Spectre species.
+  const expectedNotUndeadIds = ['hound', 'wolf-pack', 'rhoa-companion', 'ravenous-swarm']
+  for (const id of expectedNotUndeadIds) {
+    const badge = extractUndeadBadge(cardsById.get(id), `/wiki/minions/ non-undead ${id}`)
+    assert.equal(badge.flag, 'false', `${id} must have data-undead="false"`)
+    assert.equal(badge.text, 'Not Undead', `${id} must display "Not Undead"`)
+  }
+
+  const expectedSkeletalIds = ['warrior', 'sniper', 'arsonist', 'frost-mage', 'storm-mage', 'reaver', 'brute', 'cleric']
+  for (const id of expectedSkeletalIds) {
+    const badge = extractUndeadBadge(cardsById.get(id), `/wiki/minions/ skeletal ${id}`)
+    assert.equal(badge.flag, 'true', `${id} must have data-undead="true"`)
+    assert.equal(badge.text, 'Undead', `${id} must display "Undead"`)
+  }
+
+  const spectreSkills = skills.filter(skill => skill.species !== null)
+  assert.equal(spectreSkills.length, 8, `Expected 8 Bind Spectre species, got ${spectreSkills.length}`)
+  for (const skill of spectreSkills) {
+    const badge = extractUndeadBadge(cardsById.get(skill.id), `/wiki/minions/ spectre ${skill.id}`)
+    assert.equal(badge.flag, 'true', `${skill.id} must have data-undead="true"`)
+    assert.equal(badge.text, 'Undead', `${skill.id} must display "Undead"`)
+  }
 })
 
 test('renderWikiSite sitemap.xml emits valid absolute URLs only when siteUrl is set and omits sitemap.xml when unset', () => {

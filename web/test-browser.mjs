@@ -6740,10 +6740,10 @@ if (!hasSmokeUrlFlag) {
     ]
     const wikiRoutes = [
       { path: '/wiki/', expectedH1: 'Summoner of Exile Wiki' },
-      { path: '/wiki/minions/', expectedH1: 'Minions, Companions and Spectres' },
-      { path: '/wiki/minions/frost-mage/', expectedH1: 'Skeletal Frost Mage' },
-      { path: '/wiki/minions/vaal-guard/', expectedH1: 'Vaal Guard' },
-      { path: '/wiki/minions/ravenous-swarm/', expectedH1: 'Ravenous Swarm' },
+      { path: '/wiki/minions/', expectedH1: 'Minions, Companions and Spectres', checkMinionsIndex: true },
+      { path: '/wiki/minions/frost-mage/', expectedH1: 'Skeletal Frost Mage', expectedHeroUndead: 'Undead' },
+      { path: '/wiki/minions/vaal-guard/', expectedH1: 'Vaal Guard', expectedHeroUndead: 'Undead' },
+      { path: '/wiki/minions/ravenous-swarm/', expectedH1: 'Ravenous Swarm', expectedHeroUndead: 'Not Undead' },
       { path: '/wiki/supports/', expectedH1: 'Support Gems' },
       { path: '/wiki/supports/multishot-ii/', expectedH1: 'Multishot II' },
       { path: '/wiki/supports/corrosion/', expectedH1: 'Corrosion' },
@@ -6800,7 +6800,37 @@ if (!hasSmokeUrlFlag) {
             const bodyBg = getComputedStyle(document.body).backgroundColor
             const pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
             const scriptCount = document.querySelectorAll('script').length
-            return { h1, h2Count, brokenImages, bodyBg, pageOverflow, scriptCount }
+            const legend = document.querySelector('[data-muster-legend]')
+            const legendCheck = legend ? {
+              visible: Boolean(legend.checkVisibility()),
+              text: legend.innerText.replace(/\\s+/g, ' ').trim(),
+              hasMusterLink: Boolean(legend.querySelector('a[href="/wiki/supports/muster/"]')),
+              overflow: legend.scrollWidth - legend.clientWidth,
+            } : null
+            const minionCards = [...document.querySelectorAll('[data-minion-card]')].map(card => {
+              const badge = card.querySelector('[data-undead]')
+              const cardRect = card.getBoundingClientRect()
+              const badgeRect = badge?.getBoundingClientRect()
+              return {
+                id: card.getAttribute('data-minion-card'),
+                visible: Boolean(badge?.checkVisibility()),
+                flag: badge?.getAttribute('data-undead') ?? '',
+                text: badge?.textContent?.trim() ?? '',
+                insideCard: Boolean(badgeRect && badgeRect.left >= cardRect.left - 1 && badgeRect.right <= cardRect.right + 1),
+                overflow: badge ? badge.scrollWidth - badge.clientWidth : -1,
+              }
+            })
+            const detailHero = document.querySelector('.wiki-detail-hero')
+            const heroUndeadBadge = detailHero?.querySelector('[data-undead]')
+            const heroRect = detailHero?.getBoundingClientRect()
+            const heroBadgeRect = heroUndeadBadge?.getBoundingClientRect()
+            const heroUndeadCheck = heroUndeadBadge ? {
+              visible: Boolean(heroUndeadBadge.checkVisibility()),
+              text: heroUndeadBadge.textContent?.trim() ?? '',
+              insideHero: Boolean(heroRect && heroBadgeRect && heroBadgeRect.left >= heroRect.left - 1 && heroBadgeRect.right <= heroRect.right + 1),
+              overflow: heroUndeadBadge.scrollWidth - heroUndeadBadge.clientWidth,
+            } : null
+            return { h1, h2Count, brokenImages, bodyBg, pageOverflow, scriptCount, legendCheck, minionCards, heroUndeadCheck }
           })()`)
           assert.equal(report.h1, route.expectedH1, `${viewport.width}px ${route.path}: expected <h1> "${route.expectedH1}"`)
           assert.ok(report.h2Count >= 1, `${viewport.width}px ${route.path}: expected at least one <h2>`)
@@ -6808,6 +6838,25 @@ if (!hasSmokeUrlFlag) {
           assert.equal(report.bodyBg, 'rgb(11, 13, 14)', `${viewport.width}px ${route.path}: dark theme wiki stylesheet applied`)
           assert.equal(report.scriptCount, 0, `${viewport.width}px ${route.path}: zero scripts on static wiki page`)
           assert.equal(report.pageOverflow, 0, `${viewport.width}px ${route.path}: zero horizontal overflow (including expanded Lv 1-40 details)`)
+          if (route.checkMinionsIndex) {
+            assert.ok(report.legendCheck?.visible, `${viewport.width}px ${route.path}: Muster legend visible`)
+            assert.ok(report.legendCheck.text.includes('Muster supports Undead minions only'), `${viewport.width}px ${route.path}: Muster legend text present`)
+            assert.equal(report.legendCheck.hasMusterLink, true, `${viewport.width}px ${route.path}: Muster legend links to /wiki/supports/muster/`)
+            assert.equal(report.legendCheck.overflow, 0, `${viewport.width}px ${route.path}: Muster legend has zero horizontal overflow`)
+            assert.equal(report.minionCards.length, 20, `${viewport.width}px ${route.path}: all 20 minion cards rendered`)
+            for (const card of report.minionCards) {
+              assert.equal(card.visible, true, `${viewport.width}px ${route.path}: Undead badge visible on ${card.id}`)
+              assert.equal(card.text, card.flag === 'true' ? 'Undead' : 'Not Undead', `${viewport.width}px ${route.path}: Undead badge text matches flag on ${card.id}`)
+              assert.equal(card.insideCard, true, `${viewport.width}px ${route.path}: Undead badge fits inside card on ${card.id}`)
+              assert.equal(card.overflow, 0, `${viewport.width}px ${route.path}: Undead badge has zero overflow on ${card.id}`)
+            }
+          }
+          if (route.expectedHeroUndead) {
+            assert.ok(report.heroUndeadCheck?.visible, `${viewport.width}px ${route.path}: hero Undead badge visible`)
+            assert.equal(report.heroUndeadCheck.text, route.expectedHeroUndead, `${viewport.width}px ${route.path}: hero Undead badge text matches`)
+            assert.equal(report.heroUndeadCheck.insideHero, true, `${viewport.width}px ${route.path}: hero Undead badge fits inside detail hero`)
+            assert.equal(report.heroUndeadCheck.overflow, 0, `${viewport.width}px ${route.path}: hero Undead badge has zero overflow`)
+          }
           assert.deepEqual(wikiPage.consoleErrors, [], `${viewport.width}px ${route.path}: zero console errors`)
           assert.deepEqual(wikiPage.pageErrors, [], `${viewport.width}px ${route.path}: zero uncaught page errors`)
         } finally {

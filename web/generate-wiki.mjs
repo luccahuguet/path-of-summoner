@@ -179,7 +179,7 @@ const CATEGORY_ORDER = [
   {
     id: 'spectre',
     title: 'Bind Spectre species',
-    description: 'Modeled Bind Spectre species using pinned 1.0.0 actor tables with 1.0 spell or attack scaling estimates and species Spirit defaults.',
+    description: 'Modeled Bind Spectre species using pinned 1.0.0 actor tables with 1.0 spell or attack scaling estimates and species Spirit defaults. Species inherit the Bind Spectre Undead skill type and share one Muster reviving type.',
   },
 ]
 
@@ -1819,6 +1819,13 @@ function renderWikiHubPage(model, siteUrl) {
   })
 }
 
+function renderUndeadBadge(isUndead, { includeDataAttr = true } = {}) {
+  const badgeClass = isUndead ? 'wiki-badge wiki-badge-undead' : 'wiki-badge wiki-badge-not-undead'
+  const label = isUndead ? 'Undead' : 'Not Undead'
+  const dataAttr = includeDataAttr ? ` data-undead="${isUndead ? 'true' : 'false'}"` : ''
+  return `<span class="${badgeClass}"${dataAttr}>${label}</span>`
+}
+
 function renderMinionsIndexPage(model, siteUrl) {
   const categoryNavHtml = model.categories.map(cat =>
     `<a class="wiki-pill-link" href="#group-${escapeHtml(cat.id)}">${escapeHtml(cat.title)} (${cat.minions.length})</a>`
@@ -1838,7 +1845,7 @@ function renderMinionsIndexPage(model, siteUrl) {
             ? `<span>${FREE_WARRIORS_DEFAULT} free w/ Rattling Sceptre</span>`
             : ''
       return `
-        <article class="wiki-minion-card">
+        <article class="wiki-minion-card" data-minion-card="${escapeHtml(entry.id)}">
           <div class="wiki-minion-card-head">
             ${iconHtml}
             <div class="wiki-minion-card-title">
@@ -1852,6 +1859,7 @@ function renderMinionsIndexPage(model, siteUrl) {
             <div><dt>Legal supports</dt><dd>${entry.legalSupports.length} modeled</dd></div>
           </dl>
           <div class="wiki-minion-badges">
+            ${renderUndeadBadge(entry.isUndead)}
             <span class="${badgeClass}">${escapeHtml(entry.spirit.provenanceLabel)}</span>
             ${packMeta ? `<span class="wiki-badge">${packMeta}</span>` : ''}
           </div>
@@ -1879,6 +1887,13 @@ function renderMinionsIndexPage(model, siteUrl) {
         <p class="wiki-lede">Every minion, companion, ascendancy minion, and Bind Spectre species modeled in Summoner of Exile. Open any page for exact Lv 1–40 Spirit tables, actor stats, legal supports, official in-game recommendations, and calculator scoring rules.</p>
         <div class="wiki-jump-bar" aria-label="Minion categories">
           ${categoryNavHtml}
+        </div>
+        <div class="wiki-muster-legend" data-muster-legend>
+          <span class="wiki-muster-legend-badges" aria-hidden="true">
+            ${renderUndeadBadge(true, { includeDataAttr: false })}
+            ${renderUndeadBadge(false, { includeDataAttr: false })}
+          </span>
+          <p><strong>Muster supports Undead minions only</strong> (<a href="/wiki/supports/muster/">Muster rules</a> · <a href="${escapeHtml(REFERENCES_URL)}#muster" target="_blank" rel="noopener noreferrer">REFERENCES.md#muster ↗</a>). Bind Spectre species inherit the Bind Spectre Undead skill type and share one Muster reviving type.</p>
         </div>
       </section>
       ${sectionsHtml}
@@ -2449,6 +2464,7 @@ function renderMinionPage(entry, model, siteUrl) {
           </div>
         </div>
         <div class="wiki-minion-badges">
+          ${renderUndeadBadge(entry.isUndead)}
           <span class="${provenanceClass}" data-provenance-badge>${escapeHtml(entry.spirit.provenanceLabel)}</span>
           ${tagsHtml}
         </div>
@@ -3012,6 +3028,12 @@ code { padding: 0.08rem 0.3rem; border-radius: 4px; background: #181b1d; color: 
 .wiki-badge-str { border-color: #7c403c; background: #211414; color: #ebb1aa; }
 .wiki-badge-dex { border-color: #3f6d4c; background: #132018; color: #a7d9b3; }
 .wiki-badge-int { border-color: #3d5d84; background: #131c28; color: #aac9ec; }
+.wiki-badge-undead { border-color: #43727d; background: #122024; color: #aadce6; font-weight: 600; }
+.wiki-badge-not-undead { border-color: #55585c; background: #1b1d1f; color: #c9ccc4; font-weight: 600; }
+.wiki-muster-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.65rem; margin-top: 1rem; padding: 0.7rem 0.95rem; border: 1px solid #393630; border-radius: var(--radius-sm); background: #131618; font-size: 0.85rem; line-height: 1.5; color: #c8c5ba; }
+.wiki-muster-legend-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; flex: none; }
+.wiki-muster-legend p { margin: 0; flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; }
+.wiki-muster-legend strong { color: #f3e6c8; }
 .wiki-tag { border-color: #36393b; background: #121517; color: #9fa39b; text-transform: lowercase; }
 .wiki-support-summary { margin: 0; color: #c8c5ba; font-size: 0.84rem; line-height: 1.5; }
 .wiki-sibling-group { margin-top: 1.1rem; }
