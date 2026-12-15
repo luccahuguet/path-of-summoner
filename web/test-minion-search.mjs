@@ -544,10 +544,15 @@ test('Rage I search counts and best lineup, melee compatibility, alias normaliza
   searchRegularMinions(wSnap, level3, { allowedGroups: ['warrior'], requiredGroups: ['warrior'], allowedSupports: pool }, c => found.push(c))
   // Exhaustive subset count for 0..2 supports from 4 compatible distinct-family supports: 1 + 4 + 6 = 11.
   assert.equal(found.length, 11)
-  const best = found.reduce((top, c) => c.metrics.damage.singleTarget > top.metrics.damage.singleTarget ? c : top)
-  assert.deepEqual(best.allocations[0].supports, ['Brutality I', 'Rage I'])
-  const withBrutality = s => found.find(c => JSON.stringify(c.allocations[0].supports) === JSON.stringify(['Brutality I', s]))
-  assert.ok(withBrutality('Rage I').metrics.damage.singleTarget > withBrutality('Cold Attunement').metrics.damage.singleTarget)
+  const bestRamped = found.reduce((top, c) => c.metrics.damage.singleTarget > top.metrics.damage.singleTarget ? c : top)
+  assert.deepEqual(bestRamped.allocations[0].supports, ['Brutality I', 'Heft'], 'Over default 15 s horizon, ramped Rage I on slow Warriors trails Heft')
+  const foundSteady = []
+  searchRegularMinions(wSnap, { ...level3, rage_mode: 'steady' }, { allowedGroups: ['warrior'], requiredGroups: ['warrior'], allowedSupports: pool }, c => foundSteady.push(c))
+  assert.equal(foundSteady.length, 11)
+  const bestSteady = foundSteady.reduce((top, c) => c.metrics.damage.singleTarget > top.metrics.damage.singleTarget ? c : top)
+  assert.deepEqual(bestSteady.allocations[0].supports, ['Brutality I', 'Rage I'], 'In steady-state 30-Rage mode, Brutality I + Rage I wins')
+  const withBrutalitySteady = s => foundSteady.find(c => JSON.stringify(c.allocations[0].supports) === JSON.stringify(['Brutality I', s]))
+  assert.ok(withBrutalitySteady('Rage I').metrics.damage.singleTarget > withBrutalitySteady('Cold Attunement').metrics.damage.singleTarget)
   // Excluding Rage I drops it cleanly from search (0..2 from 3 supports: 1 + 3 + 3 = 7).
   const withoutRage = []
   searchRegularMinions(wSnap, level3, { allowedGroups: ['warrior'], requiredGroups: ['warrior'], allowedSupports: pool.filter(s => s !== 'Rage I') }, c => withoutRage.push(c))

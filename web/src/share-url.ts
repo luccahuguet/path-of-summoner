@@ -1,6 +1,6 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
 import { isBossPresetId } from './boss-presets.ts'
-import { defaultArmourBreakHorizonSeconds, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isRankingObjective, lichMaxManaLimit, lichNodeKeys, lichNodes, lichUnscoredNodeKeys, mapModifierLimits, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifiers, type RankingObjective, type SceptreMods } from './minion-budget.ts'
+import { defaultArmourBreakHorizonSeconds, defaultRageMode, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isRageMode, isRankingObjective, lichMaxManaLimit, lichNodeKeys, lichNodes, lichUnscoredNodeKeys, mapModifierLimits, rageModes, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifiers, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
 import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
 
@@ -23,7 +23,7 @@ const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'disc', 'smods', 'asc', 'mmods', 'boss', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'groups', 'metric', 'obj', 'case', 'variants'] as const
+const params = ['v', 'spirit', 'fw', 'disc', 'smods', 'asc', 'mmods', 'boss', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'rmode', 'groups', 'metric', 'obj', 'case', 'variants'] as const
 type Param = typeof params[number]
 const infernalistTokenToKey: Record<string, InfernalistNodeKey> = Object.fromEntries(
   infernalistNodeKeys.map(key => [infernalistNodes[key].token, key]),
@@ -60,7 +60,7 @@ const attributeParamByName: Record<Attribute, 'str' | 'dex' | 'int'> = { strengt
 const attributeNameByParam: Record<string, Attribute> = { str: 'strength', dex: 'dexterity', int: 'intelligence' }
 const attributeParamKeys = ['str', 'dex', 'int'] as const
 const targetKeys = ['armour', 'cold_resistance', 'fire_resistance', 'freeze_threshold', 'level', 'life', 'lightning_resistance'] as const
-const combatEnums: Record<string, readonly string[]> = { uptime_basis: ['conditional', 'encounter'], pack_formation: ['ideal', 'compact', 'spread'], unknown_pack_coverage: ['primary', 'all'] }
+const combatEnums: Record<string, readonly string[]> = { uptime_basis: ['conditional', 'encounter'], pack_formation: ['ideal', 'compact', 'spread'], unknown_pack_coverage: ['primary', 'all'], rage_mode: rageModes }
 const combatNumbers = ['armour_break_horizon_seconds', 'armour_break_uptime', 'enemy_cold_resistance', 'freeze_threshold', 'freeze_window', 'ice_armour_uptime', 'lightning_firing_uptime', 'pack_radius_metres', 'pack_targets', 'ranged_firing_uptime', 'shock_uptime', 'warrior_attack_uptime']
 const combatKeys = [...Object.keys(combatEnums), ...combatNumbers, 'pierce_followthrough'].sort()
 const customKeys = ['id', 'name', 'percent', 'scope', 'group', 'node_id']
@@ -118,6 +118,7 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
   if (passives.length || custom.length) result.reservation_efficiency = { ...passives.length ? { passives } : {}, ...custom.length ? { custom } : {} }
   const target = defined(overrides.target), combat = defined(overrides.combat)
   if (combat.armour_break_horizon_seconds === defaultArmourBreakHorizonSeconds) delete combat.armour_break_horizon_seconds
+  if (combat.rage_mode === defaultRageMode) delete combat.rage_mode
   if (Object.keys(target).length) result.target = target
   if (Object.keys(combat).length) result.combat = combat
   const groups: NonNullable<PlanningOverrides['groups']> = {}
@@ -293,10 +294,15 @@ export function encodeShareUrl(state: ShareState, research?: Pick<MinionComparis
     const targetEntries = Object.keys(numericTarget).sort().map(key => [key, formatNumber(numericTarget[key as keyof typeof numericTarget]!)] as [string, string])
     if (targetEntries.length) values.target = pairs(targetEntries)
   }
-  if (o.combat) values.combat = pairs(Object.keys(o.combat).sort().map(key => {
-    const value = o.combat![key as keyof typeof o.combat]
-    return [key, typeof value === 'boolean' ? value ? '1' : '0' : typeof value === 'number' ? formatNumber(value) : String(value)]
-  }))
+  if (o.combat) {
+    const { rage_mode: rageMode, ...restCombat } = o.combat
+    if (rageMode !== undefined && rageMode !== defaultRageMode) values.rmode = rageMode
+    const combatEntries = Object.keys(restCombat).sort().map(key => {
+      const value = restCombat[key as keyof typeof restCombat]
+      return [key, typeof value === 'boolean' ? value ? '1' : '0' : typeof value === 'number' ? formatNumber(value) : String(value)] as [string, string]
+    })
+    if (combatEntries.length) values.combat = pairs(combatEntries)
+  }
   const settings = Object.fromEntries(Object.entries(groups).map(([id, { summoned: _summoned, ...rest }]) => [id, rest]).filter(([, rest]) => Object.keys(rest as object).length))
   if (Object.keys(settings).length) values.groups = stableJson(settings)
   if (state.metric !== defaultState.metric) values.metric = state.metric
@@ -556,6 +562,12 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
       if (combatEnums[key]) return [key, combatEnums[key].includes(value) ? value : fail(`${label} is not a known option.`)]
       return [key, parseNumber(value, label)]
     }))
+    const rawRmode = raw('rmode')
+    if (rawRmode !== undefined) {
+      if (!isRageMode(rawRmode)) return fail('Rage mode must be ramped or steady.')
+      if (overrides.combat?.rage_mode !== undefined) return fail('Rage mode appears more than once.')
+      overrides.combat = { ...overrides.combat, rage_mode: rawRmode }
+    }
 
     const metric = raw('metric') ?? defaultState.metric
     if (!metrics.includes(metric as DamageMetric)) fail('Rank for is not a known option.')

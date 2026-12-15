@@ -250,7 +250,7 @@ test('audit reproducer 2: 4-socket Skeletal Cleric drops dead supports, keeps Me
     assert.ok(!cleric.supports.includes(dead), `Cleric must drop zero-delta ${dead}`)
   }
   assert.deepEqual(cleric.supports, ['Elemental Army', 'Last Gasp', 'Meat Shield II', 'Minion Mastery'])
-  near(top.fitScore, 64.0162, 'Pinned Cleric Fit score preserved', 1e-4)
+  near(top.fitScore, 64.0025, 'Pinned Cleric Fit score preserved', 1e-4)
   assert.deepEqual(
     top.utilitySupports.filter(u => u.group === 'cleric').map(u => u.name),
     ['Elemental Army', 'Last Gasp'],

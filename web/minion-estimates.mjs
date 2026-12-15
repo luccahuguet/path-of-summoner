@@ -4,7 +4,7 @@ import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
-import { armyIceArmourMultiplier, ascendancyClassLabels, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeThresholdSummary, hasMinionMastery, isRankingObjective, mapIncomingDpsMultiplier, mapLifeMultiplier, maxEffectiveGemLevel, minionActorCount, normalizeMapModifiers, packCoverageSummary, rankingObjectives, unscoredAscendancyNotes } from './src/minion-budget.ts'
+import { armyIceArmourMultiplier, ascendancyClassLabels, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, defaultRageMode, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeThresholdSummary, hasMinionMastery, isRageMode, isRankingObjective, mapIncomingDpsMultiplier, mapLifeMultiplier, maxEffectiveGemLevel, minionActorCount, normalizeMapModifiers, packCoverageSummary, rageModes, rankingObjectives, unscoredAscendancyNotes } from './src/minion-budget.ts'
 import {
   defaultHoldThresholdSeconds,
   defaultRareKillThresholdSeconds,
@@ -43,6 +43,7 @@ const { positionals, values } = parseArgs({
     'map-speed': { type: 'string' },
     'map-extra-dmg': { type: 'string' },
     'boss-preset': { type: 'string' },
+    'rage-mode': { type: 'string' },
   },
 })
 assert.ok(positionals.length <= 4, 'Expected at most Spectre level, Shock uptime, metric, and case')
@@ -80,11 +81,23 @@ if (cliBossPreset !== undefined) {
     }
   }
 }
-const overrides = hasCliMapMods || cliBossPreset !== undefined
+const cliRageMode = values['rage-mode']
+if (cliRageMode !== undefined) {
+  assert.ok(isRageMode(cliRageMode), `Rage mode must be one of ${rageModes.join(', ')}`)
+  assert.ok(rawOverrides && typeof rawOverrides === 'object' && !Array.isArray(rawOverrides), 'Planning overrides must be a mapping object')
+  if (rawOverrides.combat !== undefined) {
+    assert.ok(rawOverrides.combat && typeof rawOverrides.combat === 'object' && !Array.isArray(rawOverrides.combat), 'Combat overrides must be a mapping object')
+    if (rawOverrides.combat.rage_mode !== undefined) {
+      assert.ok(isRageMode(rawOverrides.combat.rage_mode), `Planning combat rage_mode must be one of ${rageModes.join(', ')}`)
+    }
+  }
+}
+const overrides = hasCliMapMods || cliBossPreset !== undefined || cliRageMode !== undefined
   ? {
       ...rawOverrides,
       ...(hasCliMapMods ? { map_mods: { ...(rawOverrides.map_mods ?? {}), ...cliMapMods } } : {}),
       ...(cliBossPreset !== undefined ? { target: { ...(rawOverrides.target ?? {}), boss_preset: cliBossPreset } } : {}),
+      ...(cliRageMode !== undefined ? { combat: { ...(rawOverrides.combat ?? {}), rage_mode: cliRageMode } } : {}),
     }
   : rawOverrides
 const metric = positionals[2] ?? 'averageDps'
@@ -136,7 +149,7 @@ if (activeMapSummary) {
 if (generated.snapshot.resources.loyalPack && generated.snapshot.eligibleGroups.some(g => g.id === 'hound' && g.inputs.summoned.value === true)) console.log('Loyal Pack: allocated (3 Infernal Hounds total sharing one skill setup at 0 Spirit).')
 for (const summary of reservationSummary(generated.snapshot)) console.log(summary)
 for (const g of generated.snapshot.groups) console.log(reservationGroupSummary(generated.snapshot, g))
-console.log(`Modeled support pool (${generated.snapshot.catalog.supports.length}): ${generated.snapshot.catalog.supports.map(s => s.name).join(', ')}. Ordinary automatic hits only; commands, Rage and burning/ignite remain unscored.`)
+console.log(`Modeled support pool (${generated.snapshot.catalog.supports.length}): ${generated.snapshot.catalog.supports.map(s => s.name).join(', ')}. Ordinary automatic hits only; commands, Reaver intrinsic Rage speed and burning/ignite remain unscored.`)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'brute' && g.inputs.summoned.value !== false)) console.log(bruteCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'wolf-pack' && g.inputs.summoned.value === true)) console.log(wolfCoverageWarning)
 if (generated.snapshot.eligibleGroups.some(g => g.id === 'rhoa-companion' && g.inputs.summoned.value === true)) console.log(rhoaCoverageWarning)
@@ -151,12 +164,16 @@ console.log(`Shared feasible-candidate maxima: DPS ${generated.reference.damage}
 const iceArmourUptime = generated.assumptions.ice_armour_uptime ?? 0
 const armourBreakUptime = generated.assumptions.armour_break_uptime
 const armourBreakHorizon = generated.assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds
+const rageMode = generated.assumptions.rage_mode ?? defaultRageMode
 const armourBreakCombatPart = armourBreakUptime !== undefined
   ? `, manual ${Number((armourBreakUptime * 100).toPrecision(15))}% Armour Break uptime`
   : armourBreakHorizon !== defaultArmourBreakHorizonSeconds
     ? `, Armour Break ${armourBreakHorizon} s horizon (derived)`
     : ''
-console.log(`Generated combat inputs: ${generated.assumptions.warrior_attack_uptime * 100}% melee, ${(generated.assumptions.ranged_firing_uptime ?? 1) * 100}% ranged, ${(generated.assumptions.lightning_firing_uptime ?? 1) * 100}% Lightning Wraith firing, ${generated.assumptions.shock_uptime * 100}% assumed Shock${iceArmourUptime > 0 ? `, ${Number((iceArmourUptime * 100).toPrecision(15))}% opt-in Ice Armour (Durability only, active Frost Mage required, 4 m area assumed, retaliation and cast time unscored)` : ''}${armourBreakCombatPart}; ${generated.assumptions.pack_targets} pack targets. Firing basis: ${generated.assumptions.uptime_basis}. Levels/quality come from the normalized per-group inputs.`)
+const rageModeCombatPart = rageMode === 'steady'
+  ? ', Rage mode: steady-state 30 Rage'
+  : `, Rage mode: ramped over ${armourBreakHorizon} s fight horizon`
+console.log(`Generated combat inputs: ${generated.assumptions.warrior_attack_uptime * 100}% melee, ${(generated.assumptions.ranged_firing_uptime ?? 1) * 100}% ranged, ${(generated.assumptions.lightning_firing_uptime ?? 1) * 100}% Lightning Wraith firing, ${generated.assumptions.shock_uptime * 100}% assumed Shock${iceArmourUptime > 0 ? `, ${Number((iceArmourUptime * 100).toPrecision(15))}% opt-in Ice Armour (Durability only, active Frost Mage required, 4 m area assumed, retaliation and cast time unscored)` : ''}${armourBreakCombatPart}${rageModeCombatPart}; ${generated.assumptions.pack_targets} pack targets. Firing basis: ${generated.assumptions.uptime_basis}. Levels/quality come from the normalized per-group inputs.`)
 console.log(`Pack coverage: ${packCoverageSummary(generated.assumptions)}. Boss/pack average mixes one-target DPS and combined pack DPS equally.`)
 const effColdRes = effectiveMapElementalResistance(generated.assumptions.enemy_cold_resistance ?? 0, activeMapMods)
 const effFireRes = effectiveMapElementalResistance(generated.assumptions.enemy_fire_resistance ?? 0, activeMapMods)
@@ -237,6 +254,15 @@ for (const [index, row] of generated.rows.entries()) {
       ? `0 Armour + 25% Physical hit damage taken (${modeText})`
       : `inactive (${armourBreak.enemyArmour <= 0 ? 'target Armour is 0' : modeText})`
     console.log(`#${index + 1} Armour Break: ${rate}/s (${timeText}, Rare/Unique 1x rate, ${effectText}).`)
+  }
+  const rageHits = row.hitComponents.filter(h => h.rageRamp)
+  if (rageHits.length) {
+    const rageSummary = rageHits.map(h => {
+      const r = h.rageRamp
+      const cap = r.timeToMaxSeconds === null ? 'never caps (decay)' : `caps at ${Math.round(r.timeToMaxSeconds * 100) / 100}s`
+      return `${h.unit}: ×${Math.round(r.damageMultiplier * 10000) / 10000} (avg ${Math.round(r.averageRage * 100) / 100}/${r.maxRage} Rage over ${r.horizonSeconds}s, ${Math.round(r.expectedHits * 100) / 100} hits/actor, ${cap})`
+    })
+    console.log(`#${index + 1} Rage (ramped): ${rageSummary.join(' · ')}.`)
   }
   if (candidate.scenario.supportedGroups.length) console.log(`Muster: ${candidate.scenario.revivingTypes.join(', ')}; ×${candidate.scenario.multiplier} on ${candidate.scenario.supportedGroups.join(', ')}.`)
   if (generated.target.bossPreset) {

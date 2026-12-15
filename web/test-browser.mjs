@@ -6529,6 +6529,72 @@ if (!hasSmokeUrlFlag) {
       }
     }
   })
+
+  test('Fight horizon & Rage mode selector work end-to-end across 390/1279/1280/1607 px with zero horizontal overflow', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-rage-mode-'))
+    let server, cdp
+    t.after(async () => { await cdp?.close(); await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+    server = await serveDist()
+    cdp = await openCdpChrome(directory)
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `initial compare settled at ${viewport.width}px`)
+        const toggled = await cdp.evaluate(page.sessionId, `(async () => {
+          const adv = document.querySelector('details.calibration-details')
+          if (adv) adv.open = true
+          const inner = [...document.querySelectorAll('details.calibration-inputs')].find(d => d.querySelector('select[name="rage-mode"]'))
+          if (inner) inner.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const horizon = document.querySelector('input[name="armour-break-horizon"]')
+          const rageMode = document.querySelector('select[name="rage-mode"]')
+          const initialRage = rageMode?.value ?? ''
+          const horizonLabel = horizon?.closest('label')?.textContent ?? ''
+          rageMode.value = 'steady'
+          rageMode.dispatchEvent(new Event('change', { bubbles: true }))
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
+          const sectionOverflow = inner ? inner.scrollWidth - inner.clientWidth : 0
+          document.querySelector('button[type="submit"][form="minion-planning"]:not([name])')?.click()
+          return { initialRage, horizonLabel, pageOverflow, sectionOverflow }
+        })()`)
+        assert.equal(toggled.initialRage, 'ramped', `${viewport.width}px: Rage mode defaults to ramped`)
+        assert.match(toggled.horizonLabel, /Fight horizon \(Armour Break & Rage\)/, `${viewport.width}px: Horizon label names both Armour Break & Rage`)
+        assert.equal(toggled.pageOverflow, 0, `${viewport.width}px: zero page horizontal overflow with Rage mode control open`)
+        assert.equal(toggled.sectionOverflow, 0, `${viewport.width}px: zero section horizontal overflow with Rage mode control open`)
+
+        await cdp.until(page.sessionId, `location.search.includes('rmode=steady') && (${searchSettled})`, `steady Rage compare settled at ${viewport.width}px`)
+        const shareHref = await cdp.evaluate(page.sessionId, `location.href`)
+        const reloaded = await cdp.openPage(shareHref, viewport)
+        try {
+          await cdp.until(reloaded.sessionId, searchSettled, `rmode=steady share reload settled at ${viewport.width}px`)
+          const restored = await cdp.evaluate(reloaded.sessionId, `(() => {
+            const adv = document.querySelector('details.calibration-details')
+            if (adv) adv.open = true
+            const inner = [...document.querySelectorAll('details.calibration-inputs')].find(d => d.querySelector('select[name="rage-mode"]'))
+            if (inner) inner.open = true
+            return {
+              rageMode: document.querySelector('select[name="rage-mode"]')?.value ?? '',
+              pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            }
+          })()`)
+          assert.equal(restored.rageMode, 'steady', `${viewport.width}px: rmode=steady share link restores steady mode`)
+          assert.equal(restored.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow after rmode=steady reload`)
+        } finally {
+          await reloaded.close()
+        }
+      } finally {
+        await page.close()
+      }
+    }
+  })
 } else {
   try {
     const url = parseSmokeUrlArg()

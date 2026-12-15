@@ -22,6 +22,7 @@ import {
   ascendancyClassLabels,
   defaultArmourBreakHorizonSeconds,
   defaultFreezeWindow,
+  defaultRageMode,
   defaultRankingObjective,
   effectiveGemLevelWithSupports,
   effectiveMapCritMultiplier,
@@ -558,6 +559,7 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
   const spiritUsedText = `${formatRange(candidate.resources.spirit.min, candidate.resources.spirit.max)} / ${wholeFormat.format(totalSpirit)} Spirit (${wholeFormat.format(candidate.resources.spirit.remaining)} spare)`
   const abUptime = assumptions.armour_break_uptime
   const abHorizon = assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds
+  const rageMode = assumptions.rage_mode ?? defaultRageMode
   const iceArmourUptime = assumptions.ice_armour_uptime ?? 0
   const packFormationKey = (assumptions.pack_formation ?? 'ideal') as keyof typeof packFormationLabels
   const packFormationText = packFormationNames[packFormationKey] ?? String(assumptions.pack_formation ?? 'ideal')
@@ -655,7 +657,9 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
   if (assumptions.added_attack_cold && (assumptions.added_attack_cold[0] > 0 || assumptions.added_attack_cold[1] > 0)) {
     lines.push(`- **Added Cold damage to Attacks**: ${exactInputFormat.format(assumptions.added_attack_cold[0])}–${exactInputFormat.format(assumptions.added_attack_cold[1])} Cold`)
   }
+  lines.push(`- **Fight horizon (Armour Break & Rage)**: ${abHorizon}s`)
   lines.push(`- **Armour Break mode**: ${abUptime !== undefined ? `Manual override (${formatPercentValue(abUptime)} uptime)` : `Derived over ${abHorizon}s fight horizon`}`)
+  lines.push(`- **Rage mode**: ${rageMode === 'steady' ? 'Steady-state 30 Rage (optional toggle, ×1.30 more Attack Damage from hit 1 and on First Freeze)' : `Ramped over ${abHorizon}s fight horizon (default, 0 Rage on hit 1, per-actor pools, 0.5 s ICD, 4 s delay / 5 Rage/s decay, subsequent hits benefit, uniform hit spacing and fresh-pull start assumed)`}`)
   lines.push(`- **Opt-in Ice Armour**: ${iceArmourUptime > 0 ? `${formatPercentValue(iceArmourUptime)} uptime (Durability only, 40% less Hit damage taken)` : 'Off (0%)'}`)
   lines.push(`- **Pack settings**: ${assumptions.pack_targets} targets · Formation: ${packFormationText} · ${packCoverageSummary(assumptions)}`)
   const inspectedNote = activeAreaLevel !== baseAreaLevel
@@ -721,6 +725,22 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
       ? `derived ${formatPercentValue(ab.uptime)} over ${ab.horizonSeconds}s horizon`
       : `manual ${formatPercentValue(ab.uptime)} uptime`
     lines.push(`- **Armour Break**: ${traceNumber(ab.armourBreakPerSecond)}/s (${timeText} at Rare/Unique 1x rate) · ${ab.active ? `Active: 0 Armour + 25% Physical hit damage taken (${modeText})` : `Inactive (${ab.enemyArmour <= 0 ? 'target Armour is 0' : modeText})`}`)
+  }
+  const rageSummaryParts = trace.units.flatMap(({ unit, hits }) => {
+    const rage = hits.find(h => h.hit.trace?.rage)?.hit.trace?.rage
+    if (!rage) return []
+    if (rage.steadyState) {
+      return [`${unit.name}: ${rage.label} ×${fourDecimalFormat.format(rage.damageMultiplier)} (steady-state ${traceNumber(rage.maxRage)} Rage, ${traceNumber(rage.ragePerHit)}/hit)`]
+    }
+    const capPart = rage.timeToMaxSeconds === null ? 'never caps (decay)' : `caps at ${traceNumber(rage.timeToMaxSeconds)}s`
+    const flags = [
+      ...(rage.decayActive ? ['decay active'] : []),
+      ...(rage.icdLimited ? ['0.5s ICD active'] : []),
+    ]
+    return [`${unit.name}: ${rage.label} ×${fourDecimalFormat.format(rage.damageMultiplier)} (ramped avg ${traceNumber(rage.averageRage)}/${traceNumber(rage.maxRage)} Rage over ${traceNumber(rage.horizonSeconds)}s · ${traceNumber(rage.expectedHits)} hits/actor · ${capPart}${flags.length ? ` · ${flags.join(' · ')}` : ''})`]
+  })
+  if (rageSummaryParts.length) {
+    lines.push(`- **Rage (${rageMode === 'steady' ? 'steady-state 30 Rage' : `ramped over ${abHorizon}s fight horizon`})**: ${rageSummaryParts.join(' · ')}`)
   }
   if (candidate.scenario.supportedGroups.length > 0) {
     const groupNames = candidate.scenario.supportedGroups.map(id => snapshot.groups.find(g => g.id === id)?.skill.name ?? id)
@@ -879,6 +899,13 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
       .map(s => `${snapshot.groups.find(g => g.id === s.group)?.skill.name ?? s.group}: ${s.name} (${s.effects.join(', ')})`)
       .join(' · ')
     caveats.push(`Unscored utility supports filled in spare slots: ${utilText}`)
+  }
+  if (rageSummaryParts.length) {
+    caveats.push(
+      rageMode === 'steady'
+        ? 'Rage mode is set to optional steady-state 30 Rage (×1.30 more Attack Damage from hit 1 and on First Freeze), ignoring initial ramp-up and decay. Each minion actor has its own Rage pool. Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.'
+        : 'Ramped Rage modeling assumptions: only subsequent hits benefit from Rage granted by earlier hits (hit 1 lands at 0 Rage), uniform hit spacing dt = 1 / effectiveHitRatePerActor, fresh-pull start at 0 Rage for both DPS and First Freeze, and independent per-actor Rage pools (0.5 s ICD, 4 s delay and 5 Rage/s decay). Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.',
+    )
   }
   if (iceArmourUptime > 0) {
     caveats.push('Opt-in Ice Armour assumes 4 m area coverage across targetable minions and leaves 1 s Frost Mage cast-time displacement, Damage over Time, Cold retaliation damage, and counts-as-Frozen interactions unscored.')

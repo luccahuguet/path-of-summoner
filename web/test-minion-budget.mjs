@@ -748,9 +748,10 @@ test('attack minions default to zero added Cold damage and validate explicit add
   }
 })
 
-test('Rage I scores 30-Rage steady state on melee minions, multiplies hit types and Freeze, and rejects non-melee profiles', () => {
-  const assumptions = { ...calculatorFixture.damage_assumptions, shock_uptime: 0, warrior_attack_uptime: 1, enemy_armour: 0, enemy_cold_resistance: 0 }
-  const melee = ['warrior', 'reaver', 'brute', 'hound', 'wolf_pack', 'rhoa_companion', 'gargantuan_wasp', 'plague_harvester']
+test('Rage I scores ramped Rage by default and 30-Rage steady state when toggled on melee minions, multiplies hit types and Freeze, and rejects non-melee profiles', () => {
+  const assumptions = { ...calculatorFixture.damage_assumptions, shock_uptime: 0, warrior_attack_uptime: 1, enemy_armour: 0, enemy_cold_resistance: 0, rage_mode: 'steady' }
+  const rampedAssumptions = { ...calculatorFixture.damage_assumptions, shock_uptime: 0, warrior_attack_uptime: 1, enemy_armour: 0, enemy_cold_resistance: 0 }
+  const melee = ['warrior', 'reaver', 'brute', 'hound', 'wolf_pack', 'rhoa_companion', 'gargantuan-wasp'.replace('-', '_'), 'plague_harvester']
   for (const profile of melee) {
     const unit = (supports, quality = 0) => ({ name: profile, damage_profile: profile, count: 1, effective_level: 10, quality, supports, base_spirit: [0, 0], role: 'Rage fixture', spectre: ['gargantuan_wasp', 'plague_harvester'].includes(profile) })
     const plain = calculateArmyMetrics([unit([])], NaN, assumptions, {})
@@ -759,6 +760,8 @@ test('Rage I scores 30-Rage steady state on melee minions, multiplies hit types 
     assert.ok(Math.abs(raged.damage.singleTarget - plain.damage.singleTarget * 1.3) < 1e-9, `${profile} gets ×1.30 more Attack Damage at 30-Rage steady state`)
     assert.deepEqual(aliased, raged, `${profile} accepts Rage alias identically to Rage I`)
     assert.equal(raged.durability, plain.durability, 'Rage I does not change durability')
+    const ramped = calculateArmyMetrics([unit(['Rage I'])], NaN, rampedAssumptions, {})
+    assert.ok(ramped.damage.singleTarget > plain.damage.singleTarget && ramped.damage.singleTarget < raged.damage.singleTarget, `${profile} default ramped Rage sits strictly between 1× and 1.30× over 15 s`)
     const coldOnly = calculateArmyMetrics([unit(['Cold Attunement'])], NaN, assumptions, {})
     const coldRaged = calculateArmyMetrics([unit(['Cold Attunement', 'Rage I'])], NaN, assumptions, {})
     assert.ok(Math.abs(coldRaged.damage.singleTarget - coldOnly.damage.singleTarget * 1.3) < 1e-9, `${profile} multiplies Cold Attunement damage by 1.3`)
@@ -766,9 +769,10 @@ test('Rage I scores 30-Rage steady state on melee minions, multiplies hit types 
   }
   // Skeletal Reaver intrinsic Rage attack speed and quality Rage effect stay separate and unscored.
   const reaver = (supports, quality = 0) => ({ name: 'Skeletal Reaver', damage_profile: 'reaver', count: 1, effective_level: 10, quality, supports, base_spirit: [33, 33], role: 'Reaver Rage check' })
-  assert.deepEqual(calculateArmyMetrics([reaver(['Rage I'], 20)], NaN, assumptions, {}), calculateArmyMetrics([reaver(['Rage I'], 0)], NaN, assumptions, {}), 'Reaver quality stays unscored even with Rage I')
+  assert.deepEqual(calculateArmyMetrics([reaver(['Rage I'], 20)], NaN, assumptions, {}), calculateArmyMetrics([reaver(['Rage I'], 0)], NaN, assumptions, {}), 'Reaver quality stays unscored even with Rage I (steady)')
+  assert.deepEqual(calculateArmyMetrics([reaver(['Rage I'], 20)], NaN, rampedAssumptions, {}), calculateArmyMetrics([reaver(['Rage I'], 0)], NaN, rampedAssumptions, {}), 'Reaver quality stays unscored even with Rage I (ramped)')
   // Level-3 Skeletal Warrior: Brutality I + Rage I outdamages Brutality I + Cold Attunement in steady state (including armour).
-  const level3Target = { ...calculatorFixture.damage_assumptions, ...campaignTarget(6), shock_uptime: 0 }
+  const level3Target = { ...calculatorFixture.damage_assumptions, ...campaignTarget(6), shock_uptime: 0, rage_mode: 'steady' }
   const warrior3 = supports => ({ name: 'Skeletal Warrior', damage_profile: 'warrior', count: 2, effective_level: 3, quality: 0, supports, base_spirit: [0, 0], role: 'Level 3 Warrior' })
   const withRage = calculateArmyMetrics([warrior3(['Brutality I', 'Rage I'])], NaN, level3Target, {})
   const withCold = calculateArmyMetrics([warrior3(['Brutality I', 'Cold Attunement'])], NaN, level3Target, {})

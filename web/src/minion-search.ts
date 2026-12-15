@@ -1,5 +1,5 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, derivedArmourBreakUptime, effectiveGemLevelWithSupports, effectiveMapElementalResistance, hasMinionMastery, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, mapModifiersProvenanceNote, maxEffectiveGemLevel, normalizeMinionPresence, pobUnholyMightSourceUrl, poisonMaxStacks, resolveAscendancy, resolveEffectiveMapModifiers, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
-import type { ArmyMetricBound, AscendancyOverrides, LichAscendancyOverrides, MapModifiers, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, defaultRageMode, derivedArmourBreakUptime, effectiveGemLevelWithSupports, effectiveMapElementalResistance, hasMinionMastery, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, isMeleeProfile, mapModifiersProvenanceNote, maxEffectiveGemLevel, maxFreezePressure, minFreezePressure, minionActionTiming, normalizeMinionPresence, pobUnholyMightSourceUrl, poisonMaxStacks, rageDamageMorePerStack, rageGainIcdSeconds, resolveAscendancy, resolveEffectiveMapModifiers, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
+import type { ArmyMetricBound, AscendancyOverrides, LichAscendancyOverrides, MapModifiers, RageFreezeSource, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
 import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory, SupportGemInventory } from './minion-planning.ts'
 import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isSkillGemLevelSupported, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
 
@@ -71,6 +71,7 @@ function blendMetrics(unbroken: Metrics, broken: Metrics, uptime: number): Metri
     },
     freezePressure: unbroken.freezePressure,
     durability: unbroken.durability,
+    ...(unbroken.rageFreeze ? { rageFreeze: unbroken.rageFreeze } : {}),
     ...(unbroken.poison && broken.poison ? {
       poison: {
         ...unbroken.poison,
@@ -778,16 +779,18 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
   let anyScanBreakRate = false
   for (const { contribution: c, brokenContribution: bc, maxSingleBreakRate } of scanValues) {
     if (maxSingleBreakRate > 0) anyScanBreakRate = true
+    const cMaxFreeze = maxFreezePressure(c)
     upper.durability = Math.max(upper.durability, c.durability)
     for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
       upper.damage[key] = Math.max(upper.damage[key], c.damage[key])
-      upper.freezePressure[key] = Math.max(upper.freezePressure[key], c.freezePressure[key])
+      upper.freezePressure[key] = Math.max(upper.freezePressure[key], cMaxFreeze[key])
     }
     if (computeBroken) {
+      const bcMaxFreeze = maxFreezePressure(bc)
       upperBroken.durability = Math.max(upperBroken.durability, bc.durability)
       for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
         upperBroken.damage[key] = Math.max(upperBroken.damage[key], bc.damage[key])
-        upperBroken.freezePressure[key] = Math.max(upperBroken.freezePressure[key], bc.freezePressure[key])
+        upperBroken.freezePressure[key] = Math.max(upperBroken.freezePressure[key], bcMaxFreeze[key])
       }
     }
   }
@@ -830,6 +833,169 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
   return { loadouts, byIdentity, upper, upperBroken, cost, hasVaryingCost, contribution, shock, iceArmour, maxBreakRateAt, orderings, baseGroup, musterOnlyLoadouts }
 }
 
+function combineRageFreeze(contributions: Metrics[], counts: number[], shock: number): RageFreezeSource[] | undefined {
+  let merged: RageFreezeSource[] | undefined
+  for (let i = 0; i < counts.length; i++) {
+    const count = counts[i]
+    if (count <= 0) continue
+    const list = contributions[i].rageFreeze
+    if (!list?.length) continue
+    const scale = count * shock
+    merged ??= []
+    for (let j = 0; j < list.length; j++) {
+      const s = list[j]
+      const existing = merged.find(m =>
+        m.ragePerHit === s.ragePerHit
+        && m.maxRage === s.maxRage
+        && m.effectiveHitRatePerActor === s.effectiveHitRatePerActor
+        && m.icdSeconds === s.icdSeconds
+        && m.decayDelaySeconds === s.decayDelaySeconds
+        && m.decayPerSecond === s.decayPerSecond,
+      )
+      if (existing) {
+        existing.unragedPressure.singleTarget += s.unragedPressure.singleTarget * scale
+        existing.unragedPressure.multipleMobs += s.unragedPressure.multipleMobs * scale
+        existing.bakedPressure.singleTarget += s.bakedPressure.singleTarget * scale
+        existing.bakedPressure.multipleMobs += s.bakedPressure.multipleMobs * scale
+      } else {
+        merged.push({
+          unragedPressure: {
+            singleTarget: s.unragedPressure.singleTarget * scale,
+            multipleMobs: s.unragedPressure.multipleMobs * scale,
+          },
+          bakedPressure: {
+            singleTarget: s.bakedPressure.singleTarget * scale,
+            multipleMobs: s.bakedPressure.multipleMobs * scale,
+          },
+          ragePerHit: s.ragePerHit,
+          maxRage: s.maxRage,
+          effectiveHitRatePerActor: s.effectiveHitRatePerActor,
+          icdSeconds: s.icdSeconds,
+          decayDelaySeconds: s.decayDelaySeconds,
+          decayPerSecond: s.decayPerSecond,
+        })
+      }
+    }
+  }
+  return merged
+}
+
+function rageSlopeSteps(source: RageFreezeSource, metric: 'singleTarget' | 'multipleMobs', windowSeconds: number): { time: number; deltaSlope: number }[] | null {
+  const unraged = source.unragedPressure[metric]
+  if (unraged <= 0 || source.ragePerHit <= 0 || source.maxRage <= 0 || source.effectiveHitRatePerActor <= 0) return []
+  const maxHits = Math.floor(windowSeconds * source.effectiveHitRatePerActor)
+  if (maxHits > 200) return null
+  const dt = 1 / source.effectiveHitRatePerActor
+  const decayPerGap = dt > source.decayDelaySeconds ? source.decayPerSecond * (dt - source.decayDelaySeconds) : 0
+  const events: { time: number; deltaSlope: number }[] = []
+  let prevSlope = unraged
+  let rage = Math.min(source.maxRage, source.ragePerHit)
+  let lastGainTime = 0
+  for (let k = 1; k <= maxHits; k++) {
+    const t = k * dt
+    if (t >= windowSeconds) break
+    if (decayPerGap > 0) rage = Math.max(0, rage - decayPerGap)
+    const slope = unraged * (1 + rage * rageDamageMorePerStack)
+    if (slope !== prevSlope) {
+      events.push({ time: t, deltaSlope: slope - prevSlope })
+      prevSlope = slope
+    }
+    const canGain = (t - lastGainTime) >= source.icdSeconds - 1e-12
+    if (canGain) {
+      rage = Math.min(source.maxRage, rage + source.ragePerHit)
+      lastGainTime = t
+    }
+  }
+  return events
+}
+
+// Necessary and sufficient check that piecewise-linear cumulative Cold buildup C_a(t) >= C_b(t)
+// for every t in [0, windowSeconds]. Since C_a - C_b is linear between hit breakpoints,
+// checking nonnegativity at every breakpoint and at windowSeconds is exact.
+function cumulativeFreezeDominatesOnWindow(a: Metrics, b: Metrics, metric: 'singleTarget' | 'multipleMobs', windowSeconds: number): boolean {
+  const aRage = a.rageFreeze
+  const bRage = b.rageFreeze
+  let aSlope = a.freezePressure[metric]
+  let bSlope = b.freezePressure[metric]
+  const events: { time: number; deltaA: number; deltaB: number }[] = []
+  if (aRage?.length) {
+    for (let i = 0; i < aRage.length; i++) {
+      const s = aRage[i]
+      aSlope += s.unragedPressure[metric] - s.bakedPressure[metric]
+      const steps = rageSlopeSteps(s, metric, windowSeconds)
+      if (steps === null) return false
+      for (let j = 0; j < steps.length; j++) events.push({ time: steps[j].time, deltaA: steps[j].deltaSlope, deltaB: 0 })
+    }
+  }
+  if (bRage?.length) {
+    for (let i = 0; i < bRage.length; i++) {
+      const s = bRage[i]
+      bSlope += s.unragedPressure[metric] - s.bakedPressure[metric]
+      const steps = rageSlopeSteps(s, metric, windowSeconds)
+      if (steps === null) return false
+      for (let j = 0; j < steps.length; j++) events.push({ time: steps[j].time, deltaA: 0, deltaB: steps[j].deltaSlope })
+    }
+  }
+  aSlope = Math.max(0, aSlope)
+  bSlope = Math.max(0, bSlope)
+  events.sort((x, y) => x.time - y.time)
+  let t = 0
+  let cumA = 0
+  let cumB = 0
+  for (let i = 0; i < events.length; ) {
+    const nextT = events[i].time
+    if (nextT > t) {
+      const span = nextT - t
+      cumA += aSlope * span
+      cumB += bSlope * span
+      if (cumA < cumB) return false
+      t = nextT
+    }
+    while (i < events.length && events[i].time === nextT) {
+      aSlope += events[i].deltaA
+      bSlope += events[i].deltaB
+      i++
+    }
+  }
+  if (windowSeconds > t) {
+    const span = windowSeconds - t
+    cumA += aSlope * span
+    cumB += bSlope * span
+    if (cumA < cumB) return false
+  }
+  return true
+}
+
+// True when loadout a's cumulative Cold Freeze buildup is >= b's at every time t in [0, freezeWindow]
+// (and, when requireRawPressure is true for Pass 1 reference maxima, its horizon-averaged freezePressure >= b's).
+function freezeDominates(a: Metrics, b: Metrics, freezeWindow: number, requireRawPressure = false): boolean {
+  if (
+    requireRawPressure
+    && (
+      a.freezePressure.singleTarget < b.freezePressure.singleTarget
+      || a.freezePressure.multipleMobs < b.freezePressure.multipleMobs
+      || a.freezePressure.averageDps < b.freezePressure.averageDps
+    )
+  ) {
+    return false
+  }
+  const aRage = a.rageFreeze
+  const bRage = b.rageFreeze
+  if (!aRage?.length && !bRage?.length) {
+    return a.freezePressure.singleTarget >= b.freezePressure.singleTarget
+      && a.freezePressure.multipleMobs >= b.freezePressure.multipleMobs
+      && a.freezePressure.averageDps >= b.freezePressure.averageDps
+  }
+  const aMin = minFreezePressure(a)
+  const bMax = maxFreezePressure(b)
+  if (aMin.singleTarget >= bMax.singleTarget && aMin.multipleMobs >= bMax.multipleMobs) return true
+  if (Number.isFinite(freezeWindow) && freezeWindow > 0) {
+    return cumulativeFreezeDominatesOnWindow(a, b, 'singleTarget', freezeWindow)
+      && cumulativeFreezeDominatesOnWindow(a, b, 'multipleMobs', freezeWindow)
+  }
+  return false
+}
+
 // Linear in counts except Poison, whose sources share each target's cap. A contribution's damage holds its own
 // capped Poison, which is at least its share of any joint capped total (min(a + b, cap) <= min(a, cap) + min(b, cap)).
 // Summing those linear values therefore stays an admissible bound, while metricsFor recombines resolved sources exactly.
@@ -848,6 +1014,8 @@ export function metricsFor(contributions: Metrics[], counts: number[], shock: nu
     metrics.freezePressure[key] *= shock
   }
   metrics.durability *= iceArmour
+  const rageFreeze = combineRageFreeze(contributions, counts, shock)
+  if (rageFreeze) metrics.rageFreeze = rageFreeze
   return metrics
 }
 
@@ -873,6 +1041,8 @@ function poisonMetricsFor(contributions: Metrics[], counts: number[], shock: num
   metrics.damage.averageDps = (metrics.damage.singleTarget + metrics.damage.multipleMobs) / 2
   for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) metrics.freezePressure[key] *= shock
   metrics.durability *= iceArmour
+  const rageFreeze = combineRageFreeze(contributions, counts, shock)
+  if (rageFreeze) metrics.rageFreeze = rageFreeze
   return metrics
 }
 
@@ -896,7 +1066,7 @@ function prepareCountUpper(contributions: Metrics[], costs: number[], free: numb
   // Filtering the full stable order preserves the adjustable subset's order.
   const prepare = (values: number[]) => ({ values, order: values.map((_, i) => i).sort((a, b) => (costs[b] === 0 ? Infinity : values[b] / costs[b]) - (costs[a] === 0 ? Infinity : values[a] / costs[a])) })
   const fields = (metric && !(reference && metric === 'averageDps') ? [metric] : ['singleTarget', 'multipleMobs', 'averageDps'] as const).map(key => ({ key,
-    damage: prepare(contributions.map(c => c.damage[key])), freezePressure: prepare(contributions.map(c => c.freezePressure[key])),
+    damage: prepare(contributions.map(c => c.damage[key])), freezePressure: prepare(contributions.map(c => maxFreezePressure(c)[key])),
   }))
   const durability = prepare(contributions.map(c => c.durability))
   const fit = reference && metric ? prepare(supportUpper ?? contributions.map(c => damageCapacityFit(c, metric, reference, shock, weights, iceArmour))) : null
@@ -1597,6 +1767,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
   const iceArmourUptime = assumptions.ice_armour_uptime ?? 0
   const enemyArmour = assumptions.enemy_armour ?? 0
   const manualArmourBreakUptime = assumptions.armour_break_uptime
+  const declaredFreezeWindow = assumptions.freeze_window ?? defaultFreezeWindow
   const armourBreakHorizon = validateArmourBreakHorizon(assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds)
   const uptimeForBreakRate = (breakRate: number) => {
     if (enemyArmour <= 0 || breakRate <= 0) return 0
@@ -1686,21 +1857,27 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
     const skipDominatedLowerTiers: ReadonlySet<string> = (() => {
       if (context.inventorySuffixes !== null) return EMPTY_DOMINATED_TIERS
       const singleOrNoPoison = !g.skill.poison || poisonGroupCount <= 1
+      const profile = g.skill.profiles[0]
+      const rageMode = assumptions.rage_mode ?? defaultRageMode
+      // Under ramped Rage, crossing the 0.5 s Rage-on-hit ICD can make Rapid Attacks II skip every second
+      // Rage gain and lose to Rapid Attacks I on short horizons, so never skip Rapid Attacks I when ICD can bind.
+      const rageMayHitIcd = rageMode === 'ramped'
+        && isMeleeProfile(profile)
+        && minionActionTiming(profile, ['Rapid Attacks II'], assumptions.sceptre_mods).rate * minionFiringUptime(profile, assumptions, g.inputs.presence.value!) >= 1 / rageGainIcdSeconds - 1e-9
       // Pass 1 only computes raw maxima (damage, durability, freezePressure) without tie-breaking.
       // Every pair in DOMINATED_SUPPORT_TIERS has identical resource costs and higher >= lower on every dimension,
-      // except multi-source shared-cap Poison where faster attack/projectile speed on a weaker Poison source can lower
-      // average stack damage. Keep Rapid Attacks I / Multishot I unskipped if multiple Poison groups coexist.
+      // except multi-source shared-cap Poison (where faster speed on a weaker Poison source can lower
+      // average stack damage) and ramped Rage crossing the 0.5 s ICD.
       if (referenceMetric !== undefined) {
-        if (singleOrNoPoison) return ALL_DOMINATED_LOWER_TIERS
+        if (singleOrNoPoison && !rageMayHitIcd) return ALL_DOMINATED_LOWER_TIERS
         const skipped = new Set(ALL_DOMINATED_LOWER_TIERS)
-        skipped.delete('Rapid Attacks I')
-        skipped.delete('Multishot I')
+        if (!singleOrNoPoison || rageMayHitIcd) skipped.delete('Rapid Attacks I')
+        if (!singleOrNoPoison) skipped.delete('Multishot I')
         return skipped
       }
       if (!shareEquivalentLoadouts || assumptions.enemy_life !== undefined || boundMetric === undefined || !scoreReference || scoreReference.damage <= 0 || weights.damage <= 0) {
         return EMPTY_DOMINATED_TIERS
       }
-      const profile = g.skill.profiles[0]
       const firing = !hasNoModeledHits(profile) && minionFiringUptime(profile, assumptions, g.inputs.presence.value!) > 0
       if (!firing) return EMPTY_DOMINATED_TIERS
       const allResBelow100 = effectiveMapElementalResistance(assumptions.enemy_cold_resistance ?? 0, assumptions.map_mods) < 100
@@ -1710,7 +1887,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       if (!g.skill.poison && allResBelow100) skipped.add('Multishot I')
       if (singleOrNoPoison) skipped.add('Brutality I')
       if (allResBelow100) skipped.add('Rapid Casting I')
-      if (allResBelow100 && profile !== 'vaal_guard' && singleOrNoPoison) skipped.add('Rapid Attacks I')
+      if (allResBelow100 && profile !== 'vaal_guard' && singleOrNoPoison && !rageMayHitIcd) skipped.add('Rapid Attacks I')
       if (allResBelow100 && (!fullSupportSets || profile === 'arsonist' || profile === 'vaal_guard')) {
         skipped.add('Elemental Armament I')
       }
@@ -1784,7 +1961,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
               const loadout = targetLoadouts.get(supports)!
               const c = loadout.contribution
               const hasMuster = includeMusterTag && supports.includes('Muster')
-              const state = !potentialArmourBreak && !c.poison
+              const state = !potentialArmourBreak && !c.poison && !c.rageFreeze
                 ? `${c.damage.singleTarget}|${c.damage.multipleMobs}|${c.damage.averageDps}|${c.freezePressure.singleTarget}|${c.freezePressure.multipleMobs}|${c.freezePressure.averageDps}|${c.durability}|${loadout.shock}|${loadout.iceArmour}|${hasMuster ? 1 : 0}`
                 : JSON.stringify([c, potentialArmourBreak ? loadout.brokenContribution : null, loadout.shock, loadout.iceArmour, potentialArmourBreak ? loadout.nativeBreakRate : 0, potentialArmourBreak ? loadout.corrosionBreakFactor : 0, hasMuster])
               const members = byMetric.get(state)
@@ -1886,9 +2063,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
                     a.dmg >= b.dmg
                     && a.bdmg >= b.bdmg
                     && a.dur >= b.dur
-                    && a.fSt >= b.fSt
-                    && a.fMm >= b.fMm
-                    && a.fAvg >= b.fAvg
+                    && freezeDominates(a.loadout.contribution, b.loadout.contribution, declaredFreezeWindow, false)
                     && a.shk >= b.shk
                     && a.ice >= b.ice
                     && a.nbrk >= b.nbrk
@@ -1924,9 +2099,9 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
                 const uc = upgrade.contribution, lc = loadout.contribution
                 const ubc = upgrade.brokenContribution, lbc = loadout.brokenContribution
                 if (upgrade.shock < loadout.shock || upgrade.iceArmour < loadout.iceArmour || upgrade.nativeBreakRate < loadout.nativeBreakRate || upgrade.corrosionBreakFactor < loadout.corrosionBreakFactor || uc.durability < lc.durability) continue
-                let nonWorse = true
+                let nonWorse = freezeDominates(uc, lc, declaredFreezeWindow, false)
                 for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
-                  if (uc.damage[key] < lc.damage[key] || ubc.damage[key] < lbc.damage[key] || uc.freezePressure[key] < lc.freezePressure[key]) {
+                  if (!nonWorse || uc.damage[key] < lc.damage[key] || ubc.damage[key] < lbc.damage[key]) {
                     nonWorse = false
                     break
                   }
@@ -2395,8 +2570,9 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         const hc = highLoadout.contribution, lc = lowLoadout.contribution
         const hbc = highLoadout.brokenContribution, lbc = lowLoadout.brokenContribution
         if (highLoadout.unitCost.max > lowLoadout.unitCost.max || highLoadout.unitCost.min > lowLoadout.unitCost.min || highLoadout.shock < lowLoadout.shock || highLoadout.iceArmour < lowLoadout.iceArmour || highLoadout.nativeBreakRate < lowLoadout.nativeBreakRate || highLoadout.corrosionBreakFactor < lowLoadout.corrosionBreakFactor || (highLoadout.maxSingleBreakRate - highLoadout.nativeBreakRate) < (lowLoadout.maxSingleBreakRate - lowLoadout.nativeBreakRate) || hc.durability < lc.durability) { ok = false; break }
+        if (!freezeDominates(hc, lc, declaredFreezeWindow, isPass1)) { ok = false; break }
         for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) {
-          if (hc.damage[key] < lc.damage[key] || hbc.damage[key] < lbc.damage[key] || hc.freezePressure[key] < lc.freezePressure[key]) { ok = false; break }
+          if (hc.damage[key] < lc.damage[key] || hbc.damage[key] < lbc.damage[key]) { ok = false; break }
         }
         if (!ok) break
         if (!isPass1 && !strictlyImprovesPass2(hc, hbc, lc, lbc)) { ok = false; break }
@@ -2967,11 +3143,16 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
           }
         }
         const upperUptime = uptimeForBreakRate(upperBreakRate)
-        const upper = upperUptime <= 0
+        const rawUpper = upperUptime <= 0
           ? metricsFor(contributions, fixedCounts, upperShock, upperIceArmour)
           : upperUptime >= 1
             ? metricsFor(brokenContributions, fixedCounts, upperShock, upperIceArmour)
             : blendMetrics(metricsFor(contributions, fixedCounts, upperShock, upperIceArmour), metricsFor(brokenContributions, fixedCounts, upperShock, upperIceArmour), upperUptime)
+        // Upper bounds replace ramped Rage Cold buildup with its steady max-Rage rate so First Freeze
+        // bounds stay strictly admissible even when First Freeze occurs after the DPS fight horizon.
+        const upper: Metrics = rawUpper.rageFreeze?.length
+          ? { damage: { ...rawUpper.damage }, freezePressure: maxFreezePressure(rawUpper), durability: rawUpper.durability, ...(rawUpper.poison ? { poison: rawUpper.poison } : {}) }
+          : rawUpper
         const upperKey0 = buffKey(upperShock, upperIceArmour, false)
         const upperKey1 = upperUptime > 0 ? buffKey(upperShock, upperIceArmour, true) : ''
         let fit = 0

@@ -1,5 +1,5 @@
 import { bossPresetProvenanceNote, formatBossPresetSummary, type ResolvedBossPreset } from './boss-presets.ts'
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, effectiveElementalHitResistance, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, hasMinionMastery, iceArmourHitDamageReduction, infernalistNodes, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifiersProvenanceNote, maxEffectiveGemLevel, monsterBaseMaxResistancePercent, normalizeMapModifiers, pobUnholyMightSourceUrl, rankingObjectiveWeights, resolveEffectiveMapModifiers, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, defaultRageMode, effectiveElementalHitResistance, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, hasMinionMastery, iceArmourHitDamageReduction, infernalistNodes, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifiersProvenanceNote, maxEffectiveGemLevel, monsterBaseMaxResistancePercent, normalizeMapModifiers, pobUnholyMightSourceUrl, rankingObjectiveWeights, resolveEffectiveMapModifiers, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RageHitTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import { appliesReservation, reservationEfficiency, reservationScopeLabels, type PlanningSnapshot } from './minion-planning.ts'
@@ -156,12 +156,17 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     if (name === 'Brutality I') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1166: Gain 25% of Damage as Extra Physical Damage, and deal 50% less Elemental Damage.' }
     if (name === 'Brutality II') return { kind: 'Imported', title: name, source: catalog.source.files.sup_str ? `${catalog.source.files.sup_str}#L1492-L1527` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportBrutalityPlayerTwo (Tier 2, +5 Str): Gain 30% of Damage as Extra Physical Damage, and deal 50% less Elemental Damage.' }
     if (name === 'Rage I') {
-      const rage = scope('rage_support', 'Rage I (30-Rage steady state)')
-      return { kind: 'Assumption', title: 'Rage I (30-Rage steady state)', source: rage?.source ?? catalog.source.files.sup_str ?? model.source, patch: rage?.patch ?? patch, confidence: rage?.confidence ?? 'medium', note: rage?.note ?? 'Rage I grants 3 Rage per melee hit. Scored at sustained-combat steady state (30 Rage, ×1.30 more Attack Damage across all damage types of melee attack hits). Reaching 30 Rage takes 10 melee hits and decays after 4 s without gaining Rage or taking damage, so short boss openers earn less. First-Freeze timing also uses the 30-Rage steady state, as if Rage carried over from earlier fights. Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.' }
+      const activeMode = context.assumptions.rage_mode ?? defaultRageMode
+      const rage = scope('rage_support', activeMode === 'steady' ? 'Rage I (steady-state 30 Rage)' : 'Rage I (ramped over fight horizon)')
+      const title = activeMode === 'steady' ? 'Rage I (steady-state 30 Rage)' : 'Rage I (ramped over fight horizon)'
+      const note = activeMode === 'steady'
+        ? 'Pinned 1.0.0.1 constants (sup_str.lua, Misc.lua): Rage I grants 3 Rage per melee hit up to 30 Rage (1% more Attack Damage per Rage, 0.5 s ICD, 4 s decay delay, 5 Rage/s decay, per-actor pools). Optional steady-state 30-Rage toggle active (×1.30 more Attack Damage from hit 1 and on First Freeze). Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.'
+        : 'Pinned 1.0.0.1 constants (sup_str.lua, Misc.lua): Rage I grants 3 Rage per melee hit up to 30 Rage (1% more Attack Damage per Rage, 0.5 s ICD, 4 s decay delay, 5 Rage/s decay, independent per-actor pools). Explicit modeling assumptions: only subsequent hits benefit from Rage granted by earlier hits (hit 1 lands at 0 Rage), uniform hit spacing dt = 1 / effectiveHitRatePerActor, fresh-pull start at 0 Rage for DPS and First Freeze over the fight horizon. Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.'
+      return { kind: 'Assumption', title, source: rage?.source ?? catalog.source.files.sup_str ?? model.source, patch: rage?.patch ?? patch, confidence: rage?.confidence ?? 'medium', note }
     }
     if (name === 'Rapid Attacks I') {
       const rapid = scope('rapid_attacks_support', 'Rapid Attacks I (15% increased Attack Speed)')
-      return { kind: 'Assumption', title: 'Rapid Attacks I (15% increased Attack Speed)', source: rapid?.source ?? catalog.source.files.sup_dex ?? model.source, patch: rapid?.patch ?? patch, confidence: rapid?.confidence ?? 'high', note: rapid?.note ?? 'Rapid Attacks I grants 15% increased Attack Speed (×1.15 with zero unmodeled minion attack speed, stacking multiplicatively with Heavy Swing and Multishot I or II). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I, faster swings shorten the unmodeled 10-hit ramp-up to 30 Rage by about 13% without changing the 30-Rage steady state.' }
+      return { kind: 'Assumption', title: 'Rapid Attacks I (15% increased Attack Speed)', source: rapid?.source ?? catalog.source.files.sup_dex ?? model.source, patch: rapid?.patch ?? patch, confidence: rapid?.confidence ?? 'high', note: rapid?.note ?? 'Rapid Attacks I grants 15% increased Attack Speed (×1.15 with zero unmodeled minion attack speed, stacking multiplicatively with Heavy Swing and Multishot I or II). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I in default ramped mode, faster swings increase hits per actor in the fight horizon and directly raise average Rage.' }
     }
     if (name === 'Rapid Attacks II') {
       const rapid = scope('rapid_attacks_support', 'Rapid Attacks II (20% increased Attack Speed)')
@@ -488,12 +493,27 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     const p = freeze[key], label = key === 'singleTarget' ? 'boss' : 'pack target'
     const pressure = metrics.freezePressure[key] / p.targets
     const shocked = `${traceNumber(beforeShock.freezePressure[key])} before Shock ${factor(shock)} = ${traceNumber(metrics.freezePressure[key])}`
+    const hasRampedRageFreeze = Boolean(metrics.rageFreeze?.length)
     return [
       { label: `Freeze pressure · ${label}`, value: p.targets > 1 ? `${shocked} / ${p.targets} targets = ${traceNumber(pressure)}` : shocked, sources: known([src.scope('freeze_formula', 'Freeze formula'), shock > 1 ? src.scope('shock_uptime', 'Assumed Shock uptime') : undefined]) },
       { label: `Freeze threshold · ${label}`, value: freezeThresholdLine(assumptions, p.threshold, key === 'multipleMobs', activeBossPreset), sources: known([src.scope(key === 'multipleMobs' && assumptions.pack_freeze_threshold !== undefined ? 'pack_freeze_threshold' : 'freeze_threshold', key === 'multipleMobs' ? 'Pack Freeze threshold' : 'Boss Freeze threshold'), ailmentMapSource]) },
       ...(p.firstFreeze ? [
-        { label: `Buildup per second · ${label}`, value: `100% × ${freezeDamageScale} × ${traceNumber(pressure)} / ${traceNumber(p.threshold!)} = ${traceNumber(p.firstFreeze.buildupPerSecond)}%`, sources: one(src.scope('freeze_formula', 'Freeze formula')) },
-        { label: `First Freeze · ${label}`, value: p.firstFreeze.seconds === null ? 'No modeled buildup' : `100% / ${traceNumber(p.firstFreeze.buildupPerSecond)}% per second = ${traceNumber(p.firstFreeze.seconds)}s`, sources: one(src.scope('first_freeze_model', 'First Freeze projection')) },
+        {
+          label: `Buildup per second · ${label}`,
+          value: hasRampedRageFreeze
+            ? `Ramped from 0 Rage on hit 1 (effective average ${traceNumber(p.firstFreeze.buildupPerSecond)}% per second to 100% Freeze · horizon-averaged Cold pressure ${traceNumber(pressure)} vs threshold ${traceNumber(p.threshold!)})`
+            : `100% × ${freezeDamageScale} × ${traceNumber(pressure)} / ${traceNumber(p.threshold!)} = ${traceNumber(p.firstFreeze.buildupPerSecond)}%`,
+          sources: known([src.scope('freeze_formula', 'Freeze formula'), hasRampedRageFreeze ? src.support('Rage I') : undefined]),
+        },
+        {
+          label: `First Freeze · ${label}`,
+          value: p.firstFreeze.seconds === null
+            ? 'No modeled buildup'
+            : hasRampedRageFreeze
+              ? `${traceNumber(p.firstFreeze.seconds)}s (piecewise hit-by-hit Rage ramp from 0 Rage, no carried-over 30 Rage)`
+              : `100% / ${traceNumber(p.firstFreeze.buildupPerSecond)}% per second = ${traceNumber(p.firstFreeze.seconds)}s`,
+          sources: known([src.scope('first_freeze_model', 'First Freeze projection'), hasRampedRageFreeze ? src.support('Rage I') : undefined]),
+        },
       ] : []),
       { label: `Useful window · ${label}`, value: p.killSeconds === null ? `${traceNumber(p.window)}s` : `min(${traceNumber(p.declaredWindow)}s, kill time ${traceNumber(p.killSeconds)}s${mapLifeMult > 1 && assumptions.enemy_life !== undefined ? ` at ${traceNumber(assumptions.enemy_life * mapLifeMult)} effective Life` : ''}) = ${traceNumber(p.window)}s`, sources: known([src.scope('freeze_window', 'Freeze usefulness window'), p.killSeconds === null ? undefined : src.scope('enemy_life', 'Enemy Life'), p.killSeconds === null ? undefined : lifeMapSource]) },
       { label: `Control · ${label}`, value: p.firstFreeze?.seconds == null ? `${traceNumber(p.score)} (no Freeze in the model)` : `100 × clamp(2 × (1 − ${traceNumber(p.firstFreeze.seconds)} / ${traceNumber(p.window)}), 0, 1) = ${traceNumber(p.score)}`, sources: one(src.scope('first_freeze_timeliness', 'Timely control preference')) },
@@ -573,6 +593,19 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
   return [{ title: 'Damage per minion type', lines: [], sections: unitSections }, army, freezeSection, durability, fit]
 }
 
+function formatRageFactorDetail(rage: RageHitTrace): string {
+  if (rage.steadyState) {
+    return `${factor(rage.damageMultiplier)} (steady state · ${traceNumber(rage.maxRage)} Rage · ${traceNumber(rage.ragePerHit)}/hit · optional 30-Rage toggle)`
+  }
+  const intervalPart = rage.hitIntervalSeconds === null ? '0 hits/s' : `${traceNumber(rage.hitIntervalSeconds)}s hit spacing`
+  const capPart = rage.timeToMaxSeconds === null ? 'never caps (decay)' : `caps at ${traceNumber(rage.timeToMaxSeconds)}s`
+  const flags = [
+    ...(rage.decayActive ? ['decay active'] : []),
+    ...(rage.icdLimited ? ['0.5s ICD active'] : []),
+  ]
+  return `${factor(rage.damageMultiplier)} (ramped · avg ${traceNumber(rage.averageRage)}/${traceNumber(rage.maxRage)} Rage over ${traceNumber(rage.horizonSeconds)}s horizon · ${traceNumber(rage.expectedHits)} hits/actor at ${intervalPart} · ${capPart}${flags.length ? ` · ${flags.join(' · ')}` : ''} · per-actor pool, subsequent hits benefit, fresh pull)`
+}
+
 function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: Metrics['damage'], supports: string[], group: string, src: ReturnType<typeof traceSources>, assumptions: DamageAssumptions): TraceSection {
   const t = hit.trace!
   const raw = hit.nonCritical.raw
@@ -638,12 +671,21 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
     ...t.supportSteps.map(step => ({ label: step.label, value: `${step.effect} → ${hitText(step.hit)}`, sources: step.kind === 'unholy_might' && t.unholyMight ? src.lichUnholyMight(t.unholyMight) : [src.support(step.label)] })),
     ...t.factors.map(f => {
       const combinedInc = t.increasedDamage && t.increasedDamage.sceptrePercent > 0 && t.increasedDamage.ascendancyPercent > 0 && f.label === `Increased Damage (sceptre + ${infernalistNodes.minion_damage_node.traceLabel})`
-      const value = f.label === 'Rage I'
-        ? `${factor(f.value)} (30 Rage steady state · 10 melee hits to cap)`
+      const isRageFactor = t.rage !== undefined && f.label === t.rage.label
+      const value = isRageFactor
+        ? formatRageFactorDetail(t.rage!)
         : combinedInc
           ? `${factor(f.value)} (+${traceNumber(t.increasedDamage!.sceptrePercent)}% sceptre + +${traceNumber(t.increasedDamage!.ascendancyPercent)}% ${infernalistNodes.minion_damage_node.traceLabel} = +${traceNumber(t.increasedDamage!.totalPercent)}% increased Damage, additive)`
           : factor(f.value)
-      return { label: f.label, value, sources: factorSources(f.label) }
+      const sources = isRageFactor
+        ? known([
+            ...factorSources(f.label),
+            t.rage!.steadyState
+              ? src.scope('rage_mode', 'Rage mode override')
+              : src.scope('armour_break_horizon_seconds', 'Fight horizon (Armour Break & Rage)'),
+          ])
+        : factorSources(f.label)
+      return { label: f.label, value, sources }
     }),
     { label: 'Hit before defenses', value: `${hitText(raw)} · average ${traceNumber(average(raw))}` },
     {
@@ -739,8 +781,10 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
         const rampPct = f.label === 'Rapid Attacks II' ? 17 : 13
         if (cooldownBound) {
           value = `${factor(f.value)} (cooldown-bound at ${traceNumber(t.timing.cooldown!)}s · 0% Explosive Grenade speed gain, speeds only unscored basic attacks)`
-        } else if (supports.includes('Rage I') || supports.includes('Rage')) {
-          value = `${factor(f.value)} (${incPct}% increased Attack Speed · stacks additively with unmodeled minion attack speed · ~${rampPct}% shorter Rage I ramp-up)`
+        } else if (t.rage && !t.rage.steadyState) {
+          value = `${factor(f.value)} (${incPct}% increased Attack Speed · stacks additively with unmodeled minion attack speed · accelerates ${t.rage.label} ramp to avg ${traceNumber(t.rage.averageRage)} Rage over ${traceNumber(t.rage.horizonSeconds)}s)`
+        } else if (t.rage?.steadyState || supports.includes('Rage I') || supports.includes('Rage')) {
+          value = `${factor(f.value)} (${incPct}% increased Attack Speed · stacks additively with unmodeled minion attack speed · ~${rampPct}% shorter ramp-up, steady-state 30 Rage active)`
         } else {
           value = `${factor(f.value)} (${incPct}% increased Attack Speed · stacks additively with unmodeled minion attack speed)`
         }
@@ -799,8 +843,14 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
     `Score ${fine.format(scores.fitScore)} = DPS ${traceNumber(scores.dpsScore)} × ${pct(weights.damage)} + Durability ${traceNumber(scores.durabilityScore)} × ${pct(weights.durability)} + Control ${traceNumber(scores.controlScore)} × ${pct(weights.timelyControl)}`,
     `First Freeze boss ${seconds(freeze.singleTarget.firstFreeze?.seconds)} vs threshold ${freeze.singleTarget.threshold === null ? 'unknown' : traceNumber(freeze.singleTarget.threshold)} · pack ${seconds(freeze.multipleMobs.firstFreeze?.seconds)} vs ${freeze.multipleMobs.threshold === null ? 'unknown' : traceNumber(freeze.multipleMobs.threshold)}`,
     `Available minion HP pool ${traceNumber(metrics.durability)}${disciplineNote}${iceArmourNote}`,
-    ...trace.units.map(({ unit, contribution }) => {
+    ...trace.units.map(({ unit, contribution, hits }) => {
       const muster = unit.supports?.includes('Muster') && unit.damage_multiplier !== undefined && unit.damage_multiplier !== 1 ? ` · Muster ${factor(unit.damage_multiplier)}` : ''
+      const rage = hits.find(h => h.hit.trace?.rage)?.hit.trace?.rage
+      const ragePart = rage
+        ? rage.steadyState
+          ? ` · ${rage.label} ${factor(rage.damageMultiplier)} (steady ${traceNumber(rage.maxRage)} Rage)`
+          : ` · ${rage.label} ${factor(rage.damageMultiplier)} (ramped avg ${traceNumber(rage.averageRage)}/${traceNumber(rage.maxRage)} Rage over ${traceNumber(rage.horizonSeconds)}s)`
+        : ''
       const hasMastery = hasMinionMastery(unit.supports)
       const effLevel = unit.effective_level == null ? null : effectiveGemLevelWithSupports(unit.effective_level, unit.supports)
       const levelText = effLevel === null
@@ -808,9 +858,9 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
         : hasMastery
           ? (effLevel > unit.effective_level! ? `${effLevel} (base ${unit.effective_level} + 1 Minion Mastery)` : `${effLevel} (capped at Lv ${maxEffectiveGemLevel})`)
           : String(effLevel)
-      return `${unit.count} × ${unit.name} · level ${levelText}${muster} · per summon boss ${traceNumber(contribution.damage.singleTarget)}, pack ${traceNumber(contribution.damage.multipleMobs)}, Freeze ${traceNumber(contribution.freezePressure.singleTarget)} · supports ${unit.supports?.length ? unit.supports.join(', ') : 'none'}`
+      return `${unit.count} × ${unit.name} · level ${levelText}${muster}${ragePart} · per summon boss ${traceNumber(contribution.damage.singleTarget)}, pack ${traceNumber(contribution.damage.multipleMobs)}, Freeze ${traceNumber(contribution.freezePressure.singleTarget)} · supports ${unit.supports?.length ? unit.supports.join(', ') : 'none'}`
     }),
-    `Target · level ${context.assumptions.enemy_level ?? 'unknown'} · armour ${traceNumber(context.assumptions.enemy_armour ?? 0)} · Cold / Fire / Lightning ${effColdRes}% / ${effFireRes}% / ${effLightningRes}%`,
+    `Target · level ${context.assumptions.enemy_level ?? 'unknown'} · armour ${traceNumber(context.assumptions.enemy_armour ?? 0)} · Cold / Fire / Lightning ${effColdRes}% / ${effFireRes}% / ${effLightningRes}%${(context.assumptions.rage_mode ?? defaultRageMode) === 'steady' ? ' · Rage mode: steady-state 30 Rage' : ` · Fight horizon: ${traceNumber(context.assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds)}s`}`,
   ]
 }
 

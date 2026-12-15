@@ -216,10 +216,13 @@ test('Support scaling (Heavy Swing, Heft, Brutality I, Rage I, Rapid Attacks I, 
   near(brut.poison.direct.singleTarget, 639.375 * 1.25)
   near(brut.damage.singleTarget - brut.poison.direct.singleTarget, 35.805 * 1.25)
 
-  // Rage I: 30-Rage steady state (* 1.30 more Attack Damage) -> both direct and Poison * 1.30.
-  const rage = run(['Rage I'])
-  near(rage.poison.direct.singleTarget, 639.375 * 1.3)
-  near(rage.damage.singleTarget - rage.poison.direct.singleTarget, 35.805 * 1.3)
+  // Rage I: steady mode (* 1.30 more Attack Damage) and default ramped mode (* 1.146 over 15 s at 50% uptime).
+  const rageSteady = run(['Rage I'], { rage_mode: 'steady' })
+  near(rageSteady.poison.direct.singleTarget, 639.375 * 1.3)
+  near(rageSteady.damage.singleTarget - rageSteady.poison.direct.singleTarget, 35.805 * 1.3)
+  const rageRamped = run(['Rage I'])
+  near(rageRamped.poison.direct.singleTarget, 639.375 * 1.146)
+  near(rageRamped.damage.singleTarget - rageRamped.poison.direct.singleTarget, 35.805 * 1.146)
 
   // Rapid Attacks I: 15% increased Attack Speed -> direct * 1.15, capped Poison unchanged.
   const rapid = run(['Rapid Attacks I'])

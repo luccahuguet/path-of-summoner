@@ -754,6 +754,7 @@ export interface DamageAssumptions {
   ice_armour_uptime?: number
   armour_break_uptime?: number
   armour_break_horizon_seconds?: number
+  rage_mode?: RageMode
   pack_targets: number
   pack_formation?: 'ideal' | 'compact' | 'spread'
   pack_radius_metres?: number
@@ -850,6 +851,207 @@ const mapHit = (hit: TypedHit, f: (type: keyof TypedHit, value: number) => numbe
 // Per application: perSecond × pre-mitigation Physical + Chaos hit for duration seconds.
 // mitigation is (1 - enemy Chaos resistance) × assumed Shock, since Poison deals Chaos damage over time.
 // targets caps simultaneous Poisons across the pack: pack targets × stacks per target.
+// Pinned PoE2 1.0.0.1 Rage mechanics (REFERENCES.md#rage-support-rage-i):
+// Misc.lua#L137-L139: BaseMaximumRage = 30, BaseRageLossPerMinute = 300 (5/s), BaseRageLossDelayMs = 4000 (4 s).
+// Misc.lua#L420-L427: PlayerMinionIntrinsicStats attack_damage_final_permyriad_per_rage = 100 (1% more Attack Damage per Rage).
+// SkillGems row 158 / GrantedEffectStatSets row 1172: Rage I gain_x_rage_on_melee_hit = 3.
+// PoE2DB Rage keyword: 0.5 s Rage-on-hit ICD.
+export const rageBaseMaximum = 30
+export const rageDecayDelaySeconds = 4
+export const rageDecayPerSecond = 5
+export const rageDamageMorePerStack = 0.01
+export const rageGainIcdSeconds = 0.5
+export const rageModes = ['ramped', 'steady'] as const
+export type RageMode = typeof rageModes[number]
+export const defaultRageMode: RageMode = 'ramped'
+export const isRageMode = (value: unknown): value is RageMode => value === 'ramped' || value === 'steady'
+export function validateRageMode(value: unknown): RageMode {
+  if (!isRageMode(value)) throw new Error('Rage mode must be ramped or steady')
+  return value
+}
+export interface RageSupportSpec {
+  readonly label: string
+  readonly ragePerHit: number
+  readonly maxRage: number
+}
+// Parameterized by ragePerHit and maxRage so higher Rage tiers (e.g. Rage II: 5/hit) add cleanly.
+const rageSupportSpecs: Readonly<Record<string, RageSupportSpec>> = Object.freeze({
+  'Rage I': Object.freeze({ label: 'Rage I', ragePerHit: 3, maxRage: rageBaseMaximum }),
+})
+export function rageSupportSpec(supports: readonly string[]): RageSupportSpec | null {
+  for (let i = 0; i < supports.length; i++) {
+    const spec = rageSupportSpecs[normalizeSupportName(supports[i])]
+    if (spec) return spec
+  }
+  return null
+}
+export interface RageRampInput {
+  ragePerHit: number
+  maxRage?: number
+  effectiveHitRatePerActor: number
+  horizonSeconds: number
+  icdSeconds?: number
+  decayDelaySeconds?: number
+  decayPerSecond?: number
+  mode?: RageMode
+}
+export interface RageRampResult {
+  mode: RageMode
+  steadyState: boolean
+  ragePerHit: number
+  maxRage: number
+  effectiveHitRatePerActor: number
+  horizonSeconds: number
+  icdSeconds: number
+  decayDelaySeconds: number
+  decayPerSecond: number
+  expectedHits: number
+  hitIntervalSeconds: number | null
+  averageRage: number
+  damageMultiplier: number
+  timeToMaxSeconds: number | null
+  decayActive: boolean
+  icdLimited: boolean
+}
+export function computeRageRamp(input: RageRampInput): RageRampResult {
+  const mode = validateRageMode(input.mode ?? defaultRageMode)
+  const ragePerHit = input.ragePerHit
+  const maxRage = input.maxRage ?? rageBaseMaximum
+  const effectiveHitRatePerActor = input.effectiveHitRatePerActor
+  const horizonSeconds = input.horizonSeconds
+  const icdSeconds = input.icdSeconds ?? rageGainIcdSeconds
+  const decayDelaySeconds = input.decayDelaySeconds ?? rageDecayDelaySeconds
+  const decayPerSecond = input.decayPerSecond ?? rageDecayPerSecond
+  if (!Number.isFinite(ragePerHit) || ragePerHit < 0) throw new Error('Rage per hit must be a nonnegative finite number')
+  if (!Number.isFinite(maxRage) || maxRage < 0) throw new Error('Maximum Rage must be a nonnegative finite number')
+  if (!Number.isFinite(effectiveHitRatePerActor) || effectiveHitRatePerActor < 0) throw new Error('Effective hit rate per actor must be a nonnegative finite number')
+  if (!Number.isFinite(horizonSeconds) || horizonSeconds < 0) throw new Error('Rage horizon must be a nonnegative finite number')
+  if (!Number.isFinite(icdSeconds) || icdSeconds < 0) throw new Error('Rage ICD must be a nonnegative finite number')
+  if (!Number.isFinite(decayDelaySeconds) || decayDelaySeconds < 0) throw new Error('Rage decay delay must be a nonnegative finite number')
+  if (!Number.isFinite(decayPerSecond) || decayPerSecond < 0) throw new Error('Rage decay rate must be a nonnegative finite number')
+  const expectedHits = effectiveHitRatePerActor > 0 && horizonSeconds > 0 ? horizonSeconds * effectiveHitRatePerActor : 0
+  const hitIntervalSeconds = effectiveHitRatePerActor > 0 ? 1 / effectiveHitRatePerActor : null
+  if (mode === 'steady') {
+    return {
+      mode,
+      steadyState: true,
+      ragePerHit,
+      maxRage,
+      effectiveHitRatePerActor,
+      horizonSeconds,
+      icdSeconds,
+      decayDelaySeconds,
+      decayPerSecond,
+      expectedHits,
+      hitIntervalSeconds,
+      averageRage: maxRage,
+      damageMultiplier: 1 + maxRage * rageDamageMorePerStack,
+      timeToMaxSeconds: 0,
+      decayActive: false,
+      icdLimited: false,
+    }
+  }
+  if (effectiveHitRatePerActor <= 0 || horizonSeconds <= 0 || ragePerHit <= 0 || maxRage <= 0) {
+    return {
+      mode,
+      steadyState: false,
+      ragePerHit,
+      maxRage,
+      effectiveHitRatePerActor,
+      horizonSeconds,
+      icdSeconds,
+      decayDelaySeconds,
+      decayPerSecond,
+      expectedHits,
+      hitIntervalSeconds,
+      averageRage: 0,
+      damageMultiplier: 1,
+      timeToMaxSeconds: maxRage <= 0 ? 0 : null,
+      decayActive: false,
+      icdLimited: false,
+    }
+  }
+  const dt = 1 / effectiveHitRatePerActor
+  const decayPerGap = dt > decayDelaySeconds ? decayPerSecond * (dt - decayDelaySeconds) : 0
+  const decayActive = decayPerGap > 0
+  const icdLimited = icdSeconds > 0 && dt < icdSeconds - 1e-12
+  const wholeHits = Math.floor(expectedHits)
+  const frac = expectedHits - wholeHits
+  const lastSampleHit = frac > 0 ? wholeHits : Math.max(0, wholeHits - 1)
+  let rage = 0
+  let lastGainTime = -Infinity
+  let rageSum = 0
+  let timeToMaxSeconds: number | null = null
+  const maxSteps = 100000
+  for (let k = 0; k < maxSteps; k++) {
+    if (k > 0 && decayPerGap > 0) rage = Math.max(0, rage - decayPerGap)
+    const rageAtHit = rage
+    if (k < wholeHits) rageSum += rageAtHit
+    else if (k === wholeHits && frac > 0) rageSum += frac * rageAtHit
+    const t = k * dt
+    const canGain = k === 0 || (t - lastGainTime) >= icdSeconds - 1e-12
+    const rageBeforeGain = rage
+    if (canGain) {
+      rage = Math.min(maxRage, rage + ragePerHit)
+      lastGainTime = t
+      if (timeToMaxSeconds === null && rage >= maxRage - 1e-12) {
+        timeToMaxSeconds = (k + 1) * dt
+      }
+    }
+    // Fast-forward once the pool reaches a stationary cap or decay floor.
+    const reachedCap = rage >= maxRage - 1e-12 && (decayPerGap === 0 || dt >= icdSeconds - 1e-12)
+    if (reachedCap) {
+      if (k < lastSampleHit) {
+        const steadyAtHit = Math.max(0, maxRage - decayPerGap)
+        const remainingHits = expectedHits - (k + 1)
+        if (remainingHits > 0) rageSum += remainingHits * steadyAtHit
+      }
+      break
+    }
+    const stuckAtZero = k >= 1 && canGain && decayPerGap >= ragePerHit - 1e-12 && rageBeforeGain <= 1e-12 && dt >= icdSeconds - 1e-12
+    if (stuckAtZero) {
+      // Every subsequent hit decays back to 0 before landing; Rage can never reach maxRage.
+      break
+    }
+    // If decay prevents reaching maxRage and we already finished sampling N hits, stop.
+    if (k >= lastSampleHit && decayPerGap > 0 && decayPerGap >= ragePerHit - 1e-12 && dt >= icdSeconds - 1e-12) {
+      break
+    }
+  }
+  const averageRage = expectedHits > 0 ? rageSum / expectedHits : 0
+  return {
+    mode,
+    steadyState: false,
+    ragePerHit,
+    maxRage,
+    effectiveHitRatePerActor,
+    horizonSeconds,
+    icdSeconds,
+    decayDelaySeconds,
+    decayPerSecond,
+    expectedHits,
+    hitIntervalSeconds,
+    averageRage,
+    damageMultiplier: 1 + averageRage * rageDamageMorePerStack,
+    timeToMaxSeconds,
+    decayActive,
+    icdLimited,
+  }
+}
+
+export interface RageHitTrace extends RageRampResult {
+  label: string
+}
+export interface RageFreezeSource {
+  unragedPressure: { singleTarget: number; multipleMobs: number }
+  bakedPressure: { singleTarget: number; multipleMobs: number }
+  ragePerHit: number
+  maxRage: number
+  effectiveHitRatePerActor: number
+  icdSeconds: number
+  decayDelaySeconds: number
+  decayPerSecond: number
+}
 export interface HitPoison { chance: number; duration: number; perSecond: number; mitigation: number; packCapacity: number }
 export interface HitComponent {
   unit: string
@@ -861,6 +1063,7 @@ export interface HitComponent {
   impactRadiusMetres?: number
   freezeMultiplier: number
   poison?: HitPoison
+  rageRamp?: RageRampResult
   trace?: HitTrace
 }
 export interface TraceFactor { label: string; value: number }
@@ -899,6 +1102,7 @@ export interface HitTrace {
   supportSteps: SupportStep[]
   unholyMight?: UnholyMightTrace
   factors: TraceFactor[]
+  rage?: RageHitTrace
   increasedDamage?: IncreasedDamageTrace
   baseCritChance: number
   critChance: number
@@ -958,7 +1162,6 @@ export const supportValues = Object.freeze({
   multishotII: 0.75,
   multishotSpeed: 0.8,
   multishotProjectiles: 2,
-  rage: 1.3,
   rapidCastingI: 15,
   rapidCastingII: 20,
   rapidAttacks: 1.15,
@@ -977,11 +1180,11 @@ const hitMoreFactors = [
   ['Meat Shield II', supportValues.meatShieldIIDamage],
   ['Feeding Frenzy I', supportValues.feedingFrenzyIDamage],
   ['Feeding Frenzy II', supportValues.feedingFrenzyIIDamage],
-  ['Rage I', supportValues.rage],
 ] as const
 const actionSpeedMoreFactors = [['Multishot I', supportValues.multishotSpeed], ['Multishot II', supportValues.multishotSpeed], ['Heavy Swing', 0.9]] as const
 const spellProfiles = new Set(['mage_current', 'mage_boss', 'mage_clear', 'storm_mage', 'frost_wraith', 'lightning_wraith', 'powered_zealot', 'unearthed_runecaster'])
 export const isSpellProfile = (profile: string) => spellProfiles.has(profile)
+export const isMeleeProfile = (profile: string) => Object.hasOwn(meleeProfiles, profile)
 const isMultishotSupport = (name: string) => name === 'Multishot I' || name === 'Multishot II'
 const isPierceSupport = (name: string) => name === 'Pierce' || name === 'Pierce I' || name === 'Pierce II'
 const isMagnifiedAreaSupport = (name: string) => name === 'Magnified Area I' || name === 'Magnified Area II'
@@ -1385,7 +1588,8 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
   }
   validateIceArmourUptime(assumptions.ice_armour_uptime ?? 0)
   if (assumptions.armour_break_uptime !== undefined) validateArmourBreakUptime(assumptions.armour_break_uptime)
-  if (assumptions.armour_break_horizon_seconds !== undefined) validateArmourBreakHorizon(assumptions.armour_break_horizon_seconds)
+  const horizonSeconds = validateArmourBreakHorizon(assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds)
+  const rageMode = validateRageMode(assumptions.rage_mode ?? defaultRageMode)
   if (armourBreakUptimeOverride !== undefined) validateArmourBreakUptime(armourBreakUptimeOverride)
   if (assumptions.uptime_basis !== undefined && !['conditional', 'encounter'].includes(assumptions.uptime_basis)) throw new Error('Firing uptime basis must be conditional or encounter')
   validateFreezeCalibration(assumptions)
@@ -1472,7 +1676,8 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
     if ((supports.includes('Feeding Frenzy I') || supports.includes('Feeding Frenzy II')) && profile === 'ravenous_swarm') throw new Error('Feeding Frenzy requires a damageable minion profile')
     if (supports.includes('Heavy Swing') && !Object.hasOwn(meleeProfiles, profile)) throw new Error('Heavy Swing requires a melee attack profile')
-    if ((supports.includes('Rage I') || supports.includes('Rage')) && !Object.hasOwn(meleeProfiles, profile)) throw new Error('Rage I requires a melee attack profile')
+    const rageSpec = rageSupportSpec(supports)
+    if (rageSpec && !Object.hasOwn(meleeProfiles, profile)) throw new Error(`${rageSpec.label} requires a melee attack profile`)
     if (supports.includes('Muster') && nonUndeadProfiles.includes(profile)) throw new Error('Muster requires an undead minion profile')
     if (supports.includes('Muster') && unit.damage_multiplier === undefined) throw new Error('Muster requires a resolved scenario multiplier')
     const multiplier = unit.damage_multiplier ?? 1
@@ -1490,7 +1695,18 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     }
     const uptime = minionFiringUptime(profile, assumptions, unit.presence)
     const timing = minionActionTiming(profile, supports, sceptreMods)
-    const rate = timing.rate * uptime * actors
+    const effectiveHitRatePerActor = timing.rate * uptime
+    const rate = effectiveHitRatePerActor * actors
+    const rageRamp = rageSpec
+      ? computeRageRamp({
+          ragePerHit: rageSpec.ragePerHit,
+          maxRage: rageSpec.maxRage,
+          effectiveHitRatePerActor,
+          horizonSeconds,
+          mode: rageMode,
+        })
+      : null
+    const rageFactor = rageRamp ? rageRamp.damageMultiplier : 1
     const elementalPenetration = supports.includes('Elemental Penetration') ? supportValues.elementalPenetrationPercent : 0
     let gemLevel: number | null = null
     let baseGemLevel: number | null = null
@@ -1504,20 +1720,21 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       const supported = supportedHit(parts, supports, spell, trace, unholyMightTrace)
       const scale = (hit: TypedHit, factor: number) => mapHit(hit, (_, value) => value * factor)
       // ponytail: preserve fractional support endpoints; full game rounding needs a wider snapshot audit.
+      const baseFactor = supported.damage * rageFactor
       const totalFactor = allyDamageFactor === 1
-        ? supported.damage * multiplier * qualityMultiplier * (delivery.damage ?? 1) * (unit.spectre ? 1 + quality / 100 : 1)
-        : supported.damage * allyDamageFactor * multiplier * qualityMultiplier * (delivery.damage ?? 1) * (unit.spectre ? 1 + quality / 100 : 1)
+        ? baseFactor * multiplier * qualityMultiplier * (delivery.damage ?? 1) * (unit.spectre ? 1 + quality / 100 : 1)
+        : baseFactor * allyDamageFactor * multiplier * qualityMultiplier * (delivery.damage ?? 1) * (unit.spectre ? 1 + quality / 100 : 1)
       const raw = scale(supported.hit, totalFactor)
       const critMultiplier = effectiveMapCritMultiplier(2, mapMods) // +100% base crit damage: monster + player-minion intrinsic constants, scaled by Reduced Extra Crit Damage map mod.
       const critical = scale(raw, critMultiplier)
       const chance = supports.includes('Controlled Destruction') ? 0 : critChance
       const mitigation = {} as HitTrace['mitigation']
       const appliedMasteryBonus = masteryActive && gemLevel !== null && baseGemLevel !== null ? gemLevel - baseGemLevel : undefined
-      hits.push({ unit: unit.name, component, packTargets, freezeMultiplier, ...(delivery.packOnly ? { packOnly: true } : {}), ...(delivery.radius === undefined ? {} : { impactRadiusMetres: delivery.radius }), ...(poison ? { poison } : {}),
+      hits.push({ unit: unit.name, component, packTargets, freezeMultiplier, ...(delivery.packOnly ? { packOnly: true } : {}), ...(delivery.radius === undefined ? {} : { impactRadiusMetres: delivery.radius }), ...(poison ? { poison } : {}), ...(rageRamp && !rageRamp.steadyState ? { rageRamp } : {}),
         nonCritical: { raw, mitigated: mitigateHit(raw, assumptions, shock, trace ? record => { mitigation.nonCritical = record } : undefined, appliedArmourBreakUptime, elementalPenetration), rate: rate * (1 - chance) },
         critical: { raw: critical, mitigated: mitigateHit(critical, assumptions, shock, trace ? record => { mitigation.critical = record } : undefined, appliedArmourBreakUptime, elementalPenetration), rate: rate * chance },
-        ...(trace ? { trace: { profile, gemLevel, ...(masteryActive ? { baseGemLevel, minionMasteryLevelBonus: appliedMasteryBonus } : {}), base: structuredClone(parts), ...(!spell && smAddedMap ? { sceptreAddedAttack: structuredClone(smAddedMap), ...(delivery.addedAttackScale !== undefined && delivery.addedAttackScale !== 1 ? { sceptreAddedAttackScale: delivery.addedAttackScale } : {}) } : {}), supportSteps: supported.steps, ...(unholyMightTrace ? { unholyMight: unholyMightTrace } : {}), ...(increasedDamageTrace ? { increasedDamage: increasedDamageTrace } : {}), baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
-          factors: [...supported.factors, ...(allyDamageFactor === 1 ? [] : [{ label: increasedDamageLabel, value: allyDamageFactor }]), ...(multiplier === 1 ? [] : [{ label: supports.includes('Muster') ? 'Muster' : 'Damage multiplier', value: multiplier }]),
+        ...(trace ? { trace: { profile, gemLevel, ...(masteryActive ? { baseGemLevel, minionMasteryLevelBonus: appliedMasteryBonus } : {}), base: structuredClone(parts), ...(!spell && smAddedMap ? { sceptreAddedAttack: structuredClone(smAddedMap), ...(delivery.addedAttackScale !== undefined && delivery.addedAttackScale !== 1 ? { sceptreAddedAttackScale: delivery.addedAttackScale } : {}) } : {}), supportSteps: supported.steps, ...(unholyMightTrace ? { unholyMight: unholyMightTrace } : {}), ...(rageRamp && rageSpec ? { rage: { label: rageSpec.label, ...rageRamp } } : {}), ...(increasedDamageTrace ? { increasedDamage: increasedDamageTrace } : {}), baseCritChance: critChance, critChance: chance, critMultiplier, mitigation,
+          factors: [...supported.factors, ...(rageRamp && rageSpec ? [{ label: rageSpec.label, value: rageRamp.damageMultiplier }] : []), ...(allyDamageFactor === 1 ? [] : [{ label: increasedDamageLabel, value: allyDamageFactor }]), ...(multiplier === 1 ? [] : [{ label: supports.includes('Muster') ? 'Muster' : 'Damage multiplier', value: multiplier }]),
             ...(qualityMultiplier === 1 ? [] : [{ label: 'Gem quality', value: qualityMultiplier }]), ...(delivery.damage === undefined ? [] : [{ label: 'After Pierce', value: delivery.damage }]),
             ...(unit.spectre && quality ? [{ label: 'Bind Spectre quality', value: 1 + quality / 100 }] : [])],
           timing: { baseInterval: timing.baseInterval, ...(timing.cooldown === undefined ? {} : { attackTime: timing.attackTime, cooldown: timing.cooldown, cadence: timing.cadence }), speedFactors: timing.speedFactors, ...(timing.increasedSpeed ? { increasedSpeed: timing.increasedSpeed } : {}), actionsPerSecond: timing.rate, uptime, uptimeScope: firingUptimeScope(profile), actors } } } : {}),
@@ -1842,6 +2059,7 @@ function unitsMayBreakArmour(units: readonly MinionUnit[], supportProfiles: Supp
 export function calculateArmyArmourBreak(units: readonly MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles = {}): ArmyArmourBreak {
   const horizonSeconds = validateArmourBreakHorizon(assumptions.armour_break_horizon_seconds ?? defaultArmourBreakHorizonSeconds)
   if (assumptions.armour_break_uptime !== undefined) validateArmourBreakUptime(assumptions.armour_break_uptime)
+  if (assumptions.rage_mode !== undefined) validateRageMode(assumptions.rage_mode)
   const enemyArmour = assumptions.enemy_armour ?? 0
   if (!Number.isFinite(enemyArmour) || enemyArmour < 0) throw new Error('Enemy armour must be nonnegative')
   const sceptreMods = validateSceptreMods(assumptions.sceptre_mods)
@@ -2114,16 +2332,90 @@ export type DamageMetric = 'averageDps' | 'singleTarget' | 'multipleMobs'
 // A trace sink receives the traced hit components and pools behind these exact metrics.
 // poison appears only when a selected source can Poison. It keeps the uncapped loads and the direct-hit part,
 // so exact search can combine several sources under the shared cap (REFERENCES.md#poison).
+// rageFreeze appears only when a selected ramped-Rage source deals mitigated Cold damage,
+// so First Freeze starts at 0 Rage on hit 1 and ramps hit-by-hit instead of assuming carried-over 30 Rage.
 export interface ArmyPoison extends PoisonTotals { direct: { singleTarget: number; multipleMobs: number } }
-export function calculateArmyMetrics(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0, trace?: ArmyTrace, armourBreakUptimeOverride?: number): { damage: { singleTarget: number; multipleMobs: number; averageDps: number }; freezePressure: { singleTarget: number; multipleMobs: number; averageDps: number }; durability: number; poison?: ArmyPoison } {
+function summarizeRageFreeze(hits: HitComponent[]): RageFreezeSource[] | undefined {
+  let sources: RageFreezeSource[] | undefined
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i]
+    const ramp = hit.rageRamp
+    if (!ramp || ramp.steadyState || ramp.effectiveHitRatePerActor <= 0) continue
+    const nc = hit.nonCritical.mitigated
+    const cr = hit.critical.mitigated
+    const baked = ((nc.cold[0] + nc.cold[1]) / 2) * hit.nonCritical.rate * hit.freezeMultiplier
+      + ((cr.cold[0] + cr.cold[1]) / 2) * hit.critical.rate * hit.freezeMultiplier
+    if (baked <= 0) continue
+    const unraged = baked / ramp.damageMultiplier
+    const bakedSt = hit.packOnly ? 0 : baked
+    const bakedMm = baked * hit.packTargets
+    const unragedSt = hit.packOnly ? 0 : unraged
+    const unragedMm = unraged * hit.packTargets
+    sources ??= []
+    const existing = sources.find(s =>
+      s.ragePerHit === ramp.ragePerHit
+      && s.maxRage === ramp.maxRage
+      && s.effectiveHitRatePerActor === ramp.effectiveHitRatePerActor
+      && s.icdSeconds === ramp.icdSeconds
+      && s.decayDelaySeconds === ramp.decayDelaySeconds
+      && s.decayPerSecond === ramp.decayPerSecond,
+    )
+    if (existing) {
+      existing.unragedPressure.singleTarget += unragedSt
+      existing.unragedPressure.multipleMobs += unragedMm
+      existing.bakedPressure.singleTarget += bakedSt
+      existing.bakedPressure.multipleMobs += bakedMm
+    } else {
+      sources.push({
+        unragedPressure: { singleTarget: unragedSt, multipleMobs: unragedMm },
+        bakedPressure: { singleTarget: bakedSt, multipleMobs: bakedMm },
+        ragePerHit: ramp.ragePerHit,
+        maxRage: ramp.maxRage,
+        effectiveHitRatePerActor: ramp.effectiveHitRatePerActor,
+        icdSeconds: ramp.icdSeconds,
+        decayDelaySeconds: ramp.decayDelaySeconds,
+        decayPerSecond: ramp.decayPerSecond,
+      })
+    }
+  }
+  return sources
+}
+export function maxFreezePressure(metrics: Pick<ReturnType<typeof calculateArmyMetrics>, 'freezePressure' | 'rageFreeze'>): { singleTarget: number; multipleMobs: number; averageDps: number } {
+  const rageFreeze = metrics.rageFreeze
+  if (!rageFreeze?.length) return metrics.freezePressure
+  let st = metrics.freezePressure.singleTarget
+  let mm = metrics.freezePressure.multipleMobs
+  for (let i = 0; i < rageFreeze.length; i++) {
+    const s = rageFreeze[i]
+    const maxMult = 1 + s.maxRage * rageDamageMorePerStack
+    st += s.unragedPressure.singleTarget * maxMult - s.bakedPressure.singleTarget
+    mm += s.unragedPressure.multipleMobs * maxMult - s.bakedPressure.multipleMobs
+  }
+  return { singleTarget: st, multipleMobs: mm, averageDps: (st + mm) / 2 }
+}
+export function minFreezePressure(metrics: Pick<ReturnType<typeof calculateArmyMetrics>, 'freezePressure' | 'rageFreeze'>): { singleTarget: number; multipleMobs: number; averageDps: number } {
+  const rageFreeze = metrics.rageFreeze
+  if (!rageFreeze?.length) return metrics.freezePressure
+  let st = metrics.freezePressure.singleTarget
+  let mm = metrics.freezePressure.multipleMobs
+  for (let i = 0; i < rageFreeze.length; i++) {
+    const s = rageFreeze[i]
+    st += s.unragedPressure.singleTarget - s.bakedPressure.singleTarget
+    mm += s.unragedPressure.multipleMobs - s.bakedPressure.multipleMobs
+  }
+  return { singleTarget: Math.max(0, st), multipleMobs: Math.max(0, mm), averageDps: Math.max(0, st + mm) / 2 }
+}
+export function calculateArmyMetrics(units: MinionUnit[], mageLevel: number, assumptions: DamageAssumptions, supportProfiles: SupportProfiles, extraShield = 0, trace?: ArmyTrace, armourBreakUptimeOverride?: number): { damage: { singleTarget: number; multipleMobs: number; averageDps: number }; freezePressure: { singleTarget: number; multipleMobs: number; averageDps: number }; durability: number; poison?: ArmyPoison; rageFreeze?: RageFreezeSource[] } {
   const hits = calculateArmyHits(units, mageLevel, assumptions, supportProfiles, trace !== undefined, armourBreakUptimeOverride)
   if (trace) trace.hits = hits
   const poison = summarizePoison(hits)
+  const rageFreeze = summarizeRageFreeze(hits)
   return {
     damage: summarizeArmyHits(hits),
     freezePressure: summarizeArmyHits(hits, 'mitigated', true),
     durability: calculateArmyCapacity(units, mageLevel, assumptions, supportProfiles, extraShield, trace?.pools).available,
     ...(poison ? { poison: { ...poison, direct: directHitDps(hits, 'mitigated', false) } } : {}),
+    ...(rageFreeze ? { rageFreeze } : {}),
   }
 }
 
@@ -2139,9 +2431,83 @@ export function calculateFirstFreeze(pressure: number, threshold: number) {
   return { buildupPerSecond, seconds }
 }
 
+// Exact piecewise-linear First Freeze solver combining constant (non-Rage) Cold rate with
+// ramped-Rage melee Cold sources starting from 0 Rage on hit 1 (no carried-over 30 Rage).
+export function calculateRampedFirstFreeze(
+  constRate: number,
+  sources: readonly { unragedRate: number; ragePerHit: number; maxRage: number; effectiveHitRatePerActor: number; icdSeconds: number; decayDelaySeconds: number; decayPerSecond: number }[],
+  threshold: number,
+) {
+  if (!Number.isFinite(constRate) || constRate < 0 || !Number.isFinite(threshold) || threshold <= 0) throw new Error('Invalid Freeze calibration')
+  const active = sources.filter(s => s.unragedRate > 0 && s.effectiveHitRatePerActor > 0)
+  if (!active.length) return calculateFirstFreeze(constRate, threshold)
+  const target = threshold / freezeDamageScale
+  let currentSlope = constRate
+  const events: { time: number; deltaSlope: number }[] = []
+  const maxSteps = 10000
+  for (let idx = 0; idx < active.length; idx++) {
+    const s = active[idx]
+    currentSlope += s.unragedRate
+    if (s.ragePerHit <= 0 || s.maxRage <= 0) continue
+    const dt = 1 / s.effectiveHitRatePerActor
+    const decayPerGap = dt > s.decayDelaySeconds ? s.decayPerSecond * (dt - s.decayDelaySeconds) : 0
+    let prevSlope = s.unragedRate
+    let rage = Math.min(s.maxRage, s.ragePerHit)
+    let lastGainTime = 0
+    for (let k = 1; k < maxSteps; k++) {
+      const t = k * dt
+      if (decayPerGap > 0) rage = Math.max(0, rage - decayPerGap)
+      const slope = s.unragedRate * (1 + rage * rageDamageMorePerStack)
+      if (slope !== prevSlope) {
+        events.push({ time: t, deltaSlope: slope - prevSlope })
+        prevSlope = slope
+      }
+      const canGain = (t - lastGainTime) >= s.icdSeconds - 1e-12
+      const rageBeforeGain = rage
+      if (canGain) {
+        rage = Math.min(s.maxRage, rage + s.ragePerHit)
+        lastGainTime = t
+      }
+      if (rage >= s.maxRage - 1e-12 && (decayPerGap === 0 || dt >= s.icdSeconds - 1e-12)) {
+        const steadyRage = Math.max(0, s.maxRage - decayPerGap)
+        const steadySlope = s.unragedRate * (1 + steadyRage * rageDamageMorePerStack)
+        if (steadySlope !== prevSlope) {
+          events.push({ time: (k + 1) * dt, deltaSlope: steadySlope - prevSlope })
+        }
+        break
+      }
+      if (canGain && decayPerGap >= s.ragePerHit - 1e-12 && rageBeforeGain <= 1e-12 && dt >= s.icdSeconds - 1e-12) {
+        break
+      }
+    }
+  }
+  events.sort((a, b) => a.time - b.time)
+  let t = 0
+  let accumulated = 0
+  for (let i = 0; i < events.length; ) {
+    const nextT = events[i].time
+    if (nextT > t && currentSlope > 0) {
+      const gained = currentSlope * (nextT - t)
+      if (accumulated + gained >= target) {
+        const seconds = t + (target - accumulated) / currentSlope
+        return { buildupPerSecond: seconds > 0 ? 100 / seconds : 0, seconds }
+      }
+      accumulated += gained
+    }
+    t = nextT
+    while (i < events.length && events[i].time === nextT) {
+      currentSlope += events[i].deltaSlope
+      i++
+    }
+  }
+  if (currentSlope <= 0) return { buildupPerSecond: 0, seconds: null }
+  const seconds = t + (target - accumulated) / currentSlope
+  return { buildupPerSecond: seconds > 0 ? 100 / seconds : 0, seconds }
+}
+
 // ponytail: homogeneous average pack target; measured delivery can replace this projection.
 // The pack case uses pack_freeze_threshold when set (Normal monsters), otherwise the shared target threshold.
-export function calculateFreezeControl(metrics: Pick<ReturnType<typeof calculateArmyMetrics>, 'damage' | 'freezePressure'>, calibration: FreezeCalibration = {}) {
+export function calculateFreezeControl(metrics: Pick<ReturnType<typeof calculateArmyMetrics>, 'damage' | 'freezePressure' | 'rageFreeze'>, calibration: FreezeCalibration = {}) {
   validateFreezeCalibration(calibration)
   const mapMods = normalizeMapModifiers(calibration.map_mods)
   const lifeMult = mapLifeMultiplier(mapMods)
@@ -2149,7 +2515,27 @@ export function calculateFreezeControl(metrics: Pick<ReturnType<typeof calculate
   const project = (metric: 'singleTarget' | 'multipleMobs', targets: number) => {
     const baseThreshold = metric === 'multipleMobs' ? calibration.pack_freeze_threshold ?? calibration.freeze_threshold : calibration.freeze_threshold
     const threshold = baseThreshold === undefined ? undefined : effectiveMapFreezeThreshold(baseThreshold, mapMods)
-    const firstFreeze = threshold === undefined ? null : calculateFirstFreeze(metrics.freezePressure[metric] / targets, threshold)
+    const firstFreeze = threshold === undefined
+      ? null
+      : metrics.rageFreeze?.length
+        ? (() => {
+            let bakedTotal = 0
+            const sources = metrics.rageFreeze!.map(s => {
+              bakedTotal += s.bakedPressure[metric]
+              return {
+                unragedRate: s.unragedPressure[metric] / targets,
+                ragePerHit: s.ragePerHit,
+                maxRage: s.maxRage,
+                effectiveHitRatePerActor: s.effectiveHitRatePerActor,
+                icdSeconds: s.icdSeconds,
+                decayDelaySeconds: s.decayDelaySeconds,
+                decayPerSecond: s.decayPerSecond,
+              }
+            })
+            const constRate = Math.max(0, (metrics.freezePressure[metric] - bakedTotal) / targets)
+            return calculateRampedFirstFreeze(constRate, sources, threshold)
+          })()
+        : calculateFirstFreeze(metrics.freezePressure[metric] / targets, threshold)
     const effectiveLife = calibration.enemy_life === undefined ? undefined : calibration.enemy_life * lifeMult
     const killSeconds = effectiveLife === undefined || metrics.damage[metric] <= 0 ? null : effectiveLife / (metrics.damage[metric] / targets)
     const declaredWindow = calibration.freeze_window ?? defaultFreezeWindow

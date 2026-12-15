@@ -113,18 +113,21 @@ test('Faridun Impaler hand-computed Basic Attack fixtures across gem levels 7, 1
 
     assert.equal(calculateArmyCapacity([unit(level)], NaN, assumptions, {}).raw, life, `Life multiplier 1.5 at L${level}`)
 
-    // Rapid Attacks I (x1.15 speed), Rage I (x1.30 attack damage), Heavy Swing (x1.35 Physical, x0.9 speed), Muster (x1.14).
+    // Rapid Attacks I (x1.15 speed), Rage I (x1.30 in steady mode; ramped over 15s by default), Heavy Swing (x1.35 Physical, x0.9 speed), Muster (x1.14).
+    const steadyAssumptions = { ...assumptions, rage_mode: 'steady' }
     const rapid = calculateArmyMetrics([unit(level, 0, ['Rapid Attacks I'])], NaN, assumptions, {})
     near(rapid.damage.singleTarget, baseDps * 1.15, `L${level} Rapid Attacks I`)
 
-    const raged = calculateArmyMetrics([unit(level, 0, ['Rage I'])], NaN, assumptions, {})
-    near(raged.damage.singleTarget, baseDps * 1.3, `L${level} Rage I`)
+    const ragedSteady = calculateArmyMetrics([unit(level, 0, ['Rage I'])], NaN, steadyAssumptions, {})
+    near(ragedSteady.damage.singleTarget, baseDps * 1.3, `L${level} Rage I (steady)`)
+    const ragedRamped = calculateArmyMetrics([unit(level, 0, ['Rage I'])], NaN, assumptions, {})
+    assert.ok(ragedRamped.damage.singleTarget > baseDps && ragedRamped.damage.singleTarget < ragedSteady.damage.singleTarget, `L${level} Rage I (ramped default)`)
 
     const heavy = calculateArmyMetrics([unit(level, 0, ['Heavy Swing'])], NaN, assumptions, {})
     near(heavy.damage.singleTarget, baseDps * 1.35 * 0.9, `L${level} Heavy Swing`)
 
-    const combo = calculateArmyMetrics([unit(level, 0, ['Heavy Swing', 'Rage I', 'Rapid Attacks I', 'Muster'], { damage_multiplier: 1.14 })], NaN, assumptions, {})
-    near(combo.damage.singleTarget, baseDps * 1.35 * 0.9 * 1.3 * 1.15 * 1.14, `L${level} Heavy Swing + Rage I + Rapid Attacks I + Muster`)
+    const combo = calculateArmyMetrics([unit(level, 0, ['Heavy Swing', 'Rage I', 'Rapid Attacks I', 'Muster'], { damage_multiplier: 1.14 })], NaN, steadyAssumptions, {})
+    near(combo.damage.singleTarget, baseDps * 1.35 * 0.9 * 1.3 * 1.15 * 1.14, `L${level} Heavy Swing + Rage I + Rapid Attacks I + Muster (steady)`)
 
     // Cold Attunement adds 25% of Physical hit as Cold, producing positive Freeze pressure.
     const cold = calculateArmyMetrics([unit(level, 0, ['Cold Attunement', 'Elemental Armament II'])], NaN, assumptions, {})

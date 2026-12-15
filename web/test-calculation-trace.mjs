@@ -167,20 +167,31 @@ test('useful window shows the declared window when Life caps it', () => {
   assert.ok(window.sources.some(source => source.title === 'Enemy Life'))
 })
 
-test('calculation trace documents Rage I steady-state assumption, ramp-up and pinned source', () => {
+test('calculation trace documents Rage I ramped default, optional steady-state toggle, assumptions and pinned source', () => {
   const result = compareMinionOptions(journal, research, { overrides: { spirit: 120, effective_level: 3, groups: onlyGroups(['warrior']) } })
   const custom = compareCustomArmy(result, [{ group: 'warrior', count: 2, supports: ['Brutality I', 'Rage I'] }])
   assert.equal(custom.status, 'feasible', custom.messages.join(' · '))
-  const trace = assertTraceMatches(result, custom, 'Warrior with Brutality I and Rage I')
+  const trace = assertTraceMatches(result, custom, 'Warrior with Brutality I and Rage I (ramped)')
   const sections = traceSections(result, custom.candidate, trace)
+  assert.ok(!text(sections).includes(';'), 'Ramped Rage I trace contains no semicolons')
   const attack = sections[0].sections[0].sections.find(s => s.title === 'Automatic attack')
   const rageLine = attack.lines.find(line => line.label === 'Rage I')
   assert.ok(rageLine, 'Trace includes a Rage I factor line')
-  assert.equal(rageLine.value, '×1.3 (30 Rage steady state · 10 melee hits to cap)')
-  assert.equal(rageLine.sources.length, 1)
-  assert.deepEqual([rageLine.sources[0].kind, rageLine.sources[0].title, rageLine.sources[0].confidence], ['Assumption', 'Rage I (30-Rage steady state)', 'medium'])
+  assert.equal(rageLine.value, '×1.098 (ramped · avg 9.8/30 Rage over 15s horizon · 7.5 hits/actor at 2s hit spacing · caps at 20s · per-actor pool, subsequent hits benefit, fresh pull)')
+  assert.ok(rageLine.sources.length >= 1)
+  assert.deepEqual([rageLine.sources[0].kind, rageLine.sources[0].title, rageLine.sources[0].confidence], ['Assumption', 'Rage I (ramped over fight horizon)', 'medium'])
   assert.match(rageLine.sources[0].source, /src\/Data\/Skills\/sup_str\.lua#L6056-L6087$/)
-  assert.match(rageLine.sources[0].note, /10 melee hits.*boss openers.*Reaver/)
+  assert.match(rageLine.sources[0].note, /subsequent hits.*uniform hit spacing.*Reaver/)
+
+  const steadyResult = compareMinionOptions(journal, research, { overrides: { spirit: 120, effective_level: 3, combat: { rage_mode: 'steady' }, groups: onlyGroups(['warrior']) } })
+  const steadyCustom = compareCustomArmy(steadyResult, [{ group: 'warrior', count: 2, supports: ['Brutality I', 'Rage I'] }])
+  assert.equal(steadyCustom.status, 'feasible', steadyCustom.messages.join(' · '))
+  const steadyTrace = assertTraceMatches(steadyResult, steadyCustom, 'Warrior with Brutality I and Rage I (steady)')
+  const steadySections = traceSections(steadyResult, steadyCustom.candidate, steadyTrace)
+  assert.ok(!text(steadySections).includes(';'), 'Steady Rage I trace contains no semicolons')
+  const steadyRageLine = steadySections[0].sections[0].sections.find(s => s.title === 'Automatic attack').lines.find(line => line.label === 'Rage I')
+  assert.equal(steadyRageLine.value, '×1.3 (steady state · 30 Rage · 3/hit · optional 30-Rage toggle)')
+  assert.deepEqual([steadyRageLine.sources[0].kind, steadyRageLine.sources[0].title, steadyRageLine.sources[0].confidence], ['Assumption', 'Rage I (steady-state 30 Rage)', 'medium'])
 })
 
 test('calculation trace documents Rapid Attacks I INC assumption, Rage I ramp-up note, and Vaal Guard cooldown bound', () => {
@@ -198,13 +209,13 @@ test('calculation trace documents Rapid Attacks I INC assumption, Rage I ramp-up
   assert.deepEqual([wSpeed.sources[0].kind, wSpeed.sources[0].title, wSpeed.sources[0].confidence], ['Assumption', 'Rapid Attacks I (15% increased Attack Speed)', 'high'])
   assert.match(wSpeed.sources[0].source, /src\/Data\/Skills\/sup_dex\.lua#L4600-L4660$/)
 
-  // Warrior with Rage I + Rapid Attacks I notes shorter Rage I ramp-up
+  // Warrior with Rage I + Rapid Attacks I notes accelerated ramped Rage over the fight horizon
   const withRage = compareCustomArmy(result, [{ group: 'warrior', count: 2, supports: ['Rage I', 'Rapid Attacks I'] }])
   assert.equal(withRage.status, 'feasible', withRage.messages.join(' · '))
   const rTrace = assertTraceMatches(result, withRage, 'Warrior with Rage I and Rapid Attacks I')
   const rSections = traceSections(result, withRage.candidate, rTrace)
   const rSpeed = rSections[0].sections[0].sections.find(s => s.title === 'Automatic attack').lines.find(line => line.label === 'Rapid Attacks I action speed')
-  assert.match(rSpeed.value, /~13% shorter Rage I ramp-up/)
+  assert.match(rSpeed.value, /accelerates Rage I ramp to avg [\d.]+ Rage over 15s/)
 
   // Vaal Guard with Rapid Attacks I reports 1.5s attack time / 2s cooldown bound (0% Explosive Grenade gain)
   const vg = compareCustomArmy(result, [{ group: 'vaal-guard', count: 1, supports: ['Rapid Attacks I'] }])

@@ -807,14 +807,21 @@ test('Concrete ranking shift proof: Armour Demolisher I genuinely wins on Raveno
   assert.ok(withCorr.armourBreak.uptime > withBare.armourBreak.uptime, 'Corrosion strictly raises derived uptime')
   assert.ok(withCorr.candidate.metrics.damage.singleTarget > withBare.candidate.metrics.damage.singleTarget, 'Corrosion strictly raises army Boss DPS over bare Swarm')
 
-  // On a long boss fight (manual 100% steady-state or 300 s horizon), Brutality II + Rage I beat Armour Demolisher + Rapid Attacks.
+  // On a long boss fight (manual 100% steady-state + steady Rage, or 300 s horizon), Brutality II + Rage I beat Armour Demolisher + Rapid Attacks.
   const lv15Manual = compareMinionOptions(journal, research, {
     objective: 'dps',
     metric: 'singleTarget',
-    overrides: { ...lv15Overrides, combat: { shock_uptime: 0, armour_break_uptime: 1 } },
+    overrides: { ...lv15Overrides, combat: { shock_uptime: 0, armour_break_uptime: 1, rage_mode: 'steady' } },
   })
   const manualTopSwarm = lv15Manual.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm')
-  assert.deepEqual(manualTopSwarm.supports, ['Brutality II', 'Rage I'], 'Manual 100% steady-state keeps Brutality II + Rage I on top')
+  assert.deepEqual(manualTopSwarm.supports, ['Brutality II', 'Rage I'], 'Manual 100% steady-state + steady Rage keeps Brutality II + Rage I on top')
+  const lv15LongHorizon = compareMinionOptions(journal, research, {
+    objective: 'dps',
+    metric: 'singleTarget',
+    overrides: { ...lv15Overrides, combat: { shock_uptime: 0, armour_break_horizon_seconds: 300 } },
+  })
+  const longTopSwarm = lv15LongHorizon.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm')
+  assert.deepEqual(longTopSwarm.supports, ['Brutality II', 'Rage I'], '300 s fight horizon keeps Brutality II + Rage I on top even in ramped Rage mode')
 })
 
 test('area-power.ts binary search and cadence-kill-time.ts stay monotonic and 100% consistent in derived Armour Break mode', () => {

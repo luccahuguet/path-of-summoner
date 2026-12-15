@@ -1847,7 +1847,7 @@ test('minions with the most shared supports come first and align common prefixes
     'Skeletal Arsonist': ['Muster', 'Elemental Penetration', 'Feeding Frenzy II', 'Fire Attunement'],
     'Skeletal Frost Mage': ['Muster', 'Elemental Penetration', 'Feeding Frenzy II', 'Cold Attunement'],
     'Lightning Wraith': ['Muster', 'Elemental Penetration', 'Feeding Frenzy II', 'Lightning Attunement'],
-    'Skeletal Warrior': ['Muster', 'Brutality II', 'Minion Mastery', 'Rage I'],
+    'Skeletal Warrior': ['Muster', 'Brutality II', 'Heavy Swing', 'Minion Mastery'],
   }
   const cases = [
     { spirit: 344, skillGems: 3, supportGems: 16, expected },
@@ -2060,7 +2060,7 @@ test('independent Warrior sceptre level agrees across saved browser inputs, work
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
   await view.control('copy-combination').props.onClick()
-  assert.match(writes[0], /Skeletal Warrior · level 7 · quality 20%/)
+  assert.match(writes[0], /Skeletal Warrior · level (?:7|8 \(base 7 \+ 1 from Minion Mastery\)) · quality 20%/)
   assert.match(writes[0], /Gem level 11 · \+ Minion skill levels: \+2/)
   assert.doesNotMatch(writes[0], /;/)
   const directory = mkdtempSync(join(tmpdir(), 'poe2-warrior-level-'))
@@ -2369,7 +2369,7 @@ test('opt-in Wolf Pack proposals agree across worker, browser, Copy and CLI with
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
   await view.control('copy-combination').props.onClick()
-  assert.match(writes[0], /Wolf Pack \(5 wolves\) · level 8 · quality 20%/)
+  assert.match(writes[0], /Wolf Pack \(5 wolves\) · level (?:8|9 \(base 8 \+ 1 from Minion Mastery\)) · quality 20%/)
   assert.ok(writes[0].split('\n').includes(text(warning)), 'Copy preserves the complete visible coverage warning')
   assert.doesNotMatch(writes[0], /;/)
   const directory = mkdtempSync(join(tmpdir(), 'poe2-wolf-planning-'))
@@ -2471,7 +2471,7 @@ test('native Reaver/Hound proposals agree in the worker, rendered four-slot card
   const html = render(() => view.GeneratedResults({ result }))
   assert.match(html, /\/icons\/skeletal-reaver.webp/)
   assert.match(html, /\/icons\/infernal-hound.webp/)
-  assert.match(html, /\/icons\/rage-i.webp/)
+  assert.match(html, /\/icons\/heavy-swing.webp/)
   assert.match(html, /Life unknown\. Kill-before-Freeze unmodeled/)
   const costCards = [...html.matchAll(/<dl class="generated-stats">([\s\S]*?)<\/dl>/g)]
   for (const [i, row] of result.rows.entries()) assert.match(costCards[i][1], new RegExp(`<dt class="sr-only">Skill gems</dt><dd><strong>${row.candidate.revivingTypes.includes('reaver') ? 1 : 0}</strong>`), 'Ascendancy-granted Hound needs no skill gem')
@@ -2531,7 +2531,7 @@ test('Loyal Pack UI toggle, 3 Infernal Hounds, and Hound + Wolf Pack coexistence
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator })
   await view.control('copy-combination').props.onClick()
-  assert.match(writes[0], /1 × Infernal Hound \(3 hounds\) · level 8 · quality 20%/)
+  assert.match(writes[0], /1 × Infernal Hound \(3 hounds\) · level (?:8|9 \(base 8 \+ 1 from Minion Mastery\)) · quality 20%/)
   assert.doesNotMatch(writes[0], /Infernal Hound.*wolves|;/)
   const directory = mkdtempSync(join(tmpdir(), 'poe2-loyal-pack-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
@@ -7636,7 +7636,7 @@ test('Armour Break horizon and optional manual uptime inputs, derived vs manual 
   const derivedCopied = address.copied.at(-1)
   assert.match(derivedCopied, /Armour Break: [\d.]+\/s \(breaks 364 Armour in [\d.]+ s/)
   assert.match(derivedCopied, /derived: [\d.]+% over 10 s horizon/)
-  assert.match(derivedCopied, /Armour Break 10 s horizon \(derived\)/)
+  assert.match(derivedCopied, /Fight horizon 10 s \(derived Armour Break & Rage\)/)
   assert.match(derivedCopied, /Enables Armour Break/)
   assert.doesNotMatch(derivedCopied, /;/)
 
@@ -9906,6 +9906,74 @@ test('Per-minion support sockets control in MinionPool updates summaries, worker
   assert.equal(optionLabels(view.control('frost-mage-support-sockets'))[0], 'Default (4)')
   assertAbsent(view.control('reset-all-sockets'))
   assert.equal(requests.at(-1).options.overrides.groups?.['frost-mage'], undefined)
+  assert.equal(address.location.search, '')
+
+  view.dispose()
+})
+
+test('Advanced assumptions Fight horizon and Rage mode selector persist via localStorage, JSON/YAML export, and rmode=steady share URL', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t)
+  const requests = []
+  const WorkerClass = class {
+    postMessage(request) {
+      requests.push(request)
+      const result = compareMinionOptions(journal, research, request.options)
+      this.onmessage?.({ data: { type: 'result', id: request.id, result } })
+    }
+    terminate() {}
+  }
+  const mount = (share = undefined) => clientView(t, WorkerClass, 'default', { compareFeedbackMinMs: 0, share }, v => v.MinionOptions({ compareFeedbackMinMs: 0, share }))
+  let view = await mount()
+  const submit = name => view.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name } })
+
+  // Default state: Fight horizon label covers Armour Break & Rage, Rage mode defaults to ramped, share URL is clean.
+  const horizonInput = view.control('armour-break-horizon')
+  assert.ok(horizonInput, 'Fight horizon input exists')
+  assert.match(text(horizonInput.parent), /Fight horizon \(Armour Break & Rage\) · seconds/)
+  const rageSelect = view.control('rage-mode')
+  assert.ok(rageSelect, 'Rage mode selector exists')
+  assert.equal(valueOf(rageSelect), 'ramped')
+  assert.equal(address.location.search, '')
+
+  // Switching to Steady-state 30 Rage updates draft, Current overrides, share URL (rmode=steady), and localStorage.
+  rageSelect.props.onChange({ currentTarget: { value: 'steady' } })
+  assert.equal(valueOf(view.control('rage-mode')), 'steady')
+  horizonInput.props.onInput(inputEvent('10'))
+  submit('save-inputs')
+  assert.equal(requests.at(-1).options.overrides.combat?.rage_mode, 'steady')
+  assert.equal(requests.at(-1).options.overrides.combat?.armour_break_horizon_seconds, 10)
+  assert.match(address.location.search, /combat=armour_break_horizon_seconds:10&rmode=steady/)
+  const saved = JSON.parse(items.get(savedInputsKey))
+  assert.equal(saved.combat?.rage_mode, 'steady')
+  assert.equal(saved.combat?.armour_break_horizon_seconds, 10)
+  const overridesPanel = view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')
+  assert.match(text(overridesPanel), /Rage mode.*Steady-state 30 Rage/)
+  assert.match(text(overridesPanel), /Fight horizon \(Armour Break & Rage\).*10 seconds/)
+
+  // Reloading from localStorage preserves steady mode and custom horizon.
+  view.dispose()
+  view = await mount()
+  assert.equal(valueOf(view.control('rage-mode')), 'steady')
+  assert.equal(valueOf(view.control('armour-break-horizon')), 10)
+
+  // Reloading from share URL with empty localStorage restores rmode=steady cleanly.
+  const sharedQuery = address.location.search
+  view.dispose()
+  items.clear()
+  address.location.search = sharedQuery
+  const decoded = decodeShareUrl(sharedQuery, research)
+  assert.equal(decoded.error, undefined)
+  view = await mount(decoded)
+  assert.equal(valueOf(view.control('rage-mode')), 'steady')
+  assert.equal(valueOf(view.control('armour-break-horizon')), 10)
+
+  // Returning to default ramped mode and default horizon omits both from share URL.
+  view.control('rage-mode').props.onChange({ currentTarget: { value: 'ramped' } })
+  view.control('armour-break-horizon').props.onInput(inputEvent(''))
+  submit('compare-inputs')
+  assert.equal(valueOf(view.control('rage-mode')), 'ramped')
+  assert.equal(requests.at(-1).options.overrides.combat?.rage_mode, undefined)
   assert.equal(address.location.search, '')
 
   view.dispose()

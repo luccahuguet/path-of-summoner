@@ -137,7 +137,7 @@ test('S1–S4 empirical near-tie band and rank stability match the passed gate c
     overrides: { spirit: 100, effective_level: 7, free_warriors_from_sceptre: 2 },
   })
   assert.equal(s1Web.summary.testedPresets, 5)
-  assert.ok(s1Web.summary.nearTieBand > 3.0 && s1Web.summary.nearTieBand < 3.5, `S1 web band ~3.24, got ${s1Web.summary.nearTieBand}`)
+  assert.ok(s1Web.summary.nearTieBand > 2.4 && s1Web.summary.nearTieBand < 3.0, `S1 web band ~2.67, got ${s1Web.summary.nearTieBand}`)
   assert.equal(s1Web.summary.rows[0].stability.holdsRank, true)
   assert.equal(s1Web.summary.rows[0].stability.stabilityLabel, 'Holds #1 across 5/5 presets')
   assert.ok(s1Web.summary.rows.every(r => !r.isNearTie), 'S1 has zero near-ties')
@@ -173,14 +173,22 @@ test('S1–S4 empirical near-tie band and rank stability match the passed gate c
   assert.equal(s2Mastery.summary.rows[0].stability.holdsRank, true)
   assert.equal(s2Mastery.summary.rows[0].stability.stabilityLabel, 'Holds #1 across 5/5 presets')
 
-  // S2 Golden baseline with Level 4 campaign supports (free_warriors_from_sceptre: 0: #2 gap <= derived band, #3 not flagged)
+  // S2 Golden baseline with Level 4 campaign supports: under ramped Rage default, #1 widens its margin past the derived band;
+  // under optional steady-state 30-Rage mode, #2 sits within the derived near-tie band while #3 stays outside.
   const s2Golden = runAllPresets({
     objective: 'balanced',
     overrides: { spirit: 180, effective_level: 10, support_gems_by_level: { 4: 'unlimited' } },
   })
   assert.equal(s2Golden.summary.testedPresets, 5)
-  assert.equal(s2Golden.summary.rows[1].isNearTie, true, 'S2 golden #2 sits within derived near-tie band')
+  assert.equal(s2Golden.summary.rows[0].stability.holdsRank, true)
+  assert.equal(s2Golden.summary.rows[1].isNearTie, false, 'S2 golden #2 sits outside derived near-tie band under ramped Rage default')
   assert.equal(s2Golden.summary.rows[2].isNearTie, false, 'S2 golden #3 is outside near-tie band')
+  const s2GoldenSteady = runAllPresets({
+    objective: 'balanced',
+    overrides: { spirit: 180, effective_level: 10, support_gems_by_level: { 4: 'unlimited' }, combat: { rage_mode: 'steady' } },
+  })
+  assert.equal(s2GoldenSteady.summary.rows[1].isNearTie, true, 'S2 golden #2 sits within derived near-tie band under steady-state Rage')
+  assert.equal(s2GoldenSteady.summary.rows[2].isNearTie, false, 'S2 golden #3 stays outside near-tie band')
 
   // S3 Endgame Lv 20 / 300 Spirit + opt-in Spectres (#1 drops outside top 10 under conservative)
   const s3 = runAllPresets({

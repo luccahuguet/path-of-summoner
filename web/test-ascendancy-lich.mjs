@@ -271,14 +271,24 @@ test('Hand-computed Unholy Might math: base 30%, Blackened Heart per-100 step, f
   const warriorBaseRaw = calculateArmyHits([warriorBaseUnit], 10, baseAssumptions, {})[0].nonCritical.raw
   const warriorHeavy = calculateArmyHits([{ ...warriorBaseUnit, supports: ['Heavy Swing', 'Rage I', 'Muster'], damage_multiplier: 1.21 }], 10, {
     ...baseAssumptions,
+    rage_mode: 'steady',
     sceptre_mods: { ally_damage_percent: 40 },
     ascendancy: { class: 'lich', necromantic_conduit: true, necromantic_conduit_uptime: 1 },
   }, {})[0].nonCritical.raw
-  // Generic multipliers: Rage I (1.3) * sceptre INC (1.4) * Muster (1.21). Heavy Swing (1.35) applies ONLY to Physical!
+  // Generic multipliers: Rage I steady (1.3) * sceptre INC (1.4) * Muster (1.21). Heavy Swing (1.35) applies ONLY to Physical!
   const expectedChaosMult = 0.30 * 1.3 * 1.4 * 1.21
   near(warriorHeavy.chaos[0], warriorBaseRaw.physical[0] * expectedChaosMult, 'Heavy Swing does not scale Chaos, while Rage I + INC + Muster do (min)')
   near(warriorHeavy.chaos[1], warriorBaseRaw.physical[1] * expectedChaosMult, 'Heavy Swing does not scale Chaos, while Rage I + INC + Muster do (max)')
   near(warriorHeavy.physical[0], warriorBaseRaw.physical[0] * 1.35 * 1.3 * 1.4 * 1.21, 'Heavy Swing still scales Physical')
+  // Default ramped Rage also scales Chaos and Physical by the exact same ramped Rage multiplier.
+  const warriorHeavyRampedHit = calculateArmyHits([{ ...warriorBaseUnit, supports: ['Heavy Swing', 'Rage I', 'Muster'], damage_multiplier: 1.21 }], 10, {
+    ...baseAssumptions,
+    sceptre_mods: { ally_damage_percent: 40 },
+    ascendancy: { class: 'lich', necromantic_conduit: true, necromantic_conduit_uptime: 1 },
+  }, {})[0]
+  const rampedMult = warriorHeavyRampedHit.rageRamp.damageMultiplier
+  assert.ok(rampedMult > 1 && rampedMult < 1.3, 'Ramped Rage multiplier sits strictly between 1 and 1.3')
+  near(warriorHeavyRampedHit.nonCritical.raw.chaos[0], warriorBaseRaw.physical[0] * 0.30 * rampedMult * 1.4 * 1.21, 'Ramped Rage scales Extra Chaos identically to Attack hit damage')
 
   // Verify Controlled Destruction (Spell MORE), Meat Shield II, and Multishot II scale Chaos cleanly.
   const mageSpell = [{ ...frostMage[0], supports: ['Controlled Destruction', 'Meat Shield II', 'Multishot II'] }]
