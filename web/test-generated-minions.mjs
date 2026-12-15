@@ -6649,16 +6649,20 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
 </PathOfBuilding2>`
   const fixtureCode = await encodeXmlToPobCode(xml)
 
-  // Set non-PoB inputs before importing to verify PoB import merges instead of silently resetting them.
+  // Set non-PoB inputs before importing, hide default Lv 1, and seed a skill inventory count
+  // to verify PoB import restores hidden defaults while preserving configured counts.
   view.control('bones-of-ullr-efficiency').props.onInput(inputEvent('25'))
   selectSceptreOption(view, 'other')
   view.control('gem-level-bonus').props.onInput(inputEvent('2'))
+  view.control('skill-level-1-remove').props.onClick()
+  view.control('skill-level-3').props.onInput(inputEvent('2'))
+  assert.deepEqual(view.nodes().filter(n => n.props?.['data-skill-level'] !== undefined).map(n => n.props['data-skill-level']), [2, 3, 4, 5])
 
   pobInput().props.onInput({ currentTarget: { value: fixtureCode } })
   assert.equal(importButton().props.disabled, false)
   await importButton().props.onClick()
 
-  // Inputs prefilled from PoB2 while non-PoB inputs are preserved.
+  // Inputs prefilled from PoB2 while non-PoB inputs are preserved and hidden default Lv 1 is restored.
   assert.equal(valueOf(view.control('spirit')), 120)
   assert.equal(valueOf(view.control('effective-level')), 8)
   assert.equal(valueOf(view.control('quality')), 12)
@@ -6668,6 +6672,13 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
   assert.equal(sceptreRadio(view, 'other').props.checked, true)
   assert.equal(workers.at(-1).request.options.overrides.free_warriors_from_sceptre, 0)
   assert.equal(valueOf(view.control('gem-level-bonus')), 2)
+  assert.deepEqual(
+    view.nodes().filter(n => n.props?.['data-skill-level'] !== undefined).map(n => n.props['data-skill-level']).sort((a, b) => a - b),
+    [1, 2, 3, 4, 5],
+    'PoB import restores hidden default Lv 1 row',
+  )
+  assert.equal(valueOf(view.control('skill-level-3')), 2, 'PoB import preserves configured skill inventory count')
+  assert.deepEqual(workers.at(-1).request.options.overrides.skill_gems_by_level, { 3: 2 })
 
   // Import report shows applied summary, Count note and ignored items clearly.
   const reportText = text(node(n => n.props?.class === 'pob-import-report'))
@@ -7229,14 +7240,23 @@ test('Skill gems by level compact UI, sidebar jump, lineup cards, Copy text, sha
   }
   const view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
 
-  // Restored share link populates only the 3 active compact rows (Lv 1, Lv 2, Lv 3), not all 20 levels.
+  // Restored share link keeps pre-shown Lv 1–5 rows with Lv 1–3 set and Lv 4–5 blank (not all 20 levels).
   const activeRows = view.nodes().filter(n => n.props?.['data-skill-level'] !== undefined)
-  assert.deepEqual(activeRows.map(n => n.props['data-skill-level']), [1, 2, 3], 'Compact control renders only active level rows')
+  assert.deepEqual(activeRows.map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5], 'Compact control renders pre-shown Lv 1–5 rows')
   assert.equal(valueOf(view.control('skill-level-1')), 1)
   assert.equal(valueOf(view.control('skill-level-2')), 1)
   assert.equal(valueOf(view.control('skill-level-3')), 1)
+  assert.equal(valueOf(view.control('skill-level-4')), '')
+  assert.equal(valueOf(view.control('skill-level-5')), '')
+  assert.equal(view.control('skill-level-4').props.placeholder, '—')
+  assert.equal(view.control('skill-level-5').props.placeholder, '—')
+  for (const row of activeRows) {
+    const level = row.props['data-skill-level']
+    assert.equal(Boolean(row.props.classList?.['is-set']), level <= 3)
+  }
   assert.ok(view.control('clear-skill-inventory'), 'Clear button renders when inventory is active')
   assert.ok(view.control('skill-level-add-select'), 'Add-level selector renders')
+  assert.equal(valueOf(view.control('skill-level-add-select')), '6')
   assert.ok(view.control('skill-level-add'), 'Add level button renders')
 
   // Explicit UI note names per-species Bind Spectre, Spirit-gem companions, and granted skills with zero semicolons.
@@ -7304,13 +7324,18 @@ test('Skill gems by level compact UI, sidebar jump, lineup cards, Copy text, sha
   const sniperAutoBtn = view.control('sniper-level-custom')
   assert.match(sniperAutoBtn.props.title, /Uses owned skill gems \(shown at best owned gem, Lv 3\)/)
 
-  // Add level adds Lv 4 (next unused level), remove button removes it, Clear clears all rows and sidebar link.
+  // Add level adds Lv 6 (next level not currently visible), remove button removes it, Clear restores blank Lv 1–5 defaults and hides sidebar link.
   view.control('skill-level-add').props.onClick()
-  assert.equal(valueOf(view.control('skill-level-4')), 1)
+  assert.equal(valueOf(view.control('skill-level-6')), 1)
+  view.control('skill-level-6-remove').props.onClick()
+  assertAbsent(view.control('skill-level-6'))
   view.control('skill-level-4-remove').props.onClick()
   assertAbsent(view.control('skill-level-4'))
   view.control('clear-skill-inventory').props.onClick()
-  assert.equal(view.nodes().filter(n => n.props?.['data-skill-level'] !== undefined).length, 0)
+  const skillGrid = view.nodes().find(n => n.props?.class?.includes('skill-inventory-grid'))
+  const rowsAfterClear = skillGrid.children.filter(n => n.props?.['data-skill-level'] !== undefined)
+  assert.deepEqual(rowsAfterClear.map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5])
+  for (const level of [1, 2, 3, 4, 5]) assert.equal(valueOf(view.control(`skill-level-${level}`)), '')
   assertAbsent(view.control('clear-skill-inventory'))
   assertAbsent(view.control('sidebar-open-skill-inventory'))
 
@@ -7896,9 +7921,13 @@ test('Skill gems by level Unlimited toggle, compact rows, display copy, localSto
   }
   const view = await clientView(t, ControlledWorker, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
 
-  // Restored share link populates Lv6 Unlimited and Lv10 finite compact rows.
+  // Restored share link keeps pre-shown blank Lv 1–5 rows alongside Lv6 Unlimited and Lv10 finite compact rows.
   const activeRows = view.nodes().filter(n => n.props?.['data-skill-level'] !== undefined)
-  assert.deepEqual(activeRows.map(n => n.props['data-skill-level']), [6, 10])
+  assert.deepEqual(activeRows.map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5, 6, 10])
+  for (const level of [1, 2, 3, 4, 5]) {
+    assert.equal(valueOf(view.control(`skill-level-${level}`)), '')
+    assert.equal(view.control(`skill-level-${level}`).props.placeholder, '—')
+  }
   const lv6UnlimBtn = view.control('skill-level-6-unlimited')
   const lv10UnlimBtn = view.control('skill-level-10-unlimited')
   assert.ok(lv6UnlimBtn, 'Level 6 row renders Unlimited toggle button')
@@ -8002,21 +8031,53 @@ test('Skill gems by level Unlimited toggle, compact rows, display copy, localSto
     assert.equal(normalizeMinionPlanning(journal, research, parsed).resources.skillGemsByLevel[9], 1)
   }
 
-  // Clear button removes all rows and shows blank help text plainly stating one skill gem summons one minion type.
+  // Clear button restores default blank Lv 1–5 rows and shows blank help text plainly stating one skill gem summons one minion type.
   view.control('clear-skill-inventory').props.onClick()
-  assert.equal(view.nodes().filter(n => n.props?.['data-skill-level'] !== undefined).length, 0)
+  const clearedRows = view.nodes().filter(n => n.props?.['data-skill-level'] !== undefined)
+  assert.deepEqual(clearedRows.map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5])
+  for (const level of [1, 2, 3, 4, 5]) assert.equal(valueOf(view.control(`skill-level-${level}`)), '')
+  assertAbsent(view.control('clear-skill-inventory'))
   assertAbsent(view.control('sidebar-open-skill-inventory'))
   const blankFieldsetText = text(view.nodes().find(n => n.props?.id === 'skill-gems-by-level'))
   assert.match(blankFieldsetText, /One skill gem summons one minion type/)
   assert.doesNotMatch(blankFieldsetText, /;/)
 
-  // Restoring from saved localStorage (without URL params) reloads { 6: 'unlimited', 10: 1 } cleanly.
+  // Hide a default row, add a blank extra row (Lv 8), restore { 6: 'unlimited', 10: 1 }, and SAVE while that session state is active:
+  // session-only hidden defaults and blank extra rows must NOT persist across reloads, while finite & Unlimited counts survive.
+  view.control('skill-level-1-remove').props.onClick()
+  view.control('skill-level-add-select').props.onChange({ currentTarget: { value: '6' } })
+  view.control('skill-level-add').props.onClick()
+  view.control('skill-level-6-unlimited').props.onClick()
+  view.control('skill-level-add-select').props.onChange({ currentTarget: { value: '8' } })
+  view.control('skill-level-add').props.onClick()
+  view.control('skill-level-8').props.onInput(inputEvent(''))
+  view.control('skill-level-add-select').props.onChange({ currentTarget: { value: '10' } })
+  view.control('skill-level-add').props.onClick()
+  assert.deepEqual(view.nodes().filter(n => n.props?.['data-skill-level'] !== undefined).map(n => n.props['data-skill-level']), [2, 3, 4, 5, 6, 8, 10])
+  items.delete(savedInputsKey)
+  assert.equal(items.has(savedInputsKey), false, 'Cleared prior saved key before second Save')
+  view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning').props.onSubmit({ preventDefault() {}, submitter: { name: 'save-inputs' } })
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).skill_gems_by_level, { 6: 'unlimited', 10: 1 }, 'Saving with hidden Lv 1 and blank extra Lv 8 writes a fresh payload with only configured counts')
+
+  // Restoring from saved localStorage (without URL params) reloads { 6: 'unlimited', 10: 1 } cleanly with defaults Lv 1–5 restored and blank extra Lv 8 gone.
   const restoreAddress = browserAddress(t, '')
   const restored = await clientView(t, ControlledWorker, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.deepEqual(restored.nodes().filter(n => n.props?.['data-skill-level'] !== undefined).map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5, 6, 10])
   assert.equal(restored.control('skill-level-6-unlimited').props['aria-pressed'], true)
   assert.equal(valueOf(restored.control('skill-level-10')), 1)
+  assertAbsent(restored.control('skill-level-8'))
   assert.ok(Array.isArray(address.replaced) && Array.isArray(restoreAddress.replaced))
   restored.dispose()
+
+  // Clear localStorage so the shared URL (?v=1&skinv=6xinf,10x1) MUST hydrate strictly from URL params (not storage fallback).
+  items.clear()
+  browserAddress(t, '?v=1&skinv=6xinf,10x1')
+  const sharedRestored = await clientView(t, ControlledWorker, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.deepEqual(sharedRestored.nodes().filter(n => n.props?.['data-skill-level'] !== undefined).map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5, 6, 10])
+  assert.equal(sharedRestored.control('skill-level-6-unlimited').props['aria-pressed'], true)
+  assert.equal(valueOf(sharedRestored.control('skill-level-10')), 1)
+  assertAbsent(sharedRestored.control('skill-level-8'))
+  sharedRestored.dispose()
   view.dispose()
 })
 
@@ -9432,5 +9493,177 @@ test('Minion Mastery appears in Support pool, toggles nosup=minion-mastery, and 
   submit()
   assert.ok(requests.at(-1).options.overrides.excluded_supports?.includes('Minion Mastery'))
   assert.match(address.location.search, /nosup=minion-mastery/)
+  view.dispose()
+})
+
+test('Skill gems by level pre-shows blank Lv 1-5 rows by default without altering overrides, hint text, localStorage, or share URL, and supports remove, Add level, Clear, and Reset', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t, '')
+  const requests = []
+  const workers = []
+  class ControlledWorker {
+    constructor() { workers.push(this) }
+    postMessage(request) { this.request = request; requests.push(request) }
+    terminate() {}
+  }
+  const view = await clientView(t, ControlledWorker, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  const form = () => view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning')
+  const submit = (name = 'compare-inputs') => form().props.onSubmit({ preventDefault() {}, submitter: { name } })
+  const skillRows = () => (view.nodes().find(n => n.props?.class?.includes('skill-inventory-grid'))?.children ?? []).filter(n => n.props?.['data-skill-level'] !== undefined)
+
+  // Default state renders Lv 1–5 rows as blank without is-set, defaults Add level to Lv 6, and leaves skill_gems_by_level undefined.
+  assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5])
+  for (const row of skillRows()) {
+    const level = row.props['data-skill-level']
+    assert.equal(Boolean(row.props.classList?.['is-set']), false, `Lv ${level} blank row is not marked is-set`)
+    assert.equal(Boolean(row.props.classList?.['is-unlimited']), false, `Lv ${level} blank row is not marked is-unlimited`)
+    assert.equal(valueOf(view.control(`skill-level-${level}`)), '')
+    assert.equal(view.control(`skill-level-${level}`).props.placeholder, '—')
+    assert.equal(view.control(`skill-level-${level}-decrease`).props.disabled, true)
+    assert.equal(view.control(`skill-level-${level}-increase`).props.disabled, false)
+    assert.equal(view.control(`skill-level-${level}-unlimited`).props['aria-pressed'], false)
+  }
+  assertAbsent(view.control('clear-skill-inventory'))
+  assertAbsent(view.control('sidebar-open-skill-inventory'))
+  const addSelect = view.control('skill-level-add-select')
+  assert.equal(valueOf(addSelect), '6', 'Add level dropdown defaults to Lv 6 when Lv 1–5 are visible')
+  const optionValues = addSelect.children.filter(c => c.type === 'option').map(c => Number(c.props.value))
+  assert.deepEqual(optionValues, [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20])
+
+  // Blank pre-shown rows leave full default worker overrides, hint text, localStorage (absent on render), and share URL identical to no skill gem inventory.
+  assert.equal(items.has(savedInputsKey), false, 'Rendering pre-shown blank Lv 1–5 rows leaves savedInputsKey absent in localStorage')
+  const initialRequest = requests.at(-1)
+  assert.deepEqual(initialRequest.options.overrides, publicDefaultInputs, 'Initial worker overrides match publicDefaultInputs identically')
+  assert.equal(initialRequest.options.overrides.skill_gems_by_level, undefined)
+  assert.equal(address.location.search, '')
+  const defaultFieldsetText = text(view.nodes().find(n => n.props?.id === 'skill-gems-by-level'))
+  assert.match(defaultFieldsetText, /Optional uncut skill gems you own \(Lv 1–Lv 20\)\. Blank uses Gem level above\./)
+  assert.doesNotMatch(defaultFieldsetText, /Using owned skill gems|;/)
+  submit('save-inputs')
+  const savedPayload = JSON.parse(items.get(savedInputsKey))
+  assert.deepEqual(savedPayload, publicDefaultInputs, 'Saved payload matches publicDefaultInputs identically with skill_gems_by_level omitted')
+  assert.equal(savedPayload.skill_gems_by_level, undefined)
+  assert.equal(address.location.search, '')
+
+  // Typing directly into a blank pre-shown row activates is-set, worker override, and skinv, and remembers the finite count across Unlimited toggle.
+  view.control('skill-level-4').props.onInput(inputEvent('3'))
+  assert.equal(valueOf(view.control('skill-level-4')), 3)
+  assert.equal(Boolean(skillRows().find(n => n.props['data-skill-level'] === 4).props.classList?.['is-set']), true)
+  submit('compare-inputs')
+  assert.deepEqual(requests.at(-1).options.overrides.skill_gems_by_level, { 4: 3 })
+  assert.match(address.location.search, /skinv=4x3/)
+  view.control('skill-level-4-unlimited').props.onClick()
+  assert.equal(view.control('skill-level-4-unlimited').props['aria-pressed'], true, 'First Unlimited click enables Unlimited on Lv 4')
+  assert.equal(view.control('skill-level-4').props.placeholder, '∞')
+  view.control('skill-level-4-unlimited').props.onClick()
+  assert.equal(view.control('skill-level-4-unlimited').props['aria-pressed'], false, 'Second Unlimited click disables Unlimited on Lv 4')
+  assert.equal(valueOf(view.control('skill-level-4')), 3, 'Turning Unlimited off restores the prior finite count (3)')
+  // Clicking Clear discards the remembered finite count (3) so a subsequent Unlimited toggle off falls back to 1.
+  view.control('clear-skill-inventory').props.onClick()
+  view.control('skill-level-4-unlimited').props.onClick()
+  assert.equal(view.control('skill-level-4-unlimited').props['aria-pressed'], true, 'Unlimited activates after Clear')
+  assert.equal(view.control('skill-level-4').props.placeholder, '∞')
+  view.control('skill-level-4-unlimited').props.onClick()
+  assert.equal(view.control('skill-level-4-unlimited').props['aria-pressed'], false)
+  assert.equal(valueOf(view.control('skill-level-4')), 1, 'Clear discarded remembered finite count (3), falling back to 1')
+  view.control('clear-skill-inventory').props.onClick()
+  assertAbsent(view.control('clear-skill-inventory'))
+
+  // Clicking + on a blank pre-shown row activates the constraint and emits skinv in the share URL.
+  view.control('skill-level-3-increase').props.onClick()
+  assert.equal(valueOf(view.control('skill-level-3')), 1)
+  assert.equal(Boolean(skillRows().find(n => n.props['data-skill-level'] === 3).props.classList?.['is-set']), true)
+  assert.ok(view.control('clear-skill-inventory'))
+  assert.match(text(view.control('sidebar-open-skill-inventory')), /Lv3 ×1/)
+  submit('compare-inputs')
+  assert.deepEqual(requests.at(-1).options.overrides.skill_gems_by_level, { 3: 1 })
+  assert.match(address.location.search, /skinv=3x1/)
+
+  // Clearing a pre-shown row's input removes the constraint without hiding the row.
+  view.control('skill-level-3').props.onInput(inputEvent(''))
+  assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5])
+  assert.equal(valueOf(view.control('skill-level-3')), '')
+  assert.equal(Boolean(skillRows().find(n => n.props['data-skill-level'] === 3).props.classList?.['is-set']), false)
+  assertAbsent(view.control('clear-skill-inventory'))
+  assertAbsent(view.control('sidebar-open-skill-inventory'))
+  submit('compare-inputs')
+  assert.equal(requests.at(-1).options.overrides.skill_gems_by_level, undefined)
+  assert.equal(address.location.search, '')
+
+  // Clicking Unlimited on a blank pre-shown row sets unlimited and emits skinv=2xinf.
+  view.control('skill-level-2-unlimited').props.onClick()
+  assert.equal(view.control('skill-level-2-unlimited').props['aria-pressed'], true)
+  assert.equal(view.control('skill-level-2').props.placeholder, '∞')
+  assert.equal(Boolean(skillRows().find(n => n.props['data-skill-level'] === 2).props.classList?.['is-set']), true)
+  assert.equal(Boolean(skillRows().find(n => n.props['data-skill-level'] === 2).props.classList?.['is-unlimited']), true)
+  submit('compare-inputs')
+  assert.match(address.location.search, /skinv=2xinf/)
+
+  // Clicking × on a pre-shown row clears its value and hides it for the session, returning it to Add level.
+  view.control('skill-level-2-remove').props.onClick()
+  assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [1, 3, 4, 5])
+  assertAbsent(view.control('skill-level-2'))
+  assert.ok(view.control('clear-skill-inventory'), 'Clear stays visible when a default row is hidden')
+  const optionsAfterRemove = view.control('skill-level-add-select').children.filter(c => c.type === 'option').map(c => Number(c.props.value))
+  assert.equal(optionsAfterRemove[0], 2, 'Removed Lv 2 reappears in Add level dropdown')
+  assert.equal(valueOf(view.control('skill-level-add-select')), '6', 'Dropdown stays on Lv 6 until user selects another level')
+  submit('compare-inputs')
+  assert.equal(requests.at(-1).options.overrides.skill_gems_by_level, undefined)
+  assert.equal(address.location.search, '')
+
+  // Selecting hidden Lv 2 in Add level and clicking Add level restores Lv 2 with value 1.
+  view.control('skill-level-add-select').props.onChange({ currentTarget: { value: '2' } })
+  view.control('skill-level-add').props.onClick()
+  assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5])
+  assert.equal(valueOf(view.control('skill-level-2')), 1)
+
+  // Clear Lv 2 so Lv 6 becomes the sole configured level, then test blank extra-row transition cleanly.
+  view.control('skill-level-2').props.onInput(inputEvent(''))
+  assertAbsent(view.control('clear-skill-inventory'))
+
+  // Add level adds Lv 6 cleanly as the sole configured level; clearing its input keeps the row mounted,
+  // drops skill_gems_by_level to undefined, keeps Clear visible, and × removes the blank row and returns Lv 6 to the dropdown.
+  view.control('skill-level-add').props.onClick()
+  assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5, 6])
+  assert.equal(valueOf(view.control('skill-level-6')), 1)
+  assert.equal(valueOf(view.control('skill-level-add-select')), '7')
+  view.control('skill-level-6').props.onInput(inputEvent(''))
+  assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5, 6], 'Clearing sole Lv 6 input keeps the row mounted while editing')
+  assert.equal(Boolean(skillRows().find(n => n.props['data-skill-level'] === 6).props.classList?.['is-set']), false)
+  assert.ok(view.control('clear-skill-inventory'), 'Clear stays visible while a blank extra row exists')
+  submit('compare-inputs')
+  assert.equal(requests.at(-1).options.overrides.skill_gems_by_level, undefined, 'Blank sole Lv 6 leaves skill_gems_by_level undefined')
+  assert.equal(address.location.search, '', 'Blank sole Lv 6 omits skinv from share URL')
+  view.control('skill-level-6-remove').props.onClick()
+  assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5])
+  assertAbsent(view.control('clear-skill-inventory'))
+  const optionsAfterRemove6 = view.control('skill-level-add-select').children.filter(c => c.type === 'option').map(c => Number(c.props.value))
+  assert.equal(optionsAfterRemove6[0], 6, 'Removed blank Lv 6 returns to Add level dropdown')
+  // Re-add Lv 6, type 4, then remove via × cleanly.
+  view.control('skill-level-add-select').props.onChange({ currentTarget: { value: '6' } })
+  view.control('skill-level-add').props.onClick()
+  view.control('skill-level-6').props.onInput(inputEvent('4'))
+  assert.equal(valueOf(view.control('skill-level-6')), 4)
+  view.control('skill-level-6-remove').props.onClick()
+  assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5])
+
+  // Clear restores hidden Lv 1–5 rows, clears all counts, and resets Add level to Lv 6.
+  view.control('skill-level-1-remove').props.onClick()
+  assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [2, 3, 4, 5])
+  view.control('clear-skill-inventory').props.onClick()
+  assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5])
+  for (const level of [1, 2, 3, 4, 5]) assert.equal(valueOf(view.control(`skill-level-${level}`)), '')
+  assert.equal(valueOf(view.control('skill-level-add-select')), '6')
+  assertAbsent(view.control('clear-skill-inventory'))
+
+  // Global Reset also restores hidden default Lv 1–5 rows.
+  view.control('skill-level-1-remove').props.onClick()
+  view.control('skill-level-5-remove').props.onClick()
+  assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [2, 3, 4])
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.deepEqual(skillRows().map(n => n.props['data-skill-level']), [1, 2, 3, 4, 5])
+  assert.equal(valueOf(view.control('skill-level-add-select')), '6')
+  assertAbsent(view.control('clear-skill-inventory'))
+
   view.dispose()
 })

@@ -2444,23 +2444,34 @@ export default function GeneratedMinions(props: {
     return prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, objective: objective(), case: props.case, overrides: inputs })
   }
   const draftComparison = createMemo(() => { try { return prepareDraft(currentInputs()) } catch { return undefined } })
+  const defaultVisibleSkillLevels: readonly SkillGemLevel[] = [1, 2, 3, 4, 5]
+  const [hiddenDefaultSkillLevels, setHiddenDefaultSkillLevels] = createSignal<ReadonlySet<SkillGemLevel>>(new Set())
+  const [addedExtraSkillLevels, setAddedExtraSkillLevels] = createSignal<ReadonlySet<SkillGemLevel>>(new Set())
   const hasSkillInventory = createMemo(() => {
     const map = draft().skill_gems_by_level
     return map !== undefined && skillGemLevels.some(level => map[level] !== undefined)
   })
+  const canClearSkillInventory = createMemo(() =>
+    hasSkillInventory() || hiddenDefaultSkillLevels().size > 0 || addedExtraSkillLevels().size > 0,
+  )
   const draftSkillInventory = createMemo(() => {
     try { return normalizeSkillGemsByLevel(draft().skill_gems_by_level) } catch { return null }
   })
-  const activeSkillLevels = createMemo(() => {
+  const visibleSkillLevels = createMemo(() => {
     const map = draft().skill_gems_by_level
-    if (!map) return [] as SkillGemLevel[]
-    return skillGemLevels.filter(level => map[level] !== undefined)
+    const hidden = hiddenDefaultSkillLevels()
+    const extra = addedExtraSkillLevels()
+    return skillGemLevels.filter(level =>
+      (defaultVisibleSkillLevels.includes(level) && !hidden.has(level))
+      || extra.has(level)
+      || map?.[level] !== undefined,
+    )
   })
   const availableSkillLevels = createMemo(() => {
-    const active = new Set(activeSkillLevels())
-    return skillGemLevels.filter(level => !active.has(level))
+    const visible = new Set(visibleSkillLevels())
+    return skillGemLevels.filter(level => !visible.has(level))
   })
-  const [addSkillLevel, setAddSkillLevel] = createSignal<SkillGemLevel>(1)
+  const [addSkillLevel, setAddSkillLevel] = createSignal<SkillGemLevel>(6)
   const selectedAddSkillLevel = createMemo<SkillGemLevel>(() => {
     const available = availableSkillLevels()
     if (!available.length) return 1
@@ -2752,6 +2763,8 @@ export default function GeneratedMinions(props: {
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) lastFiniteSkillCounts.set(level, value)
     else if (value === undefined) lastFiniteSkillCounts.delete(level)
     setDraft(previous => {
+      const currentValue = previous.skill_gems_by_level?.[level]
+      if (Object.is(currentValue, value)) return previous
       const nextMap: SkillGemsByLevel = { ...previous.skill_gems_by_level }
       if (value === undefined) delete nextMap[level]
       else nextMap[level] = value
@@ -2760,6 +2773,19 @@ export default function GeneratedMinions(props: {
       if (hasAny) next.skill_gems_by_level = nextMap
       else delete next.skill_gems_by_level
       return next
+    })
+  }
+  const setSkillLevelFromInput = (level: SkillGemLevel, value: number | undefined) => {
+    batch(() => {
+      if (value === undefined && !defaultVisibleSkillLevels.includes(level)) {
+        setAddedExtraSkillLevels(previous => {
+          if (previous.has(level)) return previous
+          const next = new Set(previous)
+          next.add(level)
+          return next
+        })
+      }
+      setSkillLevel(level, value)
     })
   }
   const toggleSkillLevelUnlimited = (level: SkillGemLevel) => {
@@ -2785,16 +2811,62 @@ export default function GeneratedMinions(props: {
   const addSkillLevelRow = () => {
     const level = selectedAddSkillLevel()
     if (!availableSkillLevels().includes(level)) return
-    setSkillLevel(level, 1)
     const remaining = availableSkillLevels().filter(l => l !== level)
-    if (remaining.length) setAddSkillLevel(remaining.find(l => l > level) ?? remaining[0])
+    batch(() => {
+      if (defaultVisibleSkillLevels.includes(level)) {
+        setHiddenDefaultSkillLevels(previous => {
+          if (!previous.has(level)) return previous
+          const next = new Set(previous)
+          next.delete(level)
+          return next
+        })
+      } else {
+        setAddedExtraSkillLevels(previous => {
+          if (previous.has(level)) return previous
+          const next = new Set(previous)
+          next.add(level)
+          return next
+        })
+      }
+      setSkillLevel(level, 1)
+      if (remaining.length) setAddSkillLevel(remaining.find(l => l > level) ?? remaining[0])
+    })
+  }
+  const removeSkillLevelRow = (level: SkillGemLevel) => {
+    batch(() => {
+      if (defaultVisibleSkillLevels.includes(level)) {
+        setHiddenDefaultSkillLevels(previous => {
+          if (previous.has(level)) return previous
+          const next = new Set(previous)
+          next.add(level)
+          return next
+        })
+      } else {
+        setAddedExtraSkillLevels(previous => {
+          if (!previous.has(level)) return previous
+          const next = new Set(previous)
+          next.delete(level)
+          return next
+        })
+      }
+      setSkillLevel(level, undefined)
+    })
+  }
+  const resetSkillLevelVisibility = () => {
+    lastFiniteSkillCounts.clear()
+    setHiddenDefaultSkillLevels(new Set<SkillGemLevel>())
+    setAddedExtraSkillLevels(new Set<SkillGemLevel>())
+    setAddSkillLevel(6)
   }
   const clearSkillInventory = () => {
-    lastFiniteSkillCounts.clear()
-    setDraft(previous => {
-      const next: PlanningOverrides = { ...previous }
-      delete next.skill_gems_by_level
-      return next
+    batch(() => {
+      resetSkillLevelVisibility()
+      setDraft(previous => {
+        if (previous.skill_gems_by_level === undefined) return previous
+        const next: PlanningOverrides = { ...previous }
+        delete next.skill_gems_by_level
+        return next
+      })
     })
   }
   const openSkillInventory = () => {
@@ -3084,6 +3156,7 @@ export default function GeneratedMinions(props: {
         setStoicSelected(hasDisc)
         setDisciplineEnabled(hasDisc)
         setSceptreAddedHalf({})
+        resetSkillLevelVisibility()
         setDraft(structuredClone(imported.overrides))
         setImportedSandbox(imported.sandboxRows.length ? { id: ++nextImportedSandboxId, rows: imported.sandboxRows } : undefined)
         apply(imported.overrides)
@@ -3124,6 +3197,7 @@ export default function GeneratedMinions(props: {
       setStoicSelected(false)
       setDisciplineEnabled(false)
       setSceptreAddedHalf({})
+      resetSkillLevelVisibility()
       setDraft({ ...defaultLevels })
       apply({ ...defaultLevels })
     })
@@ -4237,31 +4311,31 @@ export default function GeneratedMinions(props: {
           <fieldset id="skill-gems-by-level" class="support-inventory skill-inventory">
             <legend>
               <span class="field-label"><InputIcon path={inputIconPaths.gemLevel} />Skill gems by level</span>
-              <Show when={hasSkillInventory()}>
+              <Show when={canClearSkillInventory()}>
                 <button type="button" name="clear-skill-inventory" class="support-inventory-clear" aria-label="Clear Skill gems by level" onClick={clearSkillInventory}>Clear</button>
               </Show>
             </legend>
             <div class="skill-inventory-controls">
-              <Show when={activeSkillLevels().length}>
+              <Show when={visibleSkillLevels().length}>
                 <div class="support-inventory-grid skill-inventory-grid">
-                  <For each={activeSkillLevels()}>{level => {
+                  <For each={visibleSkillLevels()}>{level => {
                     const count = () => draft().skill_gems_by_level?.[level]
                     const unlimited = () => isUnlimitedSkillCount(count())
                     const decreaseDisabled = () => {
                       const current = count()
                       return current === undefined || isUnlimitedSkillCount(current) || (typeof current === 'number' && Number.isFinite(current) && current <= 0)
                     }
-                    return <div class="support-inventory-row skill-inventory-row is-set" data-skill-level={level} classList={{ 'is-unlimited': unlimited() }}>
+                    return <div class="support-inventory-row skill-inventory-row" data-skill-level={level} classList={{ 'is-set': count() !== undefined, 'is-unlimited': unlimited() }}>
                       <div class="support-inventory-row-head skill-inventory-row-head">
                         <span class="support-inventory-label">Lv {level}</span>
                         <div class="skill-inventory-row-actions">
                           <button type="button" name={`skill-level-${level}-unlimited`} class="support-inventory-unlimited" classList={{ 'is-active': unlimited() }} aria-pressed={unlimited()} aria-label={`Unlimited Level ${level} skill gems`} title={unlimited() ? `Turn off unlimited for Level ${level} skill gems` : `Mark Level ${level} skill gems as unlimited`} onClick={() => toggleSkillLevelUnlimited(level)}><span aria-hidden="true">∞</span> Unlimited</button>
                           <button type="button" name={`skill-level-${level}-remove`} class="skill-inventory-remove" aria-label={`Remove Level ${level} skill gems`} title={`Remove Level ${level}`} onClick={event => {
                             const container = event?.currentTarget?.closest?.('fieldset')
-                            const currentLevels = activeSkillLevels()
+                            const currentLevels = visibleSkillLevels()
                             const idx = currentLevels.indexOf(level)
                             const nextLevel = currentLevels[idx + 1] ?? currentLevels[idx - 1]
-                            setSkillLevel(level, undefined)
+                            removeSkillLevelRow(level)
                             queueMicrotask(() => {
                               if (!container) return
                               const target = (nextLevel !== undefined
@@ -4276,7 +4350,7 @@ export default function GeneratedMinions(props: {
                       <div class="sidebar-stepper support-inventory-stepper" role="group" aria-label={`Level ${level} skill gems`}>
                         <button type="button" name={`skill-level-${level}-decrease`} class="sidebar-step" aria-label={`Decrease Level ${level} skill gems`} disabled={decreaseDisabled()} onClick={() => stepSkillLevel(level, -1)}>−</button>
                         <div class="sidebar-stepper-value">
-                          <NumberInput name={`skill-level-${level}`} class="sidebar-stepper-input" min="0" step="1" inputmode="numeric" aria-label={`Level ${level} skill gems`} placeholder={unlimited() ? '∞' : '0'} value={typeof count() === 'number' ? count() as number : ''} onValue={value => setSkillLevel(level, value)} />
+                          <NumberInput name={`skill-level-${level}`} class="sidebar-stepper-input" min="0" step="1" inputmode="numeric" aria-label={`Level ${level} skill gems`} placeholder={unlimited() ? '∞' : '—'} value={typeof count() === 'number' ? count() as number : ''} onValue={value => setSkillLevelFromInput(level, value)} />
                         </div>
                         <button type="button" name={`skill-level-${level}-increase`} class="sidebar-step" aria-label={`Increase Level ${level} skill gems`} disabled={unlimited()} onClick={() => stepSkillLevel(level, 1)}>+</button>
                       </div>
@@ -4289,7 +4363,7 @@ export default function GeneratedMinions(props: {
                   <label class="skill-inventory-add-label">
                     <span class="sr-only">Skill gem level to add</span>
                     <select name="skill-level-add-select" class="skill-inventory-select" aria-label="Skill gem level to add" value={String(selectedAddSkillLevel())} onChange={event => setAddSkillLevel(Number(event.currentTarget.value) as SkillGemLevel)}>
-                      <For each={availableSkillLevels()}>{level => <option value={String(level)}>Lv {level}</option>}</For>
+                      <For each={availableSkillLevels()}>{level => <option value={String(level)} selected={level === selectedAddSkillLevel()}>Lv {level}</option>}</For>
                     </select>
                   </label>
                   <button type="button" name="skill-level-add" class="journal-button" onClick={addSkillLevelRow}>Add level</button>

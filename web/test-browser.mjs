@@ -4011,6 +4011,8 @@ if (!hasSmokeUrlFlag) {
           const rows = [...document.querySelectorAll('#skill-gems-by-level [data-skill-level]')].map(el => ({
             level: Number(el.dataset.skillLevel),
             value: el.querySelector('input')?.value ?? '',
+            isSet: el.classList.contains('is-set'),
+            placeholder: el.querySelector('input')?.placeholder ?? '',
           }))
           const firstCard = document.querySelector('.generated-card')
           const details = firstCard?.querySelector(':scope > details')
@@ -4039,10 +4041,12 @@ if (!hasSmokeUrlFlag) {
         assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow with Skill gems by level`)
         assert.equal(state.fieldsetVisible, true, `${viewport.width}px: Skill gems by level fieldset is visible`)
         assert.deepEqual(state.rows, [
-          { level: 1, value: '1' },
-          { level: 2, value: '1' },
-          { level: 3, value: '1' },
-        ], `${viewport.width}px: compact control shows only the 3 active rows`)
+          { level: 1, value: '1', isSet: true, placeholder: '—' },
+          { level: 2, value: '1', isSet: true, placeholder: '—' },
+          { level: 3, value: '1', isSet: true, placeholder: '—' },
+          { level: 4, value: '', isSet: false, placeholder: '—' },
+          { level: 5, value: '', isSet: false, placeholder: '—' },
+        ], `${viewport.width}px: compact control shows Lv 1–5 with Lv 1–3 set and Lv 4–5 blank`)
         assert.match(state.fieldsetText, /one Level 7\+ gem per Spectre species/)
         assert.match(state.fieldsetText, /Wolf Pack, Rhoa Companion \(Spirit gems\), sceptre Warriors, and Infernal Hound do not use these gems/)
         assert.doesNotMatch(state.fieldsetText, /;/)
@@ -4054,20 +4058,28 @@ if (!hasSmokeUrlFlag) {
         assert.equal(state.hasClearBtn, true)
         assert.match(state.urlSearch, /skinv=1x1,2x1,3x1/)
 
-        // Test adding a level and clearing removes all compact rows and strips skinv from the URL on Compare.
+        // Test adding a level appends Lv 6 and clearing restores the 5 default blank rows and hides sidebar link.
         const afterClear = await cdp.evaluate(page.sessionId, `(async () => {
           document.querySelector('button[name="skill-level-add"]')?.click()
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           const countAfterAdd = document.querySelectorAll('#skill-gems-by-level [data-skill-level]').length
+          const lv6Value = document.querySelector('input[name="skill-level-6"]')?.value ?? ''
           document.querySelector('button[name="clear-skill-inventory"]')?.click()
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-          const countAfterClear = document.querySelectorAll('#skill-gems-by-level [data-skill-level]').length
+          const clearedRows = [...document.querySelectorAll('#skill-gems-by-level [data-skill-level]')].map(el => ({
+            level: Number(el.dataset.skillLevel),
+            value: el.querySelector('input')?.value ?? '',
+            isSet: el.classList.contains('is-set'),
+          }))
           const sidebarAfterClear = Boolean(document.querySelector('button[name="sidebar-open-skill-inventory"]'))
-          return { countAfterAdd, countAfterClear, sidebarAfterClear, pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }
+          const clearBtnAfterClear = Boolean(document.querySelector('button[name="clear-skill-inventory"]'))
+          return { countAfterAdd, lv6Value, clearedRows, sidebarAfterClear, clearBtnAfterClear, pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }
         })()`)
-        assert.equal(afterClear.countAfterAdd, 4, `${viewport.width}px: Add level appends one compact row`)
-        assert.equal(afterClear.countAfterClear, 0, `${viewport.width}px: Clear removes all compact rows`)
+        assert.equal(afterClear.countAfterAdd, 6, `${viewport.width}px: Add level appends Lv 6`)
+        assert.equal(afterClear.lv6Value, '1', `${viewport.width}px: Added Lv 6 defaults to 1`)
+        assert.deepEqual(afterClear.clearedRows, [1, 2, 3, 4, 5].map(level => ({ level, value: '', isSet: false })), `${viewport.width}px: Clear restores 5 default blank rows`)
         assert.equal(afterClear.sidebarAfterClear, false, `${viewport.width}px: Clear hides sidebar Skill gems link`)
+        assert.equal(afterClear.clearBtnAfterClear, false, `${viewport.width}px: Clear hides itself once defaults are restored`)
         assert.equal(afterClear.pageOverflow, 0, `${viewport.width}px: zero overflow after Clear`)
       } finally {
         await page.close()
@@ -4641,17 +4653,22 @@ if (!hasSmokeUrlFlag) {
 
         assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow with Skill gems by level Unlimited`)
         assert.equal(state.fieldsetOverflow, 0, `${viewport.width}px: Skill gems by level fieldset has zero internal overflow`)
-        assert.equal(state.rows.length, 2, `${viewport.width}px: renders Lv6 and Lv10 compact rows`)
+        assert.deepEqual(state.rows.map(r => r.level), [1, 2, 3, 4, 5, 6, 10], `${viewport.width}px: renders default Lv 1–5 plus Lv6 and Lv10 compact rows`)
         assert.ok(state.rows.every(r => r.overflow === 0), `${viewport.width}px: every skill level row has zero horizontal overflow`)
-        assert.equal(state.rows[0].level, 6)
-        assert.equal(state.rows[0].pressed, 'true', `${viewport.width}px: Lv6 Unlimited button is pressed`)
-        assert.equal(state.rows[0].value, '')
-        assert.equal(state.rows[0].placeholder, '∞')
-        assert.equal(state.rows[1].level, 10)
-        assert.equal(state.rows[1].pressed, 'false')
-        assert.equal(state.rows[1].value, '1')
+        for (const blankRow of state.rows.slice(0, 5)) {
+          assert.equal(blankRow.pressed, 'false')
+          assert.equal(blankRow.value, '')
+          assert.equal(blankRow.placeholder, '—')
+        }
+        const lv6Row = state.rows.find(r => r.level === 6)
+        const lv10Row = state.rows.find(r => r.level === 10)
+        assert.equal(lv6Row.pressed, 'true', `${viewport.width}px: Lv6 Unlimited button is pressed`)
+        assert.equal(lv6Row.value, '')
+        assert.equal(lv6Row.placeholder, '∞')
+        assert.equal(lv10Row.pressed, 'false')
+        assert.equal(lv10Row.value, '1')
         const maxRatio = viewport.mobile ? 0.52 : 0.45
-        assert.ok(state.rows[0].stepperWidth < state.skillFieldsetWidth * maxRatio, `${viewport.width}px: Skill gem stepper stays compact (${Math.round(state.rows[0].stepperWidth)}px inside ${Math.round(state.skillFieldsetWidth)}px fieldset)`)
+        assert.ok(lv6Row.stepperWidth < state.skillFieldsetWidth * maxRatio, `${viewport.width}px: Skill gem stepper stays compact (${Math.round(lv6Row.stepperWidth)}px inside ${Math.round(state.skillFieldsetWidth)}px fieldset)`)
         assert.match(state.fieldsetText, /One skill gem summons one minion type/)
         assert.doesNotMatch(state.fieldsetText, /Infinity|;/)
         assert.ok(state.cardCount > 0, `${viewport.width}px: ranked lineup cards render`)
@@ -4662,10 +4679,12 @@ if (!hasSmokeUrlFlag) {
         assert.match(state.sidebarText, /Lv6 unlimited · Lv10 ×1/)
         assert.match(state.urlSearch, /skinv=6xinf,10x1/)
 
-        // Remove Lv10 leaving ONLY ONE row (Lv6) and verify it STILL stays compact (does not stretch full width!),
+        // Remove Lv1–5 and Lv10 leaving ONLY ONE row (Lv6) and verify it STILL stays compact (does not stretch full width!),
         // and verify Unlimited toggles cleanly finite <-> unlimited live!
         const singleRowAndToggle = await cdp.evaluate(page.sessionId, `(async () => {
-          document.querySelector('button[name="skill-level-10-remove"]')?.click()
+          for (const lvl of [1, 2, 3, 4, 5, 10]) {
+            document.querySelector(\`button[name="skill-level-\${lvl}-remove"]\`)?.click()
+          }
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           const fieldsetWidth = document.querySelector('#skill-gems-by-level')?.getBoundingClientRect().width ?? 0
           const onlyRow = document.querySelector('#skill-gems-by-level [data-skill-level="6"]')
@@ -5988,6 +6007,210 @@ if (!hasSmokeUrlFlag) {
         } finally {
           await page.close()
         }
+      }
+    }
+  })
+
+  test('Skill gems by level pre-shows blank Lv 1-5 rows by default without changing results or share URL, supports remove/Add level/Clear, and has zero overflow across 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-skill-gem-default-'))
+    let server, cdp
+    t.after(async () => { await cdp?.close(); await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+    server = await serveDist()
+    cdp = await openCdpChrome(join(directory, 'chrome'))
+
+    for (const viewport of [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `default skill gem pre-shown page settled at ${viewport.width}px`)
+        const initial = await cdp.evaluate(page.sessionId, `(async () => {
+          const step2 = document.querySelector('details[data-step="step2"]')
+          if (step2) step2.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const fieldset = document.querySelector('#skill-gems-by-level')
+          const readCards = () => [...document.querySelectorAll('.generated-card')].map(card => ({
+            id: card.dataset.candidateId ?? '',
+            score: card.dataset.score ?? '',
+            title: card.querySelector('h4.army-mix')?.innerText?.trim() ?? '',
+          }))
+          const rows = [...document.querySelectorAll('#skill-gems-by-level [data-skill-level]')].map(el => {
+            const input = el.querySelector('input')
+            const dec = el.querySelector('button[name$="-decrease"]')
+            const inc = el.querySelector('button[name$="-increase"]')
+            const unlim = el.querySelector('button.support-inventory-unlimited')
+            const label = el.querySelector('.support-inventory-label')
+            const actions = el.querySelector('.skill-inventory-row-actions')
+            const rect = el.getBoundingClientRect()
+            const labelRect = label?.getBoundingClientRect()
+            const actionsRect = actions?.getBoundingClientRect()
+            return {
+              level: Number(el.dataset.skillLevel),
+              value: input?.value ?? '',
+              placeholder: input?.placeholder ?? '',
+              isSet: el.classList.contains('is-set'),
+              isUnlimited: el.classList.contains('is-unlimited'),
+              decDisabled: Boolean(dec?.disabled),
+              incDisabled: Boolean(inc?.disabled),
+              unlimPressed: unlim?.getAttribute('aria-pressed') ?? '',
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+              overflow: el.scrollWidth - el.clientWidth,
+              headOverlap: Boolean(labelRect && actionsRect && labelRect.right > actionsRect.left + 1),
+            }
+          })
+          const firstSkillRow = document.querySelector('#skill-gems-by-level [data-skill-level="1"]')
+          const firstSupportRow = document.querySelector('#support-gems-by-level [data-support-level="1"]')
+          const supportRect = firstSupportRow?.getBoundingClientRect()
+          const styleProbe = row => {
+            if (!row) return null
+            const label = row.querySelector('.support-inventory-label')
+            const stepper = row.querySelector('.support-inventory-stepper')
+            const unlim = row.querySelector('.support-inventory-unlimited')
+            const rowStyle = getComputedStyle(row)
+            const labelStyle = label ? getComputedStyle(label) : null
+            const stepperStyle = stepper ? getComputedStyle(stepper) : null
+            const unlimStyle = unlim ? getComputedStyle(unlim) : null
+            return {
+              rowBg: rowStyle.backgroundColor,
+              rowBorder: rowStyle.borderTopColor,
+              labelFontSize: labelStyle?.fontSize ?? '',
+              labelFontWeight: labelStyle?.fontWeight ?? '',
+              stepperRadius: stepperStyle?.borderRadius ?? '',
+              stepperBorder: stepperStyle?.borderTopColor ?? '',
+              unlimFontSize: unlimStyle?.fontSize ?? '',
+              unlimRadius: unlimStyle?.borderRadius ?? '',
+            }
+          }
+          const addSelect = document.querySelector('select[name="skill-level-add-select"]')
+          const addOptions = addSelect ? [...addSelect.options].map(o => Number(o.value)) : []
+          return {
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            fieldsetOverflow: fieldset ? fieldset.scrollWidth - fieldset.clientWidth : -1,
+            fieldsetText: fieldset?.innerText ?? '',
+            rows,
+            skillCardStyle: styleProbe(firstSkillRow),
+            supportCardStyle: styleProbe(firstSupportRow),
+            supportCardSize: supportRect ? { width: Math.round(supportRect.width), height: Math.round(supportRect.height) } : { width: 0, height: 0 },
+            addValue: addSelect?.value ?? '',
+            addOptions,
+            hasClearBtn: Boolean(document.querySelector('button[name="clear-skill-inventory"]')),
+            hasSidebarLink: Boolean(document.querySelector('button[name="sidebar-open-skill-inventory"]')),
+            urlSearch: location.search,
+            cards: readCards(),
+          }
+        })()`)
+
+        assert.equal(initial.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow on default page with Lv 1–5 pre-shown`)
+        assert.equal(initial.fieldsetOverflow, 0, `${viewport.width}px: zero fieldset overflow on default page`)
+        assert.deepEqual(initial.rows.map(r => r.level), [1, 2, 3, 4, 5], `${viewport.width}px: Lv 1–5 pre-shown by default`)
+        assert.ok(initial.cards.length > 0, `${viewport.width}px: default comparison renders nonempty ranked cards`)
+        for (const card of initial.cards) {
+          assert.ok(card.id.length > 0, `${viewport.width}px: card has nonempty candidateId`)
+          assert.ok(card.score.length > 0 && Number.isFinite(Number(card.score)), `${viewport.width}px: card has numeric score`)
+          assert.ok(card.title.length > 0, `${viewport.width}px: card has nonempty h4.army-mix title`)
+        }
+        assert.ok(initial.supportCardSize.width > 0 && initial.supportCardSize.height > 0, `${viewport.width}px: Support card has measurable visible box (${initial.supportCardSize.width}x${initial.supportCardSize.height})`)
+        assert.deepEqual(initial.skillCardStyle, initial.supportCardStyle, `${viewport.width}px: blank Skill card shares label, stepper, Unlimited, and surface styling with blank Support card`)
+        for (const row of initial.rows) {
+          assert.equal(row.value, '', `${viewport.width}px: Lv ${row.level} starts blank`)
+          assert.equal(row.placeholder, '—', `${viewport.width}px: Lv ${row.level} uses em-dash placeholder`)
+          assert.equal(row.isSet, false, `${viewport.width}px: blank Lv ${row.level} has no is-set class`)
+          assert.equal(row.isUnlimited, false, `${viewport.width}px: blank Lv ${row.level} has no is-unlimited class`)
+          assert.equal(row.decDisabled, true, `${viewport.width}px: blank Lv ${row.level} decrease is disabled`)
+          assert.equal(row.incDisabled, false, `${viewport.width}px: blank Lv ${row.level} increase is enabled`)
+          assert.equal(row.unlimPressed, 'false', `${viewport.width}px: blank Lv ${row.level} Unlimited is unpressed`)
+          assert.ok(row.width > 0 && row.height > 0, `${viewport.width}px: blank Lv ${row.level} has measurable visible box (${row.width}x${row.height})`)
+          assert.equal(row.overflow, 0, `${viewport.width}px: blank Lv ${row.level} has zero overflow`)
+          assert.equal(row.headOverlap, false, `${viewport.width}px: blank Lv ${row.level} header has no label/actions overlap`)
+        }
+        assert.equal(initial.addValue, '6', `${viewport.width}px: Add level defaults to Lv 6`)
+        assert.deepEqual(initial.addOptions, [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20])
+        assert.equal(initial.hasClearBtn, false, `${viewport.width}px: Clear button hidden while all defaults are blank`)
+        assert.equal(initial.hasSidebarLink, false, `${viewport.width}px: sidebar Skill gems link hidden while blank`)
+        assert.equal(initial.urlSearch, '', `${viewport.width}px: share URL omits skinv while blank`)
+        assert.match(initial.fieldsetText, /Optional uncut skill gems you own \(Lv 1–Lv 20\)\. Blank uses Gem level above\./)
+        assert.doesNotMatch(initial.fieldsetText, /Using owned skill gems|;/)
+
+        // Interactive checks: set Lv 3 via +, remove Lv 1 (focus shifts to Lv 2 remove), add Lv 6, Compare -> skinv, then Clear + Compare -> defaults restored & skinv stripped.
+        const interaction = await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="skill-level-3-increase"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const lv3Set = document.querySelector('#skill-gems-by-level [data-skill-level="3"]')?.classList.contains('is-set') ?? false
+          const lv3Val = document.querySelector('input[name="skill-level-3"]')?.value ?? ''
+          document.querySelector('button[name="skill-level-1-remove"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const focusedAfterRemove = document.activeElement?.getAttribute?.('name') ?? ''
+          const addOptionsAfterRemove = [...document.querySelector('select[name="skill-level-add-select"]').options].map(o => Number(o.value))
+          document.querySelector('button[name="skill-level-add"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const levelsAfterAdd = [...document.querySelectorAll('#skill-gems-by-level [data-skill-level]')].map(el => Number(el.dataset.skillLevel))
+          const overflowWithExtra = document.documentElement.scrollWidth - document.documentElement.clientWidth
+          document.querySelector('button[type="submit"][form="minion-planning"]:not([name])')?.click()
+          return { lv3Set, lv3Val, focusedAfterRemove, addOptionsAfterRemove, levelsAfterAdd, overflowWithExtra }
+        })()`)
+        await cdp.until(page.sessionId, `location.search.includes('skinv=3x1,6x1') && (${searchSettled})`, `skill gem active compare settled at ${viewport.width}px`)
+        const activeState = await cdp.evaluate(page.sessionId, `({
+          urlSearch: location.search,
+          cards: [...document.querySelectorAll('.generated-card')].map(card => ({
+            id: card.dataset.candidateId ?? '',
+            score: card.dataset.score ?? '',
+            title: card.querySelector('h4.army-mix')?.innerText?.trim() ?? '',
+          })),
+        })`)
+
+        assert.equal(interaction.lv3Set, true, `${viewport.width}px: clicking + marks Lv 3 is-set`)
+        assert.equal(interaction.lv3Val, '1', `${viewport.width}px: clicking + sets Lv 3 to 1`)
+        assert.equal(interaction.focusedAfterRemove, 'skill-level-2-remove', `${viewport.width}px: removing Lv 1 moves focus to Lv 2 remove button`)
+        assert.equal(interaction.addOptionsAfterRemove[0], 1, `${viewport.width}px: removed Lv 1 returns to Add level dropdown`)
+        assert.deepEqual(interaction.levelsAfterAdd, [2, 3, 4, 5, 6], `${viewport.width}px: Add level adds Lv 6 alongside remaining defaults`)
+        assert.equal(interaction.overflowWithExtra, 0, `${viewport.width}px: zero horizontal overflow after adding Lv 6`)
+        assert.match(activeState.urlSearch, /skinv=3x1,6x1/, `${viewport.width}px: Compare writes skinv=3x1,6x1`)
+        assert.ok(activeState.cards.length > 0, `${viewport.width}px: active skinv comparison renders nonempty cards`)
+        for (const card of activeState.cards) {
+          assert.ok(card.id.length > 0, `${viewport.width}px: active card has nonempty candidateId`)
+          assert.ok(card.score.length > 0 && Number.isFinite(Number(card.score)), `${viewport.width}px: active card has numeric score`)
+          assert.ok(card.title.length > 0, `${viewport.width}px: active card has nonempty h4.army-mix title`)
+        }
+        assert.notDeepEqual(activeState.cards, initial.cards, `${viewport.width}px: activating skinv=3x1,6x1 genuinely changes ranked cards from blank default`)
+
+        await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="clear-skill-inventory"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          document.querySelector('button[type="submit"][form="minion-planning"]:not([name])')?.click()
+        })()`)
+        await cdp.until(page.sessionId, `location.search === '' && (${searchSettled})`, `skill gem clear compare settled at ${viewport.width}px`)
+        const cleared = await cdp.evaluate(page.sessionId, `(() => {
+          const rows = [...document.querySelectorAll('#skill-gems-by-level [data-skill-level]')].map(el => ({
+            level: Number(el.dataset.skillLevel),
+            value: el.querySelector('input')?.value ?? '',
+            isSet: el.classList.contains('is-set'),
+          }))
+          return {
+            rows,
+            addValue: document.querySelector('select[name="skill-level-add-select"]')?.value ?? '',
+            hasClearBtn: Boolean(document.querySelector('button[name="clear-skill-inventory"]')),
+            urlSearch: location.search,
+            cards: [...document.querySelectorAll('.generated-card')].map(card => ({
+              id: card.dataset.candidateId ?? '',
+              score: card.dataset.score ?? '',
+              title: card.querySelector('h4.army-mix')?.innerText?.trim() ?? '',
+            })),
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.deepEqual(cleared.rows, [1, 2, 3, 4, 5].map(level => ({ level, value: '', isSet: false })), `${viewport.width}px: Clear restores default Lv 1–5 blank rows`)
+        assert.equal(cleared.addValue, '6', `${viewport.width}px: Clear resets Add level dropdown to Lv 6`)
+        assert.equal(cleared.hasClearBtn, false, `${viewport.width}px: Clear button hides after restoring defaults`)
+        assert.equal(cleared.urlSearch, '', `${viewport.width}px: Clear + Compare strips skinv from share URL`)
+        assert.deepEqual(cleared.cards, initial.cards, `${viewport.width}px: Cleared blank rows reproduce identical ranked candidate IDs, scores, and h4.army-mix titles`)
+        assert.equal(cleared.pageOverflow, 0, `${viewport.width}px: zero overflow after Clear`)
+      } finally {
+        await page.close()
       }
     }
   })
