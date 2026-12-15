@@ -149,20 +149,33 @@ test('S1–S4 empirical near-tie band and rank stability match the passed gate c
   assert.equal(s1Golden.summary.rows[0].stability.stabilityLabel, 'Holds #1 across 5/5 presets')
   assert.ok(s1Golden.summary.rows.every(r => !r.isNearTie), 'S1 golden has zero near-ties')
 
-  // S2 Mid Lv 10 / 180 Spirit with Level 4 campaign support inventory (pre-Tier 5 Minion Mastery: #2 beats #1 under equalUptime and is within band, #3 is not)
+  // S2 Mid Lv 10 / 180 Spirit with Level 4 campaign support inventory (pre-Tier 5 Minion Mastery):
+  // With Rage II (Tier 4, 5/hit) on #1's 2 free Warriors under equalUptime (75% melee uptime), #1 now holds #1 across 5/5 presets
+  // while #2 remains flagged About as good as #1 (within derived ~1.29 pt band) and #3 stays outside.
   const s2Web = runAllPresets({
     objective: 'balanced',
     overrides: { spirit: 180, effective_level: 10, free_warriors_from_sceptre: 2, support_gems_by_level: { 4: 'unlimited' } },
   })
   assert.equal(s2Web.summary.testedPresets, 5)
   assert.equal(s2Web.summary.rows[0].isNearTie, false)
-  assert.equal(s2Web.summary.rows[0].stability.holdsRank, false)
-  assert.match(s2Web.summary.rows[0].stability.stabilityLabel, /^Rank depends on assumptions \(#2 under Melee and ranged uptime 75%\)$/)
+  assert.equal(s2Web.summary.rows[0].stability.holdsRank, true)
+  assert.equal(s2Web.summary.rows[0].stability.stabilityLabel, 'Holds #1 across 5/5 presets')
   assert.equal(s2Web.summary.rows[1].isNearTie, true, 'S2 #2 is flagged About as good as #1')
   assert.equal(s2Web.summary.rows[1].nearTieLabel, nearTiePillLabel)
-  assert.ok(s2Web.summary.rows[1].beatsTopPresets.some(b => b.caseKey === 'equalUptime'), 'S2 #2 beats #1 under equalUptime')
-  assert.match(s2Web.summary.rows[1].nearTieReason, /Melee and ranged uptime 75%/)
+  assert.match(s2Web.summary.rows[1].nearTieReason, /Within .* pts of #1/)
   assert.equal(s2Web.summary.rows[2].isNearTie, false, 'S2 #3 is not flagged')
+
+  // S2 Mid Lv 10 / 180 Spirit with Level 3 campaign support inventory (locks out Tier 4 Rage II/Heavy Swing/Feeding Frenzy II):
+  // #1 depends on assumptions and #2 beats #1 under alternate presets, while equalUptime falls back to Tier 1 Rage I.
+  const s2Tier3 = runAllPresets({
+    objective: 'balanced',
+    overrides: { spirit: 180, effective_level: 10, free_warriors_from_sceptre: 2, support_gems_by_level: { 3: 'unlimited' } },
+  })
+  assert.equal(s2Tier3.summary.testedPresets, 5)
+  assert.equal(s2Tier3.summary.rows[0].stability.holdsRank, false)
+  assert.match(s2Tier3.summary.rows[0].stability.stabilityLabel, /^Rank depends on assumptions /)
+  assert.equal(s2Tier3.summary.rows[1].isNearTie, true)
+  assert.ok(s2Tier3.summary.rows[1].beatsTopPresets.length > 0, 'S2 Tier 3 #2 beats #1 in alternate presets')
 
   // Unconstrained S2 (with Tier 5 Minion Mastery on free Warriors strengthening #1's Durability): #1 holds #1 across 5/5 presets
   const s2Mastery = runAllPresets({
@@ -461,6 +474,6 @@ test('worker handles stability batch requests (enforcing includeSupportVariants:
   assert.ok(!md.includes(';'), 'Super copy with stability has zero semicolons')
   assert.ok(md.includes('**Near-tie verdict**: About as good as #1'))
   assert.ok(md.includes('**Preset rank stability**:'))
-  assert.ok(md.includes('Melee and ranged uptime 75%: #1'))
+  assert.ok(md.includes('Melee and ranged uptime 75%: #2'))
   assert.ok(md.includes(stabilityDisclaimer))
 })

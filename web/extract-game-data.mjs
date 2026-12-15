@@ -137,6 +137,7 @@ export const MODELED_SUPPORTS = [
   { name: 'Muster', grantedEffectId: 'SupportMusterPlayer', gemId: 'Metadata/Items/Gem/SupportGemMuster', pobSkillFile: 'src/Data/Skills/sup_int.lua' },
   { name: 'Loyalty', grantedEffectId: 'SupportLoyaltyPlayer', gemId: 'Metadata/Items/Gem/SupportGemLoyalty', pobSkillFile: 'src/Data/Skills/sup_int.lua' },
   { name: 'Rage I', grantedEffectId: 'SupportRagePlayer', gemId: 'Metadata/Items/Gems/SupportGemRage', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
+  { name: 'Rage II', grantedEffectId: 'SupportRagePlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemRageTwo', pobSkillFile: 'src/Data/Skills/sup_str.lua' },
   { name: 'Rapid Attacks I', grantedEffectId: 'SupportRapidAttacksPlayer', gemId: 'Metadata/Items/Gems/SupportGemMartialTempo', pobSkillFile: 'src/Data/Skills/sup_dex.lua' },
   { name: 'Rapid Attacks II', grantedEffectId: 'SupportRapidAttacksPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemMartialTempoTwo', pobSkillFile: 'src/Data/Skills/sup_dex.lua' },
   { name: 'Corrosion', grantedEffectId: 'SupportCorrosionPlayer', gemId: 'Metadata/Items/Gems/SupportGemCorrosion', pobSkillFile: 'src/Data/Skills/sup_dex.lua' },

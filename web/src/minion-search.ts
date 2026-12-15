@@ -1,4 +1,4 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, defaultRageMode, derivedArmourBreakUptime, effectiveGemLevelWithSupports, effectiveMapElementalResistance, hasMinionMastery, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, isMeleeProfile, mapModifiersProvenanceNote, maxEffectiveGemLevel, maxFreezePressure, minFreezePressure, minionActionTiming, normalizeMinionPresence, pobUnholyMightSourceUrl, poisonMaxStacks, rageDamageMorePerStack, rageGainIcdSeconds, resolveAscendancy, resolveEffectiveMapModifiers, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, defaultRageMode, derivedArmourBreakUptime, effectiveGemLevelWithSupports, effectiveMapElementalResistance, hasMinionMastery, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, isMeleeProfile, mapModifiersProvenanceNote, maxEffectiveGemLevel, maxFreezePressure, minFreezePressure, minionActionTiming, normalizeMinionPresence, pobUnholyMightSourceUrl, poisonMaxStacks, rageDamageMorePerStack, rageDecayDelaySeconds, rageDecayPerSecond, rageGainIcdSeconds, rageSupportSpec, resolveAscendancy, resolveEffectiveMapModifiers, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
 import type { ArmyMetricBound, AscendancyOverrides, LichAscendancyOverrides, MapModifiers, RageFreezeSource, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
 import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory, SupportGemInventory } from './minion-planning.ts'
 import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isSkillGemLevelSupported, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
@@ -449,6 +449,7 @@ const DOMINATED_SUPPORT_TIERS: readonly (readonly [lower: string, higher: string
   ['Pierce I', 'Pierce II'],
   ['Magnified Area I', 'Magnified Area II'],
   ['Armour Demolisher I', 'Armour Demolisher II'],
+  ['Rage I', 'Rage II'],
 ]
 const ALL_DOMINATED_LOWER_TIERS: ReadonlySet<string> = new Set(DOMINATED_SUPPORT_TIERS.map(([lower]) => lower))
 const EMPTY_DOMINATED_TIERS: ReadonlySet<string> = new Set()
@@ -1905,6 +1906,20 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
       }
       if (!fullSupportSets) {
         skipped.add('Armour Demolisher I')
+      }
+      // In ramped mode, Rage II (5/hit) strictly beats Rage I (3/hit) whenever even the slowest melee
+      // support set lands >1 hit over the horizon without stalling to 0 Rage from decay (dt < 5 s).
+      // In steady mode (or zero-gain ramped edges), keep Rage I so exact UTF-16 tie-breaking stays exact.
+      if (rageMode === 'ramped' && isMeleeProfile(profile)) {
+        const slowestRate = minionActionTiming(profile, ['Heavy Swing'], assumptions.sceptre_mods).rate * minionFiringUptime(profile, assumptions, g.inputs.presence.value!)
+        const rageIIGain = rageSupportSpec(['Rage II'])!.ragePerHit
+        if (
+          slowestRate > 0
+          && armourBreakHorizon * slowestRate > 1 + 1e-12
+          && (1 / slowestRate) < rageDecayDelaySeconds + rageIIGain / rageDecayPerSecond - 1e-12
+        ) {
+          skipped.add('Rage I')
+        }
       }
       return skipped
     })()

@@ -322,7 +322,7 @@ test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every m
         { group: 'plague-harvester', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Armour Demolisher II', 'Muster'] },
         { group: 'powered-zealot', count: 1, level: 14, quality: 10, supports: ['Lightning Attunement', 'Rapid Casting II', 'Controlled Destruction', 'Elemental Penetration'] },
         { group: 'unearthed-runecaster', count: 1, level: 14, quality: 10, supports: ['Cold Attunement', 'Rapid Casting I', 'Multishot II', 'Pierce II'] },
-        { group: 'faridun-impaler', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Rage I', 'Rapid Attacks II', 'Muster'] },
+        { group: 'faridun-impaler', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Rage II', 'Rapid Attacks II', 'Muster'] },
         { group: 'wolf-pack', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Meat Shield II'] },
         { group: 'rhoa-companion', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Minion Mastery'] },
         { group: 'ravenous-swarm', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Corrosion', 'Armour Demolisher I', 'Rage I'] },
@@ -596,4 +596,38 @@ test('PoB2 export uses Summoner of Exile notes while legacy Path of Summoner exp
   assert.deepEqual(imported.sandboxRows, [
     { group: 'frost-mage', count: 2, supports: ['Cold Attunement', 'Muster'] },
   ])
+})
+
+test('Rage II PoB2 export/import round-trip (RageSupportTwo) and unmodeled Rage III rejection', async () => {
+  const code = await exportLineupToPobCode({
+    spirit: 120,
+    commonLevel: 10,
+    quality: 0,
+    allocations: [{ group: 'warrior', count: 2, level: 10, quality: 0, supports: ['Brutality II', 'Rage II'] }],
+  })
+  const xml = pobDecodeWithNodeZlib(code)
+  assert.ok(xml.includes('nameSpec="Rage II"'))
+  assert.ok(xml.includes('skillId="SupportRagePlayerTwo"'))
+  assert.ok(xml.includes('gemId="Metadata/Items/Gems/SupportGemRageTwo"'))
+  assert.ok(xml.includes('variantId="RageSupportTwo"'))
+  const roundTrip = await importPobCode(code, research)
+  assert.equal(roundTrip.ok, true)
+  assert.deepEqual(roundTrip.sandboxRows, [{ group: 'warrior', count: 2, supports: ['Brutality II', 'Rage II'] }])
+
+  // Unmodeled Rage III must stay ignored and never coerce onto Rage I or Rage II.
+  const rageThreeXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build targetVersion="0_1"><PlayerStat stat="Spirit" value="100"/></Build>
+	<Skills activeSkillSet="1"><SkillSet id="1">
+		<Skill enabled="true">
+			<Gem nameSpec="Skeletal Warrior" skillId="SummonSkeletalWarriorsPlayer" level="10" quality="0" enabled="true" count="2"/>
+			<Gem nameSpec="Rage II" skillId="SupportRagePlayerTwo" gemId="Metadata/Items/Gems/SupportGemRageTwo" variantId="RageSupportTwo" level="1" quality="0" enabled="true" count="1"/>
+			<Gem nameSpec="Rage III" skillId="SupportRagePlayerThree" gemId="Metadata/Items/Gems/SupportGemRageThree" variantId="RageSupportThree" level="1" quality="0" enabled="true" count="1"/>
+		</Skill>
+	</SkillSet></Skills>
+</PathOfBuilding2>`
+  const imported = await importPobCode(pobEncodeWithNodeZlib(rageThreeXml), research)
+  assert.equal(imported.ok, true)
+  assert.deepEqual(imported.sandboxRows, [{ group: 'warrior', count: 2, supports: ['Rage II'] }])
+  assert.ok(imported.ignored.some(item => item.includes('Rage III')))
 })

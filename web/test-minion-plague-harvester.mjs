@@ -70,6 +70,7 @@ const expectedLegalSupports = [
   'Minion Mastery',
   'Muster',
   'Rage I',
+  'Rage II',
   'Rapid Attacks I',
   'Rapid Attacks II',
   'Corrosion',

@@ -3785,16 +3785,18 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
   assert.match(step2(), /· 2 pinned/)
   // Support pool: grouped checkboxes, Exclude utility and Select all.
   const pool = view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))
-  assert.match(text(pool), /All 36 supports/)
+  assert.match(text(pool), /All 37 supports/)
   assert.match(text(pool), /Scored[\s\S]*Utility/)
   assert.match(text(pool), /Multishot ITier 1 · \+5 Dex[\s\S]*Multishot IITier 2 · \+5 Dex/)
   assert.match(text(pool), /Brutality ITier 1 · \+5 Str[\s\S]*Brutality IITier 2 · \+5 Str/)
+  assert.match(text(pool), /Rage ITier 1 · \+5 Str[\s\S]*Rage IITier 4 · \+5 Str/)
   assert.match(text(pool), /Elemental PenetrationTier 2 · \+5 Int/)
   assert.match(text(pool), /Minion MasteryTier 5 · \+5 Int/)
   assert.match(text(pool), /CorrosionTier 1 · \+5 Dex/)
   assert.match(text(pool), /Armour Demolisher ITier 1 · \+5 Str[\s\S]*Armour Demolisher IITier 3 · \+5 Str/)
   assert.equal(view.control('support-multishot-i').props.checked, true)
   assert.equal(view.control('support-multishot-ii').props.checked, true)
+  assert.equal(view.control('support-rage-ii').props.checked, true)
   assert.equal(view.control('support-elemental-penetration').props.checked, true)
   assert.equal(view.control('support-minion-mastery').props.checked, true)
   assert.equal(view.control('support-corrosion').props.checked, true)
@@ -3804,7 +3806,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
   view.control('exclude-utility-supports').props.onClick()
   for (const name of ['elemental-army', 'last-gasp', 'maim', 'deep-freeze']) assert.equal(view.control(`support-${name}`).props.checked, false)
   for (const name of ['armour-demolisher-i', 'armour-demolisher-ii', 'corrosion', 'elemental-penetration', 'minion-mastery']) assert.equal(view.control(`support-${name}`).props.checked, true)
-  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /32 of 36 supports · 4 excluded/)
+  assert.match(text(view.nodes().find(n => n.type === 'details' && n.props.class?.includes('support-pool'))), /33 of 37 supports · 4 excluded/)
   assert.match(step2(), /· 4 supports off/)
   view.control('support-pool-select-all').props.onClick()
   assert.equal(view.control('support-maim').props.checked, true)
@@ -3828,7 +3830,7 @@ test('Pin toggles, Support pool filters, worker, Copy and CLI agree on search co
     assert.equal(row.candidate.scenario.id, 'regular')
   }
   workers.at(-1).onmessage({ data: { ...response, requestId: request.requestId } })
-  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 36): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
+  const constraintLine = 'Pinned minions: Skeletal Brute, Infernal Hound · Excluded supports (5 of 37): Deep Freeze, Elemental Army, Last Gasp, Maim, Muster'
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n) === `${constraintLine}.`))
   assert.ok(view.nodes().some(n => n.type === 'p' && text(n).includes('Muster is excluded from the support pool')))
   const writes = [], previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
@@ -7116,11 +7118,13 @@ test('Support attribute limits UI pairs with Support gems by level, shows unmet 
   assert.equal(warnings.length, 1)
   assert.match(text(warnings[0]), /Strength 4 blocks .*Rage I.*needs \+5 Str each/)
   const unmetTags = view.nodes().filter(n => n.props?.class === 'support-unmet-tag')
-  assert.equal(unmetTags.length, 12, 'All 12 modeled Strength supports are tagged as needing 5 Str in SupportPool')
+  assert.equal(unmetTags.length, 13, 'All 13 modeled Strength supports are tagged as needing 5 Str in SupportPool')
   assert.ok(unmetTags.every(tag => text(tag) === 'needs 5 Str' && typeof tag.props.id === 'string'))
   const rageCheckbox = view.control('support-rage-i')
   assert.equal(rageCheckbox.props['aria-describedby'], 'support-rage-i-unmet', 'Blocked support checkbox references its unmet-attribute tag for screen readers')
   assert.ok(unmetTags.some(tag => tag.props.id === 'support-rage-i-unmet'))
+  assert.equal(view.control('support-rage-ii').props['aria-describedby'], 'support-rage-ii-unmet')
+  assert.ok(unmetTags.some(tag => tag.props.id === 'support-rage-ii-unmet'))
   assert.equal(view.control('support-cold-attunement').props['aria-describedby'], undefined, 'Unblocked support checkbox omits aria-describedby')
   const attrFieldset = view.nodes().find(n => n.type === 'fieldset' && n.props?.id === 'support-attribute-limits')
   assert.match(text(attrFieldset), /Enter your character's Strength, Dexterity and Intelligence\. Subtract 5 for each support on non-minion skills\./)
@@ -8653,11 +8657,11 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   assert.equal(view.control('exclude-utility-supports').props.disabled, true)
   assert.equal(view.control('support-pool-select-all').props.disabled, false)
   assert.ok(supportCheckboxes().every(cb => cb.props.checked === false))
-  assert.match(text(supportPool()), /0 of 36 supports · all excluded/)
+  assert.match(text(supportPool()), /0 of 37 supports · all excluded/)
   assert.match(step2Summary(), /all supports off/)
   assert.doesNotMatch(text(supportPool()), /;/)
 
-  // Save + Compare: encodes compact nosup=all, saves all 36 excluded supports, and ranks bare lineups with bare note.
+  // Save + Compare: encodes compact nosup=all, saves all 37 excluded supports, and ranks bare lineups with bare note.
   submit(true)
   assert.deepEqual(requests.at(-1).options.overrides.excluded_supports, allSupports)
   assert.equal(address.location.search, '?v=1&nosup=all')
@@ -8674,7 +8678,7 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   assert.ok(bareNoteNode, 'Step 3 shows plain-English bare-lineup note when all supports are excluded')
   assert.doesNotMatch(text(bareNoteNode), /;/)
 
-  // Turning on Require full support sets with all 36 supports excluded shows full-supports-pool diagnostic and hides bare note.
+  // Turning on Require full support sets with all 37 supports excluded shows full-supports-pool diagnostic and hides bare note.
   view.control('require-full-supports').props.onChange({ currentTarget: { checked: true } })
   submit(false)
   const fullReq = workers.at(-1).request
@@ -8692,7 +8696,7 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   view.control('support-rapid-casting-i').props.onChange({ currentTarget: { checked: true } })
   assert.equal(view.control('support-pool-exclude-all').props.disabled, false)
   assert.equal(view.control('support-pool-select-all').props.disabled, false)
-  assert.match(text(supportPool()), /2 of 36 supports · 34 excluded/)
+  assert.match(text(supportPool()), /2 of 37 supports · 35 excluded/)
   submit(true)
   const twoAllowed = new Set(['Cold Attunement', 'Rapid Casting I'])
   const expectedExcluded34 = allSupports.filter(name => !twoAllowed.has(name))
@@ -8709,16 +8713,16 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   workers.at(-1).onmessage({ data: { result: twoResult, requestId: twoReq.requestId } })
   assert.equal(view.nodes().some(n => n.type === 'p' && text(n) === 'All supports are excluded. Lineups are ranked bare with no support gems.'), false)
 
-  // Reload from localStorage restores the 34-excluded / 2-allowed setup cleanly.
+  // Reload from localStorage restores the 35-excluded / 2-allowed setup cleanly.
   view.dispose()
   address.location.search = ''
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   assert.equal(view.control('support-cold-attunement').props.checked, true)
   assert.equal(view.control('support-rapid-casting-i').props.checked, true)
   assert.equal(supportCheckboxes().filter(cb => cb.props.checked).length, 2)
-  assert.match(text(supportPool()), /2 of 36 supports · 34 excluded/)
+  assert.match(text(supportPool()), /2 of 37 supports · 35 excluded/)
 
-  // Exclude all again, Save, and reload from localStorage: restores all 36 excluded cleanly.
+  // Exclude all again, Save, and reload from localStorage: restores all 37 excluded cleanly.
   view.control('support-pool-exclude-all').props.onClick()
   submit(true)
   assert.equal(address.location.search, '?v=1&nosup=all')
@@ -8728,26 +8732,26 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   assert.equal(view.control('support-pool-exclude-all').props.disabled, true)
   assert.equal(view.control('support-pool-select-all').props.disabled, false)
   assert.ok(supportCheckboxes().every(cb => cb.props.checked === false))
-  assert.match(text(supportPool()), /0 of 36 supports · all excluded/)
+  assert.match(text(supportPool()), /0 of 37 supports · all excluded/)
 
-  // Load ?v=1&nosup=all share URL: restores all 36 excluded, then Select all restores all 36.
+  // Load ?v=1&nosup=all share URL: restores all 37 excluded, then Select all restores all 37.
   view.dispose()
   address.location.search = '?v=1&nosup=all'
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   assert.equal(view.control('support-pool-exclude-all').props.disabled, true)
   assert.equal(view.control('support-pool-select-all').props.disabled, false)
   assert.ok(supportCheckboxes().every(cb => cb.props.checked === false))
-  assert.match(text(supportPool()), /0 of 36 supports · all excluded/)
+  assert.match(text(supportPool()), /0 of 37 supports · all excluded/)
   view.control('support-pool-select-all').props.onClick()
   assert.equal(view.control('support-pool-select-all').props.disabled, true)
   assert.equal(view.control('support-pool-exclude-all').props.disabled, false)
   assert.ok(supportCheckboxes().every(cb => cb.props.checked === true))
-  assert.match(text(supportPool()), /All 36 supports/)
+  assert.match(text(supportPool()), /All 37 supports/)
   submit(false)
   assert.equal(requests.at(-1).options.overrides.excluded_supports, undefined)
   assert.equal(address.location.search, '')
 
-  // Pin-preservation parity: Exclude all preserves pinned minions and matches unticking all 36 individually.
+  // Pin-preservation parity: Exclude all preserves pinned minions and matches unticking all 37 individually.
   const warriorPin = view.control('warrior-pin')
   warriorPin.props.onClick()
   assert.equal(warriorPin.props['aria-pressed'], true)
@@ -8768,7 +8772,7 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
     view.control(`support-${slug}`).props.onChange({ currentTarget: { checked: false } })
   }
   submit(true)
-  assert.equal(address.location.search, '?v=1&pin=warrior&nosup=all', 'Unticking all 36 individually produces the same compact URL as Exclude all')
+  assert.equal(address.location.search, '?v=1&pin=warrior&nosup=all', 'Unticking all 37 individually produces the same compact URL as Exclude all')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)), bulkWithPin, 'Exclude all matches unticking every support one by one')
   assert.equal(warriorPin.props['aria-pressed'], true)
   assert.equal(view.control('support-pool-exclude-all').props.disabled, true)
@@ -9166,18 +9170,19 @@ test('async stability pass renders near-tie and stability badges, cancels cleanl
     assert.equal(stabilityBadges.length, 10, 'All 10 cards display a stability badge after stability pass completes')
     assert.equal(nearTieBadges.length, 1, 'Only S2 #2 displays the About as good as #1 pill')
     assert.equal(text(nearTieBadges[0]), 'About as good as #1')
-    assert.match(nearTieBadges[0].props.title, /Melee and ranged uptime 75%/)
+    assert.match(nearTieBadges[0].props.title, /Within .* pts of #1/)
     assert.doesNotMatch(nearTieBadges[0].props.title, /;/)
-    assert.match(text(stabilityBadges[0]), /Rank depends on assumptions \(#2 under Melee and ranged uptime 75%\)/)
+    assert.match(text(stabilityBadges[0]), /Holds #1 across 5\/5 presets/)
+    assert.match(text(stabilityBadges[1]), /Rank depends on assumptions \(#6 under Level 7 Spectres · no Shock/)
 
     // Both short Copy and Super copy carry the sensitivity caveat with zero semicolons.
     await firstCardCopyBtn().props.onClick()
     const shortCopyWithStability = copied.at(-1)
-    assert.match(shortCopyWithStability, /Preset stability: Rank depends on assumptions \(#2 under Melee and ranged uptime 75%\)\. Preset stability reflects sensitivity across the declared assumption presets and is not a probability of survival or in-game accuracy\./)
+    assert.match(shortCopyWithStability, /Preset stability: Holds #1 across 5\/5 presets\. Preset stability reflects sensitivity across the declared assumption presets and is not a probability of survival or in-game accuracy\./)
     assert.doesNotMatch(shortCopyWithStability, /;/)
     await firstCardSuperBtn().props.onClick()
     const superCopyWithStability = copied.at(-1)
-    assert.match(superCopyWithStability, /\*\*Preset rank stability\*\*: Rank depends on assumptions \(#2 under Melee and ranged uptime 75%\)/)
+    assert.match(superCopyWithStability, /\*\*Preset rank stability\*\*: Holds #1 across 5\/5 presets/)
     assert.match(superCopyWithStability, /not a probability of survival or in-game accuracy/)
     assert.doesNotMatch(superCopyWithStability, /;/)
 

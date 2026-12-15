@@ -821,7 +821,7 @@ test('Concrete ranking shift proof: Armour Demolisher I genuinely wins on Raveno
     overrides: { ...lv15Overrides, combat: { shock_uptime: 0, armour_break_horizon_seconds: 300 } },
   })
   const longTopSwarm = lv15LongHorizon.rows[0].candidate.allocations.find(a => a.group === 'ravenous-swarm')
-  assert.deepEqual(longTopSwarm.supports, ['Brutality II', 'Rage I'], '300 s fight horizon keeps Brutality II + Rage I on top even in ramped Rage mode')
+  assert.deepEqual(longTopSwarm.supports, ['Brutality II', 'Rage II'], '300 s fight horizon keeps Brutality II + Rage II on top in ramped Rage mode')
 })
 
 test('area-power.ts binary search and cadence-kill-time.ts stay monotonic and 100% consistent in derived Armour Break mode', () => {

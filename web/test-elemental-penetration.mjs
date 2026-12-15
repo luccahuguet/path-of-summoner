@@ -65,7 +65,7 @@ const mkUnit = (profile, name, level, supports = [], extra = {}) => ({
 
 test('Elemental Penetration catalog metadata, .datc64 provenance, 19 damaging groups, and Cleric exclusion', () => {
   const supports = research.planning_catalog.supports
-  assert.equal(supports.length, 36, 'Catalog models 36 supports')
+  assert.equal(supports.length, 37, 'Catalog models 37 supports')
   assert.equal(new Set(supports.map(s => s.family)).size, 26, 'Catalog models 26 support families')
 
   const expectedDamaging = research.planning_catalog.skills

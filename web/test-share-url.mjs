@@ -188,7 +188,7 @@ test('legacy share links with retired The Soul Meridian (52971) load cleanly wit
 
 test('support exclusions encode compactly as nosup=all when every catalog support is excluded and keep full-list compatibility', () => {
   const allSupports = research.planning_catalog.supports.map(s => s.name).sort()
-  assert.equal(allSupports.length, 36)
+  assert.equal(allSupports.length, 37)
   const allExcludedState = state({ ...publicDefaultInputs, excluded_supports: allSupports })
   const compactQuery = roundTrip(allExcludedState)
   assert.equal(compactQuery, '?v=1&nosup=all', 'Excluding every modeled support encodes as compact nosup=all')
@@ -204,16 +204,16 @@ test('support exclusions encode compactly as nosup=all when every catalog suppor
   assert.deepEqual(decodedLegacy.state.overrides.excluded_supports, allSupports)
   assert.equal(encodeShareUrl(decodedLegacy.state, research), '?v=1&nosup=all')
 
-  // 34 excluded / 2 allowed setup round-trips losslessly.
+  // 35 excluded / 2 allowed setup round-trips losslessly.
   const allowedTwo = ['Cold Attunement', 'Rapid Casting I']
-  const excluded34 = allSupports.filter(name => !allowedTwo.includes(name))
-  const twoAllowedQuery = roundTrip(state({ ...publicDefaultInputs, excluded_supports: excluded34 }))
+  const excluded35 = allSupports.filter(name => !allowedTwo.includes(name))
+  const twoAllowedQuery = roundTrip(state({ ...publicDefaultInputs, excluded_supports: excluded35 }))
   assert.ok(!twoAllowedQuery.includes('nosup=all'), 'Partial exclusion uses explicit support tokens')
   const twoAllowedTokens = new URLSearchParams(twoAllowedQuery).get('nosup').split(',')
-  assert.equal(twoAllowedTokens.length, 34)
+  assert.equal(twoAllowedTokens.length, 35)
   assert.ok(!twoAllowedTokens.includes('cold-attunement') && !twoAllowedTokens.includes('rapid-casting-i'))
   const decodedTwoAllowed = decodeShareUrl(twoAllowedQuery, research)
-  assert.deepEqual(decodedTwoAllowed.state.overrides.excluded_supports, excluded34)
+  assert.deepEqual(decodedTwoAllowed.state.overrides.excluded_supports, excluded35)
 
   // Combining all with individual tokens fails with a clear error.
   assert.equal(decodeShareUrl('?v=1&nosup=all,maim', research).error, 'Excluded supports cannot combine all with individual supports.')

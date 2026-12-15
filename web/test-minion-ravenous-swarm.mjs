@@ -115,7 +115,7 @@ test('Ravenous Swarm catalog metadata, opt-in default, swarm count breakpoints, 
     'Armour Demolisher I', 'Armour Demolisher II', 'Brutality I', 'Brutality II', 'Cold Attunement', 'Corrosion', 'Deep Freeze',
     'Elemental Armament I', 'Elemental Armament II', 'Elemental Army', 'Elemental Penetration',
     'Fire Attunement', 'Heavy Swing', 'Heft', 'Last Gasp', 'Lightning Attunement',
-    'Magnified Area I', 'Magnified Area II', 'Maim', 'Meat Shield I', 'Meat Shield II', 'Minion Mastery', 'Rage I', 'Rapid Attacks I', 'Rapid Attacks II',
+    'Magnified Area I', 'Magnified Area II', 'Maim', 'Meat Shield I', 'Meat Shield II', 'Minion Mastery', 'Rage I', 'Rage II', 'Rapid Attacks I', 'Rapid Attacks II',
   ]
   const expectedExcluded = ['Controlled Destruction', 'Feeding Frenzy I', 'Feeding Frenzy II', 'Loyalty', 'Multishot I', 'Multishot II', 'Muster', 'Pierce I', 'Pierce II', 'Rapid Casting I', 'Rapid Casting II']
   const actualLegal = catalog.supports.filter(s => s.compatible_groups.includes('ravenous-swarm')).map(s => s.name).sort()

@@ -19389,6 +19389,119 @@
         }
       ]
     },
+    "Rage II": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 941,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemRageTwo",
+        "base_item_name": "Rage II",
+        "base_item_row": 4063,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 159,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 159,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 159,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 159,
+          "table": "SkillGems",
+          "value": 2
+        },
+        "skill_gem_row": 159,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 159,
+          "table": "SkillGems",
+          "value": 4
+        }
+      },
+      "granted_effect_id": "SupportRagePlayerTwo",
+      "granted_effect_row": 941,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Rage II",
+      "pob_skill_file": "src/Data/Skills/sup_str.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1173,
+            "table": "GrantedEffectStatSets",
+            "value": 0.18000000715255737
+          },
+          "constant_stats": {
+            "gain_x_rage_on_melee_hit": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1173,
+              "table": "GrantedEffectStatSets",
+              "value": 5
+            },
+            "support_rage_attack_damage_+%_final": {
+              "column": "ConstantStatsValues[1]",
+              "patch": "1.0.0.1",
+              "row": 1173,
+              "table": "GrantedEffectStatSets",
+              "value": 0
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1173,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1173,
+            "table": "GrantedEffectStatSets",
+            "value": 0.09272000193595886
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39507,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportRagePlayerTwo",
+          "stat_set_row": 1173
+        }
+      ]
+    },
     "Rapid Attacks I": {
       "active_skill_id": null,
       "cast_time": {

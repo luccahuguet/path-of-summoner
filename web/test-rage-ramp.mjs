@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { evaluateAreaLevel, summarizeRareKillHorizon } from './src/area-power.ts'
 import { estimateAreaCadence } from './src/cadence-kill-time.ts'
+import { exportGggBuild } from './src/ggg-build.ts'
 import {
   calculateArmyArmourBreak,
   calculateArmyHits,
@@ -21,6 +23,7 @@ import {
   rageDecayDelaySeconds,
   rageDecayPerSecond,
   rageGainIcdSeconds,
+  rageSupportSpec,
   scoreArmyMetrics,
   validateRageMode,
 } from './src/minion-budget.ts'
@@ -28,6 +31,7 @@ import { compareCustomArmy, compareMinionOptions, prepareMinionComparison } from
 import { defaultPublicJournal, normalizeMinionPlanning } from './src/minion-planning.ts'
 import { compareCodeUnits, searchRegularMinions, totalSupportGems } from './src/minion-search.ts'
 import { compactTraceLines, traceLineup, traceSections } from './src/minion-trace.ts'
+import { exportLineupToPobCode, importPobCode } from './src/pob-code.ts'
 import { decodeShareUrl, encodeShareUrl, publicDefaultInputs } from './src/share-url.ts'
 import { buildSuperCopyMarkdown } from './src/super-copy.ts'
 
@@ -653,4 +657,285 @@ test('area-power.ts, cadence-kill-time.ts, trace, Super copy, share URL, and CLI
   const outRamped = execFileSync(process.execPath, [cliPath, '--rage-mode', 'ramped'], { encoding: 'utf8' })
   assert.match(outRamped, /Rage mode: ramped over 15 s fight horizon/)
   assert.throws(() => execFileSync(process.execPath, [cliPath, '--rage-mode', 'bogus'], { encoding: 'utf8', stdio: 'pipe' }))
+})
+
+test('Rage II (Tier 4, +5 Str, 5 Rage/hit) catalog metadata, icon, legality, family mutual exclusion, ramp vs Rage I, steady parity, and exports', async () => {
+  const rageI = catalog.supports.find(s => s.name === 'Rage I')
+  const rageII = catalog.supports.find(s => s.name === 'Rage II')
+  assert.ok(rageI && rageII, 'Both Rage I and Rage II exist in catalog')
+  assert.equal(rageI.tier, 1)
+  assert.equal(rageII.tier, 4, 'Rage II is Tier 4 (CraftingLevel = 4), NOT Tier 3')
+  assert.equal(rageII.attribute, 'strength')
+  assert.equal(rageII.attribute_cost, 5)
+  assert.equal(rageII.family, 'Rage')
+  assert.deepEqual(rageII.compatible_groups, rageI.compatible_groups)
+  assert.deepEqual(rageII.requires, ['Melee', 'Hit', 'AND'])
+  assert.deepEqual(rageSupportSpec(['Rage I']), { label: 'Rage I', ragePerHit: 3, maxRage: 30 })
+  assert.deepEqual(rageSupportSpec(['Rage II']), { label: 'Rage II', ragePerHit: 5, maxRage: 30 })
+
+  // Icon entry exists in sources.json and maps to an existing web/public/icons/*.webp asset.
+  const sources = JSON.parse(readFileSync(new URL('./public/icons/sources.json', import.meta.url), 'utf8'))
+  assert.ok(sources.icons['Rage II'], 'sources.json includes Rage II icon entry')
+  assert.ok(existsSync(new URL(`./public/icons/${sources.icons['Rage II'].file}`, import.meta.url)), 'Rage II icon file exists')
+
+  const baseAssump = {
+    ...research.damage_assumptions,
+    shock_uptime: 0,
+    warrior_attack_uptime: 0.5,
+    enemy_armour: 0,
+    enemy_cold_resistance: 0,
+    freeze_threshold: 1000,
+    pack_freeze_threshold: 250,
+    armour_break_horizon_seconds: 15,
+  }
+
+  // Ramped mode: Rage II (5/hit, 6 hits to cap) strictly beats Rage I (3/hit, 10 hits to cap) on DPS and First Freeze.
+  const wBare = calculateArmyMetrics([unitFixture('warrior', ['Cold Attunement'])], 10, baseAssump, {})
+  const wRageI = calculateArmyMetrics([unitFixture('warrior', ['Cold Attunement', 'Rage I'])], 10, baseAssump, {})
+  const wRageII = calculateArmyMetrics([unitFixture('warrior', ['Cold Attunement', 'Rage II'])], 10, baseAssump, {})
+  near(wRageI.damage.singleTarget, wBare.damage.singleTarget * 1.098, 'Warrior Rage I ramped ×1.098')
+  near(wRageII.damage.singleTarget, wBare.damage.singleTarget * 1.16, 'Warrior Rage II ramped ×1.160 (6 hits to cap)')
+  assert.ok(wRageII.damage.singleTarget > wRageI.damage.singleTarget)
+  const fI = calculateFreezeControl(wRageI, baseAssump).singleTarget.firstFreeze.seconds
+  const fII = calculateFreezeControl(wRageII, baseAssump).singleTarget.firstFreeze.seconds
+  assert.ok(fII < fI, `Rage II freezes faster than Rage I in ramped mode (${fII}s < ${fI}s)`)
+
+  // Steady-state mode: Rage I and Rage II give identical ×1.30 DPS and First Freeze.
+  const steadyAssump = { ...baseAssump, rage_mode: 'steady' }
+  const wSteadyI = calculateArmyMetrics([unitFixture('warrior', ['Cold Attunement', 'Rage I'])], 10, steadyAssump, {})
+  const wSteadyII = calculateArmyMetrics([unitFixture('warrior', ['Cold Attunement', 'Rage II'])], 10, steadyAssump, {})
+  near(wSteadyII.damage.singleTarget, wBare.damage.singleTarget * 1.3, 'Warrior Rage II steady ×1.30')
+  assert.deepEqual(wSteadyII, wSteadyI, 'Steady-state Rage II matches Rage I identically')
+
+  // Family mutual exclusion: Rage I + Rage II cannot be socketed together.
+  assert.throws(() => calculateArmyMetrics([unitFixture('warrior', ['Rage I', 'Rage II'])], 10, baseAssump, {}), /Duplicate Rage support/)
+  assert.throws(() => calculateArmyMetrics([unitFixture('warrior', ['Rage', 'Rage II'])], 10, baseAssump, {}), /Duplicate Rage support/)
+
+  // Melee-only legality validation: every non-melee profile throws on Rage II.
+  for (const profile of ['sniper', 'arsonist', 'mage_current', 'storm_mage', 'cleric', 'frost_wraith', 'lightning_wraith', 'vaal_guard', 'powered_zealot', 'unearthed_runecaster']) {
+    assert.throws(
+      () => calculateArmyMetrics([unitFixture(profile, ['Rage II'])], 10, baseAssump, {}),
+      /Rage II requires a melee attack profile/,
+      `Non-melee profile ${profile} must reject Rage II`,
+    )
+  }
+
+  // Skeletal Reaver quality stays unscored with Rage II.
+  assert.deepEqual(
+    calculateArmyMetrics([unitFixture('reaver', ['Rage II'], { quality: 20 })], 10, baseAssump, {}),
+    calculateArmyMetrics([unitFixture('reaver', ['Rage II'], { quality: 0 })], 10, baseAssump, {}),
+    'Reaver quality stays unscored with Rage II',
+  )
+
+  // Trace & Super copy cite Rage II (Tier 4, 5/hit, 6 hits to cap) cleanly in both DPS and Freeze sections with zero semicolons.
+  const comp = compareMinionOptions(journal, research, {
+    overrides: {
+      spirit: 100,
+      effective_level: 7,
+      support_sockets: 2,
+      groups: Object.fromEntries(catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' }])),
+      excluded_supports: catalog.supports.map(s => s.name).filter(n => !['Cold Attunement', 'Rage I', 'Rage II'].includes(n)),
+    },
+  })
+  assert.deepEqual(comp.rows[0].candidate.allocations[0].supports, ['Cold Attunement', 'Rage II'], 'Ramped search picks Rage II over Rage I')
+  const trace = traceLineup(comp, comp.rows[0].candidate)
+  const sections = traceSections(comp, comp.rows[0].candidate, trace)
+  const freezeSection = sections.find(s => s.title === 'Freeze')
+  const freezeSources = freezeSection.lines.flatMap(l => l.sources ?? []).map(s => s.title)
+  assert.ok(freezeSources.some(t => t.includes('Rage II')), 'Freeze trace cites Rage II (not hardcoded Rage I)')
+  assert.ok(!freezeSources.some(t => t.includes('Rage I (')), 'Freeze trace does not cite Rage I when only Rage II is socketed')
+  const compact = compactTraceLines(comp, comp.rows[0].candidate, 1, 'WAR', trace)
+  assert.ok(compact.some(l => l.includes('Rage II') && l.includes('ramped avg 16/30 Rage over 15s')), 'Compact trace includes Rage II ramp numbers')
+  const md = buildSuperCopyMarkdown({ result: comp, rowIndex: 0 })
+  assert.ok(!md.includes(';'), 'Super copy with Rage II contains zero semicolons')
+  assert.match(md, /Skeletal Warrior: Rage II ×1\.16 \(ramped avg 16\/30 Rage over 15s · 7\.5 hits\/actor · caps at 12s\)/)
+
+  // PoB2 + GGG .build round-trip with Rage II.
+  const pobCode = await exportLineupToPobCode({
+    spirit: 100,
+    commonLevel: 10,
+    quality: 0,
+    allocations: [{ group: 'reaver', count: 2, level: 10, quality: 0, supports: ['Brutality II', 'Rage II'] }],
+  })
+  const importedPob = await importPobCode(pobCode, research)
+  assert.equal(importedPob.ok, true)
+  assert.deepEqual(importedPob.sandboxRows, [{ group: 'reaver', count: 2, supports: ['Brutality II', 'Rage II'] }])
+  const ggg = exportGggBuild({ allocations: [{ group: 'reaver', count: 2, level: 10, quality: 0, supports: ['Brutality II', 'Rage II'] }] })
+  assert.deepEqual(ggg.build.skills[0].support_skills, ['Metadata/Items/Gems/SupportGemBrutalityTwo', 'Metadata/Items/Gems/SupportGemRageTwo'])
+})
+
+test('Exact search matches brute-force oracle with BOTH Rage I and Rage II across ramped, Tier 1-3 lockout, zero-gain edges, steady tie-break, and support variants', () => {
+  // 1. Direct Tier 1-3 lockout vs Tier 4 unlock check via support_gems_by_level.
+  const baseLocks = {
+    spirit: 80,
+    effective_level: 10,
+    support_sockets: 2,
+    free_warriors_from_sceptre: 0,
+    combat: { shock_uptime: 0, armour_break_horizon_seconds: 15, rage_mode: 'ramped' },
+    groups: Object.fromEntries(catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' }])),
+    excluded_supports: catalog.supports.map(s => s.name).filter(n => !['Brutality I', 'Rage I', 'Rage II'].includes(n)),
+  }
+  const tier3Locked = compareMinionOptions(journal, research, {
+    metric: 'singleTarget',
+    objective: 'dps',
+    overrides: { ...baseLocks, support_gems_by_level: { 1: 4, 2: 2, 3: 2 } },
+  })
+  assert.deepEqual(tier3Locked.rows[0].candidate.allocations[0].supports, ['Brutality I', 'Rage I'], 'Tier 1-3 inventory locks out Tier 4 Rage II and falls back to Tier 1 Rage I')
+  const tier4Unlocked = compareMinionOptions(journal, research, {
+    metric: 'singleTarget',
+    objective: 'dps',
+    overrides: { ...baseLocks, support_gems_by_level: { 1: 4, 4: 1 } },
+  })
+  assert.deepEqual(tier4Unlocked.rows[0].candidate.allocations[0].supports, ['Brutality I', 'Rage II'], 'Single Level 4 uncut gem unlocks Rage II')
+  assert.ok(tier4Unlocked.rows[0].candidate.metrics.damage.singleTarget > tier3Locked.rows[0].candidate.metrics.damage.singleTarget)
+
+  // 2. Full brute-force oracle parity across ramped, Tier 4 scarce inventory, 1s tiny horizon (expectedHits <= 1),
+  // decay stall (dt >= 5s), steady-state tie-break (Rage I beats Rage II by UTF-16 ID), and includeSupportVariants.
+  const oracleCases = [
+    {
+      label: 'ramped 15s · Rage I vs Rage II + Cold Attunement + Rapid Attacks II (unconstrained)',
+      spirit: 75,
+      level: 10,
+      sockets: 2,
+      full: false,
+      variants: false,
+      groups: ['warrior', 'frost-mage'],
+      supports: ['Rage I', 'Rage II', 'Rapid Attacks I', 'Rapid Attacks II', 'Heavy Swing', 'Cold Attunement'],
+      combat: { shock_uptime: 0, armour_break_horizon_seconds: 15, rage_mode: 'ramped' },
+    },
+    {
+      label: 'ramped 15s · scarce Level 4 gem (support_gems_by_level: {1: 4, 4: 1}) with Warrior + Ravenous Swarm',
+      spirit: 75,
+      level: 10,
+      sockets: 2,
+      full: false,
+      variants: false,
+      support_gems_by_level: { 1: 4, 4: 1 },
+      groups: ['warrior', 'ravenous-swarm'],
+      supports: ['Rage I', 'Rage II', 'Heavy Swing', 'Brutality I', 'Corrosion'],
+      combat: { shock_uptime: 0, armour_break_horizon_seconds: 15, rage_mode: 'ramped' },
+      target: { armour: 300 },
+    },
+    {
+      label: 'ramped 1s tiny horizon (expectedHits <= 1, zero-gain tie between Rage I & II) + require_full_supports',
+      spirit: 50,
+      level: 10,
+      sockets: 2,
+      full: true,
+      variants: false,
+      groups: ['warrior'],
+      supports: ['Rage I', 'Rage II', 'Brutality I'],
+      combat: { shock_uptime: 0, warrior_attack_uptime: 0.5, armour_break_horizon_seconds: 1, rage_mode: 'ramped' },
+      assertTopSupports: ['Brutality I', 'Rage I'],
+    },
+    {
+      label: 'ramped 30s decay stall (dt = 5s -> 0 Rage for both Rage I & II) + require_full_supports',
+      spirit: 50,
+      level: 10,
+      sockets: 2,
+      full: true,
+      variants: false,
+      groups: ['warrior'],
+      supports: ['Rage I', 'Rage II', 'Brutality I'],
+      combat: { shock_uptime: 0, warrior_attack_uptime: 0.2, armour_break_horizon_seconds: 30, rage_mode: 'ramped' },
+      assertTopSupports: ['Brutality I', 'Rage I'],
+    },
+    {
+      label: 'steady mode exact tie-break (Rage I must beat Rage II by UTF-16 candidate ID matching oracle)',
+      spirit: 75,
+      level: 10,
+      sockets: 2,
+      full: false,
+      variants: false,
+      groups: ['warrior', 'ravenous-swarm'],
+      supports: ['Rage I', 'Rage II', 'Brutality I', 'Heavy Swing'],
+      combat: { shock_uptime: 0, armour_break_horizon_seconds: 15, rage_mode: 'steady' },
+      assertTopSupports: ['Brutality I', 'Rage I'],
+    },
+    {
+      label: 'ramped 15s support-variants mode (includeSupportVariants = true) with Rage I and Rage II',
+      spirit: 50,
+      level: 10,
+      sockets: 2,
+      full: false,
+      variants: true,
+      groups: ['warrior'],
+      supports: ['Rage I', 'Rage II', 'Brutality I', 'Heavy Swing'],
+      combat: { shock_uptime: 0, armour_break_horizon_seconds: 15, rage_mode: 'ramped' },
+    },
+  ]
+
+  for (const cfg of oracleCases) {
+    const overrides = {
+      spirit: cfg.spirit,
+      effective_level: cfg.level,
+      support_sockets: cfg.sockets,
+      require_full_supports: cfg.full,
+      free_warriors_from_sceptre: 0,
+      ...(cfg.support_gems_by_level ? { support_gems_by_level: cfg.support_gems_by_level } : {}),
+      ...(cfg.target ? { target: cfg.target } : {}),
+      combat: cfg.combat,
+      groups: Object.fromEntries(catalog.skills.map(s => [s.id, { summoned: cfg.groups.includes(s.id) }])),
+      excluded_supports: catalog.supports.map(s => s.name).filter(name => !cfg.supports.includes(name)),
+    }
+    const fast = compareMinionOptions(journal, research, {
+      metric: 'averageDps',
+      objective: 'balanced',
+      includeSupportVariants: cfg.variants,
+      overrides,
+    })
+    const prepared = prepareMinionComparison(journal, research, {
+      metric: 'averageDps',
+      objective: 'balanced',
+      includeSupportVariants: cfg.variants,
+      overrides,
+    })
+    const all = []
+    searchRegularMinions(prepared.snapshot, prepared.assumptions, { allowedSupports: cfg.supports }, c => {
+      if (c.allocations.length === 0) return
+      if (cfg.full && !c.allocations.every(a => a.supports.length === cfg.sockets)) return
+      const direct = calculateArmyMetrics(c.units, 1, prepared.assumptions, {}, prepared.snapshot.resources.extraShield)
+      all.push({ candidate: c, direct })
+    })
+    assert.ok(all.length > 0, `${cfg.label}: non-empty oracle domain`)
+    const ref = {
+      damage: Math.max(...all.map(e => e.direct.damage.averageDps)),
+      durability: Math.max(...all.map(e => e.direct.durability)),
+      freezePressure: Math.max(...all.map(e => e.direct.freezePressure.averageDps)),
+    }
+    near(fast.reference.damage, ref.damage, `${cfg.label} reference damage`)
+    near(fast.reference.durability, ref.durability, `${cfg.label} reference durability`)
+    const scored = all.map(({ candidate, direct }) => ({
+      candidate,
+      scores: scoreArmyMetrics(direct, ref, 'averageDps', prepared.assumptions, 'balanced'),
+      compKey: candidate.allocations.map(a => `${a.group}:${a.count}`).join('|'),
+    }))
+    const better = (a, b) =>
+      a.scores.fitScore !== b.scores.fitScore
+        ? a.scores.fitScore > b.scores.fitScore
+        : a.scores.protectionScore !== b.scores.protectionScore
+          ? a.scores.protectionScore > b.scores.protectionScore
+          : totalSupportGems(a.candidate) !== totalSupportGems(b.candidate)
+            ? totalSupportGems(a.candidate) < totalSupportGems(b.candidate)
+            : compareCodeUnits(a.candidate.id, b.candidate.id) < 0
+    let oracleTop
+    if (cfg.variants) {
+      oracleTop = [...scored].sort((a, b) => (better(a, b) ? -1 : 1)).slice(0, 10)
+    } else {
+      const bestByComp = new Map()
+      for (const item of scored) {
+        const prev = bestByComp.get(item.compKey)
+        if (!prev || better(item, prev)) bestByComp.set(item.compKey, item)
+      }
+      oracleTop = [...bestByComp.values()].sort((a, b) => (better(a, b) ? -1 : 1)).slice(0, 10)
+    }
+    assert.equal(fast.rows.length, oracleTop.length, `${cfg.label}: row count matches oracle`)
+    for (let i = 0; i < oracleTop.length; i++) {
+      assert.equal(fast.rows[i].candidate.id, oracleTop[i].candidate.id, `${cfg.label} rank #${i + 1} ID matches brute-force oracle`)
+      near(fast.rows[i].fitScore, oracleTop[i].scores.fitScore, `${cfg.label} rank #${i + 1} Fit`)
+    }
+    if (cfg.assertTopSupports) {
+      assert.deepEqual(fast.rows[0].candidate.allocations[0].supports, cfg.assertTopSupports, `${cfg.label}: expected top supports`)
+    }
+  }
 })

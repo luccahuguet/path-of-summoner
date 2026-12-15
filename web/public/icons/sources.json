@@ -163,6 +163,11 @@
       "page": "https://poe2db.tw/us/Rage_I",
       "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/ragesupport.webp"
     },
+    "Rage II": {
+      "file": "rage-i.webp",
+      "page": "https://poe2db.tw/us/Rage_II",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/ragesupport.webp"
+    },
     "Rapid Attacks I": {
       "file": "rapid-attacks-i.webp",
       "page": "https://poe2db.tw/us/Rapid_Attacks_I",

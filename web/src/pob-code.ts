@@ -90,6 +90,7 @@ export const pobSupportMappings: readonly PobSupportMapping[] = [
   { name: 'Muster', skillId: 'SupportMusterPlayer', gemId: 'Metadata/Items/Gem/SupportGemMuster', variantId: 'MusterSupport' },
   { name: 'Loyalty', skillId: 'SupportLoyaltyPlayer', gemId: 'Metadata/Items/Gem/SupportGemLoyalty', variantId: 'LoyaltySupport' },
   { name: 'Rage I', skillId: 'SupportRagePlayer', gemId: 'Metadata/Items/Gems/SupportGemRage', variantId: 'RageSupport' },
+  { name: 'Rage II', skillId: 'SupportRagePlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemRageTwo', variantId: 'RageSupportTwo' },
   { name: 'Rapid Attacks I', skillId: 'SupportRapidAttacksPlayer', gemId: 'Metadata/Items/Gems/SupportGemMartialTempo', variantId: 'RapidAttacksSupport' },
   { name: 'Rapid Attacks II', skillId: 'SupportRapidAttacksPlayerTwo', gemId: 'Metadata/Items/Gems/SupportGemMartialTempoTwo', variantId: 'RapidAttacksSupportTwo' },
   { name: 'Corrosion', skillId: 'SupportCorrosionPlayer', gemId: 'Metadata/Items/Gems/SupportGemCorrosion', variantId: 'Corrosion' },

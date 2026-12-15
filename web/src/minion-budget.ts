@@ -819,7 +819,7 @@ const modeledSupports = new Set([
   'Muster', 'Loyalty',
   'Heavy Swing', 'Heft',
   'Brutality I', 'Brutality II',
-  'Rage', 'Rage I',
+  'Rage', 'Rage I', 'Rage II',
   'Rapid Attacks', 'Rapid Attacks I', 'Rapid Attacks II',
   'Corrosion',
   'Armour Demolisher I', 'Armour Demolisher II',
@@ -854,7 +854,8 @@ const mapHit = (hit: TypedHit, f: (type: keyof TypedHit, value: number) => numbe
 // Pinned PoE2 1.0.0.1 Rage mechanics (REFERENCES.md#rage-support-rage-i):
 // Misc.lua#L137-L139: BaseMaximumRage = 30, BaseRageLossPerMinute = 300 (5/s), BaseRageLossDelayMs = 4000 (4 s).
 // Misc.lua#L420-L427: PlayerMinionIntrinsicStats attack_damage_final_permyriad_per_rage = 100 (1% more Attack Damage per Rage).
-// SkillGems row 158 / GrantedEffectStatSets row 1172: Rage I gain_x_rage_on_melee_hit = 3.
+// SkillGems row 158 / GrantedEffectStatSets row 1172: Rage I gain_x_rage_on_melee_hit = 3 (Tier 1).
+// SkillGems row 159 / GrantedEffectStatSets row 1173: Rage II gain_x_rage_on_melee_hit = 5 (Tier 4).
 // PoE2DB Rage keyword: 0.5 s Rage-on-hit ICD.
 export const rageBaseMaximum = 30
 export const rageDecayDelaySeconds = 4
@@ -874,9 +875,10 @@ export interface RageSupportSpec {
   readonly ragePerHit: number
   readonly maxRage: number
 }
-// Parameterized by ragePerHit and maxRage so higher Rage tiers (e.g. Rage II: 5/hit) add cleanly.
+// Parameterized by ragePerHit and maxRage across Rage tiers (Rage I: 3/hit, Rage II: 5/hit).
 const rageSupportSpecs: Readonly<Record<string, RageSupportSpec>> = Object.freeze({
   'Rage I': Object.freeze({ label: 'Rage I', ragePerHit: 3, maxRage: rageBaseMaximum }),
+  'Rage II': Object.freeze({ label: 'Rage II', ragePerHit: 5, maxRage: rageBaseMaximum }),
 })
 export function rageSupportSpec(supports: readonly string[]): RageSupportSpec | null {
   for (let i = 0; i < supports.length; i++) {
@@ -1209,9 +1211,9 @@ const multiTierSupportFamilies: readonly (readonly [family: string, tiers: reado
   ['Magnified Area', ['Magnified Area I', 'Magnified Area II']],
   ['Armour Demolisher', ['Armour Demolisher I', 'Armour Demolisher II']],
   ['Multishot', ['Multishot I', 'Multishot II']],
+  ['Rage', ['Rage I', 'Rage II']],
 ]
 const duplicateFamilyErrorBySupport = new Map<string, string>([
-  ['Rage I', 'Duplicate Rage support'],
   ['Elemental Penetration', 'Duplicate Elemental Penetration support'],
   ['Minion Mastery', 'Duplicate Minion Mastery support'],
   ...multiTierSupportFamilies.flatMap(([family, tiers]) =>
@@ -1252,7 +1254,7 @@ function supportedHit(parts: TypedHit, supports: string[], spell: boolean, recor
     }
   }
   if (!spell && (has('Rapid Casting I') || has('Rapid Casting II') || has('Controlled Destruction'))) throw new Error('Spell support on an attack profile')
-  if (spell && (has('Elemental Armament I') || has('Elemental Armament II') || has('Maim') || has('Rage I') || has('Rapid Attacks I') || has('Rapid Attacks II'))) throw new Error('Attack support on a spell profile')
+  if (spell && (has('Elemental Armament I') || has('Elemental Armament II') || has('Maim') || has('Rage I') || has('Rage II') || has('Rapid Attacks I') || has('Rapid Attacks II'))) throw new Error('Attack support on a spell profile')
   const hit = cloneHit(parts), v = supportValues
   // Gains use the pre-support total and precede type modifiers. Heft changes only Physical maximum.
   const totals: [number, number] = [

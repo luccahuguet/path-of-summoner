@@ -2021,13 +2021,13 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   const [, warriorCost, warriorMax] = level20.badges.find(b => b.minion === 'warrior-presence')?.text.match(/^2 free \+ (\d+) Spirit · max (\d+)$/) ?? []
   assert.equal(Number(warriorMax), 2 + Math.floor(100 / Number(warriorCost)), 'Warrior max counts 2 sceptre-free Warriors plus paid ones within 100 Spirit')
   assert.deepEqual([constraints.pinPressed, constraints.pinText, constraints.pinInsideRow], ['true', 'Pinned', true], 'The Pin toggle presses and stays inside its minion row')
-  assert.equal(constraints.supportCheckboxes, 36)
+  assert.equal(constraints.supportCheckboxes, 37)
   assert.deepEqual(constraints.unchecked, ['support-deep-freeze', 'support-elemental-army', 'support-last-gasp', 'support-maim'])
-  assert.match(constraints.summary, /32 of 36 supports · 4 excluded/)
+  assert.match(constraints.summary, /33 of 37 supports · 4 excluded/)
   assert.match(constraints.step2Summary, /· 1 pinned · 4 supports off/)
   assert.deepEqual([constraints.poolOverflow, constraints.minionPoolOverflow, constraints.pageOverflow], [0, 0, 0], 'Support pool and pinned minion pool fit the viewport')
   assert.deepEqual(constraints.restored.pinPressed, 'false')
-  assert.match(constraints.restored.summary, /All 36 supports/)
+  assert.match(constraints.restored.summary, /All 37 supports/)
   assert.equal(minionPoolBulk.initial.viewport, width, `MinionPool bulk actions run at true ${width}px viewport width`)
   assert.ok(minionPoolBulk.initial.noteText.includes('Disable all clears any pins.'), 'MinionPool note states that Disable all clears pins')
   assert.equal(minionPoolBulk.initial.noteText.includes(';'), false, 'MinionPool note contains no semicolons')
@@ -5319,9 +5319,9 @@ if (!hasSmokeUrlFlag) {
         assert.equal(excludeClickState.hasExcludeAll, true, `${viewport.width}px: Exclude all button renders`)
         assert.deepEqual(excludeClickState.beforeDisabled, { selectAll: true, excludeAll: false })
         assert.deepEqual(excludeClickState.afterDisabled, { selectAll: false, excludeAll: true })
-        assert.equal(excludeClickState.totalBoxes, 36)
+        assert.equal(excludeClickState.totalBoxes, 37)
         assert.equal(excludeClickState.checkedBoxes, 0)
-        assert.match(excludeClickState.summaryText, /0 of 36 supports · all excluded/)
+        assert.match(excludeClickState.summaryText, /0 of 37 supports · all excluded/)
         assert.equal(excludeClickState.poolOverflow, 0, `${viewport.width}px: zero overflow inside Support pool`)
         assert.equal(excludeClickState.pageOverflow, 0, `${viewport.width}px: zero page overflow after Exclude all`)
 
@@ -5370,7 +5370,7 @@ if (!hasSmokeUrlFlag) {
           }
         })()`)
         assert.equal(twoState.excludeAllDisabled, false)
-        assert.match(twoState.summaryText, /2 of 36 supports · 34 excluded/)
+        assert.match(twoState.summaryText, /2 of 37 supports · 35 excluded/)
         assert.ok(twoState.cardCount > 0)
         assert.equal(twoState.bareNote, false)
         assert.ok(twoState.filledSupportNames.length > 0, `${viewport.width}px: ticked supports appear in ranked cards`)
@@ -5407,7 +5407,7 @@ if (!hasSmokeUrlFlag) {
           assert.equal(sharedState.excludeAllDisabled, true)
           assert.equal(sharedState.bareNote, 'All supports are excluded. Lineups are ranked bare with no support gems.')
           assert.equal(sharedState.overflow, 0, `${viewport.width}px: zero overflow on shared nosup=all URL`)
-          assert.equal(sharedState.afterSelectAllChecked, 36)
+          assert.equal(sharedState.afterSelectAllChecked, 37)
         } finally {
           await sharedPage.close()
         }
@@ -5678,8 +5678,8 @@ if (!hasSmokeUrlFlag) {
     })()`
 
     for (const scenario of [
-      { label: 'S1 default', path: '/', expectNearTieOnSecond: false, expectTopBadge: 'Holds #1 across 5/5 presets' },
-      { label: 'S2 mid L10/180 (Tier 4 campaign)', path: '/?v=1&spirit=180&lvl=10&supinv=4:inf', expectNearTieOnSecond: true, expectTopBadge: 'Rank depends on assumptions (#2 under Melee and ranged uptime 75%)' },
+      { label: 'S1 default', path: '/', expectNearTieOnSecond: false, expectTopBadge: 'Holds #1 across 5/5 presets', expectSecondBadge: null, expectNearTieTitle: null },
+      { label: 'S2 mid L10/180 (Tier 4 campaign)', path: '/?v=1&spirit=180&lvl=10&supinv=4:inf', expectNearTieOnSecond: true, expectTopBadge: 'Holds #1 across 5/5 presets', expectSecondBadge: /^Rank depends on assumptions \(#6 under Level 7 Spectres · no Shock/, expectNearTieTitle: /Within .* pts of #1/ },
     ]) {
       for (const viewport of viewports) {
         const page = await cdp.openPage(`${server.origin}${scenario.path}`, viewport)
@@ -5719,6 +5719,7 @@ if (!hasSmokeUrlFlag) {
               cardCount: cards.length,
               topBadge: first.querySelector('.stability-badge')?.textContent?.trim() ?? '',
               topTitle: first.querySelector('.stability-badge')?.getAttribute('title') ?? '',
+              secondBadge: second.querySelector('.stability-badge')?.textContent?.trim() ?? '',
               secondNearTie: second.querySelector('.near-tie-badge')?.textContent?.trim() ?? '',
               secondNearTieTitle: second.querySelector('.near-tie-badge')?.getAttribute('title') ?? '',
               thirdNearTie: third?.querySelector('.near-tie-badge')?.textContent?.trim() ?? '',
@@ -5744,7 +5745,8 @@ if (!hasSmokeUrlFlag) {
           assert.doesNotMatch(report.superText, /;/, `${scenario.label} ${viewport.width}px: Super copy has zero semicolons`)
           if (scenario.expectNearTieOnSecond) {
             assert.equal(report.secondNearTie, 'About as good as #1', `${scenario.label} ${viewport.width}px: #2 shows near-tie pill`)
-            assert.match(report.secondNearTieTitle, /Melee and ranged uptime 75%/)
+            assert.match(report.secondNearTieTitle, scenario.expectNearTieTitle)
+            if (scenario.expectSecondBadge) assert.match(report.secondBadge, scenario.expectSecondBadge, `${scenario.label} ${viewport.width}px: #2 shows Rank depends on assumptions badge`)
             assert.equal(report.thirdNearTie, '', `${scenario.label} ${viewport.width}px: #3 has no near-tie pill`)
             assert.ok(report.superText.includes('**Near-tie verdict**: About as good as #1'))
           } else {
@@ -6589,6 +6591,50 @@ if (!hasSmokeUrlFlag) {
           assert.equal(restored.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow after rmode=steady reload`)
         } finally {
           await reloaded.close()
+        }
+
+        // Verify Rage II (Tier 4, +5 Str) in Support pool, winning in ramped melee search, and Tier 1-3 lockout falling back to Rage I.
+        const rageIIPage = await cdp.openPage(`${server.origin}/?v=1&spirit=100&lvl=7&sock=5&supinv=4:inf&off=arsonist,frost-mage,frost-wraith,lightning-wraith,sniper&combat=armour_break_horizon_seconds:30&obj=dps`, viewport)
+        try {
+          await cdp.until(rageIIPage.sessionId, searchSettled, `Rage II melee compare settled at ${viewport.width}px`)
+          const rageIIReport = await cdp.evaluate(rageIIPage.sessionId, `(async () => {
+            const step2 = document.querySelector('details[data-step="step2"]')
+            if (step2) step2.open = true
+            const pool = document.querySelector('.support-pool')
+            if (pool) pool.open = true
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const rageIILabel = document.querySelector('input[name="support-rage-ii"]')?.closest('label')?.textContent?.trim() ?? ''
+            const topSupports = [...document.querySelectorAll('.generated-card:first-of-type .generated-supports li')].map(li => li.textContent.trim())
+            const topIconSrc = [...document.querySelectorAll('.generated-card:first-of-type .generated-supports li')].find(li => li.textContent.includes('Rage II'))?.querySelector('img')?.getAttribute('src') ?? ''
+            return {
+              rageIILabel,
+              topSupports,
+              topIconSrc,
+              poolOverflow: pool ? pool.scrollWidth - pool.clientWidth : 0,
+              pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            }
+          })()`)
+          assert.match(rageIIReport.rageIILabel, /Rage II.*Tier 4 · \+5 Str/, `${viewport.width}px: Support pool displays Rage II as Tier 4 · +5 Str`)
+          assert.ok(rageIIReport.topSupports.includes('Rage II'), `${viewport.width}px: Rage II ranked in melee Pure DPS lineup (${rageIIReport.topSupports.join(', ')})`)
+          assert.match(rageIIReport.topIconSrc, /rage-i\.webp$/, `${viewport.width}px: Rage II renders bundled rage-i.webp icon`)
+          assert.equal(rageIIReport.poolOverflow, 0, `${viewport.width}px: zero Support pool overflow with Rage II`)
+          assert.equal(rageIIReport.pageOverflow, 0, `${viewport.width}px: zero page overflow on Rage II lineup`)
+        } finally {
+          await rageIIPage.close()
+        }
+
+        const tier3LockoutPage = await cdp.openPage(`${server.origin}/?v=1&spirit=100&lvl=7&sock=5&supinv=3:inf&off=arsonist,frost-mage,frost-wraith,lightning-wraith,sniper&combat=armour_break_horizon_seconds:30&obj=dps`, viewport)
+        try {
+          await cdp.until(tier3LockoutPage.sessionId, searchSettled, `Tier 3 Rage lockout compare settled at ${viewport.width}px`)
+          const lockoutReport = await cdp.evaluate(tier3LockoutPage.sessionId, `(() => ({
+            topSupports: [...document.querySelectorAll('.generated-card:first-of-type .generated-supports li')].map(li => li.textContent.trim()),
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }))()`)
+          assert.ok(!lockoutReport.topSupports.includes('Rage II'), `${viewport.width}px: Tier 4 Rage II locked out with Level 3 uncut gems`)
+          assert.ok(lockoutReport.topSupports.includes('Rage I'), `${viewport.width}px: falls back cleanly to Tier 1 Rage I (${lockoutReport.topSupports.join(', ')})`)
+          assert.equal(lockoutReport.pageOverflow, 0, `${viewport.width}px: zero page overflow on Tier 3 fallback`)
+        } finally {
+          await tier3LockoutPage.close()
         }
       } finally {
         await page.close()

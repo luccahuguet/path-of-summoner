@@ -155,22 +155,28 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     if (name === 'Controlled Destruction') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1181: Supported Spells deal 30% more Hit Damage, previously 25%.' }
     if (name === 'Brutality I') return { kind: '1.0 note', title: name, source: patchNotes, patch, confidence: 'high', note: '1.0.0 L1166: Gain 25% of Damage as Extra Physical Damage, and deal 50% less Elemental Damage.' }
     if (name === 'Brutality II') return { kind: 'Imported', title: name, source: catalog.source.files.sup_str ? `${catalog.source.files.sup_str}#L1492-L1527` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportBrutalityPlayerTwo (Tier 2, +5 Str): Gain 30% of Damage as Extra Physical Damage, and deal 50% less Elemental Damage.' }
-    if (name === 'Rage I') {
+    if (name === 'Rage I' || name === 'Rage II') {
       const activeMode = context.assumptions.rage_mode ?? defaultRageMode
-      const rage = scope('rage_support', activeMode === 'steady' ? 'Rage I (steady-state 30 Rage)' : 'Rage I (ramped over fight horizon)')
-      const title = activeMode === 'steady' ? 'Rage I (steady-state 30 Rage)' : 'Rage I (ramped over fight horizon)'
+      const gain = name === 'Rage II' ? 5 : 3
+      const hitsToCap = name === 'Rage II' ? 6 : 10
+      const tierText = name === 'Rage II' ? 'Tier 4, +5 Str' : 'Tier 1, +5 Str'
+      const rage = scope('rage_support', activeMode === 'steady' ? `${name} (steady-state 30 Rage)` : `${name} (ramped over fight horizon)`)
+      const title = activeMode === 'steady' ? `${name} (steady-state 30 Rage)` : `${name} (ramped over fight horizon)`
+      const source = catalog.source.files.sup_str
+        ? `${catalog.source.files.sup_str}#${name === 'Rage II' ? 'L6088-L6119' : 'L6056-L6087'}`
+        : (rage?.source ?? model.source)
       const note = activeMode === 'steady'
-        ? 'Pinned 1.0.0.1 constants (sup_str.lua, Misc.lua): Rage I grants 3 Rage per melee hit up to 30 Rage (1% more Attack Damage per Rage, 0.5 s ICD, 4 s decay delay, 5 Rage/s decay, per-actor pools). Optional steady-state 30-Rage toggle active (×1.30 more Attack Damage from hit 1 and on First Freeze). Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.'
-        : 'Pinned 1.0.0.1 constants (sup_str.lua, Misc.lua): Rage I grants 3 Rage per melee hit up to 30 Rage (1% more Attack Damage per Rage, 0.5 s ICD, 4 s decay delay, 5 Rage/s decay, independent per-actor pools). Explicit modeling assumptions: only subsequent hits benefit from Rage granted by earlier hits (hit 1 lands at 0 Rage), uniform hit spacing dt = 1 / effectiveHitRatePerActor, fresh-pull start at 0 Rage for DPS and First Freeze over the fight horizon. Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.'
-      return { kind: 'Assumption', title, source: rage?.source ?? catalog.source.files.sup_str ?? model.source, patch: rage?.patch ?? patch, confidence: rage?.confidence ?? 'medium', note }
+        ? `Pinned 1.0.0.1 constants (sup_str.lua, Misc.lua): ${name} (${tierText}) grants ${gain} Rage per melee hit up to 30 Rage (${hitsToCap} hits to cap, 1% more Attack Damage per Rage, 0.5 s ICD, 4 s decay delay, 5 Rage/s decay, per-actor pools). Optional steady-state 30-Rage toggle active (×1.30 more Attack Damage from hit 1 and on First Freeze). Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.`
+        : `Pinned 1.0.0.1 constants (sup_str.lua, Misc.lua): ${name} (${tierText}) grants ${gain} Rage per melee hit up to 30 Rage (${hitsToCap} hits to cap, 1% more Attack Damage per Rage, 0.5 s ICD, 4 s decay delay, 5 Rage/s decay, independent per-actor pools). Explicit modeling assumptions: only subsequent hits benefit from Rage granted by earlier hits (hit 1 lands at 0 Rage), uniform hit spacing dt = 1 / effectiveHitRatePerActor, fresh-pull start at 0 Rage for DPS and First Freeze over the fight horizon. Skeletal Reaver intrinsic per-Rage Attack Speed and quality Rage effect stay separate and unscored.`
+      return { kind: 'Assumption', title, source, patch: rage?.patch ?? patch, confidence: rage?.confidence ?? 'medium', note }
     }
     if (name === 'Rapid Attacks I') {
       const rapid = scope('rapid_attacks_support', 'Rapid Attacks I (15% increased Attack Speed)')
-      return { kind: 'Assumption', title: 'Rapid Attacks I (15% increased Attack Speed)', source: rapid?.source ?? catalog.source.files.sup_dex ?? model.source, patch: rapid?.patch ?? patch, confidence: rapid?.confidence ?? 'high', note: rapid?.note ?? 'Rapid Attacks I grants 15% increased Attack Speed (×1.15 with zero unmodeled minion attack speed, stacking multiplicatively with Heavy Swing and Multishot I or II). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I in default ramped mode, faster swings increase hits per actor in the fight horizon and directly raise average Rage.' }
+      return { kind: 'Assumption', title: 'Rapid Attacks I (15% increased Attack Speed)', source: rapid?.source ?? catalog.source.files.sup_dex ?? model.source, patch: rapid?.patch ?? patch, confidence: rapid?.confidence ?? 'high', note: rapid?.note ?? 'Rapid Attacks I grants 15% increased Attack Speed (×1.15 with zero unmodeled minion attack speed, stacking multiplicatively with Heavy Swing and Multishot I or II). Unmodeled passive or gear increased minion attack speed stacks additively with Rapid Attacks I and lowers its relative marginal gain. On Vaal Guard, Explosive Grenade has a 1.5 s attack time and 2 s cooldown, so Rapid Attacks I grants 0% Explosive Grenade speed gain and speeds only unscored basic attacks. Paired with Rage I or II in default ramped mode, faster swings increase hits per actor in the fight horizon and directly raise average Rage.' }
     }
     if (name === 'Rapid Attacks II') {
       const rapid = scope('rapid_attacks_support', 'Rapid Attacks II (20% increased Attack Speed)')
-      return { kind: 'Assumption', title: 'Rapid Attacks II (20% increased Attack Speed)', source: catalog.source.files.sup_dex ? `${catalog.source.files.sup_dex}#L4631-L4660` : rapid?.source ?? model.source, patch: rapid?.patch ?? patch, confidence: rapid?.confidence ?? 'high', note: rapid?.note ?? 'Pinned 1.0.0 SupportRapidAttacksPlayerTwo (Tier 4, +5 Dex): grants 20% increased Attack Speed (×1.20 with zero unmodeled minion attack speed, stacking additively with sceptre ally Attack Speed and multiplicatively with Heavy Swing and Multishot I or II). On Vaal Guard, Explosive Grenade is cooldown-bound at 2 s so it grants 0% Explosive Grenade speed gain.' }
+      return { kind: 'Assumption', title: 'Rapid Attacks II (20% increased Attack Speed)', source: catalog.source.files.sup_dex ? `${catalog.source.files.sup_dex}#L4631-L4660` : rapid?.source ?? model.source, patch: rapid?.patch ?? patch, confidence: rapid?.confidence ?? 'high', note: rapid?.note ?? 'Pinned 1.0.0 SupportRapidAttacksPlayerTwo (Tier 4, +5 Dex): grants 20% increased Attack Speed (×1.20 with zero unmodeled minion attack speed, stacking additively with sceptre ally Attack Speed and multiplicatively with Heavy Swing and Multishot I or II). On Vaal Guard, Explosive Grenade is cooldown-bound at 2 s so it grants 0% Explosive Grenade speed gain. Paired with Rage I or II in default ramped mode, faster swings increase hits per actor in the fight horizon and directly raise average Rage.' }
     }
     if (name === 'Corrosion') {
       return { kind: 'Imported', title: 'Corrosion (30% of Poison as Armour Break)', source: catalog.source.files.sup_dex ? `${catalog.source.files.sup_dex}#L1571-L1599` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportCorrosionPlayer (Tier 1, +5 Dex): Poison inflicted by the supported skill breaks Armour equal to 30% of Poison damage dealt over Poison duration. Adds 0 direct flat DPS and earns score only by raising derived Fully Broken Armour uptime when target Armour > 0.' }
@@ -494,6 +500,10 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     const pressure = metrics.freezePressure[key] / p.targets
     const shocked = `${traceNumber(beforeShock.freezePressure[key])} before Shock ${factor(shock)} = ${traceNumber(metrics.freezePressure[key])}`
     const hasRampedRageFreeze = Boolean(metrics.rageFreeze?.length)
+    const rampedRageFreezeLabels = hasRampedRageFreeze
+      ? [...new Set(trace.units.flatMap(({ hits }) => hits.flatMap(h => h.hit.trace?.rage && !h.hit.trace.rage.steadyState ? [h.hit.trace.rage.label] : [])))]
+      : []
+    const rampedRageFreezeSources = rampedRageFreezeLabels.map(name => src.support(name))
     return [
       { label: `Freeze pressure · ${label}`, value: p.targets > 1 ? `${shocked} / ${p.targets} targets = ${traceNumber(pressure)}` : shocked, sources: known([src.scope('freeze_formula', 'Freeze formula'), shock > 1 ? src.scope('shock_uptime', 'Assumed Shock uptime') : undefined]) },
       { label: `Freeze threshold · ${label}`, value: freezeThresholdLine(assumptions, p.threshold, key === 'multipleMobs', activeBossPreset), sources: known([src.scope(key === 'multipleMobs' && assumptions.pack_freeze_threshold !== undefined ? 'pack_freeze_threshold' : 'freeze_threshold', key === 'multipleMobs' ? 'Pack Freeze threshold' : 'Boss Freeze threshold'), ailmentMapSource]) },
@@ -503,7 +513,7 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
           value: hasRampedRageFreeze
             ? `Ramped from 0 Rage on hit 1 (effective average ${traceNumber(p.firstFreeze.buildupPerSecond)}% per second to 100% Freeze · horizon-averaged Cold pressure ${traceNumber(pressure)} vs threshold ${traceNumber(p.threshold!)})`
             : `100% × ${freezeDamageScale} × ${traceNumber(pressure)} / ${traceNumber(p.threshold!)} = ${traceNumber(p.firstFreeze.buildupPerSecond)}%`,
-          sources: known([src.scope('freeze_formula', 'Freeze formula'), hasRampedRageFreeze ? src.support('Rage I') : undefined]),
+          sources: known([src.scope('freeze_formula', 'Freeze formula'), ...rampedRageFreezeSources]),
         },
         {
           label: `First Freeze · ${label}`,
@@ -512,7 +522,7 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
             : hasRampedRageFreeze
               ? `${traceNumber(p.firstFreeze.seconds)}s (piecewise hit-by-hit Rage ramp from 0 Rage, no carried-over 30 Rage)`
               : `100% / ${traceNumber(p.firstFreeze.buildupPerSecond)}% per second = ${traceNumber(p.firstFreeze.seconds)}s`,
-          sources: known([src.scope('first_freeze_model', 'First Freeze projection'), hasRampedRageFreeze ? src.support('Rage I') : undefined]),
+          sources: known([src.scope('first_freeze_model', 'First Freeze projection'), ...rampedRageFreezeSources]),
         },
       ] : []),
       { label: `Useful window · ${label}`, value: p.killSeconds === null ? `${traceNumber(p.window)}s` : `min(${traceNumber(p.declaredWindow)}s, kill time ${traceNumber(p.killSeconds)}s${mapLifeMult > 1 && assumptions.enemy_life !== undefined ? ` at ${traceNumber(assumptions.enemy_life * mapLifeMult)} effective Life` : ''}) = ${traceNumber(p.window)}s`, sources: known([src.scope('freeze_window', 'Freeze usefulness window'), p.killSeconds === null ? undefined : src.scope('enemy_life', 'Enemy Life'), p.killSeconds === null ? undefined : lifeMapSource]) },
@@ -783,7 +793,7 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
           value = `${factor(f.value)} (cooldown-bound at ${traceNumber(t.timing.cooldown!)}s · 0% Explosive Grenade speed gain, speeds only unscored basic attacks)`
         } else if (t.rage && !t.rage.steadyState) {
           value = `${factor(f.value)} (${incPct}% increased Attack Speed · stacks additively with unmodeled minion attack speed · accelerates ${t.rage.label} ramp to avg ${traceNumber(t.rage.averageRage)} Rage over ${traceNumber(t.rage.horizonSeconds)}s)`
-        } else if (t.rage?.steadyState || supports.includes('Rage I') || supports.includes('Rage')) {
+        } else if (t.rage?.steadyState || supports.includes('Rage I') || supports.includes('Rage II') || supports.includes('Rage')) {
           value = `${factor(f.value)} (${incPct}% increased Attack Speed · stacks additively with unmodeled minion attack speed · ~${rampPct}% shorter ramp-up, steady-state 30 Rage active)`
         } else {
           value = `${factor(f.value)} (${incPct}% increased Attack Speed · stacks additively with unmodeled minion attack speed)`
