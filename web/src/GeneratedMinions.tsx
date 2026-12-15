@@ -6,11 +6,12 @@ import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyClassLabels
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache, stabilityCacheKey } from './comparison-cache'
-import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalSceptreMods, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAscendancy, normalizeAttributeLimits, normalizePlanningMapModifiers, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel } from './minion-planning'
+import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalSceptreMods, canonicalUniqueIds, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAscendancy, normalizeAttributeLimits, normalizePlanningMapModifiers, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel, type UniqueItemId } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
-import { buildWrongNumberIssueUrl, formatBrowserContext, readConfiguredIssuesUrl, resolveIssuesUrl } from './issue-link'
+import { buildWrongNumberIssueUrl, formatBrowserContext, readConfiguredIssuesUrl, REPO_URL, resolveIssuesUrl } from './issue-link'
+import { clearUniquesFromOverrides, findUniqueSceptreConflict, formatUniqueItemsBadge, formatUniqueItemsSummary, formatUniqueSceptreOverlapWarning, formatUniqueSceptreSwitchNotice, isUniqueItemId, toggleUniqueInOverrides, uniqueItemsByUiGroup } from './unique-items'
 import { exportGggBuild } from './ggg-build'
 import { exportLineupToPobCode, importPobCode, type PobImportSuccess } from './pob-code'
 import type { ComparisonRequest, ComparisonResponse, StabilityRequest } from './minion-comparison.worker'
@@ -135,7 +136,7 @@ const shareLink = (query: string) => `${globalThis.location.origin}${globalThis.
 const activeShareLink = (query: string) => globalThis.location ? `${globalThis.location.origin}${globalThis.location.pathname}${query}` : (query || '/')
 const inputKey = (inputs: PlanningOverrides) => JSON.stringify(inputs, (_key, value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))) : value)
-const currentOverrides = ({ attributes, sceptre_mods, ascendancy, map_mods, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
+const currentOverrides = ({ attributes, sceptre_mods, ascendancy, map_mods, uniques, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
   const cleanedGroups = Object.fromEntries(Object.entries(groups ?? {}).map(([id, { base_level, quality, ...settings }]) => [id, settings]))
   const cleanedAttributes = canonicalAttributeLimits(attributes)
   let cleanedSceptreMods: SceptreMods | undefined = sceptre_mods
@@ -144,7 +145,9 @@ const currentOverrides = ({ attributes, sceptre_mods, ascendancy, map_mods, purc
   try { cleanedAscendancy = canonicalAscendancy(ascendancy) } catch { cleanedAscendancy = ascendancy }
   let cleanedMapMods: MapModifiers | undefined = map_mods
   try { cleanedMapMods = canonicalMapModifiers(map_mods) } catch { cleanedMapMods = map_mods }
-  const extra = { ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), ...(cleanedSceptreMods ? { sceptre_mods: cleanedSceptreMods } : {}), ...(cleanedAscendancy ? { ascendancy: cleanedAscendancy } : {}), ...(cleanedMapMods ? { map_mods: cleanedMapMods } : {}) }
+  let cleanedUniques: string[] | undefined = uniques
+  try { cleanedUniques = canonicalUniqueIds(uniques) } catch { cleanedUniques = uniques }
+  const extra = { ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), ...(cleanedSceptreMods ? { sceptre_mods: cleanedSceptreMods } : {}), ...(cleanedAscendancy ? { ascendancy: cleanedAscendancy } : {}), ...(cleanedMapMods ? { map_mods: cleanedMapMods } : {}), ...(cleanedUniques ? { uniques: cleanedUniques } : {}) }
   if (rest.warrior_follows_common_level !== true && rest.warrior_sceptre_level !== undefined) {
     const { effective_level: _ignored, ...restWarrior } = cleanedGroups.warrior ?? {}
     if (Object.keys(restWarrior).length) cleanedGroups.warrior = restWarrior
@@ -172,7 +175,7 @@ function migrateLegacyWarriorLevel(inputs: PlanningOverrides): PlanningOverrides
   return next
 }
 const planningLabels: Record<string, string> = {
-  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', discipline_level: 'Discipline aura (Stoic Sceptre)', sceptre_mods: 'Sceptre ally mods', ascendancy: 'Ascendancy', map_mods: 'Map modifiers', support_sockets: 'Default support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
+  spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', discipline_level: 'Discipline aura (Stoic Sceptre)', sceptre_mods: 'Sceptre ally mods', ascendancy: 'Ascendancy', map_mods: 'Map modifiers', uniques: 'Unique items', support_sockets: 'Default support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
   gem_level_bonus: '+ Minion skill levels',
   warrior_follows_common_level: 'Warrior follows Gem level + Minion skill levels',
   warrior_sceptre_level: 'Warrior sceptre level',
@@ -229,6 +232,14 @@ function planningValues(inputs: object, path: string[] = []): { label: string; v
         return normalized ? [{ label: planningLabels.map_mods, value: formatMapModifiersSummary(normalized) }] : []
       } catch {
         return [{ label: planningLabels.map_mods, value: 'Invalid value' }]
+      }
+    }
+    if (key === 'uniques') {
+      try {
+        const normalized = canonicalUniqueIds(value as string[])
+        return normalized ? [{ label: planningLabels.uniques, value: formatUniqueItemsSummary(normalized) }] : []
+      } catch {
+        return [{ label: planningLabels.uniques, value: 'Invalid value' }]
       }
     }
     if (key === 'max_support_gems' && !path.length) {
@@ -1575,6 +1586,7 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
               ...(disciplineLevel !== null ? [`Sceptre aura: Discipline Lv ${disciplineLevel} (+${number.format(result().snapshot.resources.extraShield)} ES, 0 Spirit)`] : []),
               ...(iceArmourMultiplier > 1 ? [`Ice Armour (opt-in command): ×${decimal.format(iceArmourMultiplier)} Durability (${percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime, 40% less Hit damage taken, 4 m area assumed, retaliation and cast time unscored)`] : []),
               ...(activeSceptreMods ? [`Sceptre ally mods: ${formatSceptreMods(activeSceptreMods)}`] : []),
+              ...(result().snapshot.resources.uniques.length ? [`Unique items: ${formatUniqueItemsSummary(result().snapshot.resources.uniques)}`] : []),
               ...(activeAscendancyScored ? [`Ascendancy: ${activeAscendancyScored}`] : []),
               ...(activeAscendancyUnscored.length && activeAscendancy ? [`Unscored ${ascendancyClassLabels[activeAscendancy.class]} nodes: ${activeAscendancyUnscored.join(' · ')}`] : []),
               ...(result().snapshot.resources.mapMods ? [`Map modifiers: ${formatMapModifiersSummary(result().snapshot.resources.mapMods)}`] : []),
@@ -1715,6 +1727,7 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
               <Show when={result().snapshot.resources.disciplineLevel !== null}><p class="discipline-detail"><strong>Sceptre aura:</strong> Discipline Lv {result().snapshot.resources.disciplineLevel} (+{number.format(result().snapshot.resources.extraShield)} ES) · Total ES to minions in Presence · 0 Spirit natively</p></Show>
               <Show when={iceArmourMultiplier > 1}><p class="ice-armour-detail"><strong>Ice Armour (opt-in command):</strong> ×{decimal.format(iceArmourMultiplier)} Durability ({percent(result().assumptions.ice_armour_uptime ?? 0)}% uptime · 40% less Hit damage taken) · 4 m area assumed · DPS, Freeze, retaliation and DoT unscored</p></Show>
               <Show when={result().snapshot.resources.sceptreMods}>{mods => <p class="sceptre-mods-detail"><strong>Sceptre ally mods:</strong> {formatSceptreMods(mods())} · Presence mods assume minions stay in your Presence</p>}</Show>
+              <Show when={result().snapshot.resources.uniques.length > 0}><p class="unique-items-detail"><strong>Unique items:</strong> {formatUniqueItemsSummary(result().snapshot.resources.uniques)} · rolled midpoints applied to inputs above</p></Show>
               <Show when={result().snapshot.resources.ascendancy && formatAscendancyScoredSummary(result().snapshot.resources.ascendancy!.config)}>{summary => <p class="ascendancy-detail"><strong>Ascendancy:</strong> {summary()}{result().snapshot.resources.ascendancy!.class === 'lich' ? ' · additive Gain as Extra · user uptime' : ' · stacks additively with sceptre mods'}</p>}</Show>
               <Show when={result().snapshot.resources.ascendancy && unscoredAscendancyNotes(result().snapshot.resources.ascendancy!.config).length > 0}><p class="ascendancy-unscored-detail"><strong>Unscored {ascendancyClassLabels[result().snapshot.resources.ascendancy!.class]} nodes:</strong> {unscoredAscendancyNotes(result().snapshot.resources.ascendancy!.config).join(' · ')}</p></Show>
               <Show when={result().snapshot.resources.mapMods}>{mods => <p class="map-mods-detail"><strong>Map modifiers:</strong> {formatMapModifiersSummary(mods())}</p>}</Show>
@@ -2051,6 +2064,7 @@ export default function GeneratedMinions(props: {
   }
   const selectSceptre = (type: SceptreType) => {
     batch(() => {
+      setUniqueSceptreNotice('')
       if (type === 'rattling') {
         setStoicSelected(false)
         setDisciplineEnabled(false)
@@ -2158,6 +2172,65 @@ export default function GeneratedMinions(props: {
         const { sceptre_mods: _removed, ...rest } = previous
         return rest
       })
+    })
+  }
+  const selectedUniques = createMemo<UniqueItemId[]>(() => (draft().uniques ?? []).filter(isUniqueItemId))
+  const uniqueItemsBadgeText = createMemo(() => formatUniqueItemsBadge(selectedUniques()))
+  const [uniqueSceptreNotice, setUniqueSceptreNotice] = createSignal('')
+  const activeUniqueSceptreConflict = createMemo(() => findUniqueSceptreConflict(selectedUniques()))
+  const uniqueSceptreOverlapWarning = createMemo(() => {
+    const conflict = activeUniqueSceptreConflict()
+    if (!conflict || sceptreType() === 'other') return ''
+    return formatUniqueSceptreOverlapWarning(conflict)
+  })
+  const toggleUniqueItem = (id: UniqueItemId, checked: boolean) => {
+    batch(() => {
+      const current = draft()
+      const hadNonOtherSceptre = sceptreType() !== 'other'
+      const outcome = toggleUniqueInOverrides(current, id, checked, {
+        spirit: defaultBudget.spirit,
+        gem_level_bonus: defaultBudget.gem_level_bonus,
+        bones_of_ullr_efficiency_percent: defaultBudget.bones_of_ullr_efficiency_percent,
+        free_warriors_from_sceptre: defaultBudget.free_warriors_from_sceptre,
+      })
+      const next = outcome.overrides
+      const touchedAddedKeys: SceptreAddedKey[] = []
+      for (const entry of [...outcome.added, ...outcome.removed]) {
+        if (entry.effects.ally_added_attack_fire) touchedAddedKeys.push('ally_added_attack_fire')
+        if (entry.effects.ally_added_attack_cold) touchedAddedKeys.push('ally_added_attack_cold')
+        if (entry.effects.ally_added_attack_lightning) touchedAddedKeys.push('ally_added_attack_lightning')
+      }
+      if (touchedAddedKeys.length) {
+        setSceptreAddedHalf(prev => {
+          const copy = { ...prev }
+          for (const key of touchedAddedKeys) delete copy[key]
+          return copy
+        })
+      }
+      const nextConflict = outcome.sceptreConflict
+      if (nextConflict && outcome.conflictTriggeredByAdd && (outcome.switchedSceptreToOther || hadNonOtherSceptre)) {
+        setStoicSelected(false)
+        setDisciplineEnabled(false)
+        next.free_warriors_from_sceptre = 0
+        delete next.discipline_level
+        setUniqueSceptreNotice(formatUniqueSceptreSwitchNotice(nextConflict))
+      } else if (!nextConflict) {
+        setUniqueSceptreNotice('')
+      } else if (uniqueSceptreNotice() && outcome.conflictTriggeredByAdd) {
+        setUniqueSceptreNotice(formatUniqueSceptreSwitchNotice(nextConflict))
+      }
+      setDraft(next)
+    })
+  }
+  const clearUniqueItems = () => {
+    batch(() => {
+      setSceptreAddedHalf({})
+      setUniqueSceptreNotice('')
+      setDraft(previous => clearUniquesFromOverrides(previous, {
+        spirit: defaultBudget.spirit,
+        gem_level_bonus: defaultBudget.gem_level_bonus,
+        bones_of_ullr_efficiency_percent: defaultBudget.bones_of_ullr_efficiency_percent,
+      }).overrides)
     })
   }
   const ascendancyDraft = () => draft().ascendancy
@@ -2588,7 +2661,7 @@ export default function GeneratedMinions(props: {
     }, autoCompareDelayMs)
   }, { defer: true }))
   const step2SignatureOf = (inputs: PlanningOverrides) => {
-    const { spirit: _spirit, free_warriors_from_sceptre: _free, discipline_level: _disc, sceptre_mods: _smods, ascendancy: _asc, map_mods: _mmods, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
+    const { spirit: _spirit, free_warriors_from_sceptre: _free, discipline_level: _disc, sceptre_mods: _smods, ascendancy: _asc, map_mods: _mmods, uniques: _uniques, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
     return inputKey(step2Fields)
   }
   const step2DraftSignature = createMemo(() => step2SignatureOf(draft()))
@@ -2677,6 +2750,8 @@ export default function GeneratedMinions(props: {
     }
     const smodsBadge = sceptreModsBadgeText()
     if (smodsBadge) parts.push(smodsBadge)
+    const uniqBadge = uniqueItemsBadgeText()
+    if (uniqBadge) parts.push(uniqBadge)
     const ascBadge = ascendancyBadgeText()
     if (ascBadge) parts.push(ascBadge)
     const mapBadge = mapModsStep1Badge()
@@ -3202,6 +3277,7 @@ export default function GeneratedMinions(props: {
         setStoicSelected(hasDisc)
         setDisciplineEnabled(hasDisc)
         setSceptreAddedHalf({})
+        setUniqueSceptreNotice('')
         resetSkillLevelVisibility()
         setDraft(structuredClone(imported.overrides))
         setImportedSandbox(imported.sandboxRows.length ? { id: ++nextImportedSandboxId, rows: imported.sandboxRows } : undefined)
@@ -3243,6 +3319,7 @@ export default function GeneratedMinions(props: {
       setStoicSelected(false)
       setDisciplineEnabled(false)
       setSceptreAddedHalf({})
+      setUniqueSceptreNotice('')
       resetSkillLevelVisibility()
       setDraft({ ...defaultLevels })
       apply({ ...defaultLevels })
@@ -3272,6 +3349,7 @@ export default function GeneratedMinions(props: {
         setStoicSelected(hasDisc)
         setDisciplineEnabled(hasDisc)
         setSceptreAddedHalf({})
+        setUniqueSceptreNotice('')
         setDraft(next)
         setOverrides(structuredClone(next))
       })
@@ -3767,6 +3845,71 @@ export default function GeneratedMinions(props: {
                   </div>
                 </Show>
               </fieldset>
+              <details class="unique-items-drawer army-guidance">
+                <summary>Unique items (optional)<Show when={uniqueItemsBadgeText()}><span class="per-skill-count"> · {uniqueItemsBadgeText()}</span></Show></summary>
+                <div class="generated-detail">
+                  <p class="unique-items-intro">Choosing a unique adds its conservative rolled-range midpoint to the matching Step 1 and Step 2 inputs (all inputs stay editable and are never double-counted).</p>
+                  <p class="unique-items-hint">Using the Spirit helper too? Do not enter the same unique's Spirit in both the Spirit helper and this picker.</p>
+                  <Show when={uniqueSceptreNotice()}>
+                    {notice => <p class="unique-sceptre-notice" role="status">{notice()}</p>}
+                  </Show>
+                  <Show when={uniqueSceptreOverlapWarning()}>
+                    {warning => <p class="unique-sceptre-warning" role="status">{warning()}</p>}
+                  </Show>
+                  <div class="unique-slot-groups">
+                    <For each={uniqueItemsByUiGroup}>{group => (
+                      <fieldset class="unique-slot-group" data-unique-slot-group={group.group}>
+                        <legend>{group.label}</legend>
+                        <div class="unique-item-list">
+                          <For each={group.items}>{item => {
+                            const checked = () => selectedUniques().includes(item.id)
+                            return (
+                              <div class="unique-item-row" classList={{ 'is-selected': checked() }} data-unique-id={item.id}>
+                                <label class="unique-item-check">
+                                  <input
+                                    name={`unique-item-${item.id}`}
+                                    type="checkbox"
+                                    checked={checked()}
+                                    onChange={event => toggleUniqueItem(item.id, event.currentTarget.checked)}
+                                  />
+                                  <span class="unique-item-copy">
+                                    <span class="unique-item-title">
+                                      <strong>{item.name}</strong>
+                                      <span class="unique-item-base"> · {item.baseType}</span>
+                                    </span>
+                                    <span class="unique-item-range">{item.rolledRangeText}</span>
+                                    <Show when={item.unscoredNote}>
+                                      {note => <small class="unique-item-unscored">{note()}</small>}
+                                    </Show>
+                                  </span>
+                                </label>
+                                <a
+                                  class="unique-item-source"
+                                  href={item.sourceUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={`${item.name} source (${item.sourceLabel})`}
+                                >
+                                  {item.sourceLabel}
+                                </a>
+                              </div>
+                            )
+                          }}</For>
+                        </div>
+                      </fieldset>
+                    )}</For>
+                  </div>
+                  <div class="sceptre-mods-footer unique-items-footer">
+                    <p class="sceptre-note">
+                      1.0.0 Class A uniques only (all 21 expressible entries). Uniques requiring new mechanics are tracked in{' '}
+                      <a href={`${REPO_URL}/blob/main/REFERENCES.md#content-update-100--minion-and-spirit-uniques-inventory-pos-xzwf-checked-2026-12-15`} target="_blank" rel="noopener noreferrer">REFERENCES.md</a>.
+                    </p>
+                    <Show when={selectedUniques().length > 0}>
+                      <button type="button" name="clear-unique-items" class="journal-button" onClick={clearUniqueItems}>Clear</button>
+                    </Show>
+                  </div>
+                </div>
+              </details>
               <details class="sceptre-mods-drawer army-guidance">
                 <summary>Sceptre ally mods (optional)<Show when={sceptreModsBadgeText()}><span class="per-skill-count"> · {sceptreModsBadgeText()}</span></Show></summary>
                 <div class="generated-detail">

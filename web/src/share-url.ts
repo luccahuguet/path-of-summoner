@@ -1,5 +1,6 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
 import { isBossPresetId } from './boss-presets.ts'
+import { canonicalUniqueIds, findUniqueSlotConflicts, isUniqueItemId, type UniqueItemId } from './unique-items.ts'
 import { defaultArmourBreakHorizonSeconds, defaultRageMode, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isRageMode, isRankingObjective, lichMaxManaLimit, lichNodeKeys, lichNodes, lichUnscoredNodeKeys, mapModifierLimits, rageModes, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifiers, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
 import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
@@ -23,7 +24,7 @@ const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'disc', 'smods', 'asc', 'mmods', 'boss', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'rmode', 'groups', 'metric', 'obj', 'case', 'variants'] as const
+const params = ['v', 'spirit', 'fw', 'disc', 'smods', 'asc', 'mmods', 'boss', 'uniq', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'rmode', 'groups', 'metric', 'obj', 'case', 'variants'] as const
 type Param = typeof params[number]
 const infernalistTokenToKey: Record<string, InfernalistNodeKey> = Object.fromEntries(
   infernalistNodeKeys.map(key => [infernalistNodes[key].token, key]),
@@ -99,6 +100,8 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
   if (ascendancy) result.ascendancy = ascendancy
   const mapMods = canonicalMapModifiers(overrides.map_mods)
   if (mapMods) result.map_mods = mapMods
+  const uniques = canonicalUniqueIds(overrides.uniques)
+  if (uniques) result.uniques = uniques
   if (overrides.quality !== undefined && overrides.quality !== defaultGemQuality) result.quality = overrides.quality
   const skillByLevel = canonicalSkillGemsByLevel(overrides.skill_gems_by_level)
   if (skillByLevel) result.skill_gems_by_level = skillByLevel
@@ -246,6 +249,7 @@ export function encodeShareUrl(state: ShareState, research?: Pick<MinionComparis
     }
     if (mmEntries.length) values.mmods = pairs(mmEntries)
   }
+  if (o.uniques?.length) values.uniq = o.uniques.join(',')
   number('lvl', o.effective_level, defaultGemLevel)
   number('bonus', o.gem_level_bonus, publicDefaultBudget.gem_level_bonus)
   number('qual', o.quality)
@@ -459,6 +463,17 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
         mods[field] = parseInteger(value, `Map modifier ${key}`, 0, max)
       }
       overrides.map_mods = mods
+    }
+    if (raw('uniq') !== undefined) {
+      const uniqueIds = parseList(raw('uniq')!, 'Unique items')
+      const validatedIds: UniqueItemId[] = []
+      for (const id of uniqueIds) {
+        if (!isUniqueItemId(id)) return fail('Unique items name an unknown unique.')
+        validatedIds.push(id)
+      }
+      const conflicts = findUniqueSlotConflicts(validatedIds)
+      if (conflicts.length) return fail(`${conflicts[0].replace(/[.\s]+$/, '')}.`)
+      overrides.uniques = validatedIds
     }
     overrides.effective_level = integerParam('lvl', 'Common gem level', 1, 20)
     overrides.gem_level_bonus = integerParam('bonus', 'Gem level bonus')

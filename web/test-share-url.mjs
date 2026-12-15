@@ -219,3 +219,17 @@ test('support exclusions encode compactly as nosup=all when every catalog suppor
   assert.equal(decodeShareUrl('?v=1&nosup=all,maim', research).error, 'Excluded supports cannot combine all with individual supports.')
   assert.equal(decodeShareUrl('?v=1&nosup=maim,all', research).error, 'Excluded supports cannot combine all with individual supports.')
 })
+
+test('share URL rejects conflicting unique item slot combinations at decode time', () => {
+  for (const [search, expected] of [
+    ['?v=1&uniq=chober-chaber,trenchtimbre', 'Only 1 Weapon unique can be equipped at once (Chober Chaber, Trenchtimbre).'],
+    ['?v=1&uniq=chober-chaber,carrion-call', 'Chober Chaber is two-handed and cannot be equipped with Carrion Call.'],
+    ['?v=1&uniq=enfolding-dawn,pariahs-embrace', "Only 1 Body Armour unique can be equipped at once (Enfolding Dawn, Pariah's Embrace)."],
+    ['?v=1&uniq=trenchtimbre,guiding-palm-fire,carrion-call', 'At most two hand-slot uniques can be equipped together (Trenchtimbre, Guiding Palm (Fire), Carrion Call).'],
+  ]) {
+    const decoded = decodeShareUrl(search, research)
+    assert.equal(decoded.hasParams, true)
+    assert.equal(decoded.state, undefined)
+    assert.equal(decoded.error, expected)
+  }
+})

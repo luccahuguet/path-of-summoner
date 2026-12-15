@@ -1,5 +1,6 @@
 import { defaultRankingObjective, normalizeMapModifiers } from './minion-budget.ts'
 import type { MinionComparisonOptions } from './minion-comparison.ts'
+import { canonicalUniqueIds } from './unique-items.ts'
 
 export const defaultComparisonCacheSize = 16
 
@@ -47,12 +48,26 @@ function normalizeMapModsField<T extends { map_mods?: unknown } | undefined>(
   }
 }
 
+function normalizeUniquesField<T extends { uniques?: unknown } | undefined>(value: T): T {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'uniques') || value.uniques === undefined) return value
+  try {
+    const normalized = canonicalUniqueIds(value.uniques as string[])
+    if (normalized === undefined) {
+      const { uniques: _removed, ...rest } = value
+      return rest as T
+    }
+    return { ...value, uniques: normalized }
+  } catch {
+    return value
+  }
+}
+
 export function comparisonCacheKey(
   options: MinionComparisonOptions,
   journal?: object,
   research?: object,
 ): string {
-  const normalizedOverrides = normalizeMapModsField(options.overrides, false)
+  const normalizedOverrides = normalizeUniquesField(normalizeMapModsField(options.overrides, false))
   const overridesHasMapMods = Boolean(
     normalizedOverrides && typeof normalizedOverrides === 'object' && !Array.isArray(normalizedOverrides)
     && Object.hasOwn(normalizedOverrides, 'map_mods') && normalizedOverrides.map_mods !== undefined,

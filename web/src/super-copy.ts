@@ -100,6 +100,11 @@ import {
   stabilityDisclaimer,
   type RankingStabilitySummary,
 } from './ranking-stability.ts'
+import {
+  formatUniqueItemsSummary,
+  getUniqueItem,
+  type UniqueItemEntry,
+} from './unique-items.ts'
 
 export type SuperCopyComparison = ReturnType<typeof compareMinionOptions>
 
@@ -596,6 +601,12 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
   lines.push(`- **Reservation efficiency**: ${reservationSummary(snapshot).join(' · ')}`)
   lines.push(`- **Sceptre setup**: ${describeSceptreSetup(result)}`)
   lines.push(`- **Sceptre ally/minion mods**: ${activeSceptreMods ? formatSceptreMods(activeSceptreMods) : 'None'}`)
+  const equippedUniques = (snapshot.resources.uniques ?? [])
+    .map(id => getUniqueItem(id))
+    .filter((u): u is UniqueItemEntry => u !== undefined)
+  if (equippedUniques.length) {
+    lines.push(`- **Unique items (preset provenance)**: ${formatUniqueItemsSummary(snapshot.resources.uniques)} — conservative rolled-range midpoints applied directly to editable inputs above, never double-counted`)
+  }
   lines.push(...describeAscendancy(result))
   lines.push(`- **Loyal Pack**: ${snapshot.resources.loyalPack ? 'Enabled (+2 Infernal Hounds, 3 total sharing one skill setup at 0 Spirit)' : 'Off'}`)
   lines.push('')
@@ -848,6 +859,14 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
           note: `Median strictly positive within-case margin shift across ${input.stability.testedPresets} distinct composition-level sensitivity presets without averaging cross-case scores or inventing ranks for omitted lineups. ${stabilityDisclaimer}`,
         }]
       : []),
+    ...equippedUniques.map(u => ({
+      kind: 'Imported' as const,
+      title: `Unique item: ${u.name} (${u.baseType})`,
+      source: u.sourceUrl,
+      patch: u.patch,
+      confidence: u.confidence,
+      note: `${u.rolledRangeText}. Conservative midpoint (${u.midpointSummary}) filled into editable inputs without double-counting.${u.unscoredNote ? ` ${u.unscoredNote}` : ''}`,
+    })),
   ]
 
   const allSources = [
@@ -893,6 +912,12 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
     if (unscoredNodes.length) {
       caveats.push(`Unscored ${ascendancyClassLabels[snapshot.resources.ascendancy.class]} nodes: ${unscoredNodes.join(' · ')}`)
     }
+  }
+  const uniqueCaveats = equippedUniques
+    .filter(u => u.unscoredNote)
+    .map(u => `${u.name}: ${u.unscoredNote}`)
+  if (uniqueCaveats.length) {
+    caveats.push(`Unscored unique item effects: ${uniqueCaveats.join(' · ')}`)
   }
   if (row.utilitySupports.length) {
     const utilText = row.utilitySupports

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
 import { parseArgs } from 'node:util'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
+import { formatUniqueItemsSummary } from './src/unique-items.ts'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
 import { armyIceArmourMultiplier, ascendancyClassLabels, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, defaultRageMode, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeThresholdSummary, hasMinionMastery, isRageMode, isRankingObjective, mapIncomingDpsMultiplier, mapLifeMultiplier, maxEffectiveGemLevel, minionActorCount, normalizeMapModifiers, packCoverageSummary, rageModes, rankingObjectives, unscoredAscendancyNotes } from './src/minion-budget.ts'
 import {
@@ -144,6 +145,7 @@ const constraints = searchConstraintSummary(generated.snapshot)
 if (constraints) console.log(`Search constraints: ${constraints}.`)
 if (generated.snapshot.resources.disciplineLevel !== null) console.log(`Stoic Sceptre aura: Discipline Lv ${generated.snapshot.resources.disciplineLevel} (+${generated.snapshot.resources.extraShield} ES, 0 Spirit). Applies to minions assumed in your Presence, not raised by + Minion skill levels, persistent supports unmodeled.`)
 if (generated.snapshot.resources.sceptreMods) console.log(`Sceptre ally mods: ${formatSceptreMods(generated.snapshot.resources.sceptreMods)}. Presence mods assume minions stay in your Presence. Minions increased max Life applies unconditionally to targetable minion Life only. Ally Elemental Resistances remain unscored.`)
+if (generated.snapshot.resources.uniques.length) console.log(`Unique items (preset provenance): ${formatUniqueItemsSummary(generated.snapshot.resources.uniques)}. Conservative rolled-range midpoints applied to editable inputs above, never double-counted.`)
 if (generated.snapshot.resources.ascendancy) {
   const asc = generated.snapshot.resources.ascendancy
   const scoredLine = formatAscendancyScoredSummary(asc.config)

@@ -17,7 +17,7 @@ test('estimate CLI reports an empty generated domain and unknown Spirit leaves t
   t.after(() => rmSync(root, { recursive: true, force: true }))
   mkdirSync(join(root, 'data', 'generated'), { recursive: true })
   mkdirSync(join(root, 'web', 'src'), { recursive: true })
-  for (const name of ['minion-estimates.mjs', 'load-catalog.mjs', 'src/catalog-overlay.ts', 'src/monster-tables.ts', 'src/boss-presets.ts', 'src/area-power.ts', 'src/cadence-kill-time.ts', 'src/minion-budget.ts', 'src/minion-delivery.ts', 'src/minion-planning.ts', 'src/minion-search.ts', 'src/minion-muster.ts', 'src/minion-comparison.ts']) copyFileSync(new URL(name, import.meta.url), join(root, 'web', name))
+  for (const name of ['minion-estimates.mjs', 'load-catalog.mjs', 'src/catalog-overlay.ts', 'src/monster-tables.ts', 'src/boss-presets.ts', 'src/unique-items.ts', 'src/area-power.ts', 'src/cadence-kill-time.ts', 'src/minion-budget.ts', 'src/minion-delivery.ts', 'src/minion-planning.ts', 'src/minion-search.ts', 'src/minion-muster.ts', 'src/minion-comparison.ts']) copyFileSync(new URL(name, import.meta.url), join(root, 'web', name))
   copyFileSync(new URL('../data/minions.yml', import.meta.url), join(root, 'data', 'minions.yml'))
   copyFileSync(new URL('../data/generated/poe2-1.0.0.1.json', import.meta.url), join(root, 'data', 'generated', 'poe2-1.0.0.1.json'))
   copyFileSync(new URL('../REFERENCES.md', import.meta.url), join(root, 'REFERENCES.md'))
