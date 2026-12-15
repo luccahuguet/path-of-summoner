@@ -27,7 +27,7 @@ const faqItems: readonly FaqItem[] = [
     answer: () => (
       <p>
         Minion stats, Spirit costs and support gems come from Path of Building PoE2's 1.0 game-data export, official GGG patch notes and firsthand tests. Every source, patch date and open question is listed in{' '}
-        <a href={REFERENCES_URL} target="_blank" rel="noopener noreferrer">REFERENCES.md</a> on GitHub. Use Super copy on any ranked lineup card to copy a self-contained Markdown report with every active input, formula with numbers filled in, comparison against the next ranked lineup, and grouped sources.
+        <a href={REFERENCES_URL} target="_blank" rel="noopener noreferrer">REFERENCES.md</a> on GitHub. Hover, focus or tap In-game recs on any minion in the Minion pool or an expanded ranked lineup card to inspect PoE2's official Tier 1–5 Recommended Support Gems (shared from Bind Spectre for Spectre species) and see which ones are Modeled for that minion versus Not scored here or Not modeled. Use Super copy on any ranked lineup card to copy a self-contained Markdown report with every active input, formula with numbers filled in, comparison against the next ranked lineup, and grouped sources.
       </p>
     ),
   },

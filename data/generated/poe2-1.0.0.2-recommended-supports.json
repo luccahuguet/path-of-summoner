@@ -1,0 +1,1117 @@
+{
+  "filter": "SkillGems.CraftingLevel 1..5",
+  "patch": "1.0.0.2",
+  "schema_version": 1,
+  "skills": {
+    "arsonist": {
+      "gemId": "Metadata/Items/Gems/SkillGemSkeletalArsonist",
+      "name": "Skeletal Arsonist",
+      "row": 179,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemScattershot",
+            "name": "Multishot I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemPrimalArmament",
+            "name": "Elemental Armament I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFireInfusion",
+            "name": "Fire Attunement",
+            "tier": 1
+          }
+        ],
+        "2": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemPrimalArmamentTwo",
+            "name": "Elemental Armament II",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemElementalPenetration",
+            "name": "Elemental Penetration",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemScattershotTwo",
+            "name": "Multishot II",
+            "tier": 2
+          }
+        ],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemMuster",
+            "name": "Muster",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzy",
+            "name": "Feeding Frenzy I",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemElementalFocus",
+            "name": "Elemental Focus",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzyTwo",
+            "name": "Feeding Frenzy II",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemBiddingTwo",
+            "name": "Bidding II",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMartialTempoTwo",
+            "name": "Rapid Attacks II",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMastery",
+            "name": "Minion Mastery",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemBiddingThree",
+            "name": "Master's Will",
+            "tier": 5
+          }
+        ]
+      }
+    },
+    "bind-spectre": {
+      "gemId": "Metadata/Items/Gems/SkillGemSummonSpectre",
+      "name": "Bind Spectre",
+      "row": 201,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemLastGasp",
+            "name": "Last Gasp",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemElementalArmy",
+            "name": "Elemental Army",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMeatShield",
+            "name": "Meat Shield I",
+            "tier": 1
+          }
+        ],
+        "2": [],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzy",
+            "name": "Feeding Frenzy I",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemMuster",
+            "name": "Muster",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemCrazedMinions",
+            "name": "Crazed Minions",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemEnormity",
+            "name": "Hulking Minions",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMastery",
+            "name": "Minion Mastery",
+            "tier": 5
+          }
+        ]
+      }
+    },
+    "brute": {
+      "gemId": "Metadata/Items/Gems/SkillGemSkeletalBrute",
+      "name": "Skeletal Brute",
+      "row": 199,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemPersistence",
+            "name": "Prolonged Duration I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMeatShield",
+            "name": "Meat Shield I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemLastGasp",
+            "name": "Last Gasp",
+            "tier": 1
+          }
+        ],
+        "2": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemBidding",
+            "name": "Bidding I",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMaim",
+            "name": "Maim",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMeleeSplash",
+            "name": "Minion Splash I",
+            "tier": 2
+          }
+        ],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemPersistenceTwo",
+            "name": "Prolonged Duration II",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMeatShieldTwo",
+            "name": "Meat Shield II",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo",
+            "name": "Magnified Area II",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemExposingCry",
+            "name": "Exposing Cry",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemHeavySwing",
+            "name": "Heavy Swing",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemBiddingTwo",
+            "name": "Bidding II",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemBiddingThree",
+            "name": "Master's Will",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMeleeSplashTwo",
+            "name": "Minion Splash II",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemBrutalityThree",
+            "name": "Pure Brutality",
+            "tier": 5
+          }
+        ]
+      }
+    },
+    "cleric": {
+      "gemId": "Metadata/Items/Gems/SkillGemSkeletalCleric",
+      "name": "Skeletal Cleric",
+      "row": 200,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemLastGasp",
+            "name": "Last Gasp",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemArcaneTempo",
+            "name": "Rapid Casting I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemElementalArmy",
+            "name": "Elemental Army",
+            "tier": 1
+          }
+        ],
+        "2": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemDeathmarch",
+            "name": "Deathmarch",
+            "tier": 2
+          }
+        ],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMeatShieldTwo",
+            "name": "Meat Shield II",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemEssenceHarvest",
+            "name": "Essence Harvest",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemArcaneTempoTwo",
+            "name": "Rapid Casting II",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMastery",
+            "name": "Minion Mastery",
+            "tier": 5
+          }
+        ]
+      }
+    },
+    "frost-mage": {
+      "gemId": "Metadata/Items/Gems/SkillGemSkeletalFrostMage",
+      "name": "Skeletal Frost Mage",
+      "row": 197,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemScattershot",
+            "name": "Multishot I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemControlledDestruction",
+            "name": "Controlled Destruction",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemColdInfusion",
+            "name": "Cold Attunement",
+            "tier": 1
+          }
+        ],
+        "2": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemScattershotTwo",
+            "name": "Multishot II",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemElementalPenetration",
+            "name": "Elemental Penetration",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemChainTwo",
+            "name": "Chain II",
+            "tier": 2
+          }
+        ],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemWildshards",
+            "name": "Wildshards I",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemMuster",
+            "name": "Muster",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzy",
+            "name": "Feeding Frenzy I",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemAccelerationTwo",
+            "name": "Phasing",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemCrazedMinionsTwo",
+            "name": "From the Icy Brink",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemArcaneTempoTwo",
+            "name": "Rapid Casting II",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzyTwo",
+            "name": "Feeding Frenzy II",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMastery",
+            "name": "Minion Mastery",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemWildshardsTwo",
+            "name": "Wildshards II",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemPierceThree",
+            "name": "Pierce III",
+            "tier": 5
+          }
+        ]
+      }
+    },
+    "hound": {
+      "gemId": "Metadata/Items/Gem/SkillGemAscendancySummonInfernalHound",
+      "name": "Infernal Hound",
+      "row": 297,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemLastGasp",
+            "name": "Last Gasp",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMeatShield",
+            "name": "Meat Shield I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemPrimalArmament",
+            "name": "Elemental Armament I",
+            "tier": 1
+          }
+        ],
+        "2": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemPrimalArmamentTwo",
+            "name": "Elemental Armament II",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemSearingFlame",
+            "name": "Searing Flame I",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemDeathmarch",
+            "name": "Deathmarch",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFieryDeath",
+            "name": "Fiery Death",
+            "tier": 2
+          }
+        ],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzy",
+            "name": "Feeding Frenzy I",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMeatShieldTwo",
+            "name": "Meat Shield II",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemEssenceHarvest",
+            "name": "Essence Harvest",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemEnormity",
+            "name": "Hulking Minions",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzyTwo",
+            "name": "Feeding Frenzy II",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFireExposure",
+            "name": "Fire Exposure",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemSearingFlameThree",
+            "name": "Searing Flame III",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFireMastery",
+            "name": "Fire Mastery",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemPrimalArmamentThree",
+            "name": "Elemental Confluence",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMastery",
+            "name": "Minion Mastery",
+            "tier": 5
+          }
+        ]
+      }
+    },
+    "ravenous-swarm": {
+      "gemId": "Metadata/Items/Gem/SkillGemRavenousSwarm",
+      "name": "Ravenous Swarm",
+      "row": 205,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemCorrosion",
+            "name": "Corrosion",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemComorbidity",
+            "name": "Escalating Poison",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemDemolisher",
+            "name": "Armour Demolisher I",
+            "tier": 1
+          }
+        ],
+        "2": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemDeadlyPoison",
+            "name": "Deadly Poison I",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMaim",
+            "name": "Maim",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemBreakEndurance",
+            "name": "Break Endurance",
+            "tier": 2
+          }
+        ],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemDemolisherTwo",
+            "name": "Armour Demolisher II",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemExcision",
+            "name": "Excision",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemSwiftAfflictionTwo",
+            "name": "Swift Affliction II",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemDeadlyPoisonTwo",
+            "name": "Deadly Poison II",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMartialTempoTwo",
+            "name": "Rapid Attacks II",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemCullingStrike",
+            "name": "Culling Strike I",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemChaosMastery",
+            "name": "Chaos Mastery",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemCullingStrikeTwo",
+            "name": "Culling Strike II",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemRageThree",
+            "name": "Rage III",
+            "tier": 5
+          }
+        ]
+      }
+    },
+    "reaver": {
+      "gemId": "Metadata/Items/Gems/SkillGemSkeletalReaver",
+      "name": "Skeletal Reaver",
+      "row": 196,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemBrutality",
+            "name": "Brutality I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemRage",
+            "name": "Rage I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemLastGasp",
+            "name": "Last Gasp",
+            "tier": 1
+          }
+        ],
+        "2": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemDeathmarch",
+            "name": "Deathmarch",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemBrutalityTwo",
+            "name": "Brutality II",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMeleeSplash",
+            "name": "Minion Splash I",
+            "tier": 2
+          }
+        ],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzy",
+            "name": "Feeding Frenzy I",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemEssenceHarvest",
+            "name": "Essence Harvest",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemMuster",
+            "name": "Muster",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemImpale",
+            "name": "Impale",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemCrazedMinions",
+            "name": "Crazed Minions",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzyTwo",
+            "name": "Feeding Frenzy II",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemBrutalityThree",
+            "name": "Pure Brutality",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMeleeSplashTwo",
+            "name": "Minion Splash II",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMastery",
+            "name": "Minion Mastery",
+            "tier": 5
+          }
+        ]
+      }
+    },
+    "rhoa-companion": {
+      "gemId": "Metadata/Items/Gems/SkillGemRhoaMount",
+      "name": "Rhoa Companion",
+      "row": 45,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemElementalArmy",
+            "name": "Elemental Army",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMeatShield",
+            "name": "Meat Shield I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemLastGasp",
+            "name": "Last Gasp",
+            "tier": 1
+          }
+        ],
+        "2": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMaim",
+            "name": "Maim",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemBlind",
+            "name": "Surprise Attack",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemLoyalty",
+            "name": "Loyalty",
+            "tier": 2
+          }
+        ],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemWarmBlooded",
+            "name": "Warm Blooded",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMeatShieldTwo",
+            "name": "Meat Shield II",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemEnormity",
+            "name": "Hulking Minions",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemCullingStrike",
+            "name": "Culling Strike I",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMastery",
+            "name": "Minion Mastery",
+            "tier": 5
+          }
+        ]
+      }
+    },
+    "sniper": {
+      "gemId": "Metadata/Items/Gems/SkillGemSkeletalSniper",
+      "name": "Skeletal Sniper",
+      "row": 178,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMartialTempo",
+            "name": "Rapid Attacks I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemScattershot",
+            "name": "Multishot I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemLastGasp",
+            "name": "Last Gasp",
+            "tier": 1
+          }
+        ],
+        "2": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemBidding",
+            "name": "Bidding I",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemScattershotTwo",
+            "name": "Multishot II",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemSuffuse",
+            "name": "Encroaching Ground",
+            "tier": 2
+          }
+        ],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemGambleshot",
+            "name": "Gambleshot",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzy",
+            "name": "Feeding Frenzy I",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemMuster",
+            "name": "Muster",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemBiddingTwo",
+            "name": "Bidding II",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzyTwo",
+            "name": "Feeding Frenzy II",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMartialTempoTwo",
+            "name": "Rapid Attacks II",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemBiddingThree",
+            "name": "Master's Will",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMastery",
+            "name": "Minion Mastery",
+            "tier": 5
+          }
+        ]
+      }
+    },
+    "storm-mage": {
+      "gemId": "Metadata/Items/Gems/SkillGemSkeletalStormMage",
+      "name": "Skeletal Storm Mage",
+      "row": 198,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemConduction",
+            "name": "Shock",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemLightningInfusion",
+            "name": "Lightning Attunement",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemControlledDestruction",
+            "name": "Controlled Destruction",
+            "tier": 1
+          }
+        ],
+        "2": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemBidding",
+            "name": "Bidding I",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemAmplification",
+            "name": "Amplification",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemElementalPenetration",
+            "name": "Elemental Penetration",
+            "tier": 2
+          }
+        ],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemMuster",
+            "name": "Muster",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzy",
+            "name": "Feeding Frenzy I",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemDeliberation",
+            "name": "Deliberation",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzyTwo",
+            "name": "Feeding Frenzy II",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemOvercharge",
+            "name": "Overamplification",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemBiddingTwo",
+            "name": "Bidding II",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemLightningMastery",
+            "name": "Lightning Mastery",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemChainThree",
+            "name": "Chain III",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemBiddingThree",
+            "name": "Master's Will",
+            "tier": 5
+          }
+        ]
+      }
+    },
+    "warrior": {
+      "gemId": "Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill",
+      "name": "Skeletal Warrior",
+      "row": 176,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemRage",
+            "name": "Rage I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemSacrificialLamb",
+            "name": "Sacrificial Lamb I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMeatShield",
+            "name": "Meat Shield I",
+            "tier": 1
+          }
+        ],
+        "2": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemMinionInstability",
+            "name": "Minion Instability",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemBrutalityTwo",
+            "name": "Brutality II",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemDeathmarch",
+            "name": "Deathmarch",
+            "tier": 2
+          }
+        ],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemEssenceHarvest",
+            "name": "Essence Harvest",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzy",
+            "name": "Feeding Frenzy I",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemSacrificialLambTwo",
+            "name": "Sacrificial Lamb II",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemHeavySwing",
+            "name": "Heavy Swing",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMartialTempoTwo",
+            "name": "Rapid Attacks II",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemEnormity",
+            "name": "Hulking Minions",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemBrutalityThree",
+            "name": "Pure Brutality",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMastery",
+            "name": "Minion Mastery",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMeleeSplashTwo",
+            "name": "Minion Splash II",
+            "tier": 5
+          }
+        ]
+      }
+    },
+    "wolf-pack": {
+      "gemId": "Metadata/Items/Gems/SkillGemWolfPack",
+      "name": "Wolf Pack",
+      "row": 384,
+      "tiers": {
+        "1": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMartialTempo",
+            "name": "Rapid Attacks I",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemLastGasp",
+            "name": "Last Gasp",
+            "tier": 1
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemElementalArmy",
+            "name": "Elemental Army",
+            "tier": 1
+          }
+        ],
+        "2": [
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemMinionInstability",
+            "name": "Minion Instability",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemDeathmarch",
+            "name": "Deathmarch",
+            "tier": 2
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemLoyalty",
+            "name": "Loyalty",
+            "tier": 2
+          }
+        ],
+        "3": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzy",
+            "name": "Feeding Frenzy I",
+            "tier": 3
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemEssenceHarvest",
+            "name": "Essence Harvest",
+            "tier": 3
+          }
+        ],
+        "4": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMartialTempoTwo",
+            "name": "Rapid Attacks II",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemFeedingFrenzyTwo",
+            "name": "Feeding Frenzy II",
+            "tier": 4
+          },
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemHeavySwing",
+            "name": "Heavy Swing",
+            "tier": 4
+          }
+        ],
+        "5": [
+          {
+            "gemId": "Metadata/Items/Gems/SupportGemMinionMastery",
+            "name": "Minion Mastery",
+            "tier": 5
+          },
+          {
+            "gemId": "Metadata/Items/Gem/SupportGemHeft",
+            "name": "Heft",
+            "tier": 5
+          }
+        ]
+      }
+    }
+  },
+  "sources": {
+    "extractor_package": "pathofexile-dat",
+    "extractor_version": "16.1.1",
+    "pob2_commit": "dcfa74d121b8c4763270b2524bf000428176a774",
+    "poe2_patch": "1.0.0.2",
+    "schema_commit": "33e4c705913fb983645cacfa7bda4e8a7007eab9",
+    "schema_drift": false,
+    "schema_sha256": "d01ae5ec57be65d3358132a2af4d8fb8e2c2ae6cf67e4d6706a7f069aa7533a0"
+  },
+  "table": "SkillGemSupports"
+}

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import solid from 'vite-plugin-solid'
@@ -9,6 +9,22 @@ import { hasCatalogOverlayDirectives, resolveMinionCatalogWithMetadata } from '.
 export function yamlJsonPlugin(): Plugin {
   return {
     name: 'yaml-json',
+    load(id) {
+      const [filePath, query = ''] = id.split('?', 2)
+      if (!/(?:^|[\\/])data[\\/]generated[\\/]poe2-[^\\/]+-recommended-supports\.json$/i.test(filePath)) return null
+      if (query && !/^(?:v|t)=[^&]+$/.test(query)) return null
+      const parsed = JSON.parse(readFileSync(filePath, 'utf8'))
+      const strippedSkills: Record<string, { name: string; tiers: Record<string, { name: string; tier: number }[]> }> = {}
+      for (const [skillId, entry] of Object.entries(parsed.skills ?? {}) as [string, { name: string; tiers: Record<string, { name: string; tier: number }[]> }][]) {
+        const tiers: Record<string, { name: string; tier: number }[]> = {}
+        for (const [tierKey, list] of Object.entries(entry.tiers ?? {})) {
+          tiers[tierKey] = list.map(item => ({ name: item.name, tier: item.tier }))
+        }
+        strippedSkills[skillId] = { name: entry.name, tiers }
+      }
+      if (typeof this?.addWatchFile === 'function') this.addWatchFile(filePath)
+      return JSON.stringify({ patch: parsed.patch, skills: strippedSkills })
+    },
     transform(code, id) {
       const [filePath, query = ''] = id.split('?', 2)
       if (!/\.ya?ml$/i.test(filePath)) return null

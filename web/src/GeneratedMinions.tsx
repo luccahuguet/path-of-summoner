@@ -35,6 +35,8 @@ import {
 } from './area-power'
 import { estimateAreaCadence, estimateBossEncounter, formatExpectedHits, formatOverkillPercent, type BossEncounterEstimate, type DiscreteKillTimeResult } from './cadence-kill-time'
 import { monsterTableLevelRange } from './monster-tables'
+import RecommendedSupportsTooltip from './RecommendedSupportsTooltip'
+import { buildModeledSupportIndex, getRecommendedSupportsForSkill, type RecommendedSkillInput } from './recommended-supports'
 
 type Comparison = ReturnType<typeof compareMinionOptions>
 type GroupOverride = NonNullable<PlanningOverrides['groups']>[string]
@@ -691,6 +693,14 @@ function MinionPool(props: {
                     <option value="4" selected={customSockets() === 4}>4 sockets</option>
                     <option value="5" selected={customSockets() === 5}>5 sockets</option>
                   </select>
+                  <Show when={recommendedSupportsFor(group().skill)}>{recData => (
+                    <RecommendedSupportsTooltip
+                      id={id}
+                      minionName={group().skill.name}
+                      data={recData()}
+                      variant="pool"
+                    />
+                  )}</Show>
                   {/* A pinned minion stays unpinnable even when locked, so a stale pin never blocks editing. */}
                   <button type="button" name={`${id}-pin`} class="minion-pin" aria-pressed={pinned()} aria-label={`${pinned() ? 'Unpin' : 'Pin'} ${group().skill.name}`} aria-describedby={pinned() && !included() ? `${id}-pin-warning` : undefined} title="Require at least one in every ranked lineup" disabled={!pinned() && !included()} onClick={() => props.onPin(id, !pinned())}>{pinned() ? 'Pinned' : 'Pin'}</button>
                 </div>
@@ -729,6 +739,10 @@ const supportGroups = [
 ]
 const allSupportNames = minions.planning_catalog.supports.map(s => s.name)
 const supportTotal = allSupportNames.length
+const modeledSupportIndex = buildModeledSupportIndex(minions.planning_catalog.supports)
+const recommendedSupportsFor = (skill: RecommendedSkillInput) =>
+  getRecommendedSupportsForSkill(skill, modeledSupportIndex)
+
 const supportByName = new Map(minions.planning_catalog.supports.map(s => [s.name, s]))
 const attributeCostRange = Object.fromEntries(supportAttributes.map(attr => {
   const costs = minions.planning_catalog.supports.filter(s => s.attribute === attr).map(s => s.attribute_cost)
@@ -1780,7 +1794,19 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
                   ? (combatLevel! > unit.effective_level ? ' (+1 from Minion Mastery)' : ` (Minion Mastery capped at Lv ${maxEffectiveGemLevel})`)
                   : ''
                 return <li data-minion={group.skill.name}>
-                  <strong><GameIcon name={group.skill.name} tint />{allocation.count} × {group.skill.name}{actorCountNote(unit)}</strong><small>Level {combatLevel}{masterySuffix}{allocation.skillGemLevel !== undefined ? ` · Lv ${allocation.skillGemLevel} skill gem` : ''} · quality {group.inputs.quality.value ?? 'unreported'} · {group.inputs.supportSockets.value} planned sockets</small>
+                  <div class="generated-lineup-head">
+                    <strong><GameIcon name={group.skill.name} tint />{allocation.count} × {group.skill.name}{actorCountNote(unit)}</strong>
+                    <Show when={recommendedSupportsFor(group.skill)}>{recData => (
+                      <RecommendedSupportsTooltip
+                        id={allocation.group}
+                        minionName={group.skill.name}
+                        data={recData()}
+                        pickedSupports={entry.supports}
+                        variant="lineup"
+                      />
+                    )}</Show>
+                  </div>
+                  <small>Level {combatLevel}{masterySuffix}{allocation.skillGemLevel !== undefined ? ` · Lv ${allocation.skillGemLevel} skill gem` : ''} · quality {group.inputs.quality.value ?? 'unreported'} · {group.inputs.supportSockets.value} planned sockets</small>
                   <Show when={group.skill.context_tip}>{tip => <p class="minion-context-tip lineup-context-tip" data-context-tip={allocation.group}>{tip()}</p>}</Show>
                   <div class="minion-attribution" data-group={allocation.group}>
                     <p><span>{attributionSummary(row, entry.index, result().metric)}</span><For each={attributionTags(row.unitBreakdowns[entry.index])}>{tag => <span class="attribution-tag">{tag}</span>}</For></p>

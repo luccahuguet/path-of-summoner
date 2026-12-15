@@ -23,6 +23,8 @@ export const INSTALLED_EXTRACTOR_VERSION = JSON.parse(
 
 export const DEFAULT_LOCK_PATH = resolve(REPO_ROOT, 'data/upstream.lock.json')
 export const DEFAULT_CACHE_DIR = join(tmpdir(), 'pos-game-data-cache')
+export const DEFAULT_RECOMMENDED_SUPPORTS_PATCH = '1.0.0.2'
+export const RECOMMENDED_SUPPORTS_TABLES = ['BaseItemTypes', 'SkillGems', 'SkillGemSupports']
 export const POE2_VALID_FOR_MASK = 2
 export const MAX_ENGRAVING_LEVEL = 20
 export const MAX_GEM_LEVEL = 40
@@ -876,6 +878,83 @@ export async function extractModeledData({ patch, loader, schema, sources = null
   }
 }
 
+export async function extractRecommendedSupports({ patch, loader, schema, sources = null }) {
+  assertSafePatchVersion(patch)
+  const bit = await readPoE2Table(loader, schema, 'BaseItemTypes', ['Id', 'Name'])
+  const sg = await readPoE2Table(loader, schema, 'SkillGems', ['BaseItemType', 'CraftingLevel'])
+  const sgs = await readPoE2Table(loader, schema, 'SkillGemSupports', ['SkillGem', 'Supports'])
+
+  // Match strictly by exact BaseItemTypes.Id (never display name, which collides on legacy rows).
+  const sgByBaseItemId = new Map()
+  for (let i = 0; i < sg.rowCount; i++) {
+    const bitIdx = sg.cols.BaseItemType[i]
+    if (bitIdx == null) continue
+    const baseItemId = bit.cols.Id[bitIdx]
+    if (sgByBaseItemId.has(baseItemId)) {
+      throw new Error(`Duplicate SkillGems row for BaseItemTypes.Id "${baseItemId}" (rows ${sgByBaseItemId.get(baseItemId)} and ${i})`)
+    }
+    sgByBaseItemId.set(baseItemId, i)
+  }
+
+  const sgsBySkillGem = new Map()
+  for (let i = 0; i < sgs.rowCount; i++) {
+    const sgIdx = sgs.cols.SkillGem[i]
+    if (sgIdx == null) continue
+    if (sgsBySkillGem.has(sgIdx)) {
+      throw new Error(`Duplicate SkillGemSupports row for SkillGems[${sgIdx}]`)
+    }
+    sgsBySkillGem.set(sgIdx, i)
+  }
+
+  const skills = {}
+  for (const spec of MODELED_ACTIVE_SKILLS) {
+    const sgIdx = sgByBaseItemId.get(spec.gemId)
+    if (sgIdx == null) {
+      throw new Error(`SkillGems row not found for BaseItemTypes.Id "${spec.gemId}" (${spec.id})`)
+    }
+    const sgsIdx = sgsBySkillGem.get(sgIdx)
+    if (sgsIdx == null) {
+      throw new Error(`SkillGemSupports row not found for SkillGems[${sgIdx}] ("${spec.gemId}", ${spec.id})`)
+    }
+    const tiers = { '1': [], '2': [], '3': [], '4': [], '5': [] }
+    const seenGemIds = new Set()
+    const supSgRows = sgs.cols.Supports[sgsIdx] ?? []
+    for (const supSgIdx of supSgRows) {
+      if (supSgIdx == null) continue
+      const tier = sg.cols.CraftingLevel[supSgIdx]
+      // Filter strictly to craftable Tiers 1..5, excluding deprecated/uncraftable CraftingLevel === 0 rows.
+      if (!Number.isInteger(tier) || tier < 1 || tier > 5) continue
+      const supBitIdx = sg.cols.BaseItemType[supSgIdx]
+      if (supBitIdx == null) {
+        throw new Error(`Missing BaseItemType foreign key on support SkillGems[${supSgIdx}] for ${spec.id}`)
+      }
+      const name = bit.cols.Name[supBitIdx]
+      const gemId = bit.cols.Id[supBitIdx]
+      if (typeof name !== 'string' || !name || typeof gemId !== 'string' || !gemId) {
+        throw new Error(`Invalid BaseItemTypes[${supBitIdx}] entry for support SkillGems[${supSgIdx}]`)
+      }
+      if (seenGemIds.has(gemId)) continue
+      seenGemIds.add(gemId)
+      tiers[String(tier)].push({ name, gemId, tier })
+    }
+    skills[spec.id] = {
+      name: spec.name,
+      gemId: spec.gemId,
+      row: sgsIdx,
+      tiers,
+    }
+  }
+
+  return {
+    schema_version: 1,
+    patch,
+    table: 'SkillGemSupports',
+    filter: 'SkillGems.CraftingLevel 1..5',
+    ...(sources ? { sources } : {}),
+    skills,
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Focused PoB2 Lua data parser (extracts only the fields we cross-check)
 
@@ -1482,7 +1561,8 @@ Spectres, and support gems. Caches raw CDN bundles in the OS temp directory and
 never commits raw tables or art into the repository.
 
 Options:
-  --patch <ver>          PoE2 patch version (default: data/upstream.lock.json)
+  --patch <ver>          PoE2 patch version (default: data/upstream.lock.json, or ${DEFAULT_RECOMMENDED_SUPPORTS_PATCH} with --recommended-supports)
+  --recommended-supports Extract in-game Recommended Support Gems (SkillGemSupports, Tiers 1-5)
   --out <file>           Write deterministic derived JSON to <file>
   --verify-pob           Verify exact numeric parity against pinned PoB2 Lua tables
   --cache-dir <dir>      CDN bundle & schema cache (default: ${DEFAULT_CACHE_DIR})
@@ -1496,6 +1576,7 @@ Options:
 export function parseArgs(argv) {
   const options = {
     patch: null,
+    recommendedSupports: false,
     out: null,
     verifyPob: false,
     cacheDir: DEFAULT_CACHE_DIR,
@@ -1517,6 +1598,7 @@ export function parseArgs(argv) {
     }
     if (flag === '-h' || flag === '--help') options.help = true
     else if (flag === '--patch') options.patch = assertSafePatchVersion(value())
+    else if (flag === '--recommended-supports') options.recommendedSupports = true
     else if (flag === '--out') options.out = resolve(value())
     else if (flag === '--verify-pob') options.verifyPob = true
     else if (flag === '--cache-dir') options.cacheDir = assertCacheDirOutsideRepo(value(), '--cache-dir')
@@ -1541,7 +1623,7 @@ export async function main(argv = process.argv.slice(2), { stdout = process.stdo
 
   const lock = readLockfile(options.lockPath)
   assertInstalledExtractorMatchesLock(lock)
-  const patch = options.patch ?? lock.poe2_patch
+  const patch = options.patch ?? (options.recommendedSupports ? DEFAULT_RECOMMENDED_SUPPORTS_PATCH : lock.poe2_patch)
   assertSafePatchVersion(patch)
 
   const { schema, sha256: schemaSha256, fromCache: schemaFromCache } = await loadSchema(lock, {
@@ -1571,6 +1653,27 @@ export async function main(argv = process.argv.slice(2), { stdout = process.stdo
     extractor_package: lock.extractor.package,
     extractor_version: INSTALLED_EXTRACTOR_VERSION,
   }
+
+  if (options.recommendedSupports) {
+    const extracted = await extractRecommendedSupports({ patch, loader: fileLoader, schema, sources })
+    const totalEntries = Object.values(extracted.skills).reduce(
+      (sum, skill) => sum + Object.values(skill.tiers).reduce((tierSum, list) => tierSum + list.length, 0),
+      0,
+    )
+    stderr.write(
+      `Extracted recommended supports for patch ${patch}: ${Object.keys(extracted.skills).length} active skills, ` +
+      `${totalEntries} Tier 1-5 recommendations (bundles: ${bundleLoader.stats.network} network, ${bundleLoader.stats.disk} cache)\n`,
+    )
+    if (options.out) {
+      mkdirSync(dirname(options.out), { recursive: true })
+      writeFileSync(options.out, stableStringify(extracted))
+      stderr.write(`Wrote recommended supports to ${options.out}\n`)
+    } else {
+      stdout.write(stableStringify(extracted))
+    }
+    return 0
+  }
+
   const extracted = await extractModeledData({ patch, loader: fileLoader, schema, sources })
   stderr.write(
     `Extracted patch ${patch}: ${Object.keys(extracted.active_skills).length} active skills, ` +
