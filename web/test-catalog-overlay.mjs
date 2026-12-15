@@ -382,7 +382,7 @@ test('load-catalog rejects unsafe generated_data paths', t => {
   }
 })
 
-test('real data/minions.yml resolves all 20 modeled skills and 37 supports cleanly with full overlay coverage and zero leakage', () => {
+test('real data/minions.yml resolves all 20 modeled skills and 42 supports cleanly with full overlay coverage and zero leakage', () => {
   const rawYamlText = readFileSync(join(repoRoot, 'data', 'minions.yml'), 'utf8')
   assert.equal(rawYamlText.includes(';'), false, 'Raw data/minions.yml must contain zero semicolons')
 
@@ -396,7 +396,7 @@ test('real data/minions.yml resolves all 20 modeled skills and 37 supports clean
   const resolvedSkills = resolved.planning_catalog.skills
   const resolvedSupports = resolved.planning_catalog.supports
   assert.equal(resolvedSkills.length, 20, 'Expected 20 modeled minion, companion, and Spectre groups')
-  assert.equal(resolvedSupports.length, 37, 'Expected 37 modeled support gems')
+  assert.equal(resolvedSupports.length, 42, 'Expected 42 modeled support gems')
 
   const isRefDirective = node => Boolean(node && typeof node === 'object' && !Array.isArray(node) && Object.hasOwn(node, '$ref'))
   const isRefLevelsDirective = node => Boolean(node && typeof node === 'object' && !Array.isArray(node) && Object.hasOwn(node, '$ref_levels'))
@@ -449,7 +449,7 @@ test('real data/minions.yml resolves all 20 modeled skills and 37 supports clean
     for (const value of Object.values(node)) countDirectives(value)
   }
   countDirectives(rawCatalog)
-  assert.equal(refCount, 154, 'Expected 154 $ref bindings across data/minions.yml')
+  assert.equal(refCount, 171, 'Expected 171 $ref bindings across data/minions.yml')
   assert.equal(refLevelsCount, 11, 'Expected 11 $ref_levels bindings across data/minions.yml')
   assert.equal(overrideCount, 12, 'Expected 8 Bind Spectre min_cut_level overrides + 4 GhazzyTV 1.0 Spectre reservation overrides')
 
@@ -598,7 +598,12 @@ test('committed data/generated/poe2-1.0.0.1.json matches data/upstream.lock.json
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'RavenousSwarmAttack'))
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'MPSMercurialCasterEnrage'))
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'MeleeAtAnimationSpeedComboTEMP'))
-  assert.equal(Object.keys(snapshot.supports).length, 37)
+  assert.equal(Object.keys(snapshot.supports).length, 42)
+  assert.ok(Object.hasOwn(snapshot.supports, 'Escalating Poison'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Deadly Poison I'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Deadly Poison II'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Swift Affliction I'))
+  assert.ok(Object.hasOwn(snapshot.supports, 'Swift Affliction II'))
   assert.ok(Object.hasOwn(snapshot.supports, 'Rage II'))
   assert.equal(snapshot.supports['Rage II'].gem.tier.value, 4)
   assert.equal(snapshot.supports['Rage II'].stat_sets[0].constant_stats.gain_x_rage_on_melee_hit.value, 5)

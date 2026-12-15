@@ -133,9 +133,16 @@ function assertRowInvariants(row, context, label) {
       if (supportName === 'Muster') {
         assert.equal(isUndeadMinion(group.skill), true, `${label}: non-Undead group ${alloc.group} socketed Muster`)
       }
-      // 3b. Corrosion and Armour Demolisher I/II legality guards in both partial and full modes.
-      if (supportName === 'Corrosion') {
-        assert.equal(Boolean(group.skill.poison?.chance), true, `${label}: non-Poison group ${alloc.group} socketed Corrosion`)
+      // 3b. Corrosion, poison-scaling supports, and Armour Demolisher I/II legality guards in both partial and full modes.
+      if (
+        supportName === 'Corrosion'
+        || supportName === 'Escalating Poison'
+        || supportName === 'Deadly Poison I'
+        || supportName === 'Deadly Poison II'
+        || supportName === 'Swift Affliction I'
+        || supportName === 'Swift Affliction II'
+      ) {
+        assert.equal(Boolean(group.skill.poison?.chance), true, `${label}: non-Poison group ${alloc.group} socketed ${supportName}`)
       }
       if (supportName === 'Armour Demolisher I' || supportName === 'Armour Demolisher II') {
         const canBreak = group.skill.profiles.includes('ravenous_swarm') || (Boolean(group.skill.poison?.chance) && alloc.supports.includes('Corrosion'))
@@ -219,6 +226,15 @@ function buildGroupSupportSubsets(group, catalogSupports, requireFull, maxSuppor
       && s.compatible_groups.includes(group.id)
       && (s.name !== 'Muster' || isUndeadMinion(group.skill))
       && (s.name !== 'Corrosion' || groupCanUseCorrosion)
+      && (
+        (
+          s.name !== 'Escalating Poison'
+          && s.name !== 'Deadly Poison I'
+          && s.name !== 'Deadly Poison II'
+          && s.name !== 'Swift Affliction I'
+          && s.name !== 'Swift Affliction II'
+        ) || groupHasPoison
+      )
       && (s.name !== 'Armour Demolisher I' && s.name !== 'Armour Demolisher II' || groupCanUseDemolisher),
     )
     .sort((a, b) => a.name.localeCompare(b.name))

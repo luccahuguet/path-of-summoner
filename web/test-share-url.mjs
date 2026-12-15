@@ -188,7 +188,7 @@ test('legacy share links with retired The Soul Meridian (52971) load cleanly wit
 
 test('support exclusions encode compactly as nosup=all when every catalog support is excluded and keep full-list compatibility', () => {
   const allSupports = research.planning_catalog.supports.map(s => s.name).sort()
-  assert.equal(allSupports.length, 37)
+  assert.equal(allSupports.length, 42)
   const allExcludedState = state({ ...publicDefaultInputs, excluded_supports: allSupports })
   const compactQuery = roundTrip(allExcludedState)
   assert.equal(compactQuery, '?v=1&nosup=all', 'Excluding every modeled support encodes as compact nosup=all')
@@ -197,23 +197,23 @@ test('support exclusions encode compactly as nosup=all when every catalog suppor
   assert.equal(decodedCompact.error, undefined)
   assert.deepEqual(decodedCompact.state.overrides.excluded_supports, allSupports)
 
-  // Legacy full 35-token comma list still decodes cleanly and compacts on re-encode.
+  // Legacy full token comma list still decodes cleanly and compacts on re-encode.
   const legacyFullList = `?v=1&nosup=${allSupports.map(supportToken).sort().join(',')}`
   const decodedLegacy = decodeShareUrl(legacyFullList, research)
   assert.equal(decodedLegacy.error, undefined)
   assert.deepEqual(decodedLegacy.state.overrides.excluded_supports, allSupports)
   assert.equal(encodeShareUrl(decodedLegacy.state, research), '?v=1&nosup=all')
 
-  // 35 excluded / 2 allowed setup round-trips losslessly.
+  // 40 excluded / 2 allowed setup round-trips losslessly.
   const allowedTwo = ['Cold Attunement', 'Rapid Casting I']
-  const excluded35 = allSupports.filter(name => !allowedTwo.includes(name))
-  const twoAllowedQuery = roundTrip(state({ ...publicDefaultInputs, excluded_supports: excluded35 }))
+  const excluded40 = allSupports.filter(name => !allowedTwo.includes(name))
+  const twoAllowedQuery = roundTrip(state({ ...publicDefaultInputs, excluded_supports: excluded40 }))
   assert.ok(!twoAllowedQuery.includes('nosup=all'), 'Partial exclusion uses explicit support tokens')
   const twoAllowedTokens = new URLSearchParams(twoAllowedQuery).get('nosup').split(',')
-  assert.equal(twoAllowedTokens.length, 35)
+  assert.equal(twoAllowedTokens.length, 40)
   assert.ok(!twoAllowedTokens.includes('cold-attunement') && !twoAllowedTokens.includes('rapid-casting-i'))
   const decodedTwoAllowed = decodeShareUrl(twoAllowedQuery, research)
-  assert.deepEqual(decodedTwoAllowed.state.overrides.excluded_supports, excluded35)
+  assert.deepEqual(decodedTwoAllowed.state.overrides.excluded_supports, excluded40)
 
   // Combining all with individual tokens fails with a clear error.
   assert.equal(decodeShareUrl('?v=1&nosup=all,maim', research).error, 'Excluded supports cannot combine all with individual supports.')

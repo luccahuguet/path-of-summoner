@@ -1,5 +1,5 @@
 import { bossPresetProvenanceNote, formatBossPresetSummary, type ResolvedBossPreset } from './boss-presets.ts'
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, defaultRageMode, effectiveElementalHitResistance, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, hasMinionMastery, iceArmourHitDamageReduction, infernalistNodes, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifiersProvenanceNote, maxEffectiveGemLevel, monsterBaseMaxResistancePercent, normalizeMapModifiers, pobUnholyMightSourceUrl, rankingObjectiveWeights, resolveEffectiveMapModifiers, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RageHitTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, defaultRageMode, effectiveElementalHitResistance, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, hasMinionMastery, iceArmourHitDamageReduction, infernalistNodes, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifiersProvenanceNote, maxEffectiveGemLevel, monsterBaseMaxResistancePercent, normalizeMapModifiers, pobUnholyMightSourceUrl, poisonMaxStacks, rankingObjectiveWeights, resolveEffectiveMapModifiers, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RageHitTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import { appliesReservation, reservationEfficiency, reservationScopeLabels, type PlanningSnapshot } from './minion-planning.ts'
@@ -180,6 +180,21 @@ function traceSources(context: TraceContext, candidate: TraceCandidate) {
     }
     if (name === 'Corrosion') {
       return { kind: 'Imported', title: 'Corrosion (30% of Poison as Armour Break)', source: catalog.source.files.sup_dex ? `${catalog.source.files.sup_dex}#L1571-L1599` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportCorrosionPlayer (Tier 1, +5 Dex): Poison inflicted by the supported skill breaks Armour equal to 30% of Poison damage dealt over Poison duration. Adds 0 direct flat DPS and earns score only by raising derived Fully Broken Armour uptime when target Armour > 0.' }
+    }
+    if (name === 'Escalating Poison') {
+      return { kind: 'Imported', title: 'Escalating Poison (+1 max Poison stack · 20% less Poison duration)', source: catalog.source.files.sup_dex ? `${catalog.source.files.sup_dex}#L2199-L2238` : model.source, patch: '1.0.0.1', confidence: 'high', note: 'Pinned 1.0.0.1 SupportEscalatingPoisonPlayer (Tier 1, +5 Dex, Escalating Poison family): adds +1 maximum Poison stack per target (1 to 2) and applies 20% less Poison duration (×0.80). Under the calculator modeling assumption that Corrosion breaks Armour at 30% of effective single-target Poison DPS, the higher stack-capped Poison DPS also raises modeled Corrosion Armour Break rate (low-medium confidence, unverified in live game where per-application duration rules could differ).' }
+    }
+    if (name === 'Deadly Poison I') {
+      return { kind: 'Imported', title: 'Deadly Poison I (25% less Hit damage · +75% more Poison magnitude)', source: catalog.source.files.sup_dex ? `${catalog.source.files.sup_dex}#L1796-L1834` : model.source, patch: '1.0.0.1', confidence: 'high', note: 'Pinned 1.0.0.1 SupportDeadlyPoisonPlayer (Tier 2, +5 Dex, Deadly Poison family): applies 25% less Damage with Hits (×0.75 before Poison base per PoB2 CalcOffence.lua#L4428-L4439 and #L5390-L5401) and 75% more Magnitude of Poison (×1.75), yielding net ×1.3125 per Poison stack.' }
+    }
+    if (name === 'Deadly Poison II') {
+      return { kind: 'Imported', title: 'Deadly Poison II (30% less Hit damage · +100% more Poison magnitude)', source: catalog.source.files.sup_dex ? `${catalog.source.files.sup_dex}#L1835-L1873` : model.source, patch: '1.0.0.1', confidence: 'high', note: 'Pinned 1.0.0.1 SupportDeadlyPoisonPlayerTwo (Tier 4, +5 Dex, Deadly Poison family): applies 30% less Damage with Hits (×0.70 before Poison base per PoB2 CalcOffence.lua#L4428-L4439 and #L5390-L5401) and 100% more Magnitude of Poison (×2.00), yielding net ×1.40 per Poison stack.' }
+    }
+    if (name === 'Swift Affliction I') {
+      return { kind: 'Imported', title: 'Swift Affliction I (+30% more Damaging Ailment magnitude · 20% less duration)', source: catalog.source.files.sup_dex ? `${catalog.source.files.sup_dex}#L5390-L5426` : model.source, patch: '1.0.0.1', confidence: 'medium', note: 'Pinned 1.0.0.1 SupportSwiftAfflictionPlayer (Tier 1, +5 Dex, Swift Affliction family): applies a single 30% more Magnitude of Damaging Ailments multiplier (×1.30) to Poison and 20% less Poison duration (×0.80). The separate 30% more Damage over Time targets non-Ailment DoT only (matching PoB2 CalcOffence.lua#L5562 and #L5703-L5753 plus PoE2 wiki and Mobalytics wording, so the calculator never double-dips), and Skill Effect Duration does not apply to permanent modeled minions.' }
+    }
+    if (name === 'Swift Affliction II') {
+      return { kind: 'Imported', title: 'Swift Affliction II (+30% more Damaging Ailment magnitude · 10% less duration)', source: catalog.source.files.sup_dex ? `${catalog.source.files.sup_dex}#L5427-L5463` : model.source, patch: '1.0.0.1', confidence: 'medium', note: 'Pinned 1.0.0.1 SupportSwiftAfflictionPlayerTwo (Tier 3, +5 Dex, Swift Affliction family): applies a single 30% more Magnitude of Damaging Ailments multiplier (×1.30) to Poison and 10% less Poison duration (×0.90). The separate 30% more Damage over Time targets non-Ailment DoT only (matching PoB2 CalcOffence.lua#L5562 and #L5703-L5753 plus PoE2 wiki and Mobalytics wording, so the calculator never double-dips), and Skill Effect Duration does not apply to permanent modeled minions.' }
     }
     if (name === 'Armour Demolisher I') {
       return { kind: 'Imported', title: 'Armour Demolisher I (+50% more Armour Break)', source: catalog.source.files.sup_str ? `${catalog.source.files.sup_str}#L289-L323` : model.source, patch, confidence: 'high', note: 'Pinned 1.0.0 SupportArmourDemolisherPlayer (Tier 1, +5 Str): 50% more Armour Break effect (×1.50) on Armour Break inflicted by the supported skill. Adds 0 direct flat DPS and earns score only by speeding up Armour Break to raise derived Fully Broken Armour uptime when target Armour > 0.' }
@@ -808,7 +823,22 @@ function componentSection(hit: HitComponent, damage: Metrics['damage'], freeze: 
     { label: 'Firing uptime', value: pct(t.timing.uptime), sources: known([t.timing.uptimeScope ? src.scope(t.timing.uptimeScope, uptimeTitles[t.timing.uptimeScope] ?? 'Firing uptime') : undefined, src.scope('uptime_basis', 'Firing basis')]) },
     ...(t.timing.actors > 1 ? [{ label: 'Actors per summon', value: String(t.timing.actors), sources: [src.actors(t.profile)] }] : []),
     { label: 'Hits per second', value: `${traceNumber(hit.nonCritical.rate)} normal · ${traceNumber(hit.critical.rate)} crit` },
-    ...(hit.poison ? [{ label: 'Poison', value: `${pct(hit.poison.chance)} chance · ${traceNumber(hit.poison.duration)}s · ${pct(hit.poison.perSecond)} of the Physical and Chaos hit per second`, sources: [src.model] }] : []),
+    ...(hit.poison ? (() => {
+      const poisonSupports = supports.filter(s =>
+        s === 'Escalating Poison'
+        || s === 'Deadly Poison I'
+        || s === 'Deadly Poison II'
+        || s === 'Swift Affliction I'
+        || s === 'Swift Affliction II',
+      )
+      const cap = hit.poison.maxStacks ?? poisonMaxStacks
+      const supportPart = poisonSupports.length ? ` · ${poisonSupports.join(', ')}` : ''
+      return [{
+        label: 'Poison',
+        value: `${pct(hit.poison.chance)} chance · ${traceNumber(hit.poison.duration)}s · ${pct(hit.poison.perSecond)} of the Physical and Chaos hit per second · max ${cap} ${cap === 1 ? 'stack' : 'stacks'}/target${supportPart}`,
+        sources: [src.model, ...poisonSupports.map(s => src.support(s))],
+      }]
+    })() : []),
     { label: 'DPS · boss', value: hit.packOnly ? 'Pack only' : traceNumber(damage.singleTarget) },
     { label: 'DPS · pack', value: `× ${traceNumber(hit.packTargets)} expected targets = ${traceNumber(damage.multipleMobs)}`, sources: known([src.scope('hit_coverage', 'Hit coverage'), src.scope('pack_formation', 'Pack formation'), supports.includes('Multishot I') ? src.support('Multishot I') : supports.includes('Multishot II') ? src.support('Multishot II') : undefined, supports.includes('Magnified Area II') ? src.scope('magnified_area', 'Magnified Area II') : supports.includes('Magnified Area I') ? src.scope('magnified_area', 'Magnified Area I') : undefined]) },
     ...(freeze.singleTarget > 0 || freeze.multipleMobs > 0 ? [{ label: 'Freeze pressure', value: `${hit.freezeMultiplier !== 1 ? `Cold per second ${factor(hit.freezeMultiplier)} native buildup = ` : 'Cold per second = '}${traceNumber(freeze.singleTarget)} boss · ${traceNumber(freeze.multipleMobs)} pack before Shock`, sources: known([src.scope('freeze_formula', 'Freeze formula')]) }] : []),

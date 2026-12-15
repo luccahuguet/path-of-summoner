@@ -74,6 +74,11 @@ const expectedLegalSupports = [
   'Rapid Attacks I',
   'Rapid Attacks II',
   'Corrosion',
+  'Escalating Poison',
+  'Deadly Poison I',
+  'Deadly Poison II',
+  'Swift Affliction I',
+  'Swift Affliction II',
   'Armour Demolisher I',
   'Armour Demolisher II',
 ]

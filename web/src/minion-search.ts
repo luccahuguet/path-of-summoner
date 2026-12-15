@@ -1,5 +1,5 @@
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, defaultRageMode, derivedArmourBreakUptime, effectiveGemLevelWithSupports, effectiveMapElementalResistance, hasMinionMastery, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, isMeleeProfile, mapModifiersProvenanceNote, maxEffectiveGemLevel, maxFreezePressure, minFreezePressure, minionActionTiming, normalizeMinionPresence, pobUnholyMightSourceUrl, poisonMaxStacks, rageDamageMorePerStack, rageDecayDelaySeconds, rageDecayPerSecond, rageGainIcdSeconds, rageSupportSpec, resolveAscendancy, resolveEffectiveMapModifiers, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
-import type { ArmyMetricBound, AscendancyOverrides, LichAscendancyOverrides, MapModifiers, RageFreezeSource, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, combinePoisonSources, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, defaultRageMode, derivedArmourBreakUptime, effectiveGemLevelWithSupports, effectiveMapElementalResistance, hasMinionMastery, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, isMeleeProfile, mapModifiersProvenanceNote, maxEffectiveGemLevel, maxFreezePressure, minFreezePressure, minionActionTiming, normalizeMinionPresence, pobUnholyMightSourceUrl, rageDamageMorePerStack, rageDecayDelaySeconds, rageDecayPerSecond, rageGainIcdSeconds, rageSupportSpec, resolveAscendancy, resolveEffectiveMapModifiers, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
+import type { ArmyMetricBound, AscendancyOverrides, LichAscendancyOverrides, MapModifiers, PoisonTotals, RageFreezeSource, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
 import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory, SupportGemInventory } from './minion-planning.ts'
 import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isSkillGemLevelSupported, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
 
@@ -419,27 +419,42 @@ function armyArmourBreakRate(loadouts: readonly PreparedLoadout[], counts: reado
     if (loadouts[i].corrosionBreakFactor > 0) anyCorrosion = true
   }
   if (!anyCorrosion) return nativeTotal
-  let totalStacks = 0
+  const sources: PoisonTotals[] = []
   for (let i = 0; i < counts.length; i++) {
-    if (counts[i] === 0) continue
+    const count = counts[i]
+    if (count === 0) continue
     const p = loadouts[i].contribution.poison
-    if (p) totalStacks += p.singleTarget.stacks * counts[i]
+    if (p) {
+      sources.push({
+        singleTarget: { damage: p.singleTarget.damage * count, stacks: p.singleTarget.stacks * count },
+        multipleMobs: { damage: p.multipleMobs.damage * count, stacks: p.multipleMobs.stacks * count },
+        capacity: p.capacity,
+      })
+    }
   }
-  const scale = totalStacks > poisonMaxStacks ? poisonMaxStacks / totalStacks : 1
+  const combined = combinePoisonSources(sources)
+  if (!combined) return nativeTotal
   let corrosionTotal = 0
   for (let i = 0; i < counts.length; i++) {
-    if (counts[i] === 0) continue
+    const count = counts[i]
+    if (count === 0) continue
     const factor = loadouts[i].corrosionBreakFactor
     const p = loadouts[i].contribution.poison
-    if (factor > 0 && p) corrosionTotal += factor * p.singleTarget.damage * counts[i] * scale * shock
+    if (factor > 0 && p) {
+      const scale = combined.scaleFor(p.capacity.singleTarget, 'singleTarget')
+      corrosionTotal += factor * p.singleTarget.damage * count * scale * shock
+    }
   }
   return nativeTotal + corrosionTotal
 }
 
 // Strictly-dominated Tier I -> Tier II support pairs (same attribute & +5 cost, same compatibility,
 // zero Spirit cost, and higher tier is >= lower tier on every metric, buff and Armour Break rate).
-// Meat Shield I (-35%/-35%) vs Meat Shield II (-40%/-40%) and Feeding Frenzy I (+30%/+20% taken)
-// vs Feeding Frenzy II (+35%/+30% taken) are real DPS-vs-Durability tradeoffs and are NEVER included here.
+// Meat Shield I (-35%/-35%) vs Meat Shield II (-40%/-40%), Feeding Frenzy I (+30%/+20% taken) vs
+// Feeding Frenzy II (+35%/+30% taken), and Deadly Poison I (0.75 hit / 1.75 Poison) vs Deadly Poison II
+// (0.70 hit / 2.00 Poison) are real tradeoffs and are NEVER included here. Swift Affliction I/II also stay
+// out so exact UTF-16 tie-breaking ("Swift Affliction I" < "Swift Affliction II") on saturated stacks and
+// multi-source Poison stay exact.
 const DOMINATED_SUPPORT_TIERS: readonly (readonly [lower: string, higher: string])[] = [
   ['Multishot I', 'Multishot II'],
   ['Brutality I', 'Brutality II'],
@@ -454,6 +469,12 @@ const DOMINATED_SUPPORT_TIERS: readonly (readonly [lower: string, higher: string
 const ALL_DOMINATED_LOWER_TIERS: ReadonlySet<string> = new Set(DOMINATED_SUPPORT_TIERS.map(([lower]) => lower))
 const EMPTY_DOMINATED_TIERS: ReadonlySet<string> = new Set()
 const isArmourDemolisherSupport = (name: string) => name === 'Armour Demolisher I' || name === 'Armour Demolisher II'
+const isPoisonScalingSupport = (name: string) =>
+  name === 'Escalating Poison'
+  || name === 'Deadly Poison I'
+  || name === 'Deadly Poison II'
+  || name === 'Swift Affliction I'
+  || name === 'Swift Affliction II'
 const purePhysicalBaseProfiles: ReadonlySet<string> = new Set([
   'warrior', 'sniper', 'reaver', 'brute', 'hound', 'wolf_pack', 'rhoa_companion',
   'ravenous_swarm', 'gargantuan_wasp', 'plague_harvester', 'faridun_impaler',
@@ -577,6 +598,7 @@ function prepareLoadouts(snapshot: PlanningSnapshot, assumptions: DamageAssumpti
       && !required.includes(s.name)
       && (context.inventorySuffixes === null || context.inventorySuffixes[s.tier - 1] > 0)
       && (s.name !== 'Corrosion' || groupCanUseCorrosion)
+      && (!isPoisonScalingSupport(s.name) || groupHasPoison)
       && (!isArmourDemolisherSupport(s.name) || groupCanUseDemolisher)
       && (!penAlwaysZero || s.name !== 'Elemental Penetration'),
     ).sort((a, b) => {
@@ -1023,22 +1045,28 @@ export function metricsFor(contributions: Metrics[], counts: number[], shock: nu
 function poisonMetricsFor(contributions: Metrics[], counts: number[], shock: number, iceArmour = 1) {
   const metrics = emptyMetrics()
   const keys = ['singleTarget', 'multipleMobs'] as const
-  const loads = { singleTarget: { damage: 0, stacks: 0 }, multipleMobs: { damage: 0, stacks: 0 } }
-  let capacity: { singleTarget: number; multipleMobs: number } | undefined
+  const sources: PoisonTotals[] = []
   for (let i = 0; i < counts.length; i++) {
+    const count = counts[i]
     const c = contributions[i], poison = c.poison
     for (const key of keys) {
-      metrics.damage[key] += (poison ? poison.direct[key] : c.damage[key]) * counts[i]
-      if (poison) { loads[key].damage += poison[key].damage * counts[i]; loads[key].stacks += poison[key].stacks * counts[i] }
+      metrics.damage[key] += (poison ? poison.direct[key] : c.damage[key]) * count
     }
-    for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) metrics.freezePressure[key] += c.freezePressure[key] * counts[i]
-    metrics.durability += c.durability * counts[i]
-    if (poison) {
-      ensure(!capacity || capacity.singleTarget === poison.capacity.singleTarget && capacity.multipleMobs === poison.capacity.multipleMobs, 'Poison sources must share one target capacity')
-      capacity = poison.capacity
+    for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) metrics.freezePressure[key] += c.freezePressure[key] * count
+    metrics.durability += c.durability * count
+    if (poison && count > 0) {
+      sources.push({
+        singleTarget: { damage: poison.singleTarget.damage * count, stacks: poison.singleTarget.stacks * count },
+        multipleMobs: { damage: poison.multipleMobs.damage * count, stacks: poison.multipleMobs.stacks * count },
+        capacity: poison.capacity,
+      })
     }
   }
-  for (const key of keys) metrics.damage[key] = (metrics.damage[key] + cappedPoison(loads[key], capacity![key])) * shock
+  const combined = combinePoisonSources(sources)
+  for (const key of keys) {
+    const poisonPart = combined ? cappedPoison(combined.totals[key], combined.totals.capacity[key]) : 0
+    metrics.damage[key] = (metrics.damage[key] + poisonPart) * shock
+  }
   metrics.damage.averageDps = (metrics.damage.singleTarget + metrics.damage.multipleMobs) / 2
   for (const key of ['singleTarget', 'multipleMobs', 'averageDps'] as const) metrics.freezePressure[key] *= shock
   metrics.durability *= iceArmour

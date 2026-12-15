@@ -16522,6 +16522,232 @@
         }
       ]
     },
+    "Deadly Poison I": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 9021,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemDeadlyPoison",
+        "base_item_name": "Deadly Poison I",
+        "base_item_row": 4216,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 640,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 640,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 640,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 640,
+          "table": "SkillGems",
+          "value": 1
+        },
+        "skill_gem_row": 640,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 640,
+          "table": "SkillGems",
+          "value": 2
+        }
+      },
+      "granted_effect_id": "SupportDeadlyPoisonPlayer",
+      "granted_effect_row": 9021,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Deadly Poison I",
+      "pob_skill_file": "src/Data/Skills/sup_dex.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 8909,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "support_deadly_poison_hit_damage_+%_final": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 8909,
+              "table": "GrantedEffectStatSets",
+              "value": -25
+            },
+            "support_deadly_poison_poison_effect_+%_final": {
+              "column": "ConstantStatsValues[1]",
+              "patch": "1.0.0.1",
+              "row": 8909,
+              "table": "GrantedEffectStatSets",
+              "value": 75
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 8909,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 8909,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 51917,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportDeadlyPoisonPlayer",
+          "stat_set_row": 8909
+        }
+      ]
+    },
+    "Deadly Poison II": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 9022,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemDeadlyPoisonTwo",
+        "base_item_name": "Deadly Poison II",
+        "base_item_row": 4217,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 641,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 641,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 641,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 641,
+          "table": "SkillGems",
+          "value": 2
+        },
+        "skill_gem_row": 641,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 641,
+          "table": "SkillGems",
+          "value": 4
+        }
+      },
+      "granted_effect_id": "SupportDeadlyPoisonPlayerTwo",
+      "granted_effect_row": 9022,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Deadly Poison II",
+      "pob_skill_file": "src/Data/Skills/sup_dex.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 8910,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "support_deadly_poison_hit_damage_+%_final": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 8910,
+              "table": "GrantedEffectStatSets",
+              "value": -30
+            },
+            "support_deadly_poison_poison_effect_+%_final": {
+              "column": "ConstantStatsValues[1]",
+              "patch": "1.0.0.1",
+              "row": 8910,
+              "table": "GrantedEffectStatSets",
+              "value": 100
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 8910,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 8910,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 51918,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportDeadlyPoisonPlayerTwo",
+          "stat_set_row": 8910
+        }
+      ]
+    },
     "Deep Freeze": {
       "active_skill_id": null,
       "cast_time": {
@@ -17109,6 +17335,119 @@
           },
           "stat_set_id": "SupportElementalPenetrationPlayer",
           "stat_set_row": 1687
+        }
+      ]
+    },
+    "Escalating Poison": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 1037,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gems/SupportGemComorbidity",
+        "base_item_name": "Escalating Poison",
+        "base_item_row": 4210,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 498,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 498,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 498,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 498,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "skill_gem_row": 498,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 498,
+          "table": "SkillGems",
+          "value": 1
+        }
+      },
+      "granted_effect_id": "SupportEscalatingPoisonPlayer",
+      "granted_effect_row": 1037,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Escalating Poison",
+      "pob_skill_file": "src/Data/Skills/sup_dex.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1262,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "number_of_additional_poison_stacks": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1262,
+              "table": "GrantedEffectStatSets",
+              "value": 1
+            },
+            "support_multi_poison_poison_duration_+%_final": {
+              "column": "ConstantStatsValues[1]",
+              "patch": "1.0.0.1",
+              "row": 1262,
+              "table": "GrantedEffectStatSets",
+              "value": -20
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1262,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1262,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39687,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportEscalatingPoisonPlayer",
+          "stat_set_row": 1262
         }
       ]
     },
@@ -19923,6 +20262,246 @@
           },
           "stat_set_id": "SupportRapidCastingPlayerTwo",
           "stat_set_row": 1121
+        }
+      ]
+    },
+    "Swift Affliction I": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 1052,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gem/SupportGemSwiftAffliction",
+        "base_item_name": "Swift Affliction I",
+        "base_item_row": 4220,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 659,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 659,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 659,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 659,
+          "table": "SkillGems",
+          "value": 1
+        },
+        "skill_gem_row": 659,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 659,
+          "table": "SkillGems",
+          "value": 1
+        }
+      },
+      "granted_effect_id": "SupportSwiftAfflictionPlayer",
+      "granted_effect_row": 1052,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Swift Affliction I",
+      "pob_skill_file": "src/Data/Skills/sup_dex.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1277,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "support_rapid_decay_damage_over_time_+%_final": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1277,
+              "table": "GrantedEffectStatSets",
+              "value": 30
+            },
+            "support_swift_affliction_damaging_ailment_effect_+%_final": {
+              "column": "ConstantStatsValues[1]",
+              "patch": "1.0.0.1",
+              "row": 1277,
+              "table": "GrantedEffectStatSets",
+              "value": 30
+            },
+            "support_swift_affliction_skill_effect_and_damaging_ailment_duration_+%_final": {
+              "column": "ConstantStatsValues[2]",
+              "patch": "1.0.0.1",
+              "row": 1277,
+              "table": "GrantedEffectStatSets",
+              "value": -20
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1277,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1277,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39702,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportSwiftAfflictionPlayer",
+          "stat_set_row": 1277
+        }
+      ]
+    },
+    "Swift Affliction II": {
+      "active_skill_id": null,
+      "cast_time": {
+        "column": "CastTime",
+        "patch": "1.0.0.1",
+        "row": 1053,
+        "table": "GrantedEffects",
+        "value": 0
+      },
+      "gem": {
+        "base_item_id": "Metadata/Items/Gem/SupportGemSwiftAfflictionTwo",
+        "base_item_name": "Swift Affliction II",
+        "base_item_row": 4221,
+        "req_dex": {
+          "column": "DexterityRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 660,
+          "table": "SkillGems",
+          "value": 100
+        },
+        "req_int": {
+          "column": "IntelligenceRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 660,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "req_str": {
+          "column": "StrengthRequirementPercent",
+          "patch": "1.0.0.1",
+          "row": 660,
+          "table": "SkillGems",
+          "value": 0
+        },
+        "roman_tier": {
+          "column": "Tier",
+          "patch": "1.0.0.1",
+          "row": 660,
+          "table": "SkillGems",
+          "value": 2
+        },
+        "skill_gem_row": 660,
+        "tier": {
+          "column": "CraftingLevel",
+          "patch": "1.0.0.1",
+          "row": 660,
+          "table": "SkillGems",
+          "value": 3
+        }
+      },
+      "granted_effect_id": "SupportSwiftAfflictionPlayerTwo",
+      "granted_effect_row": 1053,
+      "is_support": true,
+      "levels": {
+        "1": {}
+      },
+      "name": "Swift Affliction II",
+      "pob_skill_file": "src/Data/Skills/sup_dex.lua",
+      "stat_sets": [
+        {
+          "base_effectiveness": {
+            "column": "BaseEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1278,
+            "table": "GrantedEffectStatSets",
+            "value": 1
+          },
+          "constant_stats": {
+            "support_rapid_decay_damage_over_time_+%_final": {
+              "column": "ConstantStatsValues[0]",
+              "patch": "1.0.0.1",
+              "row": 1278,
+              "table": "GrantedEffectStatSets",
+              "value": 30
+            },
+            "support_swift_affliction_damaging_ailment_effect_+%_final": {
+              "column": "ConstantStatsValues[1]",
+              "patch": "1.0.0.1",
+              "row": 1278,
+              "table": "GrantedEffectStatSets",
+              "value": 30
+            },
+            "support_swift_affliction_skill_effect_and_damaging_ailment_duration_+%_final": {
+              "column": "ConstantStatsValues[2]",
+              "patch": "1.0.0.1",
+              "row": 1278,
+              "table": "GrantedEffectStatSets",
+              "value": -10
+            }
+          },
+          "damage_incremental_effectiveness": {
+            "column": "DamageIncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1278,
+            "table": "GrantedEffectStatSets",
+            "value": 0
+          },
+          "incremental_effectiveness": {
+            "column": "IncrementalEffectiveness",
+            "patch": "1.0.0.1",
+            "row": 1278,
+            "table": "GrantedEffectStatSets",
+            "value": 0.054999999701976776
+          },
+          "levels": {
+            "1": {
+              "actor_level": {
+                "column": "ActorLevel",
+                "patch": "1.0.0.1",
+                "row": 39703,
+                "table": "GrantedEffectStatSetsPerLevel",
+                "value": 1
+              }
+            }
+          },
+          "stat_set_id": "SupportSwiftAfflictionPlayerTwo",
+          "stat_set_row": 1278
         }
       ]
     }

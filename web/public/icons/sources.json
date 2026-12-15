@@ -227,6 +227,31 @@
       "page": "https://poe2db.tw/us/Corrosion",
       "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/corrosionsupport.webp"
     },
+    "Escalating Poison": {
+      "file": "escalating-poison.webp",
+      "page": "https://poe2db.tw/us/Escalating_Poison",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/multiplepoisonsupport.webp"
+    },
+    "Deadly Poison I": {
+      "file": "deadly-poison-i.webp",
+      "page": "https://poe2db.tw/us/Deadly_Poison_I",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/deadlypoisonsupport.webp"
+    },
+    "Deadly Poison II": {
+      "file": "deadly-poison-i.webp",
+      "page": "https://poe2db.tw/us/Deadly_Poison_II",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/deadlypoisonsupport.webp"
+    },
+    "Swift Affliction I": {
+      "file": "swift-affliction-i.webp",
+      "page": "https://poe2db.tw/us/Swift_Affliction_I",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/swiftafflictionsupport.webp"
+    },
+    "Swift Affliction II": {
+      "file": "swift-affliction-i.webp",
+      "page": "https://poe2db.tw/us/Swift_Affliction_II",
+      "image": "https://cdn.poe2db.tw/image/art/2dart/skillicons/support/4k/swiftafflictionsupport.webp"
+    },
     "Armour Demolisher I": {
       "file": "armour-demolisher-i.webp",
       "page": "https://poe2db.tw/us/Armour_Demolisher_I",

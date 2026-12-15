@@ -55,9 +55,12 @@ const legalSupports = [
   'Cold Attunement',
   'Controlled Destruction',
   'Corrosion',
+  'Deadly Poison I',
+  'Deadly Poison II',
   'Deep Freeze',
   'Elemental Army',
   'Elemental Penetration',
+  'Escalating Poison',
   'Feeding Frenzy I',
   'Feeding Frenzy II',
   'Fire Attunement',
@@ -74,6 +77,8 @@ const legalSupports = [
   'Pierce II',
   'Rapid Casting I',
   'Rapid Casting II',
+  'Swift Affliction I',
+  'Swift Affliction II',
 ]
 
 test('Unearthed Runecaster Basic Spell estimate matches hand-computed pinned fixtures at gem levels 7, 10 and 20', () => {
@@ -211,7 +216,7 @@ test('Unearthed Runecaster catalog metadata, opt-in default, reservation, Muster
 
   const catalogLegal = research.planning_catalog.supports.filter(s => s.compatible_groups.includes('unearthed-runecaster')).map(s => s.name).sort()
   assert.deepEqual(catalogLegal, legalSupports)
-  assert.equal(catalogLegal.length, 26)
+  assert.equal(catalogLegal.length, 31)
 
   // Coverage warning covers all required disclosures and contains zero semicolons.
   assert.equal(spectreCoverageWarnings['unearthed-runecaster'], unearthedRunecasterCoverageWarning)

@@ -822,6 +822,9 @@ const modeledSupports = new Set([
   'Rage', 'Rage I', 'Rage II',
   'Rapid Attacks', 'Rapid Attacks I', 'Rapid Attacks II',
   'Corrosion',
+  'Escalating Poison',
+  'Deadly Poison I', 'Deadly Poison II',
+  'Swift Affliction I', 'Swift Affliction II',
   'Armour Demolisher I', 'Armour Demolisher II',
   'Minion Mastery',
 ])
@@ -1054,7 +1057,7 @@ export interface RageFreezeSource {
   decayDelaySeconds: number
   decayPerSecond: number
 }
-export interface HitPoison { chance: number; duration: number; perSecond: number; mitigation: number; packCapacity: number }
+export interface HitPoison { chance: number; duration: number; perSecond: number; mitigation: number; maxStacks?: number; packCapacity: number }
 export interface HitComponent {
   unit: string
   component: string
@@ -1171,6 +1174,15 @@ export const supportValues = Object.freeze({
   rapidAttacksII: 20,
   armourDemolisherIMore: 1.5,
   armourDemolisherIIMore: 1.7,
+  escalatingPoisonExtraStacks: 1,
+  escalatingPoisonDuration: 0.8,
+  deadlyPoisonIHit: 0.75,
+  deadlyPoisonIPoisonMagnitude: 1.75,
+  deadlyPoisonIIHit: 0.7,
+  deadlyPoisonIIPoisonMagnitude: 2,
+  swiftAfflictionPoisonMagnitude: 1.3,
+  swiftAfflictionIDuration: 0.8,
+  swiftAfflictionIIDuration: 0.9,
   minionMasteryLevelBonus: 1,
 })
 // MORE multipliers on the whole supported hit, and MORE speed modifiers on action speed, in calculator order.
@@ -1182,6 +1194,8 @@ const hitMoreFactors = [
   ['Meat Shield II', supportValues.meatShieldIIDamage],
   ['Feeding Frenzy I', supportValues.feedingFrenzyIDamage],
   ['Feeding Frenzy II', supportValues.feedingFrenzyIIDamage],
+  ['Deadly Poison I', supportValues.deadlyPoisonIHit],
+  ['Deadly Poison II', supportValues.deadlyPoisonIIHit],
 ] as const
 const actionSpeedMoreFactors = [['Multishot I', supportValues.multishotSpeed], ['Multishot II', supportValues.multishotSpeed], ['Heavy Swing', 0.9]] as const
 const spellProfiles = new Set(['mage_current', 'mage_boss', 'mage_clear', 'storm_mage', 'frost_wraith', 'lightning_wraith', 'powered_zealot', 'unearthed_runecaster'])
@@ -1210,11 +1224,14 @@ const multiTierSupportFamilies: readonly (readonly [family: string, tiers: reado
   ['Pierce', ['Pierce I', 'Pierce II']],
   ['Magnified Area', ['Magnified Area I', 'Magnified Area II']],
   ['Armour Demolisher', ['Armour Demolisher I', 'Armour Demolisher II']],
+  ['Deadly Poison', ['Deadly Poison I', 'Deadly Poison II']],
+  ['Swift Affliction', ['Swift Affliction I', 'Swift Affliction II']],
   ['Multishot', ['Multishot I', 'Multishot II']],
   ['Rage', ['Rage I', 'Rage II']],
 ]
 const duplicateFamilyErrorBySupport = new Map<string, string>([
   ['Elemental Penetration', 'Duplicate Elemental Penetration support'],
+  ['Escalating Poison', 'Duplicate Escalating Poison support'],
   ['Minion Mastery', 'Duplicate Minion Mastery support'],
   ...multiTierSupportFamilies.flatMap(([family, tiers]) =>
     tiers.map(name => [name, `Duplicate ${family} support: ${tiers.join(' and ')} share a gem family and cannot be socketed together`] as const),
@@ -1674,7 +1691,8 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     const profile = unit.damage_profile ?? ''
     const supports = unit.supports ?? supportProfiles[profile]
     if (!Array.isArray(supports)) throw new Error(`Missing support profile for ${unit.name}`)
-    assertNoDuplicateSupportFamilies(supports.map(normalizeSupportName))
+    const normalizedSupports = supports.map(normalizeSupportName)
+    assertNoDuplicateSupportFamilies(normalizedSupports)
     if (supports.includes('Loyalty') && !companionProfiles.includes(profile)) throw new Error('Loyalty requires a companion profile')
     if ((supports.includes('Feeding Frenzy I') || supports.includes('Feeding Frenzy II')) && profile === 'ravenous_swarm') throw new Error('Feeding Frenzy requires a damageable minion profile')
     if (supports.includes('Heavy Swing') && !Object.hasOwn(meleeProfiles, profile)) throw new Error('Heavy Swing requires a melee attack profile')
@@ -1688,8 +1706,32 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
     if (!Number.isFinite(quality) || quality < 0) throw new Error('Minion quality must be a nonnegative percentage')
     if (unit.poison !== undefined) validatePoisonInput(unit.poison)
     // A zero chance keeps the component identical to a profile without Poison.
-    const poison: HitPoison | undefined = unit.poison?.chance ? { chance: unit.poison.chance, duration: unit.poison.duration ?? poisonBaseDuration, perSecond: poisonDamagePerSecond * (unit.poison.magnitude ?? 1),
-      mitigation: (1 - (assumptions.enemy_chaos_resistance ?? 0) / 100) * shock, packCapacity: targets * poisonMaxStacks } : undefined
+    const poison: HitPoison | undefined = unit.poison?.chance ? (() => {
+      const hasEscalatingPoison = normalizedSupports.includes('Escalating Poison')
+      const deadlyPoisonMag = normalizedSupports.includes('Deadly Poison II')
+        ? supportValues.deadlyPoisonIIPoisonMagnitude
+        : normalizedSupports.includes('Deadly Poison I')
+          ? supportValues.deadlyPoisonIPoisonMagnitude
+          : 1
+      const swiftAfflictionMag = normalizedSupports.includes('Swift Affliction I') || normalizedSupports.includes('Swift Affliction II')
+        ? supportValues.swiftAfflictionPoisonMagnitude
+        : 1
+      const swiftAfflictionDuration = normalizedSupports.includes('Swift Affliction II')
+        ? supportValues.swiftAfflictionIIDuration
+        : normalizedSupports.includes('Swift Affliction I')
+          ? supportValues.swiftAfflictionIDuration
+          : 1
+      const durationFactor = (hasEscalatingPoison ? supportValues.escalatingPoisonDuration : 1) * swiftAfflictionDuration
+      const maxStacks = poisonMaxStacks + (hasEscalatingPoison ? supportValues.escalatingPoisonExtraStacks : 0)
+      return {
+        chance: unit.poison.chance,
+        duration: (unit.poison.duration ?? poisonBaseDuration) * durationFactor,
+        perSecond: poisonDamagePerSecond * (unit.poison.magnitude ?? 1) * deadlyPoisonMag * swiftAfflictionMag,
+        mitigation: (1 - (assumptions.enemy_chaos_resistance ?? 0) / 100) * shock,
+        ...(maxStacks !== poisonMaxStacks ? { maxStacks } : {}),
+        packCapacity: targets * maxStacks,
+      }
+    })() : undefined
     if (hasNoModeledHits(profile)) {
       if (supports.some(name => !noHitProfiles[profile].has(name))) throw new Error(`Support is not legal on ${unit.name}`)
       effectiveGemLevelWithSupports(unit.effective_level ?? NaN, supports)
@@ -1851,22 +1893,106 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
 // Uncapped Poison DPS and expected simultaneous Poisons, summed over applications.
 export interface PoisonLoad { damage: number; stacks: number }
 export interface PoisonTotals { singleTarget: PoisonLoad; multipleMobs: PoisonLoad; capacity: { singleTarget: number; multipleMobs: number } }
+export interface CombinedPoison {
+  totals: PoisonTotals
+  scaleFor: (maxStacks: number, key: 'singleTarget' | 'multipleMobs') => number
+}
 // PoB2 CalcOffence.lua#L5240-L5400 with the 50% roll: stacks = applications/s × duration, DPS = min(stacks, cap) × per-Poison DPS.
-// Several sources share one cap, so the active Poisons are an application-weighted mix (REFERENCES.md#poison).
+// Sources sharing a stack cap mix by application rate (REFERENCES.md#poison).
+// When multiple sources carry different stack caps (e.g. one unit with Escalating Poison cap 2 and another at cap 1),
+// each cap group is bounded by its own cap before combining under the maximum active cap (single-source collapses to min(stacks, cap)).
 export const cappedPoison = (load: PoisonLoad, capacity: number) => load.stacks > capacity ? load.damage * capacity / load.stacks : load.damage
 export function poisonDps(totals: PoisonTotals) {
   const singleTarget = cappedPoison(totals.singleTarget, totals.capacity.singleTarget), multipleMobs = cappedPoison(totals.multipleMobs, totals.capacity.multipleMobs)
   return { singleTarget, multipleMobs, averageDps: (singleTarget + multipleMobs) / 2 }
 }
+export function combinePoisonSources(sources: readonly PoisonTotals[]): CombinedPoison | null {
+  if (!sources.length) return null
+  const buckets = new Map<number, { capSt: number; capMm: number; singleTarget: PoisonLoad; multipleMobs: PoisonLoad }>()
+  let packTargets: number | undefined
+  let maxCapSt = 0
+  let maxCapMm = 0
+  for (let i = 0; i < sources.length; i++) {
+    const src = sources[i]
+    const capSt = src.capacity.singleTarget
+    const capMm = src.capacity.multipleMobs
+    const targets = capMm / capSt
+    if (packTargets !== undefined && Math.abs(packTargets - targets) > 1e-9) {
+      throw new Error('Poison components must share one pack capacity')
+    }
+    packTargets = targets
+    if (capSt > maxCapSt) maxCapSt = capSt
+    if (capMm > maxCapMm) maxCapMm = capMm
+    let bucket = buckets.get(capSt)
+    if (!bucket) {
+      bucket = { capSt, capMm, singleTarget: { damage: 0, stacks: 0 }, multipleMobs: { damage: 0, stacks: 0 } }
+      buckets.set(capSt, bucket)
+    }
+    bucket.singleTarget.damage += src.singleTarget.damage
+    bucket.singleTarget.stacks += src.singleTarget.stacks
+    bucket.multipleMobs.damage += src.multipleMobs.damage
+    bucket.multipleMobs.stacks += src.multipleMobs.stacks
+  }
+  if (buckets.size === 1) {
+    const only = buckets.values().next().value!
+    const totals: PoisonTotals = {
+      singleTarget: only.singleTarget,
+      multipleMobs: only.multipleMobs,
+      capacity: { singleTarget: only.capSt, multipleMobs: only.capMm },
+    }
+    const stScale = totals.singleTarget.stacks > totals.capacity.singleTarget ? totals.capacity.singleTarget / totals.singleTarget.stacks : 1
+    const mmScale = totals.multipleMobs.stacks > totals.capacity.multipleMobs ? totals.capacity.multipleMobs / totals.multipleMobs.stacks : 1
+    return {
+      totals,
+      scaleFor: (_cap, key) => key === 'singleTarget' ? stScale : mmScale,
+    }
+  }
+  const combinedSt: PoisonLoad = { damage: 0, stacks: 0 }
+  const combinedMm: PoisonLoad = { damage: 0, stacks: 0 }
+  const bucketScalesSt = new Map<number, number>()
+  const bucketScalesMm = new Map<number, number>()
+  for (const [capSt, bucket] of buckets) {
+    const bScaleSt = bucket.singleTarget.stacks > bucket.capSt ? bucket.capSt / bucket.singleTarget.stacks : 1
+    const bScaleMm = bucket.multipleMobs.stacks > bucket.capMm ? bucket.capMm / bucket.multipleMobs.stacks : 1
+    bucketScalesSt.set(capSt, bScaleSt)
+    bucketScalesMm.set(capSt, bScaleMm)
+    combinedSt.damage += bucket.singleTarget.damage * bScaleSt
+    combinedSt.stacks += bucket.singleTarget.stacks * bScaleSt
+    combinedMm.damage += bucket.multipleMobs.damage * bScaleMm
+    combinedMm.stacks += bucket.multipleMobs.stacks * bScaleMm
+  }
+  const finalScaleSt = combinedSt.stacks > maxCapSt ? maxCapSt / combinedSt.stacks : 1
+  const finalScaleMm = combinedMm.stacks > maxCapMm ? maxCapMm / combinedMm.stacks : 1
+  return {
+    totals: {
+      singleTarget: combinedSt,
+      multipleMobs: combinedMm,
+      capacity: { singleTarget: maxCapSt, multipleMobs: maxCapMm },
+    },
+    scaleFor: (cap, key) => (key === 'singleTarget'
+      ? (bucketScalesSt.get(cap) ?? 1) * finalScaleSt
+      : (bucketScalesMm.get(cap) ?? 1) * finalScaleMm),
+  }
+}
 
 // Poison scales from pre-mitigation Physical + Chaos hits (Data.lua#L453-L459), weighting crit and noncrit by their rates.
 // Single target: one Poison target and only components that reach it. Pack: up to packCapacity Poisons, spread evenly.
 export function summarizePoison(hits: HitComponent[], basis: 'raw' | 'mitigated' = 'mitigated'): PoisonTotals | null {
-  let totals: PoisonTotals | null = null
+  const byCap = new Map<number, PoisonTotals>()
   for (const hit of hits) {
     if (!hit.poison) continue
-    totals ??= { singleTarget: { damage: 0, stacks: 0 }, multipleMobs: { damage: 0, stacks: 0 }, capacity: { singleTarget: poisonMaxStacks, multipleMobs: hit.poison.packCapacity } }
-    if (totals.capacity.multipleMobs !== hit.poison.packCapacity) throw new Error('Poison components must share one pack capacity')
+    const maxStacks = hit.poison.maxStacks ?? poisonMaxStacks
+    let entry = byCap.get(maxStacks)
+    if (!entry) {
+      entry = {
+        singleTarget: { damage: 0, stacks: 0 },
+        multipleMobs: { damage: 0, stacks: 0 },
+        capacity: { singleTarget: maxStacks, multipleMobs: hit.poison.packCapacity },
+      }
+      byCap.set(maxStacks, entry)
+    } else if (entry.capacity.multipleMobs !== hit.poison.packCapacity) {
+      throw new Error('Poison components must share one pack capacity')
+    }
     const { chance, duration, perSecond, mitigation } = hit.poison
     for (const pass of [hit.nonCritical, hit.critical]) {
       const base = (pass.raw.physical[0] + pass.raw.physical[1]) / 2 + (pass.raw.chaos ? (pass.raw.chaos[0] + pass.raw.chaos[1]) / 2 : 0)
@@ -1874,11 +2000,13 @@ export function summarizePoison(hits: HitComponent[], basis: 'raw' | 'mitigated'
       if (base <= 0 || perSecond <= 0) continue
       const stacks = pass.rate * chance * duration
       const damage = stacks * perSecond * base * (basis === 'mitigated' ? mitigation : 1)
-      if (!hit.packOnly) { totals.singleTarget.stacks += stacks; totals.singleTarget.damage += damage }
-      totals.multipleMobs.stacks += stacks * hit.packTargets; totals.multipleMobs.damage += damage * hit.packTargets
+      if (!hit.packOnly) { entry.singleTarget.stacks += stacks; entry.singleTarget.damage += damage }
+      entry.multipleMobs.stacks += stacks * hit.packTargets; entry.multipleMobs.damage += damage * hit.packTargets
     }
   }
-  return totals
+  if (!byCap.size) return null
+  if (byCap.size === 1) return byCap.values().next().value!
+  return combinePoisonSources([...byCap.values()])!.totals
 }
 
 function directHitDps(hits: HitComponent[], basis: 'raw' | 'mitigated', freezeOnly: boolean) {
@@ -1922,19 +2050,23 @@ export function summarizeArmyHits(hits: HitComponent[], basis: 'raw' | 'mitigate
 }
 
 // Aligned with units, so zero-hit minions still get zero entries. Hits carry only the unit name.
-// A shared Poison cap scales every source by the same army factor, so per-unit Poison sums to the army total.
+// A shared Poison cap scales every source by its exact bucket+army factor, so per-unit Poison sums to the army total.
 export function summarizeHitsByUnit(hits: HitComponent[], units: MinionUnit[], basis: 'raw' | 'mitigated' = 'mitigated', freezeOnly = false) {
   const names = units.filter(unit => unit.count > 0).map(unit => unit.name)
   if (new Set(names).size !== names.length) throw new Error('Per-minion attribution requires distinct minion names')
   if (hits.some(hit => !names.includes(hit.unit))) throw new Error('Hit component belongs to no selected minion')
-  const army = freezeOnly ? null : summarizePoison(hits, basis)
-  const scale = (key: 'singleTarget' | 'multipleMobs') => army && army[key].stacks > army.capacity[key] ? army.capacity[key] / army[key].stacks : 1
-  return units.map(unit => {
-    const own = unit.count > 0 ? hits.filter(hit => hit.unit === unit.name) : []
+  const ownByUnit = units.map(unit => unit.count > 0 ? hits.filter(hit => hit.unit === unit.name) : [])
+  const poisonByUnit = freezeOnly ? ownByUnit.map(() => null) : ownByUnit.map(own => summarizePoison(own, basis))
+  const combined = freezeOnly ? null : combinePoisonSources(poisonByUnit.filter((p): p is PoisonTotals => p !== null))
+  return units.map((_unit, index) => {
+    const own = ownByUnit[index]
     let { singleTarget, multipleMobs } = directHitDps(own, basis, freezeOnly)
-    const poison = army && summarizePoison(own, basis)
-    if (!poison) return { singleTarget, multipleMobs, averageDps: (singleTarget + multipleMobs) / 2 }
-    const share = { singleTarget: poison.singleTarget.damage * scale('singleTarget'), multipleMobs: poison.multipleMobs.damage * scale('multipleMobs') }
+    const poison = poisonByUnit[index]
+    if (!poison || !combined) return { singleTarget, multipleMobs, averageDps: (singleTarget + multipleMobs) / 2 }
+    const share = {
+      singleTarget: poison.singleTarget.damage * combined.scaleFor(poison.capacity.singleTarget, 'singleTarget'),
+      multipleMobs: poison.multipleMobs.damage * combined.scaleFor(poison.capacity.singleTarget, 'multipleMobs'),
+    }
     singleTarget += share.singleTarget; multipleMobs += share.multipleMobs
     return { singleTarget, multipleMobs, averageDps: (singleTarget + multipleMobs) / 2, poison: { ...share, averageDps: (share.singleTarget + share.multipleMobs) / 2 } }
   })
@@ -2079,16 +2211,20 @@ export function calculateArmyArmourBreak(units: readonly MinionUnit[], mageLevel
   if (needsPoison) {
     const shock = armyShockMultiplier([...units], assumptions, supportProfiles)
     const unshockedAssumptions: DamageAssumptions = { ...assumptions, shock_uptime: 0, armour_break_uptime: 0 }
-    const loads = units.map(unit => {
-      if (unit.count === 0 || !unit.poison?.chance) return { stacks: 0, damage: 0 }
+    const unitPoisons = units.map(unit => {
+      if (unit.count === 0 || !unit.poison?.chance) return null
       const ownHits = calculateArmyHits([unit], mageLevel, unshockedAssumptions, supportProfiles, false, 0)
-      const poison = summarizePoison(ownHits, 'mitigated')
-      if (!poison) return { stacks: 0, damage: 0 }
-      return { stacks: poison.singleTarget.stacks, damage: poison.singleTarget.damage * shock }
+      return summarizePoison(ownHits, 'mitigated')
     })
-    const totalStacks = loads.reduce((sum, load) => sum + load.stacks, 0)
-    const scale = totalStacks > poisonMaxStacks ? poisonMaxStacks / totalStacks : 1
-    for (let i = 0; i < units.length; i++) singleTargetPoisonByUnit[i] = loads[i].damage * scale
+    const combined = combinePoisonSources(unitPoisons.filter((p): p is PoisonTotals => p !== null))
+    if (combined) {
+      for (let i = 0; i < units.length; i++) {
+        const p = unitPoisons[i]
+        if (p) {
+          singleTargetPoisonByUnit[i] = p.singleTarget.damage * shock * combined.scaleFor(p.capacity.singleTarget, 'singleTarget')
+        }
+      }
+    }
   }
   const byUnit: UnitArmourBreak[] = units.map((unit, i) => {
     if (unit.count === 0) {

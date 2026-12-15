@@ -54,9 +54,12 @@ const legalSupports = [
   'Cold Attunement',
   'Controlled Destruction',
   'Corrosion',
+  'Deadly Poison I',
+  'Deadly Poison II',
   'Deep Freeze',
   'Elemental Army',
   'Elemental Penetration',
+  'Escalating Poison',
   'Feeding Frenzy I',
   'Feeding Frenzy II',
   'Fire Attunement',
@@ -69,6 +72,8 @@ const legalSupports = [
   'Muster',
   'Rapid Casting I',
   'Rapid Casting II',
+  'Swift Affliction I',
+  'Swift Affliction II',
 ]
 
 test('Powered Zealot single-Spark estimate matches hand-computed pinned fixtures at gem levels 7, 10 and 20', () => {

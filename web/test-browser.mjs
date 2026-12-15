@@ -2021,13 +2021,13 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   const [, warriorCost, warriorMax] = level20.badges.find(b => b.minion === 'warrior-presence')?.text.match(/^2 free \+ (\d+) Spirit · max (\d+)$/) ?? []
   assert.equal(Number(warriorMax), 2 + Math.floor(100 / Number(warriorCost)), 'Warrior max counts 2 sceptre-free Warriors plus paid ones within 100 Spirit')
   assert.deepEqual([constraints.pinPressed, constraints.pinText, constraints.pinInsideRow], ['true', 'Pinned', true], 'The Pin toggle presses and stays inside its minion row')
-  assert.equal(constraints.supportCheckboxes, 37)
+  assert.equal(constraints.supportCheckboxes, 42)
   assert.deepEqual(constraints.unchecked, ['support-deep-freeze', 'support-elemental-army', 'support-last-gasp', 'support-maim'])
-  assert.match(constraints.summary, /33 of 37 supports · 4 excluded/)
+  assert.match(constraints.summary, /38 of 42 supports · 4 excluded/)
   assert.match(constraints.step2Summary, /· 1 pinned · 4 supports off/)
   assert.deepEqual([constraints.poolOverflow, constraints.minionPoolOverflow, constraints.pageOverflow], [0, 0, 0], 'Support pool and pinned minion pool fit the viewport')
   assert.deepEqual(constraints.restored.pinPressed, 'false')
-  assert.match(constraints.restored.summary, /All 37 supports/)
+  assert.match(constraints.restored.summary, /All 42 supports/)
   assert.equal(minionPoolBulk.initial.viewport, width, `MinionPool bulk actions run at true ${width}px viewport width`)
   assert.ok(minionPoolBulk.initial.noteText.includes('Disable all clears any pins.'), 'MinionPool note states that Disable all clears pins')
   assert.equal(minionPoolBulk.initial.noteText.includes(';'), false, 'MinionPool note contains no semicolons')
@@ -5319,9 +5319,9 @@ if (!hasSmokeUrlFlag) {
         assert.equal(excludeClickState.hasExcludeAll, true, `${viewport.width}px: Exclude all button renders`)
         assert.deepEqual(excludeClickState.beforeDisabled, { selectAll: true, excludeAll: false })
         assert.deepEqual(excludeClickState.afterDisabled, { selectAll: false, excludeAll: true })
-        assert.equal(excludeClickState.totalBoxes, 37)
+        assert.equal(excludeClickState.totalBoxes, 42)
         assert.equal(excludeClickState.checkedBoxes, 0)
-        assert.match(excludeClickState.summaryText, /0 of 37 supports · all excluded/)
+        assert.match(excludeClickState.summaryText, /0 of 42 supports · all excluded/)
         assert.equal(excludeClickState.poolOverflow, 0, `${viewport.width}px: zero overflow inside Support pool`)
         assert.equal(excludeClickState.pageOverflow, 0, `${viewport.width}px: zero page overflow after Exclude all`)
 
@@ -5370,7 +5370,7 @@ if (!hasSmokeUrlFlag) {
           }
         })()`)
         assert.equal(twoState.excludeAllDisabled, false)
-        assert.match(twoState.summaryText, /2 of 37 supports · 35 excluded/)
+        assert.match(twoState.summaryText, /2 of 42 supports · 40 excluded/)
         assert.ok(twoState.cardCount > 0)
         assert.equal(twoState.bareNote, false)
         assert.ok(twoState.filledSupportNames.length > 0, `${viewport.width}px: ticked supports appear in ranked cards`)
@@ -5407,7 +5407,7 @@ if (!hasSmokeUrlFlag) {
           assert.equal(sharedState.excludeAllDisabled, true)
           assert.equal(sharedState.bareNote, 'All supports are excluded. Lineups are ranked bare with no support gems.')
           assert.equal(sharedState.overflow, 0, `${viewport.width}px: zero overflow on shared nosup=all URL`)
-          assert.equal(sharedState.afterSelectAllChecked, 37)
+          assert.equal(sharedState.afterSelectAllChecked, 42)
         } finally {
           await sharedPage.close()
         }
@@ -6635,6 +6635,57 @@ if (!hasSmokeUrlFlag) {
           assert.equal(lockoutReport.pageOverflow, 0, `${viewport.width}px: zero page overflow on Tier 3 fallback`)
         } finally {
           await tier3LockoutPage.close()
+        }
+
+        // Verify all 5 poison-scaling supports (Escalating Poison, Deadly Poison I/II, Swift Affliction I/II)
+        // render cleanly in Support pool and on ranked Ravenous Swarm cards with bundled icons and zero overflow.
+        const poisonSwarmPage = await cdp.openPage(`${server.origin}/?v=1&spirit=40&fw=0&lvl=10&attr=str:0,int:0&wfollow=0&on=ravenous-swarm&off=arsonist,brute,cleric,faridun-impaler,frost-mage,frost-wraith,gargantuan-wasp,hound,lightning-wraith,plague-harvester,powered-zealot,reaver,rhoa-companion,sniper,storm-mage,unearthed-runecaster,vaal-guard,warrior,wolf-pack&obj=dps`, viewport)
+        try {
+          await cdp.until(poisonSwarmPage.sessionId, searchSettled, `Ravenous Swarm poison supports compare settled at ${viewport.width}px`)
+          const poisonReport = await cdp.evaluate(poisonSwarmPage.sessionId, `(async () => {
+            const step2 = document.querySelector('details[data-step="step2"]')
+            if (step2) step2.open = true
+            const pool = document.querySelector('.support-pool')
+            if (pool) pool.open = true
+            const cardDetails = document.querySelector('.generated-card:first-of-type > details')
+            if (cardDetails) cardDetails.open = true
+            const theorycrafterDetails = document.querySelector('.generated-card:first-of-type details.theorycrafter-details')
+            if (theorycrafterDetails) theorycrafterDetails.open = true
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const labelFor = name => document.querySelector(\`input[name="support-\${name}"]\`)?.closest('label')?.textContent?.trim() ?? ''
+            const topItems = [...document.querySelectorAll('.generated-card:first-of-type .generated-supports li')]
+            const topSupports = topItems.map(li => li.textContent.trim())
+            const iconFor = text => topItems.find(li => li.textContent.includes(text))?.querySelector('img')?.getAttribute('src') ?? ''
+            return {
+              labels: {
+                esc: labelFor('escalating-poison'),
+                dp1: labelFor('deadly-poison-i'),
+                dp2: labelFor('deadly-poison-ii'),
+                sa1: labelFor('swift-affliction-i'),
+                sa2: labelFor('swift-affliction-ii'),
+              },
+              topSupports,
+              escIcon: iconFor('Escalating Poison'),
+              sa1Icon: iconFor('Swift Affliction I'),
+              detailsText: theorycrafterDetails?.innerText ?? '',
+              poolOverflow: pool ? pool.scrollWidth - pool.clientWidth : 0,
+              pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            }
+          })()`)
+          assert.match(poisonReport.labels.esc, /Escalating Poison.*Tier 1 · \+5 Dex/, `${viewport.width}px: Support pool shows Escalating Poison`)
+          assert.match(poisonReport.labels.dp1, /Deadly Poison I.*Tier 2 · \+5 Dex/, `${viewport.width}px: Support pool shows Deadly Poison I`)
+          assert.match(poisonReport.labels.dp2, /Deadly Poison II.*Tier 4 · \+5 Dex/, `${viewport.width}px: Support pool shows Deadly Poison II`)
+          assert.match(poisonReport.labels.sa1, /Swift Affliction I.*Tier 1 · \+5 Dex/, `${viewport.width}px: Support pool shows Swift Affliction I`)
+          assert.match(poisonReport.labels.sa2, /Swift Affliction II.*Tier 3 · \+5 Dex/, `${viewport.width}px: Support pool shows Swift Affliction II`)
+          assert.ok(poisonReport.topSupports.includes('Escalating Poison'), `${viewport.width}px: Ravenous Swarm ranks Escalating Poison (${poisonReport.topSupports.join(', ')})`)
+          assert.ok(poisonReport.topSupports.includes('Swift Affliction I'), `${viewport.width}px: Ravenous Swarm ranks Swift Affliction I (${poisonReport.topSupports.join(', ')})`)
+          assert.match(poisonReport.escIcon, /escalating-poison\.webp$/, `${viewport.width}px: Escalating Poison renders bundled icon`)
+          assert.match(poisonReport.sa1Icon, /swift-affliction-i\.webp$/, `${viewport.width}px: Swift Affliction I renders bundled icon`)
+          assert.match(poisonReport.detailsText, /max 2 stacks/, `${viewport.width}px: Expanded card shows max 2 stacks Poison detail`)
+          assert.equal(poisonReport.poolOverflow, 0, `${viewport.width}px: zero Support pool overflow with 42 supports`)
+          assert.equal(poisonReport.pageOverflow, 0, `${viewport.width}px: zero page overflow on Ravenous Swarm poison lineup`)
+        } finally {
+          await poisonSwarmPage.close()
         }
       } finally {
         await page.close()

@@ -328,6 +328,15 @@ test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every m
         { group: 'ravenous-swarm', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Corrosion', 'Armour Demolisher I', 'Rage I'] },
       ],
     },
+    {
+      spirit: 260,
+      commonLevel: 14,
+      quality: 10,
+      allocations: [
+        { group: 'ravenous-swarm', count: 1, level: 14, quality: 10, supports: ['Escalating Poison', 'Deadly Poison I', 'Swift Affliction I', 'Corrosion'] },
+        { group: 'sniper', count: 1, level: 14, quality: 10, supports: ['Deadly Poison II', 'Swift Affliction II', 'Brutality I', 'Muster'] },
+      ],
+    },
   ]
 
   const coveredSkills = new Set()

@@ -374,6 +374,11 @@ const icons: Record<string, string> = {
   'Rapid Attacks I': 'rapid-attacks-i',
   'Rapid Attacks II': 'rapid-attacks-i',
   Corrosion: 'corrosion',
+  'Escalating Poison': 'escalating-poison',
+  'Deadly Poison I': 'deadly-poison-i',
+  'Deadly Poison II': 'deadly-poison-i',
+  'Swift Affliction I': 'swift-affliction-i',
+  'Swift Affliction II': 'swift-affliction-i',
   'Armour Demolisher I': 'armour-demolisher-i',
   'Armour Demolisher II': 'armour-demolisher-i',
   'Deep Freeze': 'deep-freeze',
@@ -1820,7 +1825,7 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
                   <p>Action rates describe each minion while acting, before uptime. Hit components share one action. First-hit windup and travel remain unknown. Reach records are under Inputs and model coverage.</p>
                   <p>Pierce I scores aligned Mage, Sniper or Unearthed Runecaster direct follow-ups at 20% less damage and Pierce II removes the post-pierce penalty (100% damage). No extra explosions or Arsonist pierce benefit are assumed. Magnified Area I increases area by 35% and Magnified Area II by 45%, with rounded radius. Unknown Frost Wraith and Ravenous Swarm attack radii grant no area-support benefit.</p>
                   <ul class="generated-inputs">
-                    <For each={row.hitComponents}>{hit => <li><strong>{hit.unit} · {hit.component}:</strong> {decimal.format(hit.packTargets)} expected pack targets{hit.impactRadiusMetres === undefined ? '' : ` · ${hit.impactRadiusMetres} m impact radius`}{hit.packOnly ? ' · pack only, 20% less damage' : ''}{hit.poison ? ` · ${Math.round(hit.poison.chance * 100)}% Poison chance, ${hit.poison.duration} s Poison` : ''}.</li>}</For>
+                    <For each={row.hitComponents}>{hit => <li><strong>{hit.unit} · {hit.component}:</strong> {decimal.format(hit.packTargets)} expected pack targets{hit.impactRadiusMetres === undefined ? '' : ` · ${hit.impactRadiusMetres} m impact radius`}{hit.packOnly ? ' · pack only, 20% less damage' : ''}{hit.poison ? ` · ${Math.round(hit.poison.chance * 100)}% Poison chance, ${decimal.format(hit.poison.duration)} s Poison${(hit.poison.maxStacks ?? 1) > 1 ? `, max ${hit.poison.maxStacks} stacks` : ''}` : ''}.</li>}</For>
                     <For each={candidate.allocations}>{a => { const skill = groupFor(a.group)!.skill
                       return <li><strong>{skill.name} action timing:</strong> {minionActionSummary(skill, a.supports)}</li>
                     }}</For>
