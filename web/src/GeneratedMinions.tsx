@@ -1854,7 +1854,7 @@ export function GeneratedResults(props: { result: Comparison; stability?: Rankin
                   <ul class="generated-inputs">
                     <For each={row.hitComponents}>{hit => <li><strong>{hit.unit} · {hit.component}:</strong> {decimal.format(hit.packTargets)} expected pack targets{hit.impactRadiusMetres === undefined ? '' : ` · ${hit.impactRadiusMetres} m impact radius`}{hit.packOnly ? ' · pack only, 20% less damage' : ''}{hit.poison ? ` · ${Math.round(hit.poison.chance * 100)}% Poison chance, ${decimal.format(hit.poison.duration)} s Poison${(hit.poison.maxStacks ?? 1) > 1 ? `, max ${hit.poison.maxStacks} stacks` : ''}` : ''}.</li>}</For>
                     <For each={candidate.allocations}>{a => { const skill = groupFor(a.group)!.skill
-                      return <li><strong>{skill.name} action timing:</strong> {minionActionSummary(skill, a.supports)}</li>
+                      return <li><strong>{skill.name} action timing:</strong> {minionActionSummary(skill, a.supports, result().assumptions.sceptre_mods)}</li>
                     }}</For>
                   </ul>
                   <CalculationTrace context={result()} candidate={candidate} rank={scoreRank()} code={lineupCode} issueUrl={props.lineupIssueUrl} />

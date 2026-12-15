@@ -10114,3 +10114,80 @@ test('Advanced assumptions Effective Chaos resistance input updates worker overr
 
   view.dispose()
 })
+
+test('Theorycrafter action timing applies sceptre_mods attack and cast speed and matches Copy text', async t => {
+  const sceptreMods = { ally_attack_speed_percent: 30, ally_cast_speed_percent: 25 }
+  const sceptreOverrides = {
+    spirit: 4,
+    free_warriors_from_sceptre: 2,
+    effective_level: 10,
+    quality: 0,
+    sceptre_mods: sceptreMods,
+    groups: Object.fromEntries(research.planning_catalog.skills.map(s => [
+      s.id,
+      s.id === 'frost-mage' ? { base_spirit: [2, 2] } : s.id === 'warrior' ? { summoned: true } : { summoned: false },
+    ])),
+  }
+  const result = compareMinionOptions(defaultPublicJournal, research, { overrides: sceptreOverrides })
+  assert.ok(result.rows.length > 0)
+  assert.deepEqual(result.assumptions.sceptre_mods, sceptreMods)
+
+  const actionsSeen = new Set()
+  const expectedTimingTexts = []
+  for (const row of result.rows) {
+    for (const a of row.candidate.allocations) {
+      const skill = result.snapshot.groups.find(g => g.id === a.group).skill
+      actionsSeen.add(skill.delivery.action)
+      const withSceptre = minionActionSummary(skill, a.supports, result.assumptions.sceptre_mods)
+      const withoutSceptre = minionActionSummary(skill, a.supports)
+      assert.notEqual(withSceptre, withoutSceptre, `${skill.name} timing must differ from unsceptred baseline`)
+      expectedTimingTexts.push(`${skill.name} action timing: ${withSceptre}`)
+    }
+  }
+  assert.ok(actionsSeen.has('attack'), 'Tested lineup includes an attack minion affected by ally_attack_speed_percent')
+  assert.ok(actionsSeen.has('cast'), 'Tested lineup includes a cast minion affected by ally_cast_speed_percent')
+
+  const workers = []
+  const view = await clientView(t, class { constructor() { workers.push(this) } postMessage() {} terminate() {} })
+  workers.at(-1).onmessage({ data: { result } })
+
+  const theorycrafterTimingItems = view.nodes()
+    .filter(node => node.type === 'li' && text(node).includes(' action timing: '))
+    .map(node => text(node))
+  assert.deepEqual(theorycrafterTimingItems, expectedTimingTexts)
+
+  const topRow = result.rows[0]
+  const topCard = view.nodes().find(node => node.props?.['data-candidate-id'] === topRow.candidate.id)
+  const topCardText = text(topCard)
+  for (const a of topRow.candidate.allocations) {
+    const skill = result.snapshot.groups.find(g => g.id === a.group).skill
+    const withSceptre = minionActionSummary(skill, a.supports, result.assumptions.sceptre_mods)
+    const withoutSceptre = minionActionSummary(skill, a.supports)
+    assert.ok(topCardText.includes(`${skill.name} action timing: ${withSceptre}`), `Theorycrafter card shows sceptred timing for ${skill.name}`)
+    assert.ok(!topCardText.includes(`${skill.name} action timing: ${withoutSceptre}`), `Theorycrafter card omits unsceptred baseline timing for ${skill.name}`)
+  }
+
+  const writes = []
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { async writeText(value) { writes.push(value) } } } })
+  t.after(() => { if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator); else delete globalThis.navigator })
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.equal(writes.length, 1)
+  assert.doesNotMatch(writes[0], /;/)
+
+  for (const a of topRow.candidate.allocations) {
+    const skill = result.snapshot.groups.find(g => g.id === a.group).skill
+    const expectedSummary = minionActionSummary(skill, a.supports, result.assumptions.sceptre_mods)
+    assert.ok(writes[0].includes(expectedSummary), `Copy text matches Theorycrafter action timing for ${skill.name}`)
+  }
+
+  const ssrView = await views(t)
+  const html = render(() => ssrView.GeneratedResults({ result }))
+  for (const a of topRow.candidate.allocations) {
+    const skill = result.snapshot.groups.find(g => g.id === a.group).skill
+    const expectedSummary = minionActionSummary(skill, a.supports, result.assumptions.sceptre_mods)
+    assert.ok(html.includes(`<strong>${skill.name} action timing:</strong> ${expectedSummary}`), `SSR Theorycrafter HTML renders sceptred timing for ${skill.name}`)
+  }
+
+  view.dispose()
+})

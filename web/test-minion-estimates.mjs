@@ -8,6 +8,7 @@ import test from 'node:test'
 import { stringify } from 'yaml'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { compareMinionOptions, fitBreakdownLine } from './src/minion-comparison.ts'
+import { minionActionSummary } from './src/minion-delivery.ts'
 import { rankingObjectives } from './src/minion-budget.ts'
 import { createDefaultPlanningJournal } from './src/minion-planning.ts'
 
@@ -147,4 +148,50 @@ test('planning files reproduce the shared comparison, validate configurable supp
   assert.match(omittedOut, /2 Skeletal Warrior/)
   assert.doesNotMatch(omittedOut, /'No minions'/)
   assert.equal(readFileSync(researchPath, 'utf8'), researchBefore)
+})
+
+test('CLI prints updated Reaver intrinsic Rage speed copy and applies sceptre_mods to action timing', t => {
+  const root = mkdtempSync(join(tmpdir(), 'poe2-cli-sceptre-timing-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const path = join(root, 'planning.json')
+  const cli = fileURLToPath(new URL('minion-estimates.mjs', import.meta.url))
+  const journal = createDefaultPlanningJournal(), research = loadResolvedMinionCatalog()
+  const overrides = {
+    spirit: 4,
+    free_warriors_from_sceptre: 2,
+    effective_level: 10,
+    quality: 0,
+    sceptre_mods: { ally_attack_speed_percent: 30, ally_cast_speed_percent: 25 },
+    groups: Object.fromEntries(research.planning_catalog.skills.map(s => [
+      s.id,
+      s.id === 'frost-mage' ? { base_spirit: [2, 2] } : s.id === 'warrior' ? { summoned: true } : { summoned: false },
+    ])),
+  }
+  const expected = compareMinionOptions(journal, research, { overrides })
+  assert.ok(expected.rows.length > 0)
+  assert.deepEqual(expected.assumptions.sceptre_mods, overrides.sceptre_mods)
+  writeFileSync(path, JSON.stringify(overrides))
+  const output = execFileSync(process.execPath, [cli, '--planning', path], { encoding: 'utf8' })
+
+  assert.match(output, /Ordinary automatic hits only; commands, Reaver intrinsic Rage speed and burning\/ignite remain unscored\./)
+  assert.doesNotMatch(output, /commands, Rage and burning\/ignite/)
+
+  const actualTimingLines = output.split('\n').filter(line => /^[a-z-]+ action timing: /.test(line))
+  const expectedTimingLines = expected.rows.flatMap(row => row.candidate.allocations.map(a => {
+    const skill = expected.snapshot.groups.find(g => g.id === a.group).skill
+    return `${a.group} action timing: ${minionActionSummary(skill, a.supports, expected.assumptions.sceptre_mods)}`
+  }))
+  assert.deepEqual(actualTimingLines, expectedTimingLines)
+
+  const topAllocations = expected.rows[0].candidate.allocations
+  const actionsSeen = new Set()
+  for (const a of topAllocations) {
+    const skill = expected.snapshot.groups.find(g => g.id === a.group).skill
+    actionsSeen.add(skill.delivery.action)
+    const withSceptre = minionActionSummary(skill, a.supports, expected.assumptions.sceptre_mods)
+    const withoutSceptre = minionActionSummary(skill, a.supports)
+    assert.notEqual(withSceptre, withoutSceptre, `${skill.name} action timing must reflect sceptre speed`)
+  }
+  assert.ok(actionsSeen.has('attack'), 'Top lineup exercises ally_attack_speed_percent on an attack minion')
+  assert.ok(actionsSeen.has('cast'), 'Top lineup exercises ally_cast_speed_percent on a cast minion')
 })
