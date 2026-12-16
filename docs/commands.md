@@ -33,7 +33,7 @@ For protected Vercel preview URLs, set `VERCEL_PROTECTION_BYPASS` (or `VERCEL_AU
 
 - [docs/minion-options.md](minion-options.md) — Calculation formulas, exact-search contracts, support compatibility, planning overrides schema, and modeled limits.
 - [docs/cli.md](cli.md) — Exact-search CLI estimator arguments, options, and diagnostic scripts.
-- [docs/data-provenance.md](data-provenance.md) — Active Content Update `1.0.0` catalog data provenance and remaining Bind Spectre estimates.
+- [docs/data-provenance.md](data-provenance.md) — Pointer to the [For tool developers](https://summoner-of-exile.vercel.app/wiki/developers/) wiki page, which carries the pinned upstream sources and catalog provenance.
 - [REFERENCES.md](../REFERENCES.md) — Official patch notes, imported game-data snapshots, confidence levels, and open mechanics questions.
 - [AGENTS.md](../AGENTS.md) — Repository contribution workflow and mandatory references gate.
 - **Built-in static wiki (`/wiki/` and `/wiki/minions/`)** — Static build-time reference pages for all 20 modeled minions, companions, ascendancy minions, and Bind Spectre species generated directly from the calculator catalog with strict data-parity checks (`web/test-wiki-minions.mjs`) and `/sitemap.xml`.

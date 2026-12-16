@@ -59,6 +59,7 @@ test('authored website copy contains no semicolons', () => {
 
   const { files: generatedWikiFiles } = renderWikiSite()
   assert.ok(generatedWikiFiles.has('wiki/guide/index.html'), 'renderWikiSite must emit wiki/guide/index.html')
+  assert.ok(generatedWikiFiles.has('wiki/developers/index.html'), 'renderWikiSite must emit wiki/developers/index.html')
   for (const [relPath, content] of generatedWikiFiles) {
     if (!relPath.endsWith('.html')) continue
     const visible = extractVisibleWikiText(content)

@@ -34,7 +34,7 @@ export default function App() {
       </main>
 
       <footer>
-        Summoner of Exile <span aria-hidden="true">·</span> Data source <code>data/minions.yml</code> <span aria-hidden="true">·</span> Patch {minions.planning_catalog.source.game_patch} <span aria-hidden="true">·</span> <a href="/wiki/">Wiki</a> <span aria-hidden="true">·</span> <a href="/wiki/guide/">Guide</a> <span aria-hidden="true">·</span> <a href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub</a> <span aria-hidden="true">·</span> <a href={ISSUES_CHOOSE_URL} target="_blank" rel="noopener noreferrer">Report a problem</a>
+        Summoner of Exile <span aria-hidden="true">·</span> Data source <code>data/minions.yml</code> <span aria-hidden="true">·</span> Patch {minions.planning_catalog.source.game_patch} <span aria-hidden="true">·</span> <a href="/wiki/">Wiki</a> <span aria-hidden="true">·</span> <a href="/wiki/guide/">Guide</a> <span aria-hidden="true">·</span> <a href="/wiki/developers/">Developers</a> <span aria-hidden="true">·</span> <a href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub</a> <span aria-hidden="true">·</span> <a href={ISSUES_CHOOSE_URL} target="_blank" rel="noopener noreferrer">Report a problem</a>
       </footer>
     </div>
   )

@@ -72,6 +72,58 @@ const groupKeys = ['effective_level', 'support_sockets', 'base_spirit', 'presenc
 const presenceKeys = ['present', 'acting', 'evidence']
 const evidenceKeys = ['source', 'patch', 'confidence', 'note']
 
+// Public documentation for every share-link parameter. Typed by Param so adding a parameter
+// without documenting it fails typecheck, and the /wiki/developers/ table renders from here.
+export interface ShareParamDoc {
+  meaning: string
+  // Share versions whose decoder reads this parameter.
+  versions: readonly ShareVersion[]
+  versionNote?: string
+}
+const allShareVersions: readonly ShareVersion[] = ['1', '2', shareVersion]
+const keyList = (keys: readonly string[]) => keys.join(', ')
+export const shareParams: readonly Param[] = params
+export const shareParamDocs: Readonly<Record<Param, ShareParamDoc>> = {
+  v: { meaning: `Share link format version. New links write v=${shareVersion}, and older v=1 and v=2 links still load.`, versions: allShareVersions, versionNote: 'v=1 links also keep Infernal Hound unlocked for non-Infernalist setups unless groups.hound.unlocked=false is explicit.' },
+  stage: { meaning: 'Step 0 progression stage preset id. Omitted means the default stage.', versions: [shareVersion], versionNote: `Read only from v=${shareVersion} links. Older links ignore it.` },
+  spirit: { meaning: `Total Spirit. Omitted means ${publicDefaultBudget.spirit}.`, versions: allShareVersions },
+  fw: { meaning: 'Free Skeletal Warriors granted by the sceptre at 0 Spirit.', versions: allShareVersions, versionNote: `When omitted, v=1 links mean ${legacyV1FreeWarriors} and v=2 links mean ${legacyV2FreeWarriors}.` },
+  disc: { meaning: 'Stoic Sceptre Discipline aura gem level.', versions: allShareVersions },
+  smods: { meaning: `Sceptre ally modifiers as key:value pairs (${keyList(sceptreModParamKeys)}). Added damage keys take a min-max range.`, versions: allShareVersions },
+  asc: { meaning: 'Ascendancy class, plus dot-separated node tokens for Infernalist and Lich.', versions: allShareVersions },
+  mmods: { meaning: `Waystone map modifiers as key:value pairs (${keyList(mapModParamKeys)}).`, versions: allShareVersions },
+  boss: { meaning: 'Endgame boss preset id.', versions: allShareVersions },
+  uniq: { meaning: 'Comma-separated unique item ids.', versions: allShareVersions },
+  lvl: { meaning: `Common minion gem level. Omitted means ${defaultGemLevel}.`, versions: allShareVersions },
+  bonus: { meaning: '+ Minion skill levels from gear.', versions: allShareVersions },
+  qual: { meaning: 'Common gem quality percent.', versions: allShareVersions },
+  skinv: { meaning: 'Owned Uncut Skill Gems by level as LEVELxCOUNT entries, where inf means unlimited.', versions: allShareVersions },
+  sock: { meaning: `Default support sockets per skill. Omitted means ${defaultSupportSockets}.`, versions: allShareVersions },
+  maxsup: { meaning: 'Total support gem limit across the lineup.', versions: allShareVersions },
+  supinv: { meaning: `Owned Uncut Support Gems by tier as level:count pairs (${keyList(supportLevelKeys)}), where inf means unlimited.`, versions: allShareVersions },
+  attr: { meaning: `Attribute limits as key:value pairs (${keyList(attributeParamKeys)}).`, versions: allShareVersions },
+  full: { meaning: 'Set to 1 to require full support sets.', versions: allShareVersions },
+  loyal: { meaning: 'Set to 1 when the Loyal Pack passive is allocated.', versions: allShareVersions },
+  ullr: { meaning: 'Bones of Ullr reservation efficiency percent.', versions: allShareVersions },
+  wfollow: { meaning: 'Set to 0 when the sceptre Skeletal Warrior level does not follow the common gem level.', versions: allShareVersions },
+  wsceptre: { meaning: 'Sceptre Skeletal Warrior level before + Minion skill levels. Needs wfollow=0.', versions: allShareVersions },
+  wlvl: { meaning: 'Fixed Skeletal Warrior effective level. Needs wfollow=0 and cannot be combined with wsceptre.', versions: allShareVersions },
+  passives: { meaning: 'Comma-separated reservation passive tree node ids.', versions: allShareVersions },
+  on: { meaning: 'Comma-separated minion ids added to the summoned pool. Adding hound also unlocks Infernal Hound for non-Infernalist setups unless groups.hound.unlocked=false is explicit.', versions: allShareVersions },
+  off: { meaning: 'Comma-separated minion ids removed from the summoned pool.', versions: allShareVersions },
+  pin: { meaning: 'Comma-separated minion ids every ranked lineup must include.', versions: allShareVersions },
+  nosup: { meaning: 'Comma-separated excluded support tokens, or all to exclude every support.', versions: allShareVersions },
+  custom: { meaning: `Custom reservation modifier rows as JSON (${keyList(customKeys)}).`, versions: allShareVersions },
+  target: { meaning: `Custom enemy target as key:value pairs (${keyList(targetKeys)}).`, versions: allShareVersions },
+  combat: { meaning: `Advanced combat assumptions as key:value pairs (${keyList(combatKeys)}).`, versions: allShareVersions },
+  rmode: { meaning: `Rage mode (${keyList(rageModes)}). Omitted means ${defaultRageMode}.`, versions: allShareVersions },
+  groups: { meaning: `Per-minion settings as JSON keyed by minion id (${keyList(groupKeys)}).`, versions: allShareVersions },
+  metric: { meaning: `Rank for metric (${keyList(metrics)}). Omitted means ${defaultState.metric}.`, versions: allShareVersions },
+  obj: { meaning: `Score priority id. Omitted means ${defaultRankingObjective}.`, versions: allShareVersions },
+  case: { meaning: `Sensitivity preset (${keyList(Object.keys(comparisonCaseLabels))}). Omitted means ${defaultState.case}.`, versions: allShareVersions },
+  variants: { meaning: 'Set to 1 to include support variants in the search.', versions: allShareVersions },
+}
+
 type Plain = Record<string, unknown>
 type GroupOverride = NonNullable<PlanningOverrides['groups']>[string]
 const isObject = (value: unknown): value is Plain => value !== null && typeof value === 'object' && !Array.isArray(value)

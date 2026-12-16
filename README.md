@@ -27,6 +27,7 @@ See [docs/commands.md](docs/commands.md) for test, build, and data commands, and
 - **Live calculator:** [summoner-of-exile.vercel.app](https://summoner-of-exile.vercel.app)
 - **Player guide:** [Player guide](https://summoner-of-exile.vercel.app/wiki/guide/)
 - **Static minion and support wiki:** [summoner-of-exile.vercel.app/wiki/](https://summoner-of-exile.vercel.app/wiki/)
+- **For tool developers:** [PoB2 export, share-link parameters, planning files and data provenance](https://summoner-of-exile.vercel.app/wiki/developers/)
 - **Developer docs:** [docs/commands.md](docs/commands.md), [docs/cli.md](docs/cli.md), [docs/data-provenance.md](docs/data-provenance.md), [docs/minion-options.md](docs/minion-options.md)
 - **Mechanics and evidence audit:** [REFERENCES.md](REFERENCES.md)
 - **Contributing and issue forms:** [AGENTS.md](AGENTS.md), [.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/)

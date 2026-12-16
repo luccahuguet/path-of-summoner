@@ -288,7 +288,7 @@ test('sitemap.xml includes /wiki/guide/ only when siteUrl is set and staticWikiP
   assert.ok(withUrl.has('sitemap.xml'))
   const xml = withUrl.get('sitemap.xml')
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1])
-  assert.equal(locs.length, model.skills.length + model.supports.length + 5)
+  assert.equal(locs.length, model.skills.length + model.supports.length + 6)
   assert.ok(locs.includes('https://example.test/wiki/guide/'), 'sitemap.xml must include /wiki/guide/')
 
   const { files: withoutUrl } = renderWikiSite({ siteUrl: null })

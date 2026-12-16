@@ -1,12 +1,12 @@
 // Build-time static wiki generator for Summoner of Exile.
-// Reads directly from loadResolvedMinionCatalog() and the shared calculator modules
+// Reads directly from the resolved minion catalog, data/upstream.lock.json and the shared calculator modules
 // with zero hand-copied numbers and zero runtime JavaScript dependencies.
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parse as parseYaml } from 'yaml'
-import { DEFAULT_MINIONS_PATH, DEFAULT_REFERENCES_PATH, loadResolvedMinionCatalog } from './load-catalog.mjs'
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import { DEFAULT_MINIONS_PATH, DEFAULT_REFERENCES_PATH, resolveMinionCatalogWithMetadata } from './load-catalog.mjs'
 import {
   defaultHoldThresholdSeconds,
   defaultRareKillThresholdSeconds,
@@ -16,7 +16,8 @@ import {
 import { bossPresets, mapBossPresets, pinnacleBossPresets } from './src/boss-presets.ts'
 import { extractMarkdownHeadingSlugs } from './src/catalog-overlay.ts'
 import { gameIcons } from './src/icons.ts'
-import { REPO_URL } from './src/issue-link.ts'
+import { exportGggBuild } from './src/ggg-build.ts'
+import { DEFAULT_ISSUES_URL, readConfiguredIssuesUrl, REPO_URL, WRONG_NUMBER_ISSUE_TEMPLATE } from './src/issue-link.ts'
 import {
   actorLevel,
   allyLife,
@@ -72,12 +73,16 @@ import {
 import {
   actorsPerCountForSkillGem,
   appliesReservation,
+  applyProgressionStageOverrides,
   attributeLabels,
   attributeShortLabels,
+  createDefaultPlanningJournal,
   defaultCompanionLimit,
   defaultProgressionStage,
   defaultSupportSockets,
   isUndeadMinion,
+  normalizeMinionPlanning,
+  progressionStageIds,
   progressionStages,
   reservationPassives,
   skillGemLevels,
@@ -88,6 +93,7 @@ import {
   usesUncutSkillGem,
 } from './src/minion-planning.ts'
 import { monsterRarityLifeMultipliers, monsterTableLevelRange } from './src/monster-tables.ts'
+import { buildLineupPobXml, pobSkillMappings, pobSupportMappings, pobTargetVersion } from './src/pob-code.ts'
 import { nearTiePillLabel } from './src/ranking-stability.ts'
 import {
   buildModeledSupportIndex,
@@ -95,13 +101,14 @@ import {
   normalizeSupportLookupName,
   recommendedSupportsData,
 } from './src/recommended-supports.ts'
-import { publicDefaultBudget, shareVersion } from './src/share-url.ts'
+import { publicDefaultBudget, shareParamDocs, shareParams, shareVersion } from './src/share-url.ts'
 import { uniqueItems, uniqueSlotGroupOrder } from './src/unique-items.ts'
 
 export { supportWikiSlug }
 
 const BRAND = 'Summoner of Exile'
-const ISSUES_CHOOSE_URL = `${REPO_URL}/issues/new/choose`
+export const DEFAULT_UPSTREAM_LOCK_PATH = fileURLToPath(new URL('../data/upstream.lock.json', import.meta.url))
+export const DEFAULT_WRONG_NUMBER_TEMPLATE_PATH = fileURLToPath(new URL(`../.github/ISSUE_TEMPLATE/${WRONG_NUMBER_ISSUE_TEMPLATE}`, import.meta.url))
 const REFERENCES_URL = `${REPO_URL}/blob/main/REFERENCES.md`
 const KEY_SCALING_LEVELS = [1, 5, 7, 10, 15, 20, 25, 30, 35, 40]
 const ALL_LEVELS = Array.from({ length: maxEffectiveGemLevel }, (_, index) => index + 1)
@@ -1464,12 +1471,230 @@ function buildSupportRecommendationIndex(skills, planningSupports) {
   }
 }
 
+function requireLockString(value, label) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new Error(`data/upstream.lock.json is missing ${label}`)
+  }
+  return value
+}
+
+function requireSnapshotString(value, label) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new Error(`Committed snapshot metadata is missing ${label}`)
+  }
+  return value
+}
+
+// Developer page model: published-data claims come from committed snapshot metadata,
+// while the current extraction pins table reads data/upstream.lock.json verbatim.
+function buildDevelopersModel({ upstreamLockPath, wrongNumberTemplatePath, generatedDataPath, catalog, skills, supports }) {
+  const lock = JSON.parse(readFileSync(upstreamLockPath, 'utf8'))
+  const { extractor, dat_schema: datSchema, pob2, skilltree } = lock
+  const lockPatch = requireLockString(lock.poe2_patch, 'poe2_patch')
+  const upstream = [
+    {
+      key: 'extractor',
+      name: requireLockString(extractor?.package, 'extractor.package'),
+      refLabel: 'Version',
+      ref: requireLockString(extractor?.version, 'extractor.version'),
+      extra: null,
+      license: requireLockString(extractor?.license, 'extractor.license'),
+      url: `https://www.npmjs.com/package/${extractor.package}/v/${extractor.version}`,
+      role: `Reads PoE2 patch ${lockPatch} game files locally on a maintainer machine during extraction.`,
+    },
+    {
+      key: 'dat_schema',
+      name: requireLockString(datSchema?.repo, 'dat_schema.repo'),
+      refLabel: 'Commit',
+      ref: requireLockString(datSchema?.commit, 'dat_schema.commit'),
+      extra: `Schema version ${datSchema.schema_version}`,
+      license: requireLockString(datSchema?.license, 'dat_schema.license'),
+      url: `https://github.com/${datSchema.repo}/commit/${datSchema.commit}`,
+      role: `Column layout for GGG .datc64 tables when extracting patch ${lockPatch} (schema file pinned by sha256).`,
+    },
+    {
+      key: 'pob2',
+      name: requireLockString(pob2?.repo, 'pob2.repo'),
+      refLabel: 'Commit',
+      ref: requireLockString(pob2?.commit, 'pob2.commit'),
+      extra: null,
+      license: requireLockString(pob2?.license, 'pob2.license'),
+      url: `https://github.com/${pob2.repo}/tree/${pob2.commit}`,
+      role: 'Cross-check reference for extracted gem, minion and Spectre numbers.',
+    },
+    {
+      key: 'skilltree',
+      name: requireLockString(skilltree?.repo, 'skilltree.repo'),
+      refLabel: 'Commit',
+      ref: requireLockString(skilltree?.commit, 'skilltree.commit'),
+      extra: null,
+      license: requireLockString(skilltree?.license, 'skilltree.license'),
+      url: `https://github.com/${skilltree.repo}/commit/${skilltree.commit}`,
+      role: 'Official passive and ascendancy tree export reference for reservation passives and ascendancy nodes.',
+    },
+  ]
+  if (!Number.isInteger(datSchema.schema_version)) {
+    throw new Error('data/upstream.lock.json is missing dat_schema.schema_version')
+  }
+
+  const generated = JSON.parse(readFileSync(generatedDataPath, 'utf8'))
+  const generatedSources = generated.sources ?? {}
+  const recommendedSources = recommendedSupportsData.sources ?? {}
+  const catalogSource = catalog.planning_catalog.source ?? {}
+  const snapshot = {
+    catalog: {
+      patch: requireSnapshotString(catalogSource.game_patch, 'catalog game_patch'),
+      commit: requireSnapshotString(catalogSource.commit, 'catalog commit'),
+      checkedOn: requireSnapshotString(catalog.checked_on, 'catalog checked_on'),
+    },
+    generated: {
+      patch: requireSnapshotString(generatedSources.poe2_patch, 'generated snapshot poe2_patch'),
+      schemaCommit: requireSnapshotString(generatedSources.schema_commit, 'generated snapshot schema_commit'),
+      schemaSha256: requireSnapshotString(generatedSources.schema_sha256, 'generated snapshot schema_sha256'),
+      schemaDrift: Boolean(generatedSources.schema_drift),
+      pob2Commit: requireSnapshotString(generatedSources.pob2_commit, 'generated snapshot pob2_commit'),
+      extractorPackage: requireSnapshotString(generatedSources.extractor_package, 'generated snapshot extractor_package'),
+      extractorVersion: requireSnapshotString(generatedSources.extractor_version, 'generated snapshot extractor_version'),
+      tableCount: generated.tables_read.length,
+      minionSkillCount: Object.keys(generated.minion_skills).length,
+      supportCount: Object.keys(generated.supports).length,
+    },
+    recommended: {
+      patch: requireSnapshotString(recommendedSupportsData.patch, 'recommended snapshot patch'),
+      table: requireSnapshotString(recommendedSupportsData.table, 'recommended snapshot table'),
+      skillCount: Object.keys(recommendedSupportsData.skills).length,
+      schemaCommit: requireSnapshotString(recommendedSources.schema_commit, 'recommended snapshot schema_commit'),
+      schemaSha256: requireSnapshotString(recommendedSources.schema_sha256, 'recommended snapshot schema_sha256'),
+      schemaDrift: Boolean(recommendedSources.schema_drift),
+      pob2Commit: requireSnapshotString(recommendedSources.pob2_commit, 'recommended snapshot pob2_commit'),
+      extractorPackage: requireSnapshotString(recommendedSources.extractor_package, 'recommended snapshot extractor_package'),
+      extractorVersion: requireSnapshotString(recommendedSources.extractor_version, 'recommended snapshot extractor_version'),
+    },
+  }
+  const generatedData = {
+    patch: snapshot.generated.patch,
+    tableCount: snapshot.generated.tableCount,
+    minionSkillCount: snapshot.generated.minionSkillCount,
+    supportCount: snapshot.generated.supportCount,
+    schemaCommit: snapshot.generated.schemaCommit,
+    recommendedPatch: snapshot.recommended.patch,
+    recommendedTable: snapshot.recommended.table,
+    recommendedSkillCount: snapshot.recommended.skillCount,
+    recommendedSchemaCommit: snapshot.recommended.schemaCommit,
+  }
+
+  const mappedGroupIds = new Set(pobSkillMappings.map(mapping => mapping.groupId))
+  const frostMage = skills.find(entry => entry.id === 'frost-mage')
+  const warrior = skills.find(entry => entry.id === 'warrior')
+  const sampleSpectre = skills.find(entry => entry.isSpectre && mappedGroupIds.has(entry.id))
+  const sampleSupportName = 'Controlled Destruction'
+  const exampleStage = progressionStages[progressionStages.length - 1]
+  const exampleNotable = reservationPassives.find(p => p.kind === 'notable' && p.scope === 'minion')
+  if (!frostMage || !warrior || !sampleSpectre || !exampleNotable
+    || ![frostMage, warrior].every(entry => mappedGroupIds.has(entry.id))
+    || !pobSupportMappings.some(mapping => mapping.name === sampleSupportName)
+    || !frostMage.legalSupports.some(item => item.name === sampleSupportName)) {
+    throw new Error('Developers page sample lineup requires mapped warrior, frost-mage, a mapped Spectre, a minion notable and a legal Controlled Destruction support')
+  }
+  const sampleAllocations = [
+    { group: warrior.id, count: exampleStage.free_warriors_from_sceptre, supports: [] },
+    { group: frostMage.id, count: 2, supports: [sampleSupportName] },
+    { group: sampleSpectre.id, count: 1, supports: [] },
+  ]
+  const sampleLabel = 'Sample lineup'
+  const planningExample = applyProgressionStageOverrides({
+    support_sockets: defaultSupportSockets,
+    reservation_efficiency: { passives: [exampleNotable.node_id] },
+    required_groups: [frostMage.id],
+  }, exampleStage.id)
+  // Fail closed: the published example must pass the same validation the CLI runs.
+  const planningSnapshot = normalizeMinionPlanning(createDefaultPlanningJournal(), catalog, planningExample)
+  const sampleLevel = exampleStage.effective_level + exampleStage.gem_level_bonus
+  for (const allocation of sampleAllocations) {
+    const resolved = planningSnapshot.groups.find(group => group.id === allocation.group)
+    if (!resolved || resolved.inputs.effectiveLevel.value !== sampleLevel) {
+      throw new Error(`Developers page sample minion ${allocation.group} must resolve to the published planning example level ${sampleLevel}`)
+    }
+  }
+  const samplePobXml = buildLineupPobXml({
+    allocations: sampleAllocations,
+    spirit: exampleStage.spirit,
+    label: sampleLabel,
+    commonLevel: sampleLevel,
+  })
+  const sampleBuild = exportGggBuild({ allocations: sampleAllocations }, {
+    label: sampleLabel,
+    spiritBudget: exampleStage.spirit,
+    patch: catalog.planning_catalog.source.game_patch,
+    commonLevel: sampleLevel,
+  })
+
+  const template = parseYaml(readFileSync(wrongNumberTemplatePath, 'utf8'))
+  const issueFields = (template.body ?? [])
+    .filter(item => typeof item.id === 'string')
+    .map(item => ({ id: item.id, label: item.attributes?.label ?? item.id, required: item.validations?.required === true }))
+  const issuesUrl = readConfiguredIssuesUrl(process.env.VITE_ISSUES_URL ?? null) ?? DEFAULT_ISSUES_URL
+  const chooseUrl = `${issuesUrl}/choose`
+  const wrongNumberUrl = new URL(issuesUrl)
+  wrongNumberUrl.searchParams.set('template', WRONG_NUMBER_ISSUE_TEMPLATE)
+
+  return {
+    lockCheckedOn: requireLockString(lock.checked_on, 'checked_on'),
+    lockPatch,
+    lockSchemaVersion: lock.schema_version,
+    schemaVersion: datSchema.schema_version,
+    schemaSha256: requireLockString(datSchema.schema_sha256, 'dat_schema.schema_sha256'),
+    upstream,
+    snapshot,
+    generatedData,
+    shareRows: shareParams.map(name => ({ name, ...shareParamDocs[name] })),
+    pob: {
+      targetVersion: pobTargetVersion,
+      skillMappingCount: pobSkillMappings.length,
+      supportMappingCount: pobSupportMappings.length,
+      grantedBySceptre: pobSkillMappings.filter(m => m.grantedBy === 'sceptre').map(m => m.nameSpec),
+      grantedByAscendancy: pobSkillMappings.filter(m => m.grantedBy === 'ascendancy').map(m => m.nameSpec),
+      sampleAllocations,
+      sampleLabel,
+      sampleLevel,
+      sampleSpectreName: sampleSpectre.name,
+      sampleSupportName,
+      sampleFrostMageName: frostMage.name,
+      sampleWarriorName: warrior.name,
+      samplePobXml,
+      sampleBuildJson: sampleBuild.json,
+      sampleBuildFilename: sampleBuild.filename,
+      sampleOmittedGrantedSkills: sampleBuild.omittedGrantedSkills,
+    },
+    planning: {
+      example: planningExample,
+      exampleStage,
+      exampleNotable,
+      json: `${JSON.stringify(planningExample, null, 2)}\n`,
+      yaml: stringifyYaml(planningExample),
+      stageIds: [...progressionStageIds],
+    },
+    issues: {
+      issuesUrl,
+      chooseUrl,
+      wrongNumberUrl: wrongNumberUrl.toString(),
+      template: WRONG_NUMBER_ISSUE_TEMPLATE,
+      fields: issueFields,
+    },
+    iconCount: new Set(Object.values(gameIcons)).size,
+  }
+}
+
 export function buildWikiModel({
   minionsPath = DEFAULT_MINIONS_PATH,
   referencesPath = DEFAULT_REFERENCES_PATH,
+  upstreamLockPath = DEFAULT_UPSTREAM_LOCK_PATH,
+  wrongNumberTemplatePath = DEFAULT_WRONG_NUMBER_TEMPLATE_PATH,
 } = {}) {
-  const catalog = loadResolvedMinionCatalog({ minionsPath, referencesPath })
-  const rawMinions = parseYaml(readFileSync(minionsPath, 'utf8'))
+  const minionsYaml = readFileSync(minionsPath, 'utf8')
+  // Parse twice so catalog resolution never shares objects with the raw YAML read for source attribution.
+  const rawMinions = parseYaml(minionsYaml)
+  const { resolved: catalog, generatedDataPath } = resolveMinionCatalogWithMetadata(parseYaml(minionsYaml), { minionsPath, referencesPath })
   const referencesMd = readFileSync(referencesPath, 'utf8')
   const validRefSlugs = extractMarkdownHeadingSlugs(referencesMd)
   const planning = catalog.planning_catalog
@@ -1697,6 +1922,11 @@ export function buildWikiModel({
   addGuideRef('pob', 'path-of-building-poe2-code-format-checked-2026-12-11', 'PoB2 code format')
   addGuideRef('gggBuild', 'ggg-in-game-build-planner-build-format-checked-2026-12-12', 'GGG .build format')
   addGuideRef('superCopy', 'super-copy-full-reasoning-markdown-export-pos-5s5p5-checked-2026-12-14', 'Super copy Markdown report')
+  addGuideRef('upstreamLock', 'upstream-game-data-lockfile-and-poe2-dat-extractor-pos-rqoc1-checked-2026-12-12', 'Upstream lockfile and extractor')
+  addGuideRef('upstreamPins', 'pinned-upstream-sources-and-licenses-dataupstreamlockjson', 'Pinned upstream sources and licenses')
+  addGuideRef('termsBoundary', 'ggg-terms-of-use-section-7-reading-and-strict-repository-boundaries', 'GGG Terms of Use and repository boundaries')
+  addGuideRef('tableProvenance', 'table-and-column-provenance-mapping-13-poe2-datc64-tables', 'Table and column provenance')
+  addGuideRef('dataRepin', 'content-update-100--ggpk-data-re-pin-checked-2026-12-11', '1.0.0 game data re-pin')
 
   const modeledAscendancies = ascendancyCatalog.filter(entry => entry.modelingStatus === 'modeled')
   const unmodeledMinionSpiritAscendancies = ascendancyCatalog.filter(entry => entry.modelingStatus === 'unmodeled-minion-spirit')
@@ -1793,6 +2023,7 @@ export function buildWikiModel({
     unmodeledRecommendedSupports,
     guide,
     catalog,
+    developers: buildDevelopersModel({ upstreamLockPath, wrongNumberTemplatePath, generatedDataPath, catalog, skills, supports }),
   }
 }
 
@@ -1837,6 +2068,7 @@ function renderShell({ title, description, path, siteUrl, model, activeNav, brea
     { href: '/wiki/guide/', label: 'Guide', key: 'guide' },
     { href: '/wiki/minions/', label: 'Minions', key: 'minions' },
     { href: '/wiki/supports/', label: 'Supports', key: 'supports' },
+    { href: '/wiki/developers/', label: 'Developers', key: 'developers' },
   ]
   const navHtml = navLinks.map(item =>
     `<a class="wiki-nav-link${activeNav === item.key ? ' is-active' : ''}" href="${item.href}"${activeNav === item.key ? ' aria-current="page"' : ''}>${escapeHtml(item.label)}</a>`
@@ -1892,11 +2124,13 @@ function renderShell({ title, description, path, siteUrl, model, activeNav, brea
         <span aria-hidden="true">·</span>
         <a href="/wiki/supports/">Supports</a>
         <span aria-hidden="true">·</span>
+        <a href="/wiki/developers/">Developers</a>
+        <span aria-hidden="true">·</span>
         <a href="${escapeHtml(REFERENCES_URL)}" target="_blank" rel="noopener noreferrer">References</a>
         <span aria-hidden="true">·</span>
         <a href="${escapeHtml(REPO_URL)}" target="_blank" rel="noopener noreferrer">GitHub</a>
         <span aria-hidden="true">·</span>
-        <a href="${escapeHtml(ISSUES_CHOOSE_URL)}" target="_blank" rel="noopener noreferrer">Report a problem</a>
+        <a href="${escapeHtml(model.developers.issues.chooseUrl)}" target="_blank" rel="noopener noreferrer">Report a problem</a>
       </footer>
     </div>
   </body>
@@ -1940,6 +2174,13 @@ function renderWikiHubPage(model, siteUrl) {
           <h2><a href="/wiki/supports/">Support Gems</a></h2>
           <p>Dedicated pages covering ${escapeHtml(attrCounts)} support gems. Includes exact pinned multipliers, calculator scoring coverage, legal minion skills, family exclusions, unscored effects, official ${escapeHtml(model.recommendedSupportsPatch)} in-game recommendations, and the full list of ${model.unmodeledRecommendedSupports.length} unmodeled in-game recommended supports.</p>
           <p class="wiki-card-link"><a href="/wiki/supports/">Explore the Support Gems index →</a></p>
+        </article>
+
+        <article class="wiki-card">
+          <p class="wiki-eyebrow">Integrations and data sources</p>
+          <h2><a href="/wiki/developers/">For tool developers</a></h2>
+          <p>PoB2 import and export, GGG .build files, all ${shareParams.length} share link parameters, CLI planning files, the ${model.developers.upstream.length} pinned upstream data sources with licenses, and how to report a wrong number.</p>
+          <p class="wiki-card-link"><a href="/wiki/developers/">Open the developer reference →</a></p>
         </article>
 
         <article class="wiki-card">
@@ -2175,6 +2416,304 @@ function renderGuidePage(model, siteUrl) {
       { label: 'Calculator', href: '/' },
       { label: 'Wiki', href: '/wiki/' },
       { label: 'Player Guide' },
+    ],
+    bodyHtml,
+  })
+}
+
+const OWNERSHIP_NOTICE = 'Path of Exile, its game data, skill and monster names and icons belong to Grinding Gear Games. Summoner of Exile is a free fan project and is not affiliated with or endorsed by Grinding Gear Games.'
+const DOCS_URL = `${REPO_URL}/blob/main/docs`
+
+function renderExternalLink(href, label) {
+  return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)} ↗</a>`
+}
+
+function renderCodeBlock(text, label) {
+  return `<pre class="wiki-code" tabindex="0" aria-label="${escapeHtml(label)}"><code>${escapeHtml(text.trimEnd())}</code></pre>`
+}
+
+function formatShareVersions(versions) {
+  return versions.map(version => `v=${version}`).join(', ')
+}
+
+function renderDevelopersPage(model, siteUrl) {
+  const d = model.developers
+  const g = model.guide
+  const refs = g.refs
+  const pob = d.pob
+  const gen = d.generatedData
+  const snap = d.snapshot
+  const shortHash = value => value.slice(0, 8)
+  const schemaDriftText = drift => drift ? 'recorded with the schema drift override' : 'recorded without schema drift'
+  const stageIdsText = formatList(d.planning.stageIds.map(id => `<code>${escapeHtml(id)}</code>`))
+  const sampleCounts = pob.sampleAllocations.map(a => {
+    const entry = model.skills.find(skill => skill.id === a.group)
+    return `${a.count} × ${entry.name}`
+  })
+  const creatorSpectreNames = formatList(g.creatorObservedSpectres.map(entry => entry.name))
+  const formulaSpectreCount = g.spectreSkillCount - g.creatorObservedSpectres.length
+
+  const upstreamRowsHtml = d.upstream.map(row => `
+    <tr data-upstream="${escapeHtml(row.key)}">
+      <th scope="row"><a href="${escapeHtml(row.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(row.name)}</a></th>
+      <td><span class="wiki-muted">${escapeHtml(row.refLabel)}</span> <code class="wiki-hash" data-pin="${escapeHtml(row.key)}">${escapeHtml(row.ref)}</code>${row.extra ? `<br /><span class="wiki-muted">${escapeHtml(row.extra)}</span>` : ''}</td>
+      <td data-license="${escapeHtml(row.key)}">${escapeHtml(row.license)}</td>
+      <td>${escapeHtml(row.role)}</td>
+    </tr>
+  `).join('')
+
+  const shareRowsHtml = d.shareRows.map(row => {
+    const allVersions = row.versions.length > 1
+    const versionText = allVersions ? formatShareVersions(row.versions) : `${formatShareVersions(row.versions)} only`
+    return `
+    <tr data-share-param="${escapeHtml(row.name)}">
+      <th scope="row"><code>${escapeHtml(row.name)}</code></th>
+      <td>${escapeHtml(versionText)}${row.versionNote ? `<br /><span class="wiki-muted">${escapeHtml(row.versionNote)}</span>` : ''}</td>
+      <td>${escapeHtml(row.meaning)}</td>
+    </tr>`
+  }).join('')
+
+  const provenanceRows = [
+    {
+      key: 'minions',
+      area: `${g.nonSpectreSkillCount} skeletal, granted, companion and Spirit gem minions`,
+      source: `Committed patch ${snap.generated.patch} game data snapshot (${gen.minionSkillCount} extracted minion skills, schema commit ${shortHash(snap.generated.schemaCommit)}, PoB2 commit ${shortHash(snap.generated.pob2Commit)})`,
+      status: 'Verified',
+      ref: refs.dataRepin,
+    },
+    {
+      key: 'supports',
+      area: `${model.supports.length} modeled support gems across ${model.supportFamilyCount} families`,
+      source: `Committed patch ${snap.generated.patch} game data snapshot (${gen.supportCount} extracted supports, schema commit ${shortHash(snap.generated.schemaCommit)})`,
+      status: 'Verified',
+      ref: refs.tableProvenance,
+    },
+    {
+      key: 'recommended-supports',
+      area: `In-game recommended supports for ${gen.recommendedSkillCount} minion skills`,
+      source: `Committed patch ${snap.recommended.patch} ${snap.recommended.table} table snapshot read with recorded schema commit ${shortHash(snap.recommended.schemaCommit)}`,
+      status: 'Verified',
+      ref: refs.inGameRecs,
+    },
+    {
+      key: 'spectre-actors',
+      area: `${g.spectreSkillCount} Bind Spectre species`,
+      source: `Committed patch ${snap.generated.patch} actor tables snapshot. Spectre spell and attack scaling is a labeled 1.0 estimate until PoB2 updates it.`,
+      status: 'Estimate',
+      ref: refs.dataRepin,
+    },
+    {
+      key: 'spectre-spirit',
+      area: 'Bind Spectre Spirit costs',
+      source: `${creatorSpectreNames} use creator observations (base or build-reduced Spirit unknown). The other ${formulaSpectreCount} species use the pre-1.0 PoB2 formula. All are editable.`,
+      status: 'Estimate',
+      ref: refs.spectreSpirit,
+    },
+    {
+      key: 'reservation',
+      area: `${g.reservationPassiveCount} passive tree reservation presets`,
+      source: 'Official GGG passive tree export recorded in the catalog sources and cross-checked with PoB2',
+      status: 'Verified',
+      ref: refs.reservation,
+    },
+    {
+      key: 'uniques',
+      area: `${g.uniqueItemCount} minion and Spirit unique items`,
+      source: 'Conservative rolled-range midpoints from cited unique item sources',
+      status: 'Verified',
+      ref: refs.uniques,
+    },
+    {
+      key: 'bosses',
+      area: `${g.bossPresetCount} endgame boss presets and ${g.waystonePresetCount} Waystone presets`,
+      source: `Committed patch ${snap.generated.patch} monster and modifier tables snapshot. Baseline boss DPS stays low confidence.`,
+      status: 'Verified',
+      ref: refs.bosses,
+    },
+    {
+      key: 'icons',
+      area: `${d.iconCount} gem and skill icons`,
+      source: 'Fan-tool icons recorded with their source in web/public/icons/sources.json',
+      status: 'Attributed',
+      ref: refs.termsBoundary,
+    },
+  ]
+  const provenanceRowsHtml = provenanceRows.map(row => `
+    <tr data-provenance="${escapeHtml(row.key)}">
+      <th scope="row">${escapeHtml(row.area)}</th>
+      <td>${escapeHtml(row.source)}</td>
+      <td><span class="wiki-badge${row.status === 'Verified' ? ' wiki-badge-ok' : row.status === 'Estimate' ? ' wiki-badge-warn' : ''}">${escapeHtml(row.status)}</span></td>
+      <td>${renderGuideRefLink(row.ref)}</td>
+    </tr>
+  `).join('')
+
+  const issueFieldRowsHtml = d.issues.fields.map(field => `
+    <tr data-issue-field="${escapeHtml(field.id)}">
+      <th scope="row">${escapeHtml(field.label)}</th>
+      <td>${field.required ? 'Required' : 'Optional'}</td>
+    </tr>
+  `).join('')
+
+  const bodyHtml = `
+      <section class="wiki-hero">
+        <p class="wiki-eyebrow">Integrations and data sources · Patch ${escapeHtml(model.patch)}</p>
+        <h1>For tool developers</h1>
+        <p class="wiki-lede">Everything you need to read, write or link Summoner of Exile setups from another tool. Formats, parameters, snapshot metadata, pins and counts below are generated from the calculator code and committed data at build time, so they cannot drift from what the site actually does.</p>
+        <div class="wiki-hero-actions">
+          <a class="wiki-btn wiki-btn-primary" href="#share-link-parameters">Share link parameters</a>
+          <a class="wiki-btn" href="${escapeHtml(REPO_URL)}" target="_blank" rel="noopener noreferrer">Source on GitHub ↗</a>
+          <a class="wiki-btn" href="/">Open Spirit calculator</a>
+        </div>
+        <nav class="wiki-toc" aria-label="Developer sections">
+          <a href="#pob-build-export">1. PoB2 import and exports</a>
+          <a href="#share-link-parameters">2. Share link parameters</a>
+          <a href="#cli-planning-files">3. CLI and planning files</a>
+          <a href="#data-provenance">4. Data pipeline and provenance</a>
+          <a href="#report-wrong-number">5. Report a wrong number</a>
+        </nav>
+      </section>
+
+      <section class="wiki-section" id="pob-build-export" aria-labelledby="heading-pob-build">
+        <p class="wiki-eyebrow">Section 1 · Path of Building and GGG build files</p>
+        <h2 id="heading-pob-build">PoB2 import, lineup export and .build export</h2>
+        <div class="wiki-guide-prose">
+          <p><strong>PoB2 import</strong> (Step 1) reads a Path of Building PoE2 code and keeps only what the calculator models. It reads the active skill set's enabled groups holding one of ${pob.skillMappingCount} mapped minion skills with each gem's level, the character Spirit stat, allocated reservation passives from the active tree spec, and Loyal Pack. Per-skill gem quality is reduced to one shared value, and linked supports are matched from ${pob.supportMappingCount} mapped support gems. Loyal Pack is imported only when the tree has the Loyal Pack node and the imported active set has an active Infernal Hound. Imported minion counts (from PoB's Count field) and linked supports load into <strong>Check my current army</strong>. Imported skill levels and shared quality replace the active stage preset. Reservation passives are updated only when the import contains an allocated passive tree, keeping custom reservation modifiers. Support sockets are inferred from the highest linked support count across imported minions when that count is at least ${supportSocketRange[0]} (capped at ${supportSocketRange[1]}), and otherwise stay as you set them.</p>
+          <p>PoB's Count field is a Full DPS multiplier (default 1), not a minion count, so the importer asks you to verify the counts loaded into Check my current army. Counts are capped at each skill's modeled maximum. A Count of 0 skips that skill's row in Check my current army while keeping the group's existing summoned state, and the importer reports it under disabled skill groups. Import never reads equipment, so gear stats, the sceptre's free Warriors, a Bones of Ullr roll and gear bonuses to gem levels stay as you set them. Your Step 0 ascendancy, the sceptre free Warriors setting, the existing + Minion skill levels and support pool exclusions are kept. Unmodeled skills, supports, Spectre species and disabled groups are skipped and listed in the import notice.</p>
+          <p><strong>Copy PoB</strong> writes a minimal PoB2 code (target version <code>${escapeHtml(pob.targetVersion)}</code>) holding the lineup's skills, counts, gem levels, quality, supports, Bind Spectre species and Total Spirit. It never writes a passive tree or equipment. <strong>Download .build</strong> writes GGG's experimental in-game build planner JSON. Skills granted by items or ascendancies (${escapeHtml(formatList([...pob.grantedBySceptre, ...pob.grantedByAscendancy]))}) have no gem to place, so they are listed in <code>description</code> instead of <code>skills</code>. Bind Spectre entries carry their species in <code>additional_text</code> because .build files have no Spectre species field.</p>
+          <p>Both samples below come from the same lineup (${escapeHtml(formatList(sampleCounts))}, ${escapeHtml(pob.sampleSupportName)} on the ${escapeHtml(pob.sampleFrostMageName)}s) at the ${escapeHtml(d.planning.exampleStage.label)} stage with its +${d.planning.exampleStage.gem_level_bonus} minion level bonus applied (Lv ${pob.sampleLevel}). The PoB2 sample shows the XML before compression into a code.</p>
+        </div>
+        <h3>PoB2 XML (before compression)</h3>
+        ${renderCodeBlock(pob.samplePobXml, 'Sample PoB2 XML')}
+        <h3>GGG .build JSON (<code>${escapeHtml(pob.sampleBuildFilename)}</code>)</h3>
+        ${renderCodeBlock(pob.sampleBuildJson, 'Sample GGG build JSON')}
+        <p class="wiki-guide-links">References: ${renderGuideRefLink(refs.pob)} · ${renderGuideRefLink(refs.gggBuild)}</p>
+      </section>
+
+      <section class="wiki-section" id="share-link-parameters" aria-labelledby="heading-share-params">
+        <p class="wiki-eyebrow">Section 2 · URL format</p>
+        <h2 id="heading-share-params">Share link parameters</h2>
+        <div class="wiki-guide-prose">
+          <p>Share links store the full setup in the query string. New links write <code>v=${escapeHtml(shareVersion)}</code>, and every older version in the table still loads. Omitted parameters fall back to the calculator defaults. This table is generated from the share link code, so it lists every parameter the calculator reads.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="wiki-table wiki-table-wrap-cells" aria-label="Share link parameters">
+            <thead>
+              <tr>
+                <th scope="col">Parameter</th>
+                <th scope="col">Versions</th>
+                <th scope="col">Meaning</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${shareRowsHtml}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="wiki-section" id="cli-planning-files" aria-labelledby="heading-cli">
+        <p class="wiki-eyebrow">Section 3 · Command line</p>
+        <h2 id="heading-cli">CLI and planning files</h2>
+        <div class="wiki-guide-prose">
+          <p>The repository ships a command line estimator that runs the same search as the website. A planning file holds calculator overrides in JSON or YAML, the same shape that <strong>Export JSON</strong> and <strong>Export YAML</strong> write under Advanced assumptions. Keys you leave out keep their defaults. <code>stage</code> accepts ${stageIdsText}.</p>
+          <p>The example below sets the ${escapeHtml(d.planning.exampleStage.label)} stage values, ${escapeHtml(String(d.planning.example.support_sockets))} support sockets, the ${escapeHtml(d.planning.exampleNotable.name)} passive (node ${d.planning.exampleNotable.node_id}) and pins ${escapeHtml(pob.sampleFrostMageName)} so every ranked lineup includes it. The build validates it with the same checks the CLI runs.</p>
+        </div>
+        ${renderCodeBlock(`cd web\nnpm run estimate -- --planning planning.yml\nnpm run estimate -- --stage ${d.planning.exampleStage.id}`, 'CLI commands')}
+        <h3>planning.yml</h3>
+        ${renderCodeBlock(d.planning.yaml, 'Planning file example in YAML')}
+        <h3>planning.json</h3>
+        ${renderCodeBlock(d.planning.json, 'Planning file example in JSON')}
+        <p class="wiki-guide-links">Docs on GitHub: ${renderExternalLink(`${DOCS_URL}/cli.md`, 'CLI flags')} · ${renderExternalLink(`${DOCS_URL}/commands.md`, 'Commands and local development')} · ${renderExternalLink(`${DOCS_URL}/minion-options.md`, 'Planning overrides schema')}</p>
+      </section>
+
+      <section class="wiki-section" id="data-provenance" aria-labelledby="heading-provenance">
+        <p class="wiki-eyebrow">Section 4 · Where the numbers come from</p>
+        <h2 id="heading-provenance">Data pipeline and patch provenance</h2>
+        <h3>Committed snapshot metadata</h3>
+        <div class="wiki-guide-prose" data-snapshot-metadata="committed">
+          <p>The numbers published on this site come from committed snapshots, not from a live extraction. The active catalog snapshot in <code>data/minions.yml</code> targets patch <code data-snapshot-pin="catalog-patch">${escapeHtml(snap.catalog.patch)}</code>, checked <code data-snapshot-pin="catalog-checked">${escapeHtml(snap.catalog.checkedOn)}</code>, with PoB2 commit <code class="wiki-hash" data-snapshot-pin="catalog-pob2-commit">${escapeHtml(snap.catalog.commit)}</code>.</p>
+          <p>The committed game data snapshot records patch <code data-snapshot-pin="generated-patch">${escapeHtml(snap.generated.patch)}</code>, ${gen.tableCount} tables, extractor <code>${escapeHtml(snap.generated.extractorPackage)}</code> <code data-snapshot-pin="generated-extractor-version">${escapeHtml(snap.generated.extractorVersion)}</code>, dat-schema commit <code class="wiki-hash" data-snapshot-pin="generated-schema-commit">${escapeHtml(snap.generated.schemaCommit)}</code> (sha256 <code class="wiki-hash" data-snapshot-pin="generated-schema-sha256">${escapeHtml(snap.generated.schemaSha256)}</code>), and PoB2 commit <code class="wiki-hash" data-snapshot-pin="generated-pob2-commit">${escapeHtml(snap.generated.pob2Commit)}</code>, ${schemaDriftText(snap.generated.schemaDrift)}.</p>
+          <p>The committed recommended supports snapshot uses the patch <code data-snapshot-pin="recommended-patch">${escapeHtml(snap.recommended.patch)}</code> <code data-snapshot-pin="recommended-table">${escapeHtml(snap.recommended.table)}</code> table for ${gen.recommendedSkillCount} minion skills, recorded with extractor <code>${escapeHtml(snap.recommended.extractorPackage)}</code> <code data-snapshot-pin="recommended-extractor-version">${escapeHtml(snap.recommended.extractorVersion)}</code>, dat-schema commit <code class="wiki-hash" data-snapshot-pin="recommended-schema-commit">${escapeHtml(snap.recommended.schemaCommit)}</code> (sha256 <code class="wiki-hash" data-snapshot-pin="recommended-schema-sha256">${escapeHtml(snap.recommended.schemaSha256)}</code>), and PoB2 commit <code class="wiki-hash" data-snapshot-pin="recommended-pob2-commit">${escapeHtml(snap.recommended.pob2Commit)}</code>, ${schemaDriftText(snap.recommended.schemaDrift)}.</p>
+        </div>
+        <h3>Current extraction pins</h3>
+        <div class="wiki-guide-prose" data-lock-pins="current">
+          <p><strong>Current extraction pins</strong> in <code>data/upstream.lock.json</code> (lock schema ${d.lockSchemaVersion}, checked <span data-lock-pin="checked">${escapeHtml(d.lockCheckedOn)}</span>, PoE2 patch <code data-lock-pin="poe2-patch">${escapeHtml(d.lockPatch)}</code>) record the tools a future extraction would use. A lockfile-only re-pin does not change the committed snapshots above or the published tables. The extractor rejects schema drift by default unless an explicit <code>--allow-schema-drift</code> override is passed, checking the downloaded schema file against the pinned sha256 <code class="wiki-hash">${escapeHtml(d.schemaSha256)}</code>.</p>
+          <p>The website, tests and CI never run the extractor. They only read the committed derived numbers.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="wiki-table wiki-table-wrap-cells" aria-label="Current extraction pins from data/upstream.lock.json">
+            <thead>
+              <tr>
+                <th scope="col">Upstream</th>
+                <th scope="col">Pin</th>
+                <th scope="col">License</th>
+                <th scope="col">Used for</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${upstreamRowsHtml}
+            </tbody>
+          </table>
+        </div>
+        <h3>What each part of the calculator rests on</h3>
+        <div class="table-wrap">
+          <table class="wiki-table wiki-table-wrap-cells" aria-label="Calculator data provenance">
+            <thead>
+              <tr>
+                <th scope="col">Data</th>
+                <th scope="col">Source</th>
+                <th scope="col">Status</th>
+                <th scope="col">Evidence</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${provenanceRowsHtml}
+            </tbody>
+          </table>
+        </div>
+        <p class="wiki-callout wiki-callout-warn" data-callout="terms"><strong>Game data boundary.</strong> GGG's Terms of Use address website extraction in Section 7.6 and reverse engineering in Section 7.9. This project keeps extraction read-only and local to a maintainer machine, with the cache outside the repository. It never modifies the game client and never redistributes raw tables, bundles or GGG art. Only compact derived numbers with provenance and fan-tool icons are published.</p>
+        <p class="wiki-callout" data-callout="ownership">${escapeHtml(OWNERSHIP_NOTICE)}</p>
+        <p class="wiki-guide-links">References: ${renderGuideRefLink(refs.upstreamLock)} · ${renderGuideRefLink(refs.upstreamPins)} · ${renderGuideRefLink(refs.termsBoundary)} · ${renderGuideRefLink(refs.tableProvenance)}</p>
+      </section>
+
+      <section class="wiki-section" id="report-wrong-number" aria-labelledby="heading-report">
+        <p class="wiki-eyebrow">Section 5 · Corrections</p>
+        <h2 id="heading-report">How to report a wrong number</h2>
+        <div class="wiki-guide-prose">
+          <p>If a number disagrees with the game, open a <strong>wrong number</strong> issue. Paste a share link so the setup can be reproduced exactly, and add a Super copy report when you can, since it carries the full calculation trace. In-game tooltip values or screenshots help the most. The Report a problem link on a lineup card or in its calculation trace prefills most of the form below. Mechanics corrections are recorded with their sources in REFERENCES.md.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="wiki-table wiki-table-wrap-cells" aria-label="Wrong number issue form fields">
+            <thead>
+              <tr>
+                <th scope="col">Issue form field</th>
+                <th scope="col">Needed</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${issueFieldRowsHtml}
+            </tbody>
+          </table>
+        </div>
+        <div class="wiki-hero-actions">
+          <a class="wiki-btn wiki-btn-primary" href="${escapeHtml(d.issues.wrongNumberUrl)}" target="_blank" rel="noopener noreferrer">Report a wrong number ↗</a>
+          <a class="wiki-btn" href="${escapeHtml(d.issues.chooseUrl)}" target="_blank" rel="noopener noreferrer">All issue types ↗</a>
+          <a class="wiki-btn" href="${escapeHtml(REFERENCES_URL)}" target="_blank" rel="noopener noreferrer">REFERENCES.md ↗</a>
+        </div>
+      </section>
+  `
+
+  return renderShell({
+    title: `For tool developers (PoE2 ${model.patch})`,
+    description: `Integration reference for Summoner of Exile on Path of Exile 2 (${model.patch}). PoB2 import and export, GGG .build export, share link parameters, CLI planning files, pinned upstream data sources and how to report a wrong number.`,
+    path: '/wiki/developers/',
+    siteUrl,
+    model,
+    activeNav: 'developers',
+    breadcrumbs: [
+      { label: 'Calculator', href: '/' },
+      { label: 'Wiki', href: '/wiki/' },
+      { label: 'For tool developers' },
     ],
     bodyHtml,
   })
@@ -3273,6 +3812,7 @@ function renderSitemapXml(model, siteUrl) {
     ...model.skills.map(entry => entry.href),
     '/wiki/supports/',
     ...model.supports.map(entry => entry.href),
+    '/wiki/developers/',
   ]
   const urls = paths.map(path => `  <url><loc>${escapeHtml(`${prefix}${path}`)}</loc></url>`).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -3438,6 +3978,13 @@ code { padding: 0.08rem 0.3rem; border-radius: 4px; background: #181b1d; color: 
 .wiki-table tbody tr:last-child th, .wiki-table tbody tr:last-child td { border-bottom: 0; }
 .wiki-table tbody th { color: #f3ece0; font-weight: 600; white-space: nowrap; }
 .wiki-table tbody td { color: #d0ccc0; }
+.wiki-table-wrap-cells tbody th { min-width: 9rem; white-space: normal; overflow-wrap: anywhere; }
+.wiki-table-wrap-cells td { min-width: 8rem; overflow-wrap: anywhere; }
+.wiki-muted { color: #94978f; font-size: 0.92em; }
+.wiki-hash { overflow-wrap: anywhere; word-break: break-all; }
+.wiki-code { max-width: 100%; max-height: 28rem; margin: 0 0 1rem; padding: 0.8rem 0.95rem; overflow: auto; border: 1px solid #2d2f2e; border-radius: var(--radius-sm); background: #0e1012; color: #d8cfa8; font-size: 0.78rem; line-height: 1.5; white-space: pre; }
+.wiki-code code { padding: 0; background: none; font-size: inherit; color: inherit; }
+.wiki-code:focus-visible { outline: 2px solid #8b734b; outline-offset: 2px; }
 .wiki-spirit-table th, .wiki-spirit-table td { text-align: center; white-space: nowrap; }
 .wiki-spirit-table tbody th, .wiki-spirit-table thead th:first-child { text-align: left; }
 
@@ -3473,9 +4020,11 @@ export function renderWikiSite({
   siteUrl = null,
   minionsPath = DEFAULT_MINIONS_PATH,
   referencesPath = DEFAULT_REFERENCES_PATH,
+  upstreamLockPath = DEFAULT_UPSTREAM_LOCK_PATH,
+  wrongNumberTemplatePath = DEFAULT_WRONG_NUMBER_TEMPLATE_PATH,
 } = {}) {
   const normalizedSiteUrl = normalizeSitemapSiteUrl(siteUrl)
-  const model = buildWikiModel({ minionsPath, referencesPath })
+  const model = buildWikiModel({ minionsPath, referencesPath, upstreamLockPath, wrongNumberTemplatePath })
   const files = new Map()
   files.set('wiki/wiki.css', renderWikiCss())
   files.set('wiki/index.html', renderWikiHubPage(model, normalizedSiteUrl))
@@ -3488,6 +4037,7 @@ export function renderWikiSite({
   for (const entry of model.supports) {
     files.set(`wiki/supports/${entry.slug}/index.html`, renderSupportPage(entry, model, normalizedSiteUrl))
   }
+  files.set('wiki/developers/index.html', renderDevelopersPage(model, normalizedSiteUrl))
   // Emit sitemap.xml only when a public siteUrl is configured so <loc> entries always carry absolute URLs per sitemaps.org.
   if (normalizedSiteUrl) {
     files.set('sitemap.xml', renderSitemapXml(model, normalizedSiteUrl))

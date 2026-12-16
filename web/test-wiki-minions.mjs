@@ -558,10 +558,11 @@ test('renderWikiSite sitemap.xml emits valid absolute URLs only when siteUrl is 
   assert.ok(withUrl.has('sitemap.xml'), 'sitemap.xml must be emitted when siteUrl is set')
   const xml = withUrl.get('sitemap.xml')
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1])
-  assert.equal(locs.length, model.skills.length + model.supports.length + 5)
+  assert.equal(locs.length, model.skills.length + model.supports.length + 6)
   assert.ok(locs.includes('https://example.test/'))
   assert.ok(locs.includes('https://example.test/wiki/'))
   assert.ok(locs.includes('https://example.test/wiki/guide/'))
+  assert.ok(locs.includes('https://example.test/wiki/developers/'))
   assert.ok(locs.includes('https://example.test/wiki/minions/'))
   assert.ok(locs.includes('https://example.test/wiki/supports/'))
   for (const skill of model.skills) {
@@ -682,9 +683,12 @@ test('generated wiki HTML prose, titles, and meta tags contain zero semicolons, 
   assert.ok(sitemapWithUrl.includes('<loc>https://summoner-of-exile.vercel.app/wiki/</loc>'))
   assert.ok(sitemapWithUrl.includes('<loc>https://summoner-of-exile.vercel.app/wiki/minions/frost-mage/</loc>'))
 
+  // The For tool developers page names the pinned extractor and table format on purpose.
+  const developersPageAllowedTerms = new Set(['pathofexile-dat', '.datc64'])
   for (const [relPath, content] of files) {
     const lower = content.toLowerCase()
     for (const term of forbidden) {
+      if (relPath === 'wiki/developers/index.html' && developersPageAllowedTerms.has(term)) continue
       assert.ok(!lower.includes(term.toLowerCase()), `${relPath} contains forbidden leak "${term}"`)
     }
     assert.ok(!/\bSkillGems\b/.test(content), `${relPath} contains forbidden leak "SkillGems"`)

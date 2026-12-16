@@ -221,6 +221,10 @@ test('built web/dist ships og-image.png and contains zero personal journal or pr
   const forbiddenExactPatterns = [
     { label: 'SkillGems', pattern: /\bSkillGems\b/ },
   ]
+  // The For tool developers page documents the pinned extractor and table format
+  // by name. Only these two terms are exempt there, and only in that one page.
+  const developersPageRel = join('web', 'dist', 'wiki', 'developers', 'index.html')
+  const developersPageAllowedTerms = new Set(['pathofexile-dat', '.datc64'])
 
   const allBuiltFiles = walkFiles(distDir)
   for (const filePath of allBuiltFiles) {
@@ -241,6 +245,7 @@ test('built web/dist ships og-image.png and contains zero personal journal or pr
     const content = readFileSync(filePath, 'utf8')
     const lower = content.toLowerCase()
     for (const term of forbiddenTerms) {
+      if (rel === developersPageRel && developersPageAllowedTerms.has(term)) continue
       assert.ok(!lower.includes(term.toLowerCase()), `${rel} contains forbidden leak "${term}"`)
     }
     for (const { label, pattern } of forbiddenExactPatterns) {
@@ -281,6 +286,7 @@ test('README.md links to moved developer docs and ranked-lineup screenshot that 
   ]
   assert.ok(!readme.includes('<details>'), 'README.md must not include collapsed <details> feature list')
   assert.ok(readme.includes('https://summoner-of-exile.vercel.app/wiki/guide/'), 'README.md must link directly to /wiki/guide/')
+  assert.ok(readme.includes('(https://summoner-of-exile.vercel.app/wiki/developers/)'), 'README.md must link directly to /wiki/developers/')
   for (const target of requiredTargets) {
     assert.ok(readme.includes(`(${target})`), `README.md must link to ${target}`)
     const fullPath = join(repoRoot, target)

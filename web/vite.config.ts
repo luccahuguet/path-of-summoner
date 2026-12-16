@@ -127,7 +127,9 @@ export function staticWikiPlugin(
       const repoRoot = resolve(import.meta.dirname, '..')
       server.watcher.add([
         resolve(repoRoot, 'data'),
+        resolve(repoRoot, 'data', 'upstream.lock.json'),
         resolve(repoRoot, 'REFERENCES.md'),
+        resolve(repoRoot, '.github', 'ISSUE_TEMPLATE'),
         resolve(import.meta.dirname, 'generate-wiki.mjs'),
       ])
       server.watcher.on('change', invalidate)
