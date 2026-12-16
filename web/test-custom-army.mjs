@@ -129,19 +129,21 @@ test('infeasible armies return structured reasons with no Fit score', () => {
   assert.ok(over.preview.spirit.max > 100)
   assert.equal(over.preview.spirit.remaining, 100 - over.preview.spirit.max)
   assert.ok(over.preview.damage.singleTarget > 0 && over.preview.capacity.available > 0)
-  // Ten Warriors with two free: the preview spends the same Spirit as eight paid Warriors.
-  const eight = evaluateMusterCandidate({ ...result.snapshot, resources: { ...result.snapshot.resources, spirit: { ...result.snapshot.resources.spirit, value: 1000 } } }, result.assumptions, [warrior(10)]).candidate
-  assert.equal(over.preview.spirit.max, eight.resources.spirit.max)
-  assert.deepEqual(over.preview.damage, eight.metrics.damage)
+  // Ten Warriors with two free (Rattling Sceptre): the preview spends the same Spirit as eight paid Warriors.
+  const rattling = unranked(prepareMinionComparison(defaultPublicJournal, research, { overrides: { ...publicDefaultInputs, free_warriors_from_sceptre: 2 } }))
+  const overRattling = check(rattling, [warrior(10)], ['Spirit budget'], ['Spirit budget: reserves more than 100 Spirit'])
+  const eight = evaluateMusterCandidate({ ...rattling.snapshot, resources: { ...rattling.snapshot.resources, spirit: { ...rattling.snapshot.resources.spirit, value: 1000 } } }, rattling.assumptions, [warrior(10)]).candidate
+  assert.equal(overRattling.preview.spirit.max, eight.resources.spirit.max)
+  assert.deepEqual(overRattling.preview.damage, eight.metrics.damage)
 
   assert.equal(check(result, [warrior(2, ['Controlled Destruction'])], ['Incompatible support: warrior'], ['Incompatible support: Skeletal Warrior cannot use one of its selected supports']).preview, null)
   assert.equal(check(result, [warrior(2, ['Cold Attunement', 'Fire Attunement'])], ['Support families/model exclusions: warrior'], ['Skeletal Warrior: two supports share a gem family or more than one Attunement is selected']).preview, null)
   check(result, [{ group: 'hound', count: 1, supports: ['Muster'] }], ['Unavailable group: hound', 'Incompatible support: hound'], ['Infernal Hound is outside the current minion pool or locked at these inputs', 'Incompatible support: Infernal Hound cannot use one of its selected supports'])
-  check(result, [warrior(1)], ['Count bounds: warrior'], ['Skeletal Warrior: count must be from 2 to 255'])
+  check(rattling, [warrior(1)], ['Count bounds: warrior'], ['Skeletal Warrior: count must be from 2 to 255'])
   check(result, [warrior(2, ['Heft', 'Brutality I', 'Heavy Swing', 'Muster', 'Maim'])], ['Support socket limit (4): warrior'], ['Skeletal Warrior: more supports than 4 sockets'])
   check(result, [warrior(Number.NaN)], ['Invalid allocation: warrior'], ['Skeletal Warrior: enter a whole-number count'])
   check(result, [{ group: 'not-a-minion', count: 1, supports: [] }], ['Invalid allocation: not-a-minion'], ['not-a-minion: enter a whole-number count'])
-  check(result, [warrior(2), warrior(3)], ['Duplicate skill group'], ['The same minion appears in more than one row'])
+  check(result, [warrior(1), warrior(2)], ['Duplicate skill group'], ['The same minion appears in more than one row'])
 
   const companions = unranked(prepareMinionComparison(defaultPublicJournal, research, { overrides: { ...publicDefaultInputs, spirit: 400, effective_level: 20, groups: { ...publicDefaultInputs.groups, 'wolf-pack': { summoned: true }, 'rhoa-companion': { summoned: true } } } }))
   const pair = [{ group: 'wolf-pack', count: 1, supports: [] }, { group: 'rhoa-companion', count: 1, supports: [] }]

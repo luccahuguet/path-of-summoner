@@ -148,7 +148,7 @@ export function createDefaultPlanningJournal(): PlanningJournal {
     current_minions: { free_warriors_from_sceptre: 0, warrior_effective_level: null, skeletal_frost_mages: {} },
     skills: {
       bind_spectre: { unlocked: true },
-      infernal_hound: { unlocked: true, summoned: false },
+      infernal_hound: { unlocked: false, summoned: false },
       skeletal_reaver: { unlocked: true },
     },
   }
@@ -205,7 +205,7 @@ export interface PlanningOverrides {
   target?: { boss_preset?: BossPresetId; level?: number; armour?: number; cold_resistance?: number; fire_resistance?: number; lightning_resistance?: number; chaos_resistance?: number; freeze_threshold?: number; life?: number }
   attributes?: AttributeLimits // Optional cumulative support attribute limits (Str/Dex/Int), blank by default.
   groups?: Record<string, {
-    base_level?: number; effective_level?: number; quality?: number; summoned?: boolean // Group quality is accepted for older files; ignored.
+    base_level?: number; effective_level?: number; quality?: number; unlocked?: boolean; summoned?: boolean // Group quality is accepted for older files; ignored.
     support_sockets?: number
     base_spirit?: [number, number]
     presence?: Partial<MinionPresence> & { evidence?: AssumptionEvidence }
@@ -1063,8 +1063,9 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     diagnostic('sceptre', 'sceptre-overlap', 'Discipline aura (Stoic Sceptre) and free sceptre Warriors (Rattling Sceptre) are both active. In one weapon set, a single sceptre grants only one of them.')
   }
   const groups = catalog.skills.map(skill => {
-    keys(overrides.groups?.[skill.id], ['base_level', 'effective_level', 'quality', 'summoned', 'support_sockets', 'base_spirit', 'presence'], `group ${skill.id}`)
+    keys(overrides.groups?.[skill.id], ['base_level', 'effective_level', 'quality', 'unlocked', 'summoned', 'support_sockets', 'base_spirit', 'presence'], `group ${skill.id}`)
     const change = overrides.groups?.[skill.id] ?? {}
+    ensure(change.unlocked === undefined || typeof change.unlocked === 'boolean', `Invalid ${skill.id} unlocked override`)
     ensure(change.support_sockets === undefined || validSupportSockets(change.support_sockets), `Support sockets for ${skill.id} must be a whole number from 2 to 5`)
     const groupSupportSockets: PlanningInput<number> = change.support_sockets !== undefined
       ? { value: change.support_sockets, kind: 'override', source: `planning override: ${skill.id} support sockets` }
@@ -1149,7 +1150,12 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     if (change.base_spirit === undefined && reservation.evidence) baseSpirit.evidence = { ...reservation.evidence }
     const applicableEfficiency = reservationEfficiency(skill, reservationModifiers)
     if (baseSpirit.value) calculateArmy([{ name: skill.name, count: 1, base_spirit: baseSpirit.value, role: 'Reservation validation' }], applicableEfficiency)
-    const grantAvailable = skill.grant === 'sceptre' ? observation.base_level != null : skill.grant === 'ascendancy' && observation.unlocked === true
+    const grantAvailable = skill.grant === 'sceptre'
+      ? observation.base_level != null
+      : skill.grant === 'ascendancy' && (
+        change.unlocked === true
+        || (change.unlocked !== false && (observation.unlocked === true || (skill.id === 'hound' && ascendancy?.class === 'infernalist')))
+      )
     const missing: string[] = []
     if (skill.min_cut_level !== null) {
       if (skillGemsByLevel !== null && usesSkillGem) {

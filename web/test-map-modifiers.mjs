@@ -501,7 +501,7 @@ test('Share URL mmods round-trip encodes compactly, restores cleanly, and reject
     case: 'default',
     includeSupportVariants: false,
   })
-  assert.equal(encoded, '?v=1&mmods=ele:40,life:30,ail:79,crit:30,dmg:24,spd:15,extra:24')
+  assert.equal(encoded, '?v=2&mmods=ele:40,life:30,ail:79,crit:30,dmg:24,spd:15,extra:24')
   const decoded = decodeShareUrl(encoded, research, journal)
   assert.equal(decoded.error, undefined)
   assert.deepEqual(decoded.state.overrides.map_mods, fullMapMods)

@@ -397,7 +397,7 @@ function generateSmallCase(index) {
   const bones_of_ullr_efficiency_percent = pick(rng, ullrPool)
   const chosenPassives = passiveIds.filter(() => chance(rng, 0.4))
 
-  const groups = Object.fromEntries(allSkills.map(s => [s.id, { summoned: chosenSkills.includes(s.id) }]))
+  const groups = Object.fromEntries(allSkills.map(s => [s.id, { ...(s.id === 'hound' && chosenSkills.includes('hound') ? { unlocked: true } : {}), summoned: chosenSkills.includes(s.id) }]))
 
   // Occasional per-group support_sockets override (2–5).
   if (chance(rng, 0.35)) {
@@ -459,7 +459,7 @@ function generateMediumCase(index) {
   const bones_of_ullr_efficiency_percent = pick(rng, ullrPool)
   const chosenPassives = passiveIds.filter(() => chance(rng, 0.45))
 
-  const groups = Object.fromEntries(allSkills.map(s => [s.id, { summoned: chosenSkills.includes(s.id) }]))
+  const groups = Object.fromEntries(allSkills.map(s => [s.id, { ...(s.id === 'hound' && chosenSkills.includes('hound') ? { unlocked: true } : {}), summoned: chosenSkills.includes(s.id) }]))
   if (chance(rng, 0.3)) {
     const targetGroup = pick(rng, chosenSkills)
     groups[targetGroup].support_sockets = randInt(rng, 2, 5)

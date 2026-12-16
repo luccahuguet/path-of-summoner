@@ -21,7 +21,8 @@ export default function MinionOptions(props: { compareFeedbackMinMs?: number; is
             Updated for 1.0.0 game data. Spectre scaling is an estimate, Vaal Guard and Plague Harvester Spirit use 1.0 creator observations, and other Spectre costs are pre-1.0.
           </p>
           <h1>Minion setup optimizer</h1>
-          <p class="lede">Summoner of Exile finds the best minion and companion lineups for your Spirit budget using level-scaled, sourced costs.</p>
+          <p class="lede">Enter your Spirit and the minion gems you have. Summoner of Exile ranks the strongest minion lineups for that Spirit by damage, durability, and Freeze.</p>
+          <p class="lede-example">Example: with 100 Spirit at gem level 7, it compares Frost Mages, Arsonists, Snipers, and supports to find your highest-scoring setup.</p>
         </div>
       </div>
 

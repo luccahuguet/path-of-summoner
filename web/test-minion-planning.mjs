@@ -28,7 +28,9 @@ test('engraving thresholds gate skills independently of combat levels, Spirit an
   assert.equal(group(omitted, 'reaver').eligible, false, 'Effective level 10 does not unlock Reaver at default engraving level 7')
   const b = structuredClone(journal)
   b.skills.infernal_hound.unlocked = false
-  assert.equal(group(normalizeMinionPlanning(b, research, { effective_level: 10, groups }), 'hound').eligible, false)
+  const { hound: _houndGroup, ...nonHoundGroups } = groups
+  assert.equal(group(normalizeMinionPlanning(b, research, { effective_level: 10, groups: nonHoundGroups }), 'hound').eligible, false)
+  assert.equal(group(normalizeMinionPlanning(b, research, { effective_level: 10, ascendancy: { class: 'infernalist' }, groups: nonHoundGroups }), 'hound').eligible, true)
 })
 
 test('Sniper reservation, quality and ordinary-hit support coverage follow the pinned catalog', () => {
@@ -224,7 +226,13 @@ test('Reaver and Hound need supplied model inputs; Hound unlock and presence rem
   assert.equal(group(complete, 'reaver').inputs.quality.kind, 'assumed')
   const b = structuredClone(journal)
   b.skills.infernal_hound.unlocked = false
-  assert.ok(group(normalizeMinionPlanning(b, research, overrides), 'hound').missing.includes('ascendancy grant'))
+  assert.ok(group(normalizeMinionPlanning(b, research, { effective_level: 10 }), 'hound').missing.includes('ascendancy grant'))
+  assert.ok(group(normalizeMinionPlanning(b, research, overrides), 'hound').missing.includes('ascendancy grant'), 'summoned: true alone does not bypass a journal with unlocked: false')
+  assert.equal(group(normalizeMinionPlanning(b, research, overrides), 'hound').eligible, false)
+  assert.equal(group(normalizeMinionPlanning(b, research, { effective_level: 10, groups: { hound: { unlocked: true, summoned: true } } }), 'hound').eligible, true, 'Explicit hound unlocked: true grants Infernal Hound')
+  assert.equal(group(normalizeMinionPlanning(b, research, { effective_level: 10, groups: { hound: { unlocked: true, summoned: false } } }), 'hound').eligible, true, 'Explicit unlocked: true keeps availability separate from summoned: false')
+  assert.equal(group(normalizeMinionPlanning(b, research, { effective_level: 10, ascendancy: { class: 'infernalist' }, groups: { hound: { summoned: true } } }), 'hound').eligible, true, 'Infernalist ascendancy grants Infernal Hound')
+  assert.throws(() => normalizeMinionPlanning(b, research, { effective_level: 10, groups: { hound: { unlocked: 'yes' } } }), /Invalid hound unlocked override/)
   assert.deepEqual(group(normalizeMinionPlanning(journal, research, { ...overrides, effective_level: 20, gem_level_bonus: 21 }), 'hound').missing, ['supported effective level 1–40'])
 })
 
@@ -316,7 +324,7 @@ test('defaultPublicJournal provides neutral defaults without personal journal st
   assert.equal(defaultPublicJournal.current_minions.warrior_effective_level, null)
   assert.deepEqual(defaultPublicJournal.current_minions.skeletal_frost_mages, {})
   assert.equal(defaultPublicJournal.skills.bind_spectre.unlocked, true)
-  assert.deepEqual(defaultPublicJournal.skills.infernal_hound, { unlocked: true, summoned: false })
+  assert.deepEqual(defaultPublicJournal.skills.infernal_hound, { unlocked: false, summoned: false })
   assert.equal(defaultPublicJournal.skills.skeletal_reaver.unlocked, true)
   assert.deepEqual(Object.keys(defaultPublicJournal.character), ['spirit'], 'Default journal carries no character identity')
   assert.doesNotMatch(JSON.stringify(defaultPublicJournal), /build\.yml|progression\.yml|league|ascendancy/i)
@@ -328,10 +336,16 @@ test('defaultPublicJournal provides neutral defaults without personal journal st
   assert.equal(snapshot.resources.freeWarriorsFromSceptre.kind, 'observed')
   assert.equal(group(snapshot, 'warrior').eligible, true)
   assert.equal(group(snapshot, 'warrior').freeCount, 0)
-  assert.equal(group(snapshot, 'hound').eligible, true)
+  assert.equal(group(snapshot, 'hound').eligible, false)
+  assert.ok(group(snapshot, 'hound').missing.includes('ascendancy grant'))
   assert.equal(group(snapshot, 'hound').inputs.summoned.value, false)
   assert.ok(snapshot.groups.every(g => g.inputs.quality.value === 0))
-  const withHound = normalizeMinionPlanning(defaultPublicJournal, research, { effective_level: 7, groups: { hound: { summoned: true } } })
+  const withInfernalist = normalizeMinionPlanning(defaultPublicJournal, research, { effective_level: 7, ascendancy: { class: 'infernalist' } })
+  assert.equal(group(withInfernalist, 'hound').eligible, true)
+  assert.equal(group(withInfernalist, 'hound').inputs.summoned.value, false)
+  const withSummonedOnly = normalizeMinionPlanning(defaultPublicJournal, research, { effective_level: 7, groups: { hound: { summoned: true } } })
+  assert.equal(group(withSummonedOnly, 'hound').eligible, false, 'summoned: true alone does not unlock Hound without unlocked: true or Infernalist')
+  const withHound = normalizeMinionPlanning(defaultPublicJournal, research, { effective_level: 7, groups: { hound: { unlocked: true, summoned: true } } })
   assert.equal(group(withHound, 'hound').eligible, true)
   assert.equal(group(withHound, 'hound').inputs.summoned.value, true)
 })

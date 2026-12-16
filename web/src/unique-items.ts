@@ -762,7 +762,7 @@ export function toggleUniqueInOverrides<T extends UniqueEditableOverrides>(
   const conflictTriggeredByAdd = conflictTriggeredByAdded(sceptreConflict, added)
   let switchedSceptreToOther = false
   if (sceptreConflict && conflictTriggeredByAdd) {
-    const activeFreeWarriors = finiteOr(next.free_warriors_from_sceptre, defaults.free_warriors_from_sceptre ?? 2)
+    const activeFreeWarriors = finiteOr(next.free_warriors_from_sceptre, defaults.free_warriors_from_sceptre ?? 0)
     const activeDiscipline = next.discipline_level !== undefined
     if (activeFreeWarriors > 0 || activeDiscipline) {
       next.free_warriors_from_sceptre = 0

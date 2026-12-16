@@ -1357,10 +1357,13 @@ test('defaultPublicJournal runs neutral public comparisons with opt-in Hound and
   assert.ok(warriorRow.candidate.assumptions.some(a => a.scope === 'Free Warriors from sceptre' && a.value === 2))
 
   const defaultHound = prepareMinionComparison(defaultPublicJournal, research, { overrides: { spirit: 0, effective_level: 7 } })
-  assert.equal(defaultHound.snapshot.groups.find(g => g.id === 'hound').eligible, true)
+  assert.equal(defaultHound.snapshot.groups.find(g => g.id === 'hound').eligible, false, 'Infernal Hound starts locked by default for non-Infernalists')
   assert.equal(defaultHound.snapshot.groups.find(g => g.id === 'hound').inputs.summoned.value, false)
+  const infernalistHound = prepareMinionComparison(defaultPublicJournal, research, { overrides: { spirit: 0, effective_level: 7, ascendancy: { class: 'infernalist' } } })
+  assert.equal(infernalistHound.snapshot.groups.find(g => g.id === 'hound').eligible, true, 'Choosing Infernalist unlocks Infernal Hound opt-in')
+  assert.equal(infernalistHound.snapshot.groups.find(g => g.id === 'hound').inputs.summoned.value, false)
   const optedHound = compareMinionOptions(defaultPublicJournal, research, {
-    overrides: { spirit: 0, effective_level: 7, require_full_supports: false, groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'hound' }])) },
+    overrides: { spirit: 0, effective_level: 7, require_full_supports: false, groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, s.id === 'hound' ? { unlocked: true, summoned: true } : { summoned: false }])) },
   })
   assert.ok(optedHound.rows.some(r => r.candidate.allocations.some(a => a.group === 'hound' && a.count === 1)))
   assert.ok(optedHound.rows.every(r => r.candidate.units.every(u => u.quality === 0)))

@@ -175,7 +175,7 @@ test('edge cases: zero Spirit, user pins with impossibility diagnostics, and zer
       free_warriors_from_sceptre: 2,
       effective_level: 7,
       required_groups: ['hound'],
-      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ['warrior', 'hound', 'sniper'].includes(s.id) }])),
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, s.id === 'hound' ? { unlocked: true, summoned: true } : { summoned: ['warrior', 'sniper'].includes(s.id) }])),
     },
   })
   assert.ok(pinnedHound.rows.length > 0)

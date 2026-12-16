@@ -807,7 +807,8 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
     const hasSkillInventory = normalizeSkillGemsByLevel(overrides.skill_gems_by_level) !== null
     for (const m of minions) {
       const prevGroup = groups[m.groupId] ?? {}
-      const nextGroup = { ...prevGroup, summoned: true }
+      const nextGroup: NonNullable<PlanningOverrides['groups']>[string] = { ...prevGroup, summoned: true }
+      if (m.groupId === 'hound' && (overrides.ascendancy?.class !== 'infernalist' || prevGroup.unlocked === false)) nextGroup.unlocked = true
       const skill = skillsById.get(m.groupId)
       const keepExplicitForInventory = hasSkillInventory && skill !== undefined && usesUncutSkillGem(skill)
       if (m.groupId === 'warrior') {

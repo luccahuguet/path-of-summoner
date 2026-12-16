@@ -9,7 +9,7 @@ import { comparisonCacheKey, defaultComparisonCacheSize, LruCache, stabilityCach
 import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalSceptreMods, canonicalUniqueIds, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAscendancy, normalizeAttributeLimits, normalizePlanningMapModifiers, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel, type UniqueItemId } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
-import { encodeShareUrl, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
+import { encodeShareUrl, legacyV1FreeWarriors, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
 import { buildWrongNumberIssueUrl, formatBrowserContext, readConfiguredIssuesUrl, REPO_URL, resolveIssuesUrl } from './issue-link'
 import { clearUniquesFromOverrides, findUniqueSceptreConflict, formatUniqueItemsBadge, formatUniqueItemsSummary, formatUniqueSceptreOverlapWarning, formatUniqueSceptreSwitchNotice, isUniqueItemId, toggleUniqueInOverrides, uniqueItemsByUiGroup } from './unique-items'
 import { exportGggBuild } from './ggg-build'
@@ -51,6 +51,7 @@ const percent = (uptime: number) => Number((100 * uptime).toPrecision(15))
 const optionalPercent = (uptime: number | undefined) => uptime === undefined ? '' : percent(uptime)
 const freezeTime = (seconds: number | null) => seconds === null ? 'No modeled buildup' : `~${decimal.format(seconds)}s`
 export const savedInputsKey = 'path-of-summoner:inputs:v1'
+export const savedInputsVersionKey = 'path-of-summoner:inputs-version'
 export const stepsOpenKey = 'path-of-summoner:steps-open:v1'
 // Quiet period after the last draft edit before valid, changed inputs apply automatically.
 export const autoCompareDelayMs = 500
@@ -185,7 +186,7 @@ const planningLabels: Record<string, string> = {
   warrior_attack_uptime: 'Melee uptime', ranged_firing_uptime: 'Ranged uptime', lightning_firing_uptime: 'Lightning Wraith firing uptime', shock_uptime: 'Assumed Shock uptime', ice_armour_uptime: 'Ice Armour uptime (opt-in)', armour_break_horizon_seconds: 'Fight horizon (Armour Break & Rage)', armour_break_uptime: 'Armour Break uptime override', rage_mode: 'Rage mode',
   uptime_basis: 'Firing basis', pack_targets: 'Pack targets', freeze_threshold: 'Target Freeze threshold', pack_freeze_threshold: 'Pack Freeze threshold', freeze_window: 'Freeze usefulness window',
   pack_formation: 'Pack formation', pack_radius_metres: 'Pack radius (m)', unknown_pack_coverage: 'Unknown Wraith coverage', pierce_followthrough: 'Aligned Pierce follow-up',
-  enemy_cold_resistance: 'Effective Cold resistance', base_spirit: 'Base Spirit reservation', summoned: 'Available', present: 'Present', acting: 'Able to act',
+  enemy_cold_resistance: 'Effective Cold resistance', base_spirit: 'Base Spirit reservation', unlocked: 'Unlocked', summoned: 'Available', present: 'Present', acting: 'Able to act',
   source: 'Source', patch: 'Patch', confidence: 'Confidence', note: 'Note',
 }
 function planningValues(inputs: object, path: string[] = []): { label: string; value: string }[] {
@@ -421,6 +422,8 @@ const poolCommandNotes: Record<string, string> = {
 }
 const isGroupIncluded = (group: PlanningSnapshot['groups'][number]) =>
   group.eligible && (group.inputs.summoned.value ?? (group.skill.grant !== 'ascendancy'))
+const canUnlockAscendancy = (group: PlanningSnapshot['groups'][number]) =>
+  group.skill.grant === 'ascendancy' && group.missing.length === 1 && group.missing[0] === 'ascendancy grant'
 const canShowLevelControl = (group: PlanningSnapshot['groups'][number]) =>
   group.eligible || !group.missing.some(reason => reason.startsWith('common gem level') || reason.startsWith('an owned skill gem') || reason === 'ascendancy grant' || reason === 'ordinary attack/pool model')
 function PoolLevelControl(props: {
@@ -603,8 +606,8 @@ function MinionPool(props: {
               return <>
                 <div class="minion-pool-row" classList={{ 'is-pinned': pinned() }}>
                 <label class="minion-pool-option" classList={{ 'is-unavailable': !group().eligible }}>
-                  <input name={`${id}-presence`} type="checkbox" form="minion-planning" aria-label={`Allow ${group().skill.name}`} aria-describedby={!group().eligible ? `${id}-requirements` : undefined} checked={included()} disabled={!group().eligible} onChange={event => props.onInclude(id, event.currentTarget.checked)} />
-                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={group().eligible && formatGroupSpiritBadge(snapshot(), group())}>{badge => <span class="minion-cost-badge" title={`${reservationGroupSummary(snapshot(), group())}${props.hasSkillInventory && group().usesSkillGem && !levelState().isCustom ? ' · shown at best owned skill gem' : ''}`}>{badge()}</span>}</Show><Show when={poolCommandNotes[id]}>{note => <small>{note()}</small>}</Show><Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · Infernalist · Instability command and Ignite aura not scored</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves per pack`} · Companion · basic attacks only</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled</small></Show><Show when={id === 'ravenous-swarm'}><small>{group().actorsPerCount === null ? 'Swarm count unavailable' : `${group().actorsPerCount} swarms per cast`} · Opt-in · hits + Poison + Armour Break · 0 HP pool</small></Show><Show when={id === 'vaal-guard'}><small>Opt-in · Explosive Grenade only · 1.0 estimate</small></Show><Show when={id === 'gargantuan-wasp'}><small>Opt-in · combo scored as one hit · 1.0 estimate</small></Show><Show when={id === 'plague-harvester'}><small>Opt-in · combo scored as one hit · 1.0 estimate</small></Show><Show when={id === 'powered-zealot'}><small>Opt-in · 1 Spark hit/cast estimate · rotation unmodeled</small></Show><Show when={id === 'unearthed-runecaster'}><small>Opt-in · Basic Spell only · Rune Blast unscored</small></Show><Show when={id === 'faridun-impaler'}><small>Opt-in · Basic Attack only · 10 skills + Bleed unscored</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>Requires {group().missing.join(' and ')}.</small></Show><Show when={pinned() && !included()}><small class="minion-pin-warning" id={`${id}-pin-warning`}>Pinned but not available. Unpin it or enable it to get lineups.</small></Show></span>
+                  <input name={`${id}-presence`} type="checkbox" form="minion-planning" aria-label={`Allow ${group().skill.name}`} aria-describedby={!group().eligible ? `${id}-requirements` : undefined} checked={included()} disabled={!group().eligible && !canUnlockAscendancy(group())} onChange={event => props.onInclude(id, event.currentTarget.checked)} />
+                  <GameIcon name={group().skill.name} /><span>{group().skill.name}<Show when={group().eligible && formatGroupSpiritBadge(snapshot(), group())}>{badge => <span class="minion-cost-badge" title={`${reservationGroupSummary(snapshot(), group())}${props.hasSkillInventory && group().usesSkillGem && !levelState().isCustom ? ' · shown at best owned skill gem' : ''}`}>{badge()}</span>}</Show><Show when={poolCommandNotes[id]}>{note => <small>{note()}</small>}</Show><Show when={id === 'hound' && group().eligible}><small>{props.loyalPack && group().inputs.summoned.value === true ? '3 hounds (Loyal Pack)' : '1 hound'} · Infernalist · Instability command and Ignite aura not scored</small></Show><Show when={id === 'wolf-pack'}><small>{group().actorsPerCount === null ? 'Wolf count unavailable' : `${group().actorsPerCount} wolves per pack`} · Companion · basic attacks only</small></Show><Show when={id === 'cleric'}><small>Muster + capacity only · healing and revival unmodeled</small></Show><Show when={id === 'rhoa-companion'}><small>Opt-in unmounted attacks · riding unmodeled</small></Show><Show when={id === 'ravenous-swarm'}><small>{group().actorsPerCount === null ? 'Swarm count unavailable' : `${group().actorsPerCount} swarms per cast`} · Opt-in · hits + Poison + Armour Break · 0 HP pool</small></Show><Show when={id === 'vaal-guard'}><small>Opt-in · Explosive Grenade only · 1.0 estimate</small></Show><Show when={id === 'gargantuan-wasp'}><small>Opt-in · combo scored as one hit · 1.0 estimate</small></Show><Show when={id === 'plague-harvester'}><small>Opt-in · combo scored as one hit · 1.0 estimate</small></Show><Show when={id === 'powered-zealot'}><small>Opt-in · 1 Spark hit/cast estimate · rotation unmodeled</small></Show><Show when={id === 'unearthed-runecaster'}><small>Opt-in · Basic Spell only · Rune Blast unscored</small></Show><Show when={id === 'faridun-impaler'}><small>Opt-in · Basic Attack only · 10 skills + Bleed unscored</small></Show><Show when={!group().eligible}><small id={`${id}-requirements`}>{canUnlockAscendancy(group()) ? 'Requires Infernalist ascendancy — check to unlock, or pick Infernalist in Step 1.' : `Requires ${group().missing.join(' and ')}.`}</small></Show><Show when={pinned() && !included()}><small class="minion-pin-warning" id={`${id}-pin-warning`}>Pinned but not available. Unpin it or enable it to get lineups.</small></Show></span>
                 </label>
                 <div class="minion-pool-controls">
                   <Show when={showLevel()}>
@@ -2241,12 +2244,28 @@ export default function GeneratedMinions(props: {
   })
   const selectAscendancyClass = (nextClass: AscendancyClass | 'none') => {
     setDraft(previous => {
+      if (nextClass === 'none' && previous.ascendancy === undefined) return previous
+      if (nextClass !== 'none' && previous.ascendancy?.class === nextClass) return previous
+      const leavingInfernalist = previous.ascendancy?.class === 'infernalist' && nextClass !== 'infernalist'
+      let next: PlanningOverrides
       if (nextClass === 'none') {
         const { ascendancy: _removed, ...rest } = previous
-        return rest
+        next = rest
+      } else {
+        next = { ...previous, ascendancy: { class: nextClass } }
       }
-      if (previous.ascendancy?.class === nextClass) return previous
-      return { ...previous, ascendancy: { class: nextClass } }
+      if (leavingInfernalist && next.groups?.hound?.unlocked !== true) {
+        if (next.loyal_pack !== undefined) {
+          const { loyal_pack: _removedLoyalPack, ...rest } = next
+          next = rest
+        }
+        if (next.groups?.hound?.summoned !== undefined) {
+          const cleanedGroups = withoutGroupKeys(next.groups, ['hound'], 'summoned')
+          const { groups: _oldGroups, ...rest } = next
+          next = Object.keys(cleanedGroups).length ? { ...rest, groups: cleanedGroups } : rest
+        }
+      }
+      return next
     })
   }
   const toggleInfernalistNode = (key: InfernalistNodeKey, enabled: boolean) => {
@@ -3174,8 +3193,29 @@ export default function GeneratedMinions(props: {
       const serialized = JSON.stringify(next)
       const applied = structuredClone(next)
       if (save) {
-        try { localStorage.setItem(savedInputsKey, serialized) }
-        catch { setInputError('This browser could not save your inputs. Compare still works without saving.'); return }
+        let previousVersion: string | null | undefined
+        let previousPayload: string | null | undefined
+        let capturedPrevious = false
+        try {
+          previousVersion = localStorage.getItem(savedInputsVersionKey)
+          previousPayload = localStorage.getItem(savedInputsKey)
+          capturedPrevious = true
+          localStorage.setItem(savedInputsVersionKey, '2')
+          localStorage.setItem(savedInputsKey, serialized)
+        } catch {
+          if (capturedPrevious) {
+            try {
+              if (previousVersion == null) localStorage.removeItem(savedInputsVersionKey)
+              else if (localStorage.getItem(savedInputsVersionKey) !== previousVersion) localStorage.setItem(savedInputsVersionKey, previousVersion)
+            } catch {}
+            try {
+              if (previousPayload == null) localStorage.removeItem(savedInputsKey)
+              else if (localStorage.getItem(savedInputsKey) !== previousPayload) localStorage.setItem(savedInputsKey, previousPayload)
+            } catch {}
+          }
+          setInputError('This browser could not save your inputs. Compare still works without saving.')
+          return
+        }
       }
       if (explicitCompare) {
         const inputsChanged = inputKey(overrides()) !== inputKey(next)
@@ -3305,7 +3345,10 @@ export default function GeneratedMinions(props: {
     })
   }
   const reset = () => {
-    try { globalThis.localStorage?.removeItem(savedInputsKey) }
+    try {
+      globalThis.localStorage?.removeItem(savedInputsKey)
+      globalThis.localStorage?.removeItem(savedInputsVersionKey)
+    }
     catch { setInputError('Saved inputs could not be cleared in this browser.'); return }
     cancelCompareFeedback(true)
     batch(() => {
@@ -3326,7 +3369,10 @@ export default function GeneratedMinions(props: {
     })
   }
   const clearSavedInputs = () => {
-    try { globalThis.localStorage?.removeItem(savedInputsKey) }
+    try {
+      globalThis.localStorage?.removeItem(savedInputsKey)
+      globalThis.localStorage?.removeItem(savedInputsVersionKey)
+    }
     catch { setInputError('Saved inputs could not be cleared in this browser.'); return }
     batch(() => {
       setCorruptSavedInputs(false)
@@ -3338,9 +3384,25 @@ export default function GeneratedMinions(props: {
     try {
       stored = globalThis.localStorage?.getItem(savedInputsKey)
       if (stored == null) return
+      const isLegacySavedInputs = globalThis.localStorage?.getItem(savedInputsVersionKey) !== '2'
       const restored = JSON.parse(stored)
       prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, case: 'default', overrides: restored })
-      const next = withSavedDefaults(migrateLegacyWarriorLevel({ effective_level: defaultGemLevel, ...currentOverrides(restored) }))
+      const cleaned = currentOverrides(restored)
+      // Pre-pos-bc94 saved records have no version-2 marker: migrate omitted free_warriors_from_sceptre
+      // to the old default (2) and omitted non-Infernalist groups.hound.unlocked to true.
+      // Post-pos-bc94 saves (savedInputsVersionKey === '2') restore verbatim with zero migration or stripping.
+      const migratedGroups = isLegacySavedInputs
+        && cleaned.ascendancy?.class !== 'infernalist'
+        && cleaned.groups?.hound?.unlocked === undefined
+        ? { ...cleaned.groups, hound: { ...cleaned.groups?.hound, unlocked: true } }
+        : cleaned.groups
+      const migratedBase: PlanningOverrides = {
+        effective_level: defaultGemLevel,
+        ...(isLegacySavedInputs && restored.free_warriors_from_sceptre === undefined ? { free_warriors_from_sceptre: legacyV1FreeWarriors } : {}),
+        ...cleaned,
+        ...(migratedGroups ? { groups: migratedGroups } : {}),
+      }
+      const next = withSavedDefaults(migrateLegacyWarriorLevel(migratedBase))
       if (!shared) ignoredRestoredStep2Signature = step2SignatureOf(next)
       batch(() => {
         setSavedInputs(JSON.stringify(next))
@@ -3412,7 +3474,7 @@ export default function GeneratedMinions(props: {
   const copyShareLink = async () => {
     try {
       const shareState = result() ? displayedShare() : appliedShare()
-      const query = encodeShare(shareState)
+      const query = encodeShareUrl(shareState, minions, { explicitDefault: true })
       if (!comparing()) replaceShareUrl(query)
       await navigator.clipboard.writeText(shareLink(query))
       setShareStatus(hasUnapplied()
@@ -3773,10 +3835,11 @@ export default function GeneratedMinions(props: {
             </summary>
             <div class="step-body">
               <p class="step-lede">Set your Spirit pool and sceptre type, or expand gear options below.</p>
+              <p class="defaults-hint" data-defaults-hint="early-campaign">Early campaign defaults — set yours. Starts at 100 Spirit and gem level 7 with no sceptre bonus.</p>
               <div class="planning-fields planning-basics">
                 <label><span class="field-label"><InputIcon path={inputIconPaths.spirit} />Total Spirit</span>
                   <NumberInput name="spirit" waitOnClear min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} fallback={savedValues().spirit ?? defaultBudget.spirit} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
-                  <small>Your character's total Spirit available for minions.</small>
+                  <small>Your character's total Spirit available for minions. Starts at 100 (early campaign default).</small>
                   <Show when={Number.isFinite(draft().spirit) && draft().spirit! > 1000}><small class="spirit-high-hint" id="spirit-high-hint">High Spirit budgets above 1,000 can take longer to search. Narrowing the minion pool or pinning key minions keeps searches fast.</small></Show>
                 </label>
               </div>
@@ -4503,7 +4566,7 @@ export default function GeneratedMinions(props: {
                 <Show when={gemLevel() >= 1 && gemLevel() <= 20 && Number.isInteger(gemLevel())}><input name="gem-level-slider" type="range" min="1" max="20" step="1" aria-label="Gem level slider" value={gemLevel()} onInput={event => setLevels({ effective_level: Number(event.currentTarget.value) })} /></Show>
                 <NumberInput name="effective-level" min="1" max="20" step="1" required aria-label="Gem level" value={draft().effective_level ?? ''} onValue={value => setLevels({ effective_level: value })} />
               </span>
-              <small>{hasSkillInventory() ? 'Used for Uncut Spirit Gems (Ravenous Swarm, Wolf Pack, Rhoa Companion), Warrior (when following) and enemy-level estimate. Uncut Skill Gem minions use Skill gems by level below.' : "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked."}<Show when={props.case === 'conservative'}> Conservative uses level 7 Spectres.</Show></small>
+              <small>{hasSkillInventory() ? 'Used for Uncut Spirit Gems (Ravenous Swarm, Wolf Pack, Rhoa Companion), Warrior (when following) and enemy-level estimate. Uncut Skill Gem minions use Skill gems by level below.' : "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked. Starts at 7 (early campaign default)."}<Show when={props.case === 'conservative'}> Conservative uses level 7 Spectres.</Show></small>
             </label>
             <label class="planning-option-third"><span class="field-label"><InputIcon path={inputIconPaths.gemBonus} />+ Minion skill levels</span>
               <span class="planning-slider-control">
@@ -4707,7 +4770,9 @@ export default function GeneratedMinions(props: {
             onResetAllLevels={resetAllLevels}
             onResetAllSockets={resetAllSockets}
             onInclude={(id, included) => setDraft(previous => {
-              let next: PlanningOverrides = { ...previous, groups: { ...previous.groups, [id]: { ...previous.groups?.[id], summoned: included } } }
+              const nextGroup: GroupOverride = { ...previous.groups?.[id], summoned: included }
+              if (id === 'hound' && included && (previous.ascendancy?.class !== 'infernalist' || previous.groups?.hound?.unlocked === false)) nextGroup.unlocked = true
+              let next: PlanningOverrides = { ...previous, groups: { ...previous.groups, [id]: nextGroup } }
               if (id === 'hound' && !included) delete next.loyal_pack
               // An excluded minion cannot stay required.
               if (!included && next.required_groups?.includes(id)) next = withList(next, 'required_groups', next.required_groups.filter(group => group !== id))

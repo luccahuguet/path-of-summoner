@@ -241,13 +241,13 @@ test('cache keys separate objectives and share links round-trip obj', () => {
   assert.equal(encodeShareUrl({ ...base, objective: 'balanced' }), '', 'Balanced is omitted')
   for (const objective of ['dps', 'dpsControl', 'defensive']) {
     const query = encodeShareUrl({ ...base, objective })
-    assert.equal(query, `?v=1&obj=${objective}`)
+    assert.equal(query, `?v=2&obj=${objective}`)
     const decoded = decodeShareUrl(query, research)
     assert.equal(decoded.error, undefined)
     assert.equal(decoded.state.objective, objective)
     assert.equal(encodeShareUrl(decoded.state), query)
   }
-  assert.equal(encodeShareUrl({ ...base, metric: 'singleTarget', objective: 'defensive', case: 'conservative' }), '?v=1&metric=singleTarget&obj=defensive&case=conservative', 'obj sits right after metric')
+  assert.equal(encodeShareUrl({ ...base, metric: 'singleTarget', objective: 'defensive', case: 'conservative' }), '?v=2&metric=singleTarget&obj=defensive&case=conservative', 'obj sits right after metric')
   assert.equal(decodeShareUrl('?v=1&spirit=150', research).state.objective, 'balanced', 'Decoded state always carries an objective')
   for (const bad of ['?v=1&obj=safe', '?v=1&obj=', '?v=1&obj=Balanced', '?v=1&obj=toString']) {
     const decoded = decodeShareUrl(bad, research)

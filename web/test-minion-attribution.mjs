@@ -11,7 +11,7 @@ const journal = defaultPublicJournal
 const metrics = ['singleTarget', 'multipleMobs', 'averageDps']
 const near = (a, b, label) => assert.ok(Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)), `${label}: ${a} != ${b}`)
 const sum = (values, pick) => values.reduce((total, value) => total + pick(value), 0)
-const allGroups = (extra = {}) => Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: true, ...extra[s.id] }]))
+const allGroups = (extra = {}) => Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { ...(s.id === 'hound' ? { unlocked: true } : {}), summoned: true, ...extra[s.id] }]))
 
 function context(groups = {}, combat = {}) {
   return prepareMinionComparison(journal, research, { overrides: { spirit: 2000, effective_level: 14, attributes: { strength: 200, dexterity: 200, intelligence: 200 }, groups: allGroups(groups), combat } })

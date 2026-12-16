@@ -122,8 +122,8 @@ test('importPobCode decodes a real-format PoB2 v0.25.0 fixture, treats Count as 
   assert.deepEqual(imported.passives.map(p => p.nodeId), [33240, 10315])
   assert.deepEqual(imported.buildMeta, { className: 'Witch', ascendClassName: 'Infernalist', level: 78 })
 
-  // PoB count="1" on item-sourced Skeletal Warrior must NOT overwrite free_warriors_from_sceptre.
-  assert.equal(imported.overrides.free_warriors_from_sceptre, 2)
+  // PoB count="1" on item-sourced Skeletal Warrior must NOT overwrite free_warriors_from_sceptre (neutral default 0).
+  assert.equal(imported.overrides.free_warriors_from_sceptre, 0)
   assert.equal(imported.overrides.spirit, 285)
   assert.equal(imported.overrides.effective_level, 14)
   assert.equal(imported.overrides.quality, 20)
@@ -151,10 +151,10 @@ test('importPobCode decodes a real-format PoB2 v0.25.0 fixture, treats Count as 
     count: 1,
     supports: ['Meat Shield I', 'Elemental Army'],
   })
-  // Pure Brutality (unmodeled Tier 5) must NOT be coerced to Brutality I/II. Warrior sandbox count floors to free sceptre Warriors (2).
+  // Pure Brutality (unmodeled Tier 5) must NOT be coerced to Brutality I/II. With neutral default (0 free Warriors), sandbox keeps PoB count="1".
   assert.deepEqual(imported.sandboxRows[3], {
     group: 'warrior',
-    count: 2,
+    count: 1,
     supports: ['Heavy Swing'],
   })
 
@@ -414,12 +414,12 @@ test('importPobCode handles gzip, whitespace, unpadded base64url, level capping,
   assert.equal(imported.overrides.effective_level, 20)
   assert.equal(imported.overrides.groups?.['frost-mage']?.effective_level, 40)
   assert.equal(imported.commonQuality, 23)
-  // Default free_warriors_from_sceptre (2) is never overwritten by PoB count="1".
-  assert.equal(imported.overrides.free_warriors_from_sceptre, 2)
+  // Default free_warriors_from_sceptre (0) is never overwritten by PoB count="1".
+  assert.equal(imported.overrides.free_warriors_from_sceptre, 0)
   assert.equal(imported.overrides.warrior_sceptre_level, 12)
   assert.equal(imported.overrides.groups?.warrior?.effective_level, undefined)
   assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, imported.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 12)
-  assert.equal(imported.sandboxRows.find(r => r.group === 'warrior')?.count, 2)
+  assert.equal(imported.sandboxRows.find(r => r.group === 'warrior')?.count, 1)
   assert.deepEqual(imported.sandboxRows.find(r => r.group === 'frost-mage')?.supports, ['Cold Attunement'])
   assert.ok(imported.ignored.some(line => line.includes('level 41 was capped to 40')))
   assert.ok(imported.ignored.some(line => line.includes('one Attunement per skill')))
@@ -639,4 +639,30 @@ test('Rage II PoB2 export/import round-trip (RageSupportTwo) and unmodeled Rage 
   assert.equal(imported.ok, true)
   assert.deepEqual(imported.sandboxRows, [{ group: 'warrior', count: 2, supports: ['Rage II'] }])
   assert.ok(imported.ignored.some(item => item.includes('Rage III')))
+})
+
+test('PoB2 Infernal Hound import unlocks Hound even when base overrides have Infernalist with groups.hound.unlocked: false', async () => {
+  const houndXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build targetVersion="0_1"><PlayerStat stat="Spirit" value="150"/></Build>
+	<Skills activeSkillSet="1"><SkillSet id="1">
+		<Skill enabled="true">
+			<Gem nameSpec="Summon Infernal Hound" skillId="SummonInfernalHoundPlayer" level="10" quality="0" enabled="true" count="1"/>
+		</Skill>
+	</SkillSet></Skills>
+</PathOfBuilding2>`
+  const imported = await importPobCode(pobEncodeWithNodeZlib(houndXml), research, {
+    ascendancy: { class: 'infernalist' },
+    groups: { hound: { unlocked: false } },
+  })
+  assert.equal(imported.ok, true)
+  assert.equal(imported.overrides.groups?.hound?.unlocked, true, 'PoB2 Hound import preserves deliberate unlocked:true even with Infernalist selected')
+  assert.equal(imported.overrides.groups?.hound?.summoned, true)
+  const snap = normalizeMinionPlanning(defaultPublicJournal, research, imported.overrides)
+  assert.equal(snap.groups.find(g => g.id === 'hound').eligible, true, 'Imported Infernal Hound becomes eligible despite prior unlocked:false under Infernalist')
+  assert.equal(snap.groups.find(g => g.id === 'hound').inputs.summoned.value, true)
+  const { ascendancy: _clearedAsc, ...withoutInfernalist } = imported.overrides
+  const afterClearSnap = normalizeMinionPlanning(defaultPublicJournal, research, withoutInfernalist)
+  assert.equal(afterClearSnap.groups.find(g => g.id === 'hound').eligible, true, 'Deliberate Hound unlock from PoB2 import survives clearing Infernalist')
+  assert.equal(afterClearSnap.groups.find(g => g.id === 'hound').inputs.summoned.value, true)
 })

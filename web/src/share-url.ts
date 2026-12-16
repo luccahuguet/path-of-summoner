@@ -15,9 +15,10 @@ export interface ShareState {
 }
 export interface ShareDecodeResult { hasParams: boolean; state?: ShareState & { objective: RankingObjective }; error?: string }
 
-export const shareVersion = '1'
+export const shareVersion = '2'
+export const legacyV1FreeWarriors = 2
 // Public calculator defaults. A link omits any field equal to these values.
-export const publicDefaultBudget = { spirit: 100, free_warriors_from_sceptre: 2, bones_of_ullr_efficiency_percent: 0, gem_level_bonus: 0 }
+export const publicDefaultBudget = { spirit: 100, free_warriors_from_sceptre: 0, bones_of_ullr_efficiency_percent: 0, gem_level_bonus: 0 }
 export const publicDefaultLevels = { effective_level: defaultGemLevel, warrior_follows_common_level: true }
 export const publicDefaultInputs: PlanningOverrides = { ...publicDefaultLevels, ...publicDefaultBudget, groups: { warrior: { effective_level: defaultGemLevel } } }
 const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
@@ -65,7 +66,7 @@ const combatEnums: Record<string, readonly string[]> = { uptime_basis: ['conditi
 const combatNumbers = ['armour_break_horizon_seconds', 'armour_break_uptime', 'enemy_cold_resistance', 'freeze_threshold', 'freeze_window', 'ice_armour_uptime', 'lightning_firing_uptime', 'pack_radius_metres', 'pack_targets', 'ranged_firing_uptime', 'shock_uptime', 'warrior_attack_uptime']
 const combatKeys = [...Object.keys(combatEnums), ...combatNumbers, 'pierce_followthrough'].sort()
 const customKeys = ['id', 'name', 'percent', 'scope', 'group', 'node_id']
-const groupKeys = ['effective_level', 'support_sockets', 'base_spirit', 'presence']
+const groupKeys = ['effective_level', 'support_sockets', 'base_spirit', 'presence', 'unlocked']
 const presenceKeys = ['present', 'acting', 'evidence']
 const evidenceKeys = ['source', 'patch', 'confidence', 'note']
 
@@ -197,7 +198,7 @@ const isExactDecimalFractionInUnitInterval = (percentStr: string): boolean => {
 const encodeUptimeToken = (fraction: number) => `u${shiftDecimalString(String(fraction), 2).replace('.', '_')}`
 const pairs = (entries: [string, string][]) => entries.map(([key, value]) => `${key}:${value}`).join(',')
 
-export function encodeShareUrl(state: ShareState, research?: Pick<MinionComparisonResearch, 'planning_catalog'>) {
+export function encodeShareUrl(state: ShareState, research?: Pick<MinionComparisonResearch, 'planning_catalog'>, options?: { explicitDefault?: boolean }) {
   const o = canonicalShareOverrides(state.overrides)
   const values: Partial<Record<Param, string>> = {}
   const number = (param: Param, value: number | undefined, neutral?: number) => { if (value !== undefined && value !== neutral) values[param] = formatNumber(value) }
@@ -307,7 +308,18 @@ export function encodeShareUrl(state: ShareState, research?: Pick<MinionComparis
     })
     if (combatEntries.length) values.combat = pairs(combatEntries)
   }
-  const settings = Object.fromEntries(Object.entries(groups).map(([id, { summoned: _summoned, ...rest }]) => [id, rest]).filter(([, rest]) => Object.keys(rest as object).length))
+  const settings = Object.fromEntries(
+    Object.entries(groups)
+      .map(([id, { summoned, unlocked, ...rest }]) => {
+        const encodedUnlocked = id === 'hound' && summoned === true && unlocked === undefined && o.ascendancy?.class !== 'infernalist'
+          ? false
+          : unlocked
+        const keepUnlocked = encodedUnlocked !== undefined
+          && !(id === 'hound' && encodedUnlocked === true && summoned === true && o.ascendancy?.class !== 'infernalist')
+        return [id, { ...rest, ...(keepUnlocked ? { unlocked: encodedUnlocked } : {}) }]
+      })
+      .filter(([, rest]) => Object.keys(rest as object).length),
+  )
   if (Object.keys(settings).length) values.groups = stableJson(settings)
   if (state.metric !== defaultState.metric) values.metric = state.metric
   const objective = state.objective === undefined ? defaultRankingObjective : state.objective
@@ -315,7 +327,7 @@ export function encodeShareUrl(state: ShareState, research?: Pick<MinionComparis
   if (objective !== defaultRankingObjective) values.obj = objective
   if (state.case !== defaultState.case) values.case = state.case
   if (state.includeSupportVariants) values.variants = '1'
-  if (!Object.keys(values).length) return ''
+  if (!Object.keys(values).length) return options?.explicitDefault ? `?v=${shareVersion}` : ''
   values.v = shareVersion
   return `?${params.filter(param => values[param] !== undefined).map(param => `${param}=${encodeValue(values[param]!)}`).join('&')}`
 }
@@ -372,14 +384,20 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
   try {
     for (const param of params) if (query.getAll(param).length > 1) fail(`The ${param} setting appears more than once.`)
     const raw = (param: Param) => query.get(param) ?? undefined
-    if (raw('v') === undefined) fail('Shared link is missing its version.')
-    if (raw('v') !== shareVersion) fail('Shared link version is not supported.')
+    const version = raw('v')
+    if (version === undefined) fail('Shared link is missing its version.')
+    if (version !== '1' && version !== shareVersion) fail('Shared link version is not supported.')
     const groupIds = research.planning_catalog.skills.map(skill => skill.id)
     const overrides: PlanningOverrides = {}
     const integerParam = (param: Param, label: string, min = 0, max?: number) => { const value = raw(param); return value === undefined ? undefined : parseInteger(value, label, min, max) }
     overrides.spirit = integerParam('spirit', 'Spirit')
     overrides.free_warriors_from_sceptre = integerParam('fw', 'Free Warriors')
     overrides.discipline_level = integerParam('disc', 'Discipline level', 1, 20)
+    // Legacy v=1 links omitted fw when using the old Rattling Sceptre default (2 free Warriors),
+    // even when disc was present (which intentionally surfaced the sceptre-overlap diagnostic).
+    if (version === '1' && overrides.free_warriors_from_sceptre === undefined) {
+      overrides.free_warriors_from_sceptre = legacyV1FreeWarriors
+    }
     if (raw('smods') !== undefined) {
       const nonnegDecimal = /^(?:\d+\.?\d*|\.\d+)$/
       const rangePattern = /^((?:\d+\.?\d*|\.\d+))-((?:\d+\.?\d*|\.\d+))$/
@@ -518,6 +536,7 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
       for (const [id, value] of Object.entries(parsed as Plain)) {
         if (!groupIds.includes(id)) fail('Minion settings name an unknown minion.')
         const group = onlyKeys(value, id === 'warrior' ? groupKeys.filter(key => key !== 'effective_level') : groupKeys, 'A minion setting')
+        if (group.unlocked !== undefined && typeof group.unlocked !== 'boolean') fail('Minion unlocked setting must be true or false.')
         if (group.presence !== undefined) {
           const presence = onlyKeys(group.presence, presenceKeys, 'Minion presence')
           if (presence.evidence !== undefined) onlyKeys(presence.evidence, evidenceKeys, 'Presence evidence')
@@ -531,6 +550,13 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     if (included.some(id => excluded.includes(id))) fail('A minion cannot be both enabled and disabled.')
     for (const id of included) groups[id] = { ...groups[id], summoned: true }
     for (const id of excluded) groups[id] = { ...groups[id], summoned: false }
+    if (included.includes('hound') && groups.hound.unlocked === undefined && overrides.ascendancy?.class !== 'infernalist') {
+      groups.hound = { ...groups.hound, unlocked: true }
+    }
+    // Legacy v=1 links assumed public Infernal Hound availability even when omitted or off (including Lich and pin=hound).
+    if (version === '1' && overrides.ascendancy?.class !== 'infernalist' && groups.hound?.unlocked === undefined) {
+      groups.hound = { ...groups.hound, unlocked: true }
+    }
     if (warriorLevel !== undefined) groups.warrior = { ...groups.warrior, effective_level: warriorLevel }
     if (raw('pin') !== undefined) {
       overrides.required_groups = parseList(raw('pin')!, 'Pinned minions')

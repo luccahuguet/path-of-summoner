@@ -2,7 +2,7 @@
 
 PoE2 Minion Calculator
 
-Summoner of Exile (formerly Path of Summoner) runs an exact Spirit-budget search across modeled minions, companions, Spectres, and support gems to rank the strongest automatic setups for your Spirit pool, gem levels, gem quality, unlocked pool, and reservation modifiers.
+Summoner of Exile (formerly Path of Summoner) is a minion setup calculator for Path of Exile 2 summoners who want to get the most out of their Spirit budget. Enter your Spirit, gem level, and the minion gems you have, and it ranks the strongest minion lineups by damage, Freeze, and durability using level-scaled game data. Use the calculator directly at [summoner-of-exile.vercel.app](https://summoner-of-exile.vercel.app) with no install, or run the same exact search from the command line.
 
 ## What it does
 

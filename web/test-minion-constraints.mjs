@@ -18,7 +18,7 @@ function fixture(names, supports, extra = {}) {
   const overrides = {
     effective_level: 14, quality: 0, spirit: 130, free_warriors_from_sceptre: 1, require_full_supports: false,
     target: { armour: 0, cold_resistance: 0, fire_resistance: 0, lightning_resistance: 0 },
-    groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { summoned: names.includes(s.id) }])),
+    groups: Object.fromEntries(r.planning_catalog.skills.map(s => [s.id, { ...(s.id === 'hound' && names.includes('hound') ? { unlocked: true } : {}), summoned: names.includes(s.id) }])),
     ...extra,
   }
   return { r, overrides }
@@ -157,7 +157,8 @@ test('infeasible pins return no lineups with explicit diagnostics', () => {
   }
   expectEmpty(run({ required_groups: ['brute'] }, { effective_level: 12 }), 'pinned-unavailable', /Pinned Skeletal Brute is unavailable/)
   expectEmpty(run({ required_groups: ['sniper'] }), 'pinned-disabled', /Pinned Skeletal Sniper is not enabled/)
-  expectEmpty(run({ required_groups: ['hound'] }), 'pinned-disabled', /Pinned Infernal Hound is not enabled/)
+  expectEmpty(run({ required_groups: ['hound'] }), 'pinned-unavailable', /Pinned Infernal Hound is unavailable.*ascendancy grant/)
+  expectEmpty(run({ required_groups: ['hound'], ascendancy: { class: 'infernalist' } }), 'pinned-disabled', /Pinned Infernal Hound is not enabled/)
   expectEmpty(run({ required_groups: ['rhoa-companion', 'wolf-pack'] }), 'pinned-companions', /default limit of one Companion/)
   expectEmpty(run({ required_groups: ['brute', 'rhoa-companion'] }, { spirit: 120 }), 'pinned-spirit', /Pinned minions require at least 151 Spirit, available Spirit is 120/)
   // Opt-in Companions are off by default in public inputs.

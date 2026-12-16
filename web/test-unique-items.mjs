@@ -166,7 +166,7 @@ test('midpoint deltas apply, replace, remove, clamp safely, and preserve manual 
   assert.equal(withTrenchAndBonemeld.overrides.gem_level_bonus, 2)
 
   // Guiding Palm Fire -> Cold -> Lightning replace cleanly and switch Rattling Sceptre to Other (0 free Warriors)
-  const withFire = toggleUniqueInOverrides(start, 'guiding-palm-fire', true)
+  const withFire = toggleUniqueInOverrides({ ...start, free_warriors_from_sceptre: 2 }, 'guiding-palm-fire', true)
   assert.equal(withFire.switchedSceptreToOther, true)
   assert.equal(withFire.overrides.free_warriors_from_sceptre, 0)
   assert.deepEqual(withFire.overrides.sceptre_mods, { ally_added_attack_fire: [19, 31] })
@@ -231,7 +231,8 @@ test('slot exclusivity: 2 rings coexist, Chober Chaber clears weapon/sceptre/off
 
   // 1H weapon + off-hand unique pair fills both hands and switches Rattling/Stoic sceptre to Other (preventing 3 hand items)
   // Case 1: Rattling Sceptre + Trenchtimbre (OK) -> + Prism Guardian (both hands full -> Other)
-  const rattlingWithTrench = toggleUniqueInOverrides(publicDefaultInputs, 'trenchtimbre', true)
+  const rattlingBase = { ...publicDefaultInputs, free_warriors_from_sceptre: 2 }
+  const rattlingWithTrench = toggleUniqueInOverrides(rattlingBase, 'trenchtimbre', true)
   assert.equal(rattlingWithTrench.switchedSceptreToOther, false)
   assert.equal(rattlingWithTrench.sceptreConflict, undefined)
   assert.equal(rattlingWithTrench.overrides.free_warriors_from_sceptre, 2)
@@ -253,7 +254,7 @@ test('slot exclusivity: 2 rings coexist, Chober Chaber clears weapon/sceptre/off
   assert.doesNotMatch(handsFullOverlap, /;/)
 
   // Case 2: Rattling Sceptre + Carrion Call (OK) -> + Trenchtimbre (reverse order, both hands full -> Other)
-  const rattlingWithCarrion = toggleUniqueInOverrides(publicDefaultInputs, 'carrion-call', true)
+  const rattlingWithCarrion = toggleUniqueInOverrides(rattlingBase, 'carrion-call', true)
   assert.equal(rattlingWithCarrion.switchedSceptreToOther, false)
   assert.equal(rattlingWithCarrion.overrides.free_warriors_from_sceptre, 2)
   const rattlingWithCarrionAndTrench = toggleUniqueInOverrides(rattlingWithCarrion.overrides, 'trenchtimbre', true)
@@ -410,7 +411,7 @@ test('share URL (uniq=...), Super copy provenance/sources, and default share URL
     uniques: ['enfolding-dawn', 'bones-of-ullr'],
   }
   const query = encodeShareUrl({ ...baseState, overrides: equippedOverrides }, research)
-  assert.equal(query, '?v=1&spirit=200&uniq=bones-of-ullr,enfolding-dawn&ullr=25')
+  assert.equal(query, '?v=2&spirit=200&uniq=bones-of-ullr,enfolding-dawn&ullr=25')
 
   const decoded = decodeShareUrl(query, research)
   assert.equal(decoded.error, undefined)
@@ -721,6 +722,7 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
       // On 1280px desktop, also verify slot swap, Chober Chaber sceptre switch, localStorage Save/Restore, and Reset!
       if (viewport.width === 1280) {
         await cdp.evaluate(page.sessionId, `(() => {
+          document.querySelector('input[name="sceptre-type"][value="rattling"]').click()
           document.querySelector('input[name="unique-item-pariahs-embrace"]').click()
           document.querySelector('input[name="unique-item-chober-chaber"]').click()
         })()`)
@@ -751,7 +753,7 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
         assert.match(afterSwap.noticeText, /Switched Your sceptre to Other \/ no sceptre because Chober Chaber is two-handed/)
         assert.match(afterSwap.noticeText, /Subtract any replaced sceptre's Spirit from Total Spirit/)
         assert.match(afterSwap.noticeText, /Sceptre ally mods/)
-        assert.match(afterSwap.search, /fw=0/)
+        assert.doesNotMatch(afterSwap.search, /fw=/)
         assert.match(afterSwap.search, /bonus=2/)
 
         // Save inputs -> reload clean root URL -> verify localStorage restored uniques & inputs without double-counting
@@ -799,17 +801,21 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
         const afterReset = await cdp.evaluate(page.sessionId, `(() => ({
           summaryText: document.querySelector('.unique-items-drawer > summary').innerText.trim(),
           choberChecked: document.querySelector('input[name="unique-item-chober-chaber"]').checked,
+          otherChecked: document.querySelector('input[name="sceptre-type"][value="other"]').checked,
           rattlingChecked: document.querySelector('input[name="sceptre-type"][value="rattling"]').checked,
           stored: localStorage.getItem('path-of-summoner:inputs:v1'),
         }))()`)
         assert.equal(afterReset.summaryText, 'Unique items (optional)')
         assert.equal(afterReset.choberChecked, false)
-        assert.equal(afterReset.rattlingChecked, true)
+        assert.equal(afterReset.otherChecked, true)
+        assert.equal(afterReset.rattlingChecked, false)
         assert.equal(afterReset.stored, null)
 
         // 1H weapon + off-hand unique pair with Rattling Sceptre (Trenchtimbre + Prism Guardian) prevents 3 hand items
         const handsFullRattling = await cdp.evaluate(page.sessionId, `(async () => {
           const waitFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          document.querySelector('input[name="sceptre-type"][value="rattling"]').click()
+          await waitFrame()
           const drawer = document.querySelector('.unique-items-drawer')
           if (!drawer.open) drawer.querySelector(':scope > summary').click()
           await waitFrame()
