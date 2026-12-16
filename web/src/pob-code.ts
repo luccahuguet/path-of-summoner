@@ -1,6 +1,6 @@
 // Pure Path of Building PoE2 code codec and mapper: no DOM, so Node tests import it directly.
 // Format verified against PathOfBuildingCommunity/PathOfBuilding-PoE2 v0.25.0 (commit 9a094f8085).
-import { maxEffectiveGemLevel } from './minion-budget.ts'
+import { getAscendancyMeta, maxEffectiveGemLevel } from './minion-budget.ts'
 import { prepareMinionComparison, type MinionComparisonResearch } from './minion-comparison.ts'
 import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isUndeadMinion, normalizeSkillGemsByLevel, reservationPassives, retiredReservationPassives, supportSocketRange, usesUncutSkillGem, type PlanningOverrides, type PlanningSnapshot } from './minion-planning.ts'
 import { canonicalShareOverrides, publicDefaultBudget, publicDefaultLevels } from './share-url.ts'
@@ -869,6 +869,10 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
   const excludedImported = [...new Set(minions.flatMap(m => m.supports).filter(name => excludedSet.has(name)))]
   if (excludedImported.length) {
     warnings.push(`Kept your Support pool exclusions (${summarizeList(excludedImported)}). Re-enable them in Step 2 if you want ranked lineups to use them.`)
+  }
+  if (overrides.ascendancy) {
+    const ascMeta = getAscendancyMeta(overrides.ascendancy.class)
+    warnings.push(`Kept your current Step 0 ascendancy (${ascMeta.label}) and its node settings. Check Step 0 if this PoB build uses a different ascendancy.`)
   }
 
   // Collect concise, capped ignored-item notices.

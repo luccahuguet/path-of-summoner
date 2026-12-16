@@ -130,6 +130,20 @@ export const lichMaxManaLimit = 50000
 export const ascendancyProvenanceNote = 'Optional Infernalist ascendancy nodes verified against GGG 1.0.0 preview passive tree export (commit 73854d1d34, authored 2026-12-11). Scored nodes Minion Damage (23880, +15% increased Minion Damage) and Minion Life (39470, +12% increased Minion max Life) stack additively with sceptre ally damage and minion life modifiers. Beidat\'s Will, Loyal Hellhound and Loyal Pack remain modeled in the Spirit helper and Minion pool without double-counting. Checked unscored nodes (Vassal of K\'Tash, Infernal Covenant and Minion Revive Speed) add zero invented numerical bonuses.'
 export const lichAscendancyProvenanceNote = 'Optional Lich ascendancy nodes verified against GGG 1.0.0 preview passive tree export (commit 73854d1d34, authored 2026-12-11) and pinned PoB2 dcfa74d1 (CalcPerform.lua:726-730, CalcOffence.lua:4272-4295). Scored conditional notables Necromantic Conduit (26085, Unholy Might 30% of Damage gained as Extra Chaos while not on Low Mana and in Presence, requiring explicit user uptime 0–100%) and Blackened Heart (2877, +4% increased Unholy Might magnitude per 100 whole Max Mana, requiring explicit user Max Mana 0–50000) add Extra Chaos additively with other Gain as Extra supports on the pre-support hit total with zero gain-of-gain double-dipping. Checked unscored notables (Rupture the Soul, Incessant Cacophony and Crystalline Phylactery) add zero invented numerical bonuses.'
 
+export type BaseClassId =
+  | 'witch'
+  | 'druid'
+  | 'mercenary'
+  | 'huntress'
+  | 'sorceress'
+  | 'duelist'
+  | 'warrior'
+  | 'monk'
+  | 'ranger'
+  | 'shadow'
+
+export type AscendancyModelingStatus = 'modeled' | 'unmodeled-minion-spirit' | 'none'
+
 export interface InfernalistAscendancyOverrides {
   class: 'infernalist'
   minion_damage_node?: boolean       // 23880: +15% increased Minion Damage
@@ -148,16 +162,395 @@ export interface LichAscendancyOverrides {
   incessant_cacophony?: boolean         // 59 (unscored)
   crystalline_phylactery?: boolean      // 17788 (unscored)
 }
-export type AscendancyOverrides = InfernalistAscendancyOverrides | LichAscendancyOverrides
+export type UnmodeledAscendancyClass =
+  | 'blood-mage'
+  | 'abyssal-lich'
+  | 'oracle'
+  | 'shaman'
+  | 'gemling-legionnaire'
+  | 'tactician'
+  | 'spirit-walker'
+  | 'ritualist'
+  | 'knight'
+  | 'master-at-arms'
+  | 'smith-of-kitava'
+  | 'invoker'
+  | 'disciple-of-varashta'
+  | 'stormweaver'
+  | 'chronomancer'
+  | 'deadeye'
+  | 'pathfinder'
+  | 'amazon'
+  | 'titan'
+  | 'warbringer'
+  | 'witchhunter'
+  | 'martial-artist'
+  | 'acolyte-of-chayula'
+  | 'assassin'
+  | 'infiltrator'
+
+export interface UnmodeledAscendancyOverrides {
+  class: UnmodeledAscendancyClass
+}
+export type AscendancyOverrides = InfernalistAscendancyOverrides | LichAscendancyOverrides | UnmodeledAscendancyOverrides
 export type AscendancyClass = AscendancyOverrides['class']
 
-export const ascendancyClassLabels: Record<AscendancyClass, string> = Object.freeze({
-  infernalist: 'Infernalist',
-  lich: 'Lich',
-})
+export interface AscendancyCatalogEntry {
+  readonly id: AscendancyClass
+  readonly label: string
+  readonly selectLabel: string
+  readonly baseClass: BaseClassId
+  readonly baseClassLabel: string
+  readonly modelingStatus: AscendancyModelingStatus
+  readonly shortNotice: string
+  readonly notice: string
+}
+
+const neutralAscendancyNotice = 'No persistent minion or Spirit ascendancy nodes in 1.0.0. Rankings use your Step 1 Spirit and gem settings.'
+const neutralAscendancyShortNotice = 'no persistent minion or Spirit nodes in 1.0.0'
+
+export const ascendancyCatalog: readonly AscendancyCatalogEntry[] = Object.freeze([
+  // Witch
+  Object.freeze({
+    id: 'infernalist',
+    label: 'Infernalist',
+    selectLabel: 'Infernalist (modeled)',
+    baseClass: 'witch',
+    baseClassLabel: 'Witch',
+    modelingStatus: 'modeled',
+    shortNotice: 'modeled',
+    notice: 'Unlocks Infernal Hound automatically and exposes Infernalist minion nodes below.',
+  }),
+  Object.freeze({
+    id: 'lich',
+    label: 'Lich',
+    selectLabel: 'Lich (modeled)',
+    baseClass: 'witch',
+    baseClassLabel: 'Witch',
+    modelingStatus: 'modeled',
+    shortNotice: 'modeled',
+    notice: 'Exposes Lich Unholy Might and Blackened Heart nodes below.',
+  }),
+  Object.freeze({
+    id: 'blood-mage',
+    label: 'Blood Mage',
+    selectLabel: 'Blood Mage (minion effects not modeled yet)',
+    baseClass: 'witch',
+    baseClassLabel: 'Witch',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'minion effects not modeled yet',
+    notice: 'Blood Mage minion effects (Minion Damage +15%, Dominion of Blood / Dominate) are not modeled yet. Rankings use your Step 1 Spirit and gem settings without Blood Mage bonuses.',
+  }),
+  Object.freeze({
+    id: 'abyssal-lich',
+    label: 'Abyssal Lich',
+    selectLabel: 'Abyssal Lich (minion effects not modeled yet)',
+    baseClass: 'witch',
+    baseClassLabel: 'Witch',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'minion effects not modeled yet',
+    notice: 'Abyssal Lich minion effects (Umbral Well) are not modeled yet. Rankings use your Step 1 Spirit and gem settings without Abyssal Lich bonuses.',
+  }),
+  // Druid
+  Object.freeze({
+    id: 'oracle',
+    label: 'Oracle',
+    selectLabel: 'Oracle (minion and Spirit effects not modeled yet)',
+    baseClass: 'druid',
+    baseClassLabel: 'Druid',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'minion and Spirit effects not modeled yet',
+    notice: 'Oracle minion and Spirit effects (The Unseen Path / Self Sacrificing and hidden minion clusters) are not modeled yet. Rankings use your Step 1 Spirit and gem settings without Oracle bonuses.',
+  }),
+  Object.freeze({
+    id: 'shaman',
+    label: 'Shaman',
+    selectLabel: 'Shaman (Spirit effects not modeled yet)',
+    baseClass: 'druid',
+    baseClassLabel: 'Druid',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'Spirit effects not modeled yet',
+    notice: 'Shaman Spirit effects (Sacred Flow +40 Spirit per empty Charm slot) are not modeled yet. Enter your total Spirit directly in Step 1. Rankings use your Step 1 Spirit and gem settings without Shaman bonuses.',
+  }),
+  // Mercenary
+  Object.freeze({
+    id: 'tactician',
+    label: 'Tactician',
+    selectLabel: 'Tactician (minion and Spirit effects not modeled yet)',
+    baseClass: 'mercenary',
+    baseClassLabel: 'Mercenary',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'minion and Spirit effects not modeled yet',
+    notice: 'Tactician minion and Spirit effects (Minion Damage +20%, Unleash Hell! granting Supporting Fire, Watch How I Do It, A Solid Plan, +8% Spirit) are not modeled yet. Rankings use your Step 1 Spirit and gem settings without Tactician bonuses.',
+  }),
+  Object.freeze({
+    id: 'gemling-legionnaire',
+    label: 'Gemling Legionnaire',
+    selectLabel: 'Gemling Legionnaire (minion and gem-quality effects not modeled yet)',
+    baseClass: 'mercenary',
+    baseClassLabel: 'Mercenary',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'minion and gem-quality effects not modeled yet',
+    notice: 'Gemling Legionnaire minion and gem-quality effects (Advanced Thaumaturgy, +2% Skill Gem Quality nodes) are not modeled yet. Rankings use your Step 1 Spirit and gem settings without Gemling Legionnaire bonuses.',
+  }),
+  Object.freeze({
+    id: 'witchhunter',
+    label: 'Witchhunter',
+    selectLabel: 'Witchhunter',
+    baseClass: 'mercenary',
+    baseClassLabel: 'Mercenary',
+    modelingStatus: 'none',
+    shortNotice: neutralAscendancyShortNotice,
+    notice: neutralAscendancyNotice,
+  }),
+  // Huntress
+  Object.freeze({
+    id: 'spirit-walker',
+    label: 'Spirit Walker',
+    selectLabel: 'Spirit Walker (minion and Spirit effects not modeled yet)',
+    baseClass: 'huntress',
+    baseClassLabel: 'Huntress',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'minion and Spirit effects not modeled yet',
+    notice: "Spirit Walker minion and Spirit effects (The Mórrigan's Balance, Idolatry, The Natural Order, +10 Spirit, Companion nodes) are not modeled yet. Rankings use your Step 1 Spirit and gem settings without Spirit Walker bonuses.",
+  }),
+  Object.freeze({
+    id: 'ritualist',
+    label: 'Ritualist',
+    selectLabel: 'Ritualist (Spirit effects not modeled yet)',
+    baseClass: 'huntress',
+    baseClassLabel: 'Huntress',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'Spirit effects not modeled yet',
+    notice: 'Ritualist Spirit effects (25% reduced Spirit) are not modeled yet. Enter your total Spirit directly in Step 1. Rankings use your Step 1 Spirit and gem settings without Ritualist bonuses.',
+  }),
+  Object.freeze({
+    id: 'amazon',
+    label: 'Amazon',
+    selectLabel: 'Amazon',
+    baseClass: 'huntress',
+    baseClassLabel: 'Huntress',
+    modelingStatus: 'none',
+    shortNotice: neutralAscendancyShortNotice,
+    notice: neutralAscendancyNotice,
+  }),
+  // Sorceress
+  Object.freeze({
+    id: 'disciple-of-varashta',
+    label: 'Disciple of Varashta',
+    selectLabel: 'Disciple of Varashta (minion effects not modeled yet)',
+    baseClass: 'sorceress',
+    baseClassLabel: 'Sorceress',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'minion effects not modeled yet',
+    notice: 'Disciple of Varashta minion effects (Djinn skills) are not modeled yet. Rankings use your Step 1 Spirit and gem settings without Disciple of Varashta bonuses.',
+  }),
+  Object.freeze({
+    id: 'stormweaver',
+    label: 'Stormweaver',
+    selectLabel: 'Stormweaver',
+    baseClass: 'sorceress',
+    baseClassLabel: 'Sorceress',
+    modelingStatus: 'none',
+    shortNotice: neutralAscendancyShortNotice,
+    notice: neutralAscendancyNotice,
+  }),
+  Object.freeze({
+    id: 'chronomancer',
+    label: 'Chronomancer',
+    selectLabel: 'Chronomancer',
+    baseClass: 'sorceress',
+    baseClassLabel: 'Sorceress',
+    modelingStatus: 'none',
+    shortNotice: neutralAscendancyShortNotice,
+    notice: neutralAscendancyNotice,
+  }),
+  // Duelist
+  Object.freeze({
+    id: 'knight',
+    label: 'Knight',
+    selectLabel: 'Knight (companion effects not modeled yet)',
+    baseClass: 'duelist',
+    baseClassLabel: 'Duelist',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'companion effects not modeled yet',
+    notice: 'Knight companion effects (Companion Damage +15%, Esteemed Mentor granting Summon Squire) are not modeled yet. Rankings use your Step 1 Spirit and gem settings without Knight bonuses.',
+  }),
+  Object.freeze({
+    id: 'master-at-arms',
+    label: 'Master at Arms',
+    selectLabel: 'Master at Arms (Spirit effects not modeled yet)',
+    baseClass: 'duelist',
+    baseClassLabel: 'Duelist',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'Spirit effects not modeled yet',
+    notice: 'Master at Arms Spirit effects (Weapon Mastery: Consideration +10% increased Spirit) are not modeled yet. Enter your total Spirit directly in Step 1. Rankings use your Step 1 Spirit and gem settings without Master at Arms bonuses.',
+  }),
+  // Warrior
+  Object.freeze({
+    id: 'smith-of-kitava',
+    label: 'Smith of Kitava',
+    selectLabel: 'Smith of Kitava (minion and Spirit effects not modeled yet)',
+    baseClass: 'warrior',
+    baseClassLabel: 'Warrior',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'minion and Spirit effects not modeled yet',
+    notice: 'Smith of Kitava minion and Spirit effects (Living Weapon granting Manifest Weapon, Tribute to Utula 30% increased Spirit on Body Armour) are not modeled yet. Enter your total Spirit directly in Step 1. Rankings use your Step 1 Spirit and gem settings without Smith of Kitava bonuses.',
+  }),
+  Object.freeze({
+    id: 'titan',
+    label: 'Titan',
+    selectLabel: 'Titan',
+    baseClass: 'warrior',
+    baseClassLabel: 'Warrior',
+    modelingStatus: 'none',
+    shortNotice: neutralAscendancyShortNotice,
+    notice: neutralAscendancyNotice,
+  }),
+  Object.freeze({
+    id: 'warbringer',
+    label: 'Warbringer',
+    selectLabel: 'Warbringer',
+    baseClass: 'warrior',
+    baseClassLabel: 'Warrior',
+    modelingStatus: 'none',
+    shortNotice: neutralAscendancyShortNotice,
+    notice: neutralAscendancyNotice,
+  }),
+  // Monk
+  Object.freeze({
+    id: 'invoker',
+    label: 'Invoker',
+    selectLabel: 'Invoker (Spirit effects not modeled yet)',
+    baseClass: 'monk',
+    baseClassLabel: 'Monk',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'Spirit effects not modeled yet',
+    notice: 'Invoker Spirit effects (Lead me through Grace from Body Armour) are not modeled yet. Enter your total Spirit directly in Step 1. Rankings use your Step 1 Spirit and gem settings without Invoker bonuses.',
+  }),
+  Object.freeze({
+    id: 'martial-artist',
+    label: 'Martial Artist',
+    selectLabel: 'Martial Artist',
+    baseClass: 'monk',
+    baseClassLabel: 'Monk',
+    modelingStatus: 'none',
+    shortNotice: neutralAscendancyShortNotice,
+    notice: neutralAscendancyNotice,
+  }),
+  Object.freeze({
+    id: 'acolyte-of-chayula',
+    label: 'Acolyte of Chayula',
+    selectLabel: 'Acolyte of Chayula (companion effects not modeled yet)',
+    baseClass: 'monk',
+    baseClassLabel: 'Monk',
+    modelingStatus: 'unmodeled-minion-spirit',
+    shortNotice: 'companion effects not modeled yet',
+    notice: 'Acolyte of Chayula companion effects (Order of the Keepers granting Keeper of the Flame, Shared Teachings) are not modeled yet. Rankings use your Step 1 Spirit and gem settings without Acolyte of Chayula bonuses.',
+  }),
+  // Ranger
+  Object.freeze({
+    id: 'deadeye',
+    label: 'Deadeye',
+    selectLabel: 'Deadeye',
+    baseClass: 'ranger',
+    baseClassLabel: 'Ranger',
+    modelingStatus: 'none',
+    shortNotice: neutralAscendancyShortNotice,
+    notice: neutralAscendancyNotice,
+  }),
+  Object.freeze({
+    id: 'pathfinder',
+    label: 'Pathfinder',
+    selectLabel: 'Pathfinder',
+    baseClass: 'ranger',
+    baseClassLabel: 'Ranger',
+    modelingStatus: 'none',
+    shortNotice: neutralAscendancyShortNotice,
+    notice: neutralAscendancyNotice,
+  }),
+  // Shadow
+  Object.freeze({
+    id: 'assassin',
+    label: 'Assassin',
+    selectLabel: 'Assassin',
+    baseClass: 'shadow',
+    baseClassLabel: 'Shadow',
+    modelingStatus: 'none',
+    shortNotice: neutralAscendancyShortNotice,
+    notice: neutralAscendancyNotice,
+  }),
+  Object.freeze({
+    id: 'infiltrator',
+    label: 'Infiltrator',
+    selectLabel: 'Infiltrator',
+    baseClass: 'shadow',
+    baseClassLabel: 'Shadow',
+    modelingStatus: 'none',
+    shortNotice: neutralAscendancyShortNotice,
+    notice: neutralAscendancyNotice,
+  }),
+])
+
+export const ascendancyCatalogById: Readonly<Record<AscendancyClass, AscendancyCatalogEntry>> = Object.freeze(
+  Object.fromEntries(ascendancyCatalog.map(entry => [entry.id, entry])) as Record<AscendancyClass, AscendancyCatalogEntry>,
+)
+
+export const ascendancyClassLabels: Readonly<Record<AscendancyClass, string>> = Object.freeze(
+  Object.fromEntries(ascendancyCatalog.map(entry => [entry.id, entry.label])) as Record<AscendancyClass, string>,
+)
+
+export const ascendancyClasses: readonly AscendancyClass[] = Object.freeze(ascendancyCatalog.map(entry => entry.id))
+
+export interface AscendancyBaseClassGroup {
+  readonly id: BaseClassId
+  readonly label: string
+  readonly ascendancies: readonly AscendancyCatalogEntry[]
+}
+
+const baseClassOrder: readonly { readonly id: BaseClassId; readonly label: string }[] = [
+  { id: 'witch', label: 'Witch' },
+  { id: 'druid', label: 'Druid' },
+  { id: 'mercenary', label: 'Mercenary' },
+  { id: 'huntress', label: 'Huntress' },
+  { id: 'sorceress', label: 'Sorceress' },
+  { id: 'duelist', label: 'Duelist' },
+  { id: 'warrior', label: 'Warrior' },
+  { id: 'monk', label: 'Monk' },
+  { id: 'ranger', label: 'Ranger' },
+  { id: 'shadow', label: 'Shadow' },
+]
+
+export const ascendancyBaseClasses: readonly AscendancyBaseClassGroup[] = Object.freeze(
+  baseClassOrder.map(group => Object.freeze({
+    id: group.id,
+    label: group.label,
+    ascendancies: Object.freeze(ascendancyCatalog.filter(entry => entry.baseClass === group.id)),
+  })),
+)
+
+export function isAscendancyClass(value: unknown): value is AscendancyClass {
+  return typeof value === 'string' && Object.hasOwn(ascendancyClassLabels, value)
+}
+
+export function ascendancyOverrideForClass(ascClass: AscendancyClass): AscendancyOverrides {
+  if (ascClass === 'infernalist') return { class: 'infernalist' }
+  if (ascClass === 'lich') return { class: 'lich' }
+  return { class: ascClass }
+}
+
+export function getAscendancyMeta(ascClass: AscendancyClass): AscendancyCatalogEntry {
+  return ascendancyCatalogById[ascClass]
+}
 
 export function ascendancyProvenanceNoteFor(ascClass: AscendancyClass): string {
-  return ascClass === 'lich' ? lichAscendancyProvenanceNote : ascendancyProvenanceNote
+  if (ascClass === 'infernalist') return ascendancyProvenanceNote
+  if (ascClass === 'lich') return lichAscendancyProvenanceNote
+  const meta = ascendancyCatalogById[ascClass]
+  if (meta.modelingStatus === 'unmodeled-minion-spirit') {
+    return `${meta.label} (${meta.baseClassLabel}) has verified 1.0.0 minion, companion, or Spirit ascendancy effects in GGG tree export 73854d1d34 / post/683 that are not modeled yet in this calculator. Selecting ${meta.label} applies zero numeric modifiers.`
+  }
+  return `${meta.label} (${meta.baseClassLabel}) has no direct persistent-minion or Spirit-scaling ascendancy nodes in GGG 1.0.0 tree export 73854d1d34. Selecting ${meta.label} applies zero numeric modifiers.`
 }
 
 export const infernalistNodes = Object.freeze({
@@ -329,7 +722,7 @@ export function validateAscendancy(value: unknown): AscendancyOverrides | undefi
   if (value === undefined) return undefined
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Ascendancy must be an object')
   const record = value as Record<string, unknown>
-  if (typeof record.class !== 'string' || !Object.hasOwn(ascendancyClassLabels, record.class)) {
+  if (!isAscendancyClass(record.class)) {
     throw new Error(`Unsupported ascendancy class: ${String(record.class)}`)
   }
   if (record.class === 'infernalist') {
@@ -346,41 +739,47 @@ export function validateAscendancy(value: unknown): AscendancyOverrides | undefi
     }
     return clean
   }
-  const allowedKeys: readonly string[] = ['class', ...lichNodeKeys, ...lichNumericKeys]
+  if (record.class === 'lich') {
+    const allowedKeys: readonly string[] = ['class', ...lichNodeKeys, ...lichNumericKeys]
+    for (const key of Object.keys(record)) {
+      if (!allowedKeys.includes(key)) throw new Error(`Unsupported ascendancy field: ${key}`)
+    }
+    for (const key of lichNodeKeys) {
+      const raw = record[key]
+      if (raw !== undefined && typeof raw !== 'boolean') throw new Error(`Ascendancy field ${key} must be a boolean`)
+    }
+    const rawUptime = record.necromantic_conduit_uptime
+    if (rawUptime !== undefined) {
+      if (typeof rawUptime !== 'number' || !Number.isFinite(rawUptime) || rawUptime < 0 || rawUptime > 1) {
+        throw new Error('Necromantic Conduit uptime must be a finite number from 0 to 1')
+      }
+    }
+    const rawMaxMana = record.max_mana
+    if (rawMaxMana !== undefined) {
+      if (typeof rawMaxMana !== 'number' || !Number.isSafeInteger(rawMaxMana) || rawMaxMana < 0 || rawMaxMana > lichMaxManaLimit) {
+        throw new Error(`Lich maximum Mana must be a whole number from 0 to ${lichMaxManaLimit}`)
+      }
+    }
+    const clean: LichAscendancyOverrides = { class: 'lich' }
+    if (record.necromantic_conduit === true) {
+      clean.necromantic_conduit = true
+      const uptime = rawUptime === undefined || rawUptime === 0 ? 0 : rawUptime
+      if (uptime > 0) clean.necromantic_conduit_uptime = uptime
+    }
+    if (record.blackened_heart === true) {
+      clean.blackened_heart = true
+      const maxMana = rawMaxMana === undefined || rawMaxMana === 0 ? 0 : rawMaxMana
+      if (maxMana > 0) clean.max_mana = maxMana
+    }
+    for (const key of lichUnscoredNodeKeys) {
+      if (record[key] === true) clean[key] = true
+    }
+    return clean
+  }
   for (const key of Object.keys(record)) {
-    if (!allowedKeys.includes(key)) throw new Error(`Unsupported ascendancy field: ${key}`)
+    if (key !== 'class') throw new Error(`Unsupported ascendancy field: ${key}`)
   }
-  for (const key of lichNodeKeys) {
-    const raw = record[key]
-    if (raw !== undefined && typeof raw !== 'boolean') throw new Error(`Ascendancy field ${key} must be a boolean`)
-  }
-  const rawUptime = record.necromantic_conduit_uptime
-  if (rawUptime !== undefined) {
-    if (typeof rawUptime !== 'number' || !Number.isFinite(rawUptime) || rawUptime < 0 || rawUptime > 1) {
-      throw new Error('Necromantic Conduit uptime must be a finite number from 0 to 1')
-    }
-  }
-  const rawMaxMana = record.max_mana
-  if (rawMaxMana !== undefined) {
-    if (typeof rawMaxMana !== 'number' || !Number.isSafeInteger(rawMaxMana) || rawMaxMana < 0 || rawMaxMana > lichMaxManaLimit) {
-      throw new Error(`Lich maximum Mana must be a whole number from 0 to ${lichMaxManaLimit}`)
-    }
-  }
-  const clean: LichAscendancyOverrides = { class: 'lich' }
-  if (record.necromantic_conduit === true) {
-    clean.necromantic_conduit = true
-    const uptime = rawUptime === undefined || rawUptime === 0 ? 0 : rawUptime
-    if (uptime > 0) clean.necromantic_conduit_uptime = uptime
-  }
-  if (record.blackened_heart === true) {
-    clean.blackened_heart = true
-    const maxMana = rawMaxMana === undefined || rawMaxMana === 0 ? 0 : rawMaxMana
-    if (maxMana > 0) clean.max_mana = maxMana
-  }
-  for (const key of lichUnscoredNodeKeys) {
-    if (record[key] === true) clean[key] = true
-  }
-  return clean
+  return { class: record.class }
 }
 
 export function resolveAscendancy(value: AscendancyOverrides | null | undefined): ResolvedAscendancy | null {
@@ -408,7 +807,7 @@ export function resolveAscendancy(value: AscendancyOverrides | null | undefined)
     for (const key of infernalistUnscoredNodeKeys) {
       if (config[key]) unscoredNodes.push(infernalistNodes[key])
     }
-  } else {
+  } else if (config.class === 'lich') {
     maxMana = config.blackened_heart ? (config.max_mana ?? 0) : 0
     unholyMightBasePercent = config.necromantic_conduit ? unholyMightBaseGainPercent : 0
     unholyMightMagnitudePercent = config.blackened_heart ? Math.floor(maxMana / 100) * blackenedHeartMagnitudePer100Mana : 0
@@ -477,7 +876,11 @@ export function formatAscendancyScoredSummary(ascendancy: AscendancyOverrides | 
 export function formatAscendancySummary(ascendancy: AscendancyOverrides | null | undefined): string {
   const resolved = resolveAscendancy(ascendancy)
   if (!resolved) return ''
-  const parts: string[] = [ascendancyClassLabels[resolved.class]]
+  const meta = ascendancyCatalogById[resolved.class]
+  if (meta.modelingStatus !== 'modeled') {
+    return `${meta.label} (${meta.shortNotice})`
+  }
+  const parts: string[] = [meta.label]
   if (resolved.class === 'lich') {
     const cfg = resolved.config as LichAscendancyOverrides
     if (resolved.unholyMightGainFraction > 0) {
@@ -504,7 +907,35 @@ export function formatAscendancySummary(ascendancy: AscendancyOverrides | null |
 export function formatAscendancyBadge(ascendancy: AscendancyOverrides | null | undefined): string {
   const resolved = resolveAscendancy(ascendancy)
   if (!resolved) return ''
-  const parts: string[] = [ascendancyClassLabels[resolved.class]]
+  const meta = ascendancyCatalogById[resolved.class]
+  if (meta.modelingStatus === 'unmodeled-minion-spirit') {
+    return `${meta.label} · not modeled yet`
+  }
+  if (meta.modelingStatus === 'none') {
+    return meta.label
+  }
+  const parts: string[] = [meta.label]
+  if (resolved.class === 'lich') {
+    const cfg = resolved.config as LichAscendancyOverrides
+    if (resolved.unholyMightGainFraction > 0) {
+      parts.push(`+${formatAscPercent(resolved.unholyMightGainFraction)}% Chaos (${formatAscPercent(resolved.unholyMightUptime)}%)`)
+    } else {
+      if (cfg.necromantic_conduit) parts.push('Unholy Might 0%')
+      if (cfg.blackened_heart && resolved.maxMana > 0) parts.push(`BH ${resolved.maxMana} Mana`)
+    }
+  } else {
+    for (const node of resolved.scoredNodes) parts.push(node.badgeLabel)
+  }
+  if (resolved.unscoredNodes.length) parts.push(`${resolved.unscoredNodes.length} unscored`)
+  return parts.join(' · ')
+}
+
+export function formatAscendancyNodeBadge(ascendancy: AscendancyOverrides | null | undefined): string {
+  const resolved = resolveAscendancy(ascendancy)
+  if (!resolved) return ''
+  const meta = ascendancyCatalogById[resolved.class]
+  if (meta.modelingStatus !== 'modeled') return ''
+  const parts: string[] = []
   if (resolved.class === 'lich') {
     const cfg = resolved.config as LichAscendancyOverrides
     if (resolved.unholyMightGainFraction > 0) {

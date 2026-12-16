@@ -1,4 +1,4 @@
-import { defaultRankingObjective, normalizeMapModifiers } from './minion-budget.ts'
+import { defaultRankingObjective, normalizeMapModifiers, validateAscendancy } from './minion-budget.ts'
 import type { MinionComparisonOptions } from './minion-comparison.ts'
 import { canonicalUniqueIds } from './unique-items.ts'
 
@@ -62,17 +62,31 @@ function normalizeUniquesField<T extends { uniques?: unknown } | undefined>(valu
   }
 }
 
+function normalizeAscendancyField<T extends { ascendancy?: unknown } | undefined>(value: T): T {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'ascendancy') || value.ascendancy === undefined) return value
+  try {
+    const normalized = validateAscendancy(value.ascendancy)
+    if (normalized === undefined) {
+      const { ascendancy: _removed, ...rest } = value
+      return rest as T
+    }
+    return { ...value, ascendancy: normalized }
+  } catch {
+    return value
+  }
+}
+
 export function comparisonCacheKey(
   options: MinionComparisonOptions,
   journal?: object,
   research?: object,
 ): string {
-  const normalizedOverrides = normalizeUniquesField(normalizeMapModsField(options.overrides, false))
+  const normalizedOverrides = normalizeAscendancyField(normalizeUniquesField(normalizeMapModsField(options.overrides, false)))
   const overridesHasMapMods = Boolean(
     normalizedOverrides && typeof normalizedOverrides === 'object' && !Array.isArray(normalizedOverrides)
     && Object.hasOwn(normalizedOverrides, 'map_mods') && normalizedOverrides.map_mods !== undefined,
   )
-  const normalizedDamageOverrides = normalizeMapModsField(options.damageOverrides, overridesHasMapMods)
+  const normalizedDamageOverrides = normalizeAscendancyField(normalizeMapModsField(options.damageOverrides, overridesHasMapMods))
   return JSON.stringify({
     journalId: objectId(journal),
     researchId: objectId(research),

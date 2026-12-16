@@ -30,6 +30,7 @@ import {
   formatAscendancyScoredSummary,
   formatAscendancySummary,
   formatMapModifiersSummary,
+  getAscendancyMeta,
   hasMinionMastery,
   maxEffectiveGemLevel,
   formatSceptreMods,
@@ -294,7 +295,14 @@ function describeSceptreSetup(result: SuperCopyComparison): string {
 
 function describeAscendancy(result: SuperCopyComparison): string[] {
   const asc = result.snapshot.resources.ascendancy
-  if (!asc) return ['- **Ascendancy**: None']
+  if (!asc) return ['- **Ascendancy**: Not ascended yet (None)']
+  const meta = getAscendancyMeta(asc.class)
+  if (meta.modelingStatus !== 'modeled') {
+    return [
+      `- **Ascendancy**: ${meta.label} (${meta.baseClassLabel})`,
+      `- **Ascendancy model status**: ${meta.notice}`,
+    ]
+  }
   const classLabel = ascendancyClassLabels[asc.class]
   const scored = formatAscendancyScoredSummary(asc.config)
   const unscored = unscoredAscendancyNotes(asc.config)

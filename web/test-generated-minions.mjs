@@ -414,7 +414,7 @@ test('public web shell uses neutral defaultPublicJournal, renders three steps wi
   ready.onmessage({ data: { result } })
   assert.match(text(panel()), /Search complete100%/)
   const stepHeadings = view.nodes().filter(node => node.type === 'h2').map(node => text(node))
-  assert.deepEqual(stepHeadings, ['1. Your Spirit', '2. Your unlocked minions and options', '3. Your best lineups'])
+  assert.deepEqual(stepHeadings, ['0. Choose your ascendancy', '1. Your Spirit', '2. Your unlocked minions and options', '3. Your best lineups'])
   const spiritHelper = view.nodes().find(node => node.type === 'details' && node.props?.class?.includes('spirit-helper'))
   const advanced = view.nodes().find(node => node.type === 'details' && node.props?.class?.includes('generated-advanced'))
   const overridesSummary = view.nodes().find(node => node.type === 'details' && node.props?.['aria-label'] === 'Current overrides')
@@ -3949,7 +3949,7 @@ test('MinionPool cost badges update live in the draft and breakpoints stay insid
   assert.equal(badge('frost-mage'), '46 Spirit · max 2')
   assert.equal(badge('sniper'), '35 Spirit · max 2')
   selectSceptreOption(view, 'rattling')
-  view.nodes().find(n => n.type === 'input' && n.props?.name === 'ascendancy-class' && n.props?.value === 'infernalist').props.onChange({ currentTarget: { checked: true, value: 'infernalist' } })
+  view.control('ascendancy-class').props.onChange({ currentTarget: { value: 'infernalist' } })
   assert.equal(badge('warrior'), '2 free + 23 Spirit · max 6')
   assert.equal(badge('hound'), '0 Spirit')
   assert.ok(!descendants(view.control('hound-presence').parent).some(n => n.type === 'small' && text(n).includes('0 Spirit')), 'Hound states its cost once')
@@ -5324,7 +5324,7 @@ test('automatic-attacks-only scope, command labels in MinionPool, and collapsed 
   browserStorage(t)
   const view = await clientView(t, class { postMessage() {} terminate() {} })
   view.control('effective-level').props.onInput(inputEvent('20'))
-  view.nodes().find(n => n.type === 'input' && n.props?.name === 'ascendancy-class' && n.props?.value === 'infernalist').props.onChange({ currentTarget: { checked: true, value: 'infernalist' } })
+  view.control('ascendancy-class').props.onChange({ currentTarget: { value: 'infernalist' } })
   const rowSmalls = id => {
     const input = view.control(`${id}-presence`)
     assert.ok(input, `${id} checkbox renders at level 20`)
@@ -5877,7 +5877,7 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   respond(view)
 
   // Selecting Infernalist unlocks Hound (opt-in unchecked) so level-7 Enable all includes Hound too.
-  view.nodes().find(n => n.type === 'input' && n.props?.name === 'ascendancy-class' && n.props?.value === 'infernalist').props.onChange({ currentTarget: { checked: true, value: 'infernalist' } })
+  view.control('ascendancy-class').props.onChange({ currentTarget: { value: 'infernalist' } })
   assert.ok(view.control('hound-presence'), 'Selecting Infernalist unlocks Hound in Step 2')
   assert.equal(view.control('hound-presence').props.checked, false)
 
@@ -8449,22 +8449,22 @@ test('Ascendancy (optional) Infernalist drawer, scored/unscored toggles, Clear, 
   let view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
   const submit = save => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
   const drawer = () => view.nodes().find(n => n.type === 'details' && n.props?.class?.includes('ascendancy-drawer'))
-  const step1Summary = () => text(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step1').children[0].children[0].children.find(c => c.props?.class === 'step-collapsed-summary'))
-  const classRadio = value => view.nodes().find(n => n.type === 'input' && n.props?.name === 'ascendancy-class' && n.props?.value === value)
+  const step0Badge = () => text(view.nodes().find(n => n.props?.['data-ascendancy-badge'] !== undefined))
+  const selectAsc = value => view.control('ascendancy-class').props.onChange({ currentTarget: { value: value === 'none' ? '' : value } })
 
-  // Collapsed by default with no badge and no Clear button.
-  assert.ok(drawer(), 'Ascendancy drawer renders in Step 1')
-  assert.equal(drawer().props.open, undefined, 'Ascendancy drawer starts collapsed')
-  assert.equal(text(drawer().children[0]), 'Ascendancy (optional)')
-  assert.equal(classRadio('none').props.checked, true)
-  assert.equal(classRadio('infernalist').props.checked, false)
+  // Default Not ascended yet with no node drawer and no Clear button.
+  assert.equal(view.control('ascendancy-class').props.value, '')
+  assert.equal(step0Badge(), 'Not ascended yet')
+  assertAbsent(drawer(), 'Node drawer is hidden when Not ascended yet')
   assertAbsent(view.control('clear-ascendancy'))
   assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
 
   // Select Infernalist and verify scored toggles, already-modeled callout, and unscored toggles.
-  classRadio('infernalist').props.onChange({ currentTarget: { checked: true, value: 'infernalist' } })
-  assert.equal(classRadio('infernalist').props.checked, true)
-  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Infernalist')
+  selectAsc('infernalist')
+  assert.equal(view.control('ascendancy-class').props.value, 'infernalist')
+  assert.equal(step0Badge(), 'Witch · Infernalist')
+  assert.ok(drawer(), 'Infernalist nodes drawer renders in Step 0')
+  assert.equal(text(drawer().children[0]), 'Infernalist nodes')
   assert.match(text(drawer()), /Beidat's Will.*Loyal Hellhound.*Loyal Pack/)
   assert.ok(view.control('clear-ascendancy'), 'Clear button appears when Infernalist is active')
 
@@ -8474,8 +8474,7 @@ test('Ascendancy (optional) Infernalist drawer, scored/unscored toggles, Clear, 
   view.control('ascendancy-vassal-of-ktash').props.onChange({ currentTarget: { checked: true } })
   view.control('ascendancy-infernal-covenant').props.onChange({ currentTarget: { checked: true } })
   view.control('ascendancy-minion-revive-speed').props.onChange({ currentTarget: { checked: true } })
-  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Infernalist · +15% Dmg · +12% Life · 3 unscored')
-  assert.match(step1Summary(), /Infernalist · \+15% Dmg · \+12% Life · 3 unscored/)
+  assert.equal(text(drawer().children[0]), 'Infernalist nodes · +15% Dmg · +12% Life · 3 unscored')
   assert.doesNotMatch(text(drawer()), /;/)
 
   // Save + Compare sends normalized ascendancy, updates URL with asc, and persists to localStorage.
@@ -8530,17 +8529,17 @@ test('Ascendancy (optional) Infernalist drawer, scored/unscored toggles, Clear, 
   view.dispose()
   address.location.search = ''
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
-  assert.equal(classRadio('infernalist').props.checked, true)
+  assert.equal(view.control('ascendancy-class').props.value, 'infernalist')
   assert.equal(view.control('ascendancy-minion-damage').props.checked, true)
   assert.equal(view.control('ascendancy-minion-life').props.checked, true)
   assert.equal(view.control('ascendancy-vassal-of-ktash').props.checked, true)
   assert.equal(view.control('ascendancy-infernal-covenant').props.checked, true)
   assert.equal(view.control('ascendancy-minion-revive-speed').props.checked, true)
 
-  // Clear ascendancy resets cleanly back to None.
+  // Clear ascendancy resets cleanly back to Not ascended yet.
   view.control('clear-ascendancy').props.onClick()
-  assert.equal(classRadio('none').props.checked, true)
-  assert.equal(text(drawer().children[0]), 'Ascendancy (optional)')
+  assert.equal(view.control('ascendancy-class').props.value, '')
+  assertAbsent(drawer())
   assertAbsent(view.control('clear-ascendancy'))
   submit(false)
   assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
@@ -8549,12 +8548,12 @@ test('Ascendancy (optional) Infernalist drawer, scored/unscored toggles, Clear, 
   view.dispose()
   address.location.search = '?v=1&asc=inf.dmg.rev'
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
-  assert.equal(classRadio('infernalist').props.checked, true)
+  assert.equal(view.control('ascendancy-class').props.value, 'infernalist')
   assert.equal(view.control('ascendancy-minion-damage').props.checked, true)
   assert.equal(view.control('ascendancy-minion-life').props.checked, false)
   assert.equal(view.control('ascendancy-minion-revive-speed').props.checked, true)
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
-  assert.equal(classRadio('none').props.checked, true)
+  assert.equal(view.control('ascendancy-class').props.value, '')
   assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
   view.dispose()
 })
@@ -8567,19 +8566,18 @@ test('Ascendancy (optional) Lich drawer, explicit uptime presets, Blackened Hear
   let view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
   const submit = save => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
   const drawer = () => view.nodes().find(n => n.type === 'details' && n.props?.class?.includes('ascendancy-drawer'))
-  const step1Summary = () => text(view.nodes().find(n => n.type === 'details' && n.props?.['data-step'] === 'step1').children[0].children[0].children.find(c => c.props?.class === 'step-collapsed-summary'))
-  const classRadio = value => view.nodes().find(n => n.type === 'input' && n.props?.name === 'ascendancy-class' && n.props?.value === value)
+  const selectAsc = value => view.control('ascendancy-class').props.onChange({ currentTarget: { value: value === 'none' ? '' : value } })
 
-  // Select Lich alongside None and Infernalist.
-  assert.equal(classRadio('lich').props.checked, false)
-  classRadio('lich').props.onChange({ currentTarget: { checked: true, value: 'lich' } })
-  assert.equal(classRadio('lich').props.checked, true)
-  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Lich')
+  // Select Lich alongside Not ascended yet and Infernalist.
+  assert.equal(view.control('ascendancy-class').props.value, '')
+  selectAsc('lich')
+  assert.equal(view.control('ascendancy-class').props.value, 'lich')
+  assert.equal(text(drawer().children[0]), 'Lich nodes')
   assert.ok(view.control('clear-ascendancy'), 'Clear button appears when Lich is active')
 
   // Toggle Necromantic Conduit: uptime defaults to 0% with explicit prompt (never assumed 100%).
   view.control('ascendancy-necromantic-conduit').props.onChange({ currentTarget: { checked: true } })
-  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Lich · Unholy Might 0%')
+  assert.equal(text(drawer().children[0]), 'Lich nodes · Unholy Might 0%')
   assert.match(text(drawer()), /Uptime is 0%/)
   assert.match(text(drawer()), /Above Low Mana \(35%\) and in Presence — explicit user input, never assumed/)
 
@@ -8591,13 +8589,12 @@ test('Ascendancy (optional) Lich drawer, explicit uptime presets, Blackened Hear
 
   // Click 75% preset, then enter 80% directly, and toggle unscored Lich nodes.
   view.control('ascendancy-nc-uptime-75').props.onClick()
-  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Lich · +33.3% Chaos (75%)')
+  assert.equal(text(drawer().children[0]), 'Lich nodes · +33.3% Chaos (75%)')
   view.control('ascendancy-necromantic-conduit-uptime').props.onInput(inputEvent('80'))
   view.control('ascendancy-rupture-the-soul').props.onChange({ currentTarget: { checked: true } })
   view.control('ascendancy-incessant-cacophony').props.onChange({ currentTarget: { checked: true } })
   view.control('ascendancy-crystalline-phylactery').props.onChange({ currentTarget: { checked: true } })
-  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Lich · +35.52% Chaos (80%) · 3 unscored')
-  assert.match(step1Summary(), /Lich · \+35\.52% Chaos \(80%\) · 3 unscored/)
+  assert.equal(text(drawer().children[0]), 'Lich nodes · +35.52% Chaos (80%) · 3 unscored')
   assert.doesNotMatch(text(drawer()), /;/)
 
   // Save + Compare sends normalized Lich ascendancy, updates URL with asc, and persists to localStorage.
@@ -8656,17 +8653,17 @@ test('Ascendancy (optional) Lich drawer, explicit uptime presets, Blackened Hear
   view.dispose()
   address.location.search = ''
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
-  assert.equal(classRadio('lich').props.checked, true)
+  assert.equal(view.control('ascendancy-class').props.value, 'lich')
   assert.equal(view.control('ascendancy-necromantic-conduit').props.checked, true)
   assert.equal(view.control('ascendancy-blackened-heart').props.checked, true)
   assert.equal(view.control('ascendancy-rupture-the-soul').props.checked, true)
   assert.equal(view.control('ascendancy-incessant-cacophony').props.checked, true)
   assert.equal(view.control('ascendancy-crystalline-phylactery').props.checked, true)
 
-  // Clear ascendancy resets cleanly back to None.
+  // Clear ascendancy resets cleanly back to Not ascended yet.
   view.control('clear-ascendancy').props.onClick()
-  assert.equal(classRadio('none').props.checked, true)
-  assert.equal(text(drawer().children[0]), 'Ascendancy (optional)')
+  assert.equal(view.control('ascendancy-class').props.value, '')
+  assertAbsent(drawer())
   assertAbsent(view.control('clear-ascendancy'))
   submit(false)
   assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
@@ -8675,13 +8672,13 @@ test('Ascendancy (optional) Lich drawer, explicit uptime presets, Blackened Hear
   view.dispose()
   address.location.search = '?v=1&asc=lich.nc.u50.bh.m1000.cp'
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions())
-  assert.equal(classRadio('lich').props.checked, true)
+  assert.equal(view.control('ascendancy-class').props.value, 'lich')
   assert.equal(view.control('ascendancy-necromantic-conduit').props.checked, true)
   assert.equal(view.control('ascendancy-blackened-heart').props.checked, true)
   assert.equal(view.control('ascendancy-crystalline-phylactery').props.checked, true)
-  assert.equal(text(drawer().children[0]), 'Ascendancy (optional) · Lich · +21% Chaos (50%) · 1 unscored')
+  assert.equal(text(drawer().children[0]), 'Lich nodes · +21% Chaos (50%) · 1 unscored')
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
-  assert.equal(classRadio('none').props.checked, true)
+  assert.equal(view.control('ascendancy-class').props.value, '')
   assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
   view.dispose()
 })
@@ -10304,7 +10301,7 @@ test('Front door states the use case with example line, neutral defaults, explic
   assert.ok(houndBox, 'Show unavailable reveals Infernal Hound')
   assert.equal(houndBox.props.checked, false)
   assert.equal(houndBox.props.disabled, false, 'Users can manually check Infernal Hound to unlock it in Step 2')
-  assert.match(text(houndBox.parent), /Requires Infernalist ascendancy — check to unlock, or pick Infernalist in Step 1\./)
+  assert.match(text(houndBox.parent), /Requires Infernalist ascendancy — check to unlock, or pick Infernalist in Step 0\./)
   houndBox.props.onChange({ currentTarget: { checked: true } })
   assert.equal(view.control('hound-presence').props.checked, true)
   view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: null })
@@ -10348,7 +10345,7 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
   const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
   const submitOf = (view, save = false) => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: save ? { name: 'save-inputs' } : null })
   const sidebarStatusOf = view => text(view.nodes().find(n => n.props?.class === 'setup-sidebar-status'))
-  const classRadioOf = (view, value) => view.nodes().find(n => n.type === 'input' && n.props?.name === 'ascendancy-class' && n.props?.value === value)
+  const selectAscOf = (view, value) => view.control('ascendancy-class').props.onChange({ currentTarget: { value: value === 'none' ? '' : value } })
 
   // 1a. Legacy sparse save without free_warriors_from_sceptre or groups.hound restores 2 free Warriors AND Infernal Hound available & unchecked.
   items.set(savedInputsKey, JSON.stringify({ spirit: 150, effective_level: 7 }))
@@ -10390,7 +10387,7 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
   assertAbsent(view.control('hound-presence'), 'Remounted neutral save keeps Infernal Hound locked and hidden')
   assert.equal(sidebarStatusOf(view), 'Saved', 'Remounted neutral save reports no unsaved changes')
   assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === 'hound').eligible, false)
-  classRadioOf(view, 'infernalist').props.onChange({ currentTarget: { checked: true, value: 'infernalist' } })
+  selectAscOf(view, 'infernalist')
   submitOf(view, false)
   assert.ok(view.control('hound-presence'), 'Selecting Infernalist after remounting a neutral save unlocks Hound')
   assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === 'hound').eligible, true)
@@ -10408,7 +10405,7 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
   address.location.search = ''
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   assert.equal(requests.at(-1).options.overrides.groups?.hound?.unlocked, false, 'Remounting a v2 save preserves explicit groups.hound.unlocked:false')
-  classRadioOf(view, 'infernalist').props.onChange({ currentTarget: { checked: true, value: 'infernalist' } })
+  selectAscOf(view, 'infernalist')
   submitOf(view, false)
   const explicitLockInfernalistSnap = normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides)
   assert.equal(explicitLockInfernalistSnap.groups.find(g => g.id === 'hound').eligible, false, 'Explicit saved lock stays locked even after selecting Infernalist')
@@ -10419,9 +10416,9 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
   items.clear()
   address.location.search = '?v=2&asc=inf&on=hound&pin=hound'
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
-  assert.equal(classRadioOf(view, 'infernalist').props.checked, true)
+  assert.equal(view.control('ascendancy-class').props.value, 'infernalist')
   assert.equal(view.control('hound-presence').props.checked, true)
-  classRadioOf(view, 'none').props.onChange({ currentTarget: { checked: true, value: 'none' } })
+  selectAscOf(view, 'none')
   submitOf(view, false)
   const beforeCopyOverrides = requests.at(-1).options.overrides
   assert.equal(beforeCopyOverrides.ascendancy, undefined)
@@ -10445,13 +10442,21 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
   items.clear()
   address.location.search = '?v=2&asc=inf&groups=%7B%22hound%22%3A%7B%22unlocked%22%3Afalse%7D%7D'
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
-  assert.equal(classRadioOf(view, 'infernalist').props.checked, true)
+  assert.equal(view.control('ascendancy-class').props.value, 'infernalist')
+  const lockedNote = view.nodes().find(n => n.props?.class === 'ascendancy-unlock-note')
+  assert.equal(lockedNote?.props?.['data-hound-lock-state'], 'locked-override', 'Step 0 reflects explicit Hound lock override instead of claiming unlocked')
+  assert.match(text(lockedNote), /Infernal Hound is locked by a saved override.*Show unavailable/)
+  assert.doesNotMatch(text(lockedNote), /Infernal Hound unlocked/)
+  assert.doesNotMatch(text(lockedNote), /;/)
   assertAbsent(view.control('hound-presence'), 'Explicit unlocked:false hides Hound even with Infernalist selected')
   view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
   const lockedHound = view.control('hound-presence')
   assert.ok(lockedHound, 'Show unavailable reveals explicitly locked Hound under Infernalist')
   assert.equal(lockedHound.props.checked, false)
   lockedHound.props.onChange({ currentTarget: { checked: true } })
+  const unlockedNote = view.nodes().find(n => n.props?.class === 'ascendancy-unlock-note')
+  assert.equal(unlockedNote?.props?.['data-hound-lock-state'], 'unlocked', 'Checking Hound under Show unavailable updates Step 0 status to unlocked')
+  assert.match(text(unlockedNote), /Infernal Hound unlocked/)
   submitOf(view, false)
   assert.equal(requests.at(-1).options.overrides.groups?.hound?.unlocked, true, 'Checking Hound under Show unavailable sets unlocked:true even with Infernalist selected')
   assert.equal(requests.at(-1).options.overrides.groups?.hound?.summoned, true)
@@ -10465,7 +10470,7 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
   address.location.search = new URL(copiedDeliberateUnlock).search
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   assert.equal(requests.at(-1).options.overrides.groups?.hound?.unlocked, true, 'Reopened copied link keeps deliberate unlocked:true under Infernalist')
-  classRadioOf(view, 'none').props.onChange({ currentTarget: { checked: true, value: 'none' } })
+  selectAscOf(view, 'none')
   submitOf(view, false)
   assert.equal(requests.at(-1).options.overrides.groups?.hound?.unlocked, true, 'Clearing Infernalist preserves deliberate Hound unlock after reopening copied link')
   assert.equal(requests.at(-1).options.overrides.groups?.hound?.summoned, true)
@@ -10489,7 +10494,7 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
   await view.control('import-pob-code').props.onClick()
   assert.equal(requests.at(-1).options.overrides.groups?.hound?.unlocked, true, 'PoB2 Hound import keeps unlocked:true under Infernalist')
   assert.equal(requests.at(-1).options.overrides.groups?.hound?.summoned, true)
-  classRadioOf(view, 'none').props.onChange({ currentTarget: { checked: true, value: 'none' } })
+  selectAscOf(view, 'none')
   submitOf(view, false)
   assert.equal(requests.at(-1).options.overrides.groups?.hound?.unlocked, true, 'Clearing Infernalist after PoB2 Hound import keeps Hound unlocked')
   assert.equal(requests.at(-1).options.overrides.groups?.hound?.summoned, true)
@@ -10559,4 +10564,106 @@ test('Save rolls back storage atomically when QuotaExceededError hits either sav
       view.dispose()
     })
   }
+})
+
+test('Step 0 ascendancy picker covers all 10 classes and 27 ascendancies, quick chips, unmodeled/neutral notices, Infernal Hound unlock and re-lock, Save, Restore, Reset, Copy, and share URLs with zero semicolons', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t, '')
+  const requests = [], workers = []
+  const WorkerClass = class { constructor() { workers.push(this) } postMessage(request) { this.request = request; requests.push(request) } terminate() {} }
+  let view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  const submit = save => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: { name: save ? 'save-inputs' : '' } })
+  const step0 = () => view.nodes().find(n => n.type === 'section' && n.props?.['data-step'] === 'step0')
+  const selectAsc = value => view.control('ascendancy-class').props.onChange({ currentTarget: { value: value === 'none' ? '' : value } })
+  const noticeNode = () => view.nodes().find(n => n.props?.class?.includes('ascendancy-notice'))
+
+  // Step 0 renders above Step 1 with all 10 optgroups and 27 ascendancies, defaulting to Not ascended yet.
+  assert.ok(step0(), 'Step 0 section renders')
+  const walk = node => !node || typeof node !== 'object' ? [] : [node, ...(node.children ?? []).flatMap(walk)]
+  const select = view.control('ascendancy-class')
+  const optgroups = walk(select).filter(n => n.type === 'optgroup')
+  const options = optgroups.flatMap(g => walk(g).filter(n => n.type === 'option'))
+  assert.equal(optgroups.length, 10, 'Step 0 select lists all 10 PoE2 1.0.0 base classes')
+  assert.equal(options.length, 27, 'Step 0 select lists all 27 named PoE2 1.0.0 ascendancies')
+  assert.equal(select.props.value, '')
+  assert.equal(view.control('ascendancy-quick-none').props['aria-pressed'], true)
+  assertAbsent(noticeNode())
+  assertAbsent(view.control('hound-presence'))
+
+  // Quick-pick Infernalist unlocks Infernal Hound automatically; switching to Blood Mage re-locks Hound and shows honest notice.
+  view.control('ascendancy-quick-infernalist').props.onClick()
+  assert.equal(view.control('ascendancy-class').props.value, 'infernalist')
+  assert.equal(view.control('ascendancy-quick-infernalist').props['aria-pressed'], true)
+  assert.ok(view.control('hound-presence'), 'Quick-pick Infernalist unlocks Infernal Hound')
+  view.control('hound-presence').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(view.control('hound-presence').props.checked, true)
+
+  selectAsc('blood-mage')
+  assert.equal(view.control('ascendancy-class').props.value, 'blood-mage')
+  assert.equal(view.control('ascendancy-quick-none').props['aria-pressed'], false)
+  assert.equal(view.control('ascendancy-quick-infernalist').props['aria-pressed'], false)
+  assert.equal(view.control('ascendancy-quick-lich').props['aria-pressed'], false)
+  assertAbsent(view.control('hound-presence'), 'Switching from Infernalist to Blood Mage re-locks Infernal Hound')
+  assert.equal(noticeNode().props['data-ascendancy-status'], 'unmodeled-minion-spirit')
+  assert.match(text(noticeNode()), /Blood Mage \(Witch\): Blood Mage minion effects.*not modeled yet/)
+  assert.doesNotMatch(text(step0()), /;/)
+
+  // Check Oracle, Tactician, Gemling Legionnaire, Acolyte of Chayula, and neutral Stormweaver notices.
+  for (const [slug, pattern] of [
+    ['oracle', /Oracle \(Druid\): Oracle minion and Spirit effects.*not modeled yet/],
+    ['tactician', /Tactician \(Mercenary\): Tactician minion and Spirit effects.*Unleash Hell!.*not modeled yet/],
+    ['gemling-legionnaire', /Gemling Legionnaire \(Mercenary\): Gemling Legionnaire minion and gem-quality effects.*not modeled yet/],
+    ['acolyte-of-chayula', /Acolyte of Chayula \(Monk\): Acolyte of Chayula companion effects.*Keeper of the Flame.*not modeled yet/],
+  ]) {
+    selectAsc(slug)
+    assert.equal(noticeNode().props['data-ascendancy-status'], 'unmodeled-minion-spirit')
+    assert.match(text(noticeNode()), pattern)
+    assert.doesNotMatch(text(noticeNode()), /;/)
+  }
+
+  selectAsc('stormweaver')
+  assert.equal(noticeNode().props['data-ascendancy-status'], 'none')
+  assert.match(text(noticeNode()), /Stormweaver \(Sorceress\): No persistent minion or Spirit ascendancy nodes in 1\.0\.0/)
+  assert.doesNotMatch(text(noticeNode()), /;/)
+
+  // Save Oracle -> persists to localStorage, sets ?v=2&asc=oracle, renders card unmodeled notice and Copy text.
+  selectAsc('oracle')
+  submit(true)
+  assert.deepEqual(requests.at(-1).options.overrides.ascendancy, { class: 'oracle' })
+  assert.equal(address.location.search, '?v=2&asc=oracle')
+  assert.deepEqual(JSON.parse(items.get(savedInputsKey)).ascendancy, { class: 'oracle' })
+
+  const req = workers.at(-1).request
+  const result = compareMinionOptions(req.journal, req.research, {
+    ...req.options,
+    overrides: {
+      ...req.options.overrides,
+      groups: Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'warrior' || s.id === 'sniper' }])),
+    },
+  })
+  workers.at(-1).onmessage({ data: { result, requestId: req.requestId } })
+  const ascUnscoredNodes = view.nodes().filter(n => n.props?.class === 'ascendancy-unscored-detail')
+  assert.equal(ascUnscoredNodes.length, result.rows.length)
+  assert.match(text(ascUnscoredNodes[0]), /Ascendancy: Oracle \(Druid\) — minion and Spirit effects not modeled yet \(0% numeric change\)/)
+  assert.doesNotMatch(text(ascUnscoredNodes[0]), /;/)
+
+  let copied = ''
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async value => { copied = value } } } })
+  t.after(() => { if (clipboardDescriptor) Object.defineProperty(globalThis, 'navigator', clipboardDescriptor); else delete globalThis.navigator })
+  await view.nodes().find(n => n.type === 'button' && n.props?.name === 'copy-combination').props.onClick()
+  assert.match(copied, /Ascendancy: Oracle \(Druid\) — minion and Spirit effects not modeled yet/)
+  assert.doesNotMatch(copied, /;/)
+
+  // Remount restores Oracle from localStorage; Reset clears back to Not ascended yet.
+  view.dispose()
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(view.control('ascendancy-class').props.value, 'oracle')
+  assert.equal(noticeNode().props['data-ascendancy-status'], 'unmodeled-minion-spirit')
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(view.control('ascendancy-class').props.value, '')
+  assertAbsent(noticeNode())
+  assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
+  view.dispose()
 })

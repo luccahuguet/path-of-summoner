@@ -885,8 +885,39 @@ footer a:hover, footer a:focus-visible { color: #ead099; }
 .ascendancy-callout { margin: 0.75rem 0 0; padding: 0.55rem 0.7rem; border: 1px solid #3c362c; border-radius: var(--radius-sm); background: #141411; color: #bfb7a7; font-size: 0.76rem; line-height: 1.45; }
 .ascendancy-callout strong { color: #e2d5b7; }
 .ascendancy-unscored-badge { display: inline-block; padding: 0.05rem 0.38rem; border: 1px solid #595043; border-radius: 999px; background: #1c1914; color: #c7b58d; font-size: 0.68rem; font-weight: 600; letter-spacing: 0.02em; text-transform: lowercase; vertical-align: middle; }
+/* Step 0 — Choose your ascendancy (pos-hyp7). Compact above Step 1, zero horizontal overflow down to 390px. */
+.planner-step-0 { margin-bottom: 1rem; border-color: #49402f; }
+.planner-step-0 > .step0-heading { position: static; padding: 0.65rem 1.8rem; box-shadow: none; }
+.step0-heading-main { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 0.9rem; }
+.step0-heading h2 { font-size: clamp(1.12rem, 1.9vw, 1.35rem); }
+.step0-current-badge { padding: 0.14rem 0.55rem; border: 1px solid #4d4537; border-radius: 999px; background: #121416; color: #d9c497; font-size: 0.74rem; font-weight: 500; line-height: 1.35; max-width: 100%; overflow-wrap: anywhere; }
+.step0-body { padding: 0.75rem 1.8rem 0.85rem; }
+.step0-picker-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; min-width: 0; }
+.step0-quick-picks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.38rem; min-width: 0; }
+.step0-chip { min-height: 2.15rem; padding: 0.32rem 0.72rem; border: 1px solid #3c372e; border-radius: var(--radius-sm); background: #13161a; color: #d8d1c2; font-size: 0.8rem; font-weight: 500; cursor: pointer; transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease; }
+.step0-chip:hover { border-color: #7b6645; background: #1a1c20; color: #f3e6c8; }
+.step0-chip.active { border-color: #c8a263; background: #211c12; color: #f5ead2; font-weight: 600; }
+.step0-chip:focus-visible { outline: 2px solid #ead099; outline-offset: 2px; }
+.step0-select-field { flex: 1 1 14rem; min-width: 0; max-width: 100%; margin: 0; }
+.step0-select { width: 100%; max-width: 100%; min-width: 0; min-height: 2.15rem; padding: 0.34rem 0.6rem; border: 1px solid #594e3c; border-radius: var(--radius-sm); background: #0e1012; color: #f3e6c8; font: inherit; font-size: 0.82rem; cursor: pointer; text-overflow: ellipsis; }
+.step0-select:hover { border-color: #8b734b; }
+.step0-select:focus-visible { outline: 2px solid #ead099; outline-offset: 2px; }
+.step0-select optgroup, .step0-select option { background: #111416; color: #f3e6c8; }
+.step0-nodes-drawer { margin-top: 0.75rem; margin-bottom: 0; border: 1px solid #49402f; border-radius: var(--radius-lg); background: #0e1012; }
+.ascendancy-unlock-note { margin: 0 0 0.6rem; padding: 0.45rem 0.65rem; border: 1px solid #4f4635; border-left: 2px solid #cba76d; border-radius: var(--radius-sm); background: #161510; color: #dcd2bc; font-size: 0.78rem; line-height: 1.45; }
+.ascendancy-unlock-note strong { color: #f3e6c8; }
+.ascendancy-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.85rem; margin-top: 0.7rem; padding: 0.55rem 0.75rem; border: 1px solid #49402f; border-left: 2px solid #cba76d; border-radius: var(--radius-sm); background: #151410; color: #dcd2bc; font-size: 0.79rem; line-height: 1.45; min-width: 0; }
+.ascendancy-notice.is-neutral { border-color: #35383a; border-left-color: #7c8185; background: #121517; color: #c4c2b8; }
+.ascendancy-notice > p { flex: 1 1 16rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.ascendancy-notice strong { color: #f3e6c8; }
+.ascendancy-notice .journal-button { flex: none; min-height: 1.95rem; padding: 0.25rem 0.65rem; font-size: 0.75rem; }
+@media (max-width: 720px) {
+  .planner-step-0 > .step0-heading { padding-left: 1.1rem; padding-right: 1.1rem; }
+  .step0-body { padding-left: 1.1rem; padding-right: 1.1rem; }
+}
 @media (max-width: 640px) {
   .ascendancy-subpanel { margin-left: 0; }
+  .step0-select-field { flex-basis: 100%; }
 }
 .sceptre-mods-grid, .map-mods-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .map-mods-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-bottom: 0.75rem; min-width: 0; }

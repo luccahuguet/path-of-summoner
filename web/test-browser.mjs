@@ -1227,6 +1227,7 @@ async function checkPage() {
     const sidebarCompare = sidebar?.querySelector('.setup-sidebar-buttons button[type="submit"]:not([name])')
     const sidebarSave = sidebar?.querySelector('.setup-sidebar-buttons button[type="submit"][name="save-inputs"]')
     const topPageRect = document.querySelector('.page')?.getBoundingClientRect()
+    const topStep0Rect = form.querySelector('[data-step="step0"]')?.getBoundingClientRect()
     const topStep1Rect = step1?.getBoundingClientRect()
     const topSidebarRect = sidebar?.getBoundingClientRect()
     const topMainColRect = form.getBoundingClientRect()
@@ -1263,6 +1264,7 @@ async function checkPage() {
       pageRightMargin: topPageRect ? Math.round(document.documentElement.clientWidth - topPageRect.right) : -1,
       pageRight: topPageRect ? Math.round(topPageRect.right) : -1,
       mainColRight: topMainColRect ? Math.round(topMainColRect.right) : -1,
+      step0Top: topStep0Rect ? Math.round(topStep0Rect.top) : -1,
       step1Top: topStep1Rect ? Math.round(topStep1Rect.top) : -1,
       sidebarTop: topSidebarRect ? Math.round(topSidebarRect.top) : -1,
       sidebarLeft: topSidebarRect ? Math.round(topSidebarRect.left) : -1,
@@ -1656,12 +1658,12 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(shell.pageOverflow, 0, 'Root page fits the viewport with zero horizontal overflow')
   assert.equal(shell.floatingBarInitiallyHidden, true, 'Floating action bar is hidden on untouched first visit')
   assert.equal(shell.oldStaleNoticePresent, false, 'Removed stale-results notice does not render')
-  assert.deepEqual(steps.map(s => s.heading), ['1. Your Spirit', '2. Your unlocked minions and options', '3. Your best lineups'])
-  assert.ok(steps.every(s => s.visible), 'All three numbered steps are visible on first load')
+  assert.deepEqual(steps.map(s => s.heading), ['0. Choose your ascendancy', '1. Your Spirit', '2. Your unlocked minions and options', '3. Your best lineups'])
+  assert.ok(steps.every(s => s.visible), 'All four numbered steps (0 through 3) are visible on first load')
   assert.ok(steps.every(s => s.overflow === 0), 'Every numbered step fits the viewport with zero horizontal overflow')
   assert.equal(duplicateSummary, false, 'Saved inputs do not duplicate the current overrides')
   assert.deepEqual(inputSections, {
-    stepHeadings: ['1. Your Spirit', '2. Your unlocked minions and options'],
+    stepHeadings: ['0. Choose your ascendancy', '1. Your Spirit', '2. Your unlocked minions and options'],
     coreVisible: true,
     ullrCollapsedInStep1: true,
     movedInsideAdvanced: true,
@@ -2136,7 +2138,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.equal(floatingBarFlow.sidebarInitial.visible, true, 'Wide viewport shows the sticky setup sidebar on first load')
     assert.equal(floatingBarFlow.sidebarInitial.position, 'sticky', 'Wide setup sidebar uses CSS sticky positioning, not fixed')
     assert.ok(Math.abs(floatingBarFlow.sidebarInitial.pageLeft - floatingBarFlow.sidebarInitial.pageRightMargin) <= 2, `Wide main+sidebar group is horizontally centered with equal outer margins (left=${floatingBarFlow.sidebarInitial.pageLeft}, right=${floatingBarFlow.sidebarInitial.pageRightMargin})`)
-    assert.ok(Math.abs(floatingBarFlow.sidebarInitial.sidebarTop - floatingBarFlow.sidebarInitial.step1Top) <= 2, `Wide setup sidebar starts aligned with Step 1 card top (sidebarTop=${floatingBarFlow.sidebarInitial.sidebarTop}, step1Top=${floatingBarFlow.sidebarInitial.step1Top})`)
+    assert.ok(Math.abs(floatingBarFlow.sidebarInitial.sidebarTop - floatingBarFlow.sidebarInitial.step0Top) <= 2, `Wide setup sidebar starts aligned with Step 0 card top (sidebarTop=${floatingBarFlow.sidebarInitial.sidebarTop}, step0Top=${floatingBarFlow.sidebarInitial.step0Top})`)
     assert.equal(floatingBarFlow.sidebarInitial.compositionIsList, true, 'Sidebar Current #1 renders a semantic <ul> list')
     assert.ok(floatingBarFlow.sidebarInitial.compositionItems.length >= 1, 'Sidebar Current #1 lists at least one minion group')
     assert.ok(floatingBarFlow.sidebarInitial.compositionItems.every(item => !item.includes(' + ')), 'Sidebar Current #1 renders one minion group per line with no + joiners')
@@ -5113,13 +5115,12 @@ if (!hasSmokeUrlFlag) {
         })()`)
         assert.ok(beforeDps > 0, `${viewport.width}px: read initial Avg DPS`)
 
-        // Open Ascendancy drawer, choose Infernalist, toggle Minion Damage, Minion Life, and Vassal of K'Tash, and Compare.
+        // Choose Infernalist in Step 0, toggle Minion Damage, Minion Life, and Vassal of K'Tash, and Compare.
         await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="ascendancy-quick-infernalist"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           const drawer = document.querySelector('.ascendancy-drawer')
           if (drawer) drawer.open = true
-          const infRadio = document.querySelector('input[name="ascendancy-class"][value="infernalist"]')
-          infRadio?.click()
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           document.querySelector('input[name="ascendancy-minion-damage"]')?.click()
           document.querySelector('input[name="ascendancy-minion-life"]')?.click()
           document.querySelector('input[name="ascendancy-vassal-of-ktash"]')?.click()
@@ -5149,14 +5150,14 @@ if (!hasSmokeUrlFlag) {
         })()`)
 
         assert.ok(afterState.avgDps > beforeDps, `${viewport.width}px: Infernalist +15% Minion Damage raises Avg DPS (${afterState.avgDps} > ${beforeDps})`)
-        assert.match(afterState.summaryText, /Ascendancy \(optional\) · Infernalist · \+15% Dmg · \+12% Life · 1 unscored/)
+        assert.match(afterState.summaryText, /Infernalist nodes · \+15% Dmg · \+12% Life · 1 unscored/)
         assert.match(afterState.scoredText, /Ascendancy: Infernalist: \+15% increased Minion Damage · \+12% increased Minion max Life/)
         assert.match(afterState.unscoredText, /Unscored Infernalist nodes: Vassal of K'Tash \(Demon Magus\)/)
         assert.match(afterState.urlSearch, /asc=inf\.dmg\.life\.ktash/)
         assert.equal(afterState.pageOverflow, 0, `${viewport.width}px: zero horizontal page overflow with Infernalist drawer open`)
         assert.equal(afterState.drawerOverflow, 0, `${viewport.width}px: zero internal overflow inside Infernalist drawer`)
 
-        // Share URL round-trip on a fresh page restores Infernalist + Clear works cleanly.
+        // Share URL round-trip on a fresh page restores Infernalist cleanly.
         const sharedPage = await cdp.openPage(`${server.origin}/${afterState.urlSearch}`, viewport)
         try {
           await cdp.until(sharedPage.sessionId, searchSettled, `shared asc URL settled at ${viewport.width}px`)
@@ -5168,7 +5169,7 @@ if (!hasSmokeUrlFlag) {
             if (cardDetails) cardDetails.open = true
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
             return {
-              infChecked: Boolean(document.querySelector('input[name="ascendancy-class"][value="infernalist"]')?.checked),
+              ascValue: document.querySelector('select[name="ascendancy-class"]')?.value ?? '',
               dmgChecked: Boolean(document.querySelector('input[name="ascendancy-minion-damage"]')?.checked),
               lifeChecked: Boolean(document.querySelector('input[name="ascendancy-minion-life"]')?.checked),
               ktashChecked: Boolean(document.querySelector('input[name="ascendancy-vassal-of-ktash"]')?.checked),
@@ -5177,7 +5178,7 @@ if (!hasSmokeUrlFlag) {
               pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             }
           })()`)
-          assert.equal(sharedState.infChecked, true)
+          assert.equal(sharedState.ascValue, 'infernalist')
           assert.equal(sharedState.dmgChecked, true)
           assert.equal(sharedState.lifeChecked, true)
           assert.equal(sharedState.ktashChecked, true)
@@ -5216,12 +5217,12 @@ if (!hasSmokeUrlFlag) {
         })()`)
         assert.ok(beforeDps > 0, `${viewport.width}px: read initial Avg DPS`)
 
-        // Open Ascendancy drawer, select Lich, toggle Necromantic Conduit (75% preset), Blackened Heart (1234 non-multiple-of-100 Mana), and Rupture the Soul, then Compare.
+        // Choose Lich in Step 0, toggle Necromantic Conduit (75% preset), Blackened Heart (1234 non-multiple-of-100 Mana), and Rupture the Soul, then Compare.
         const submitCheck = await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="ascendancy-quick-lich"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           const drawer = document.querySelector('.ascendancy-drawer')
           if (drawer) drawer.open = true
-          document.querySelector('input[name="ascendancy-class"][value="lich"]')?.click()
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           document.querySelector('input[name="ascendancy-necromantic-conduit"]')?.click()
           document.querySelector('input[name="ascendancy-blackened-heart"]')?.click()
           document.querySelector('input[name="ascendancy-rupture-the-soul"]')?.click()
@@ -5269,7 +5270,7 @@ if (!hasSmokeUrlFlag) {
         })()`)
 
         assert.ok(afterState.avgDps > beforeDps, `${viewport.width}px: Lich Unholy Might raises Avg DPS (${afterState.avgDps} > ${beforeDps})`)
-        assert.match(afterState.summaryText, /Ascendancy \(optional\) · Lich · \+33\.3% Chaos \(75%\) · 1 unscored/)
+        assert.match(afterState.summaryText, /Lich nodes · \+33\.3% Chaos \(75%\) · 1 unscored/)
         assert.match(afterState.readoutText, /\+48% magnitude → \+44\.4% Extra Chaos at 100% uptime/)
         assert.match(afterState.scoredText, /Ascendancy: Lich · Unholy Might \+33\.3% Extra Chaos \(75% uptime/)
         assert.match(afterState.unscoredText, /Unscored Lich nodes: Rupture the Soul/)
@@ -5289,7 +5290,7 @@ if (!hasSmokeUrlFlag) {
             if (cardDetails) cardDetails.open = true
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
             return {
-              lichChecked: Boolean(document.querySelector('input[name="ascendancy-class"][value="lich"]')?.checked),
+              ascValue: document.querySelector('select[name="ascendancy-class"]')?.value ?? '',
               ncChecked: Boolean(document.querySelector('input[name="ascendancy-necromantic-conduit"]')?.checked),
               bhChecked: Boolean(document.querySelector('input[name="ascendancy-blackened-heart"]')?.checked),
               rtsChecked: Boolean(document.querySelector('input[name="ascendancy-rupture-the-soul"]')?.checked),
@@ -5300,7 +5301,7 @@ if (!hasSmokeUrlFlag) {
               pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             }
           })()`)
-          assert.equal(sharedState.lichChecked, true)
+          assert.equal(sharedState.ascValue, 'lich')
           assert.equal(sharedState.ncChecked, true)
           assert.equal(sharedState.bhChecked, true)
           assert.equal(sharedState.rtsChecked, true)
@@ -6967,6 +6968,191 @@ if (!hasSmokeUrlFlag) {
           assert.equal(unlockState.checkedAfter, true, 'Clicking Infernal Hound unlocks and enables it')
           assert.equal(unlockState.loyalPackVisible, true, 'Loyal Pack sub-option appears once Infernal Hound is unlocked and enabled')
           await cdp.until(page.sessionId, `location.search === '?v=2&on=hound' && (${searchSettled})`, 'manual Hound unlock syncs ?v=2&on=hound')
+        }
+
+        assert.deepEqual(page.consoleErrors, [], `${viewport.width}px: zero console errors`)
+        assert.deepEqual(page.pageErrors, [], `${viewport.width}px: zero uncaught page errors`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
+
+  test('Step 0 ascendancy picker covers all 27 ascendancies, Infernal Hound unlock/re-lock, unmodeled notices with zero numeric change, Save/Restore/Reset, share URL, and zero overflow across 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-step0-asc-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => { await cdp.close(); await server.close(); rmSync(directory, { recursive: true, force: true }) })
+
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `Step 0 initial search settled at ${viewport.width}px`)
+        const initial = await cdp.evaluate(page.sessionId, `(() => {
+          const step0 = document.querySelector('section[data-step="step0"]')
+          const step1 = document.querySelector('details[data-step="step1"]')
+          const select = document.querySelector('select[name="ascendancy-class"]')
+          const optgroups = Array.from(select?.querySelectorAll('optgroup') ?? []).map(g => g.label)
+          const options = Array.from(select?.querySelectorAll('optgroup option') ?? []).map(o => o.value)
+          const firstCard = document.querySelector('.generated-card')
+          const avgDps = Number((firstCard?.querySelector('.generated-stats dd strong')?.innerText?.trim() ?? '').replace(/,/g, '')) || 0
+          return {
+            hasStep0: Boolean(step0),
+            step0BeforeStep1: Boolean(step0 && step1 && step0.getBoundingClientRect().top < step1.getBoundingClientRect().top),
+            step0Height: Math.round(step0?.getBoundingClientRect().height ?? 0),
+            selectValue: select?.value ?? null,
+            badgeText: step0?.querySelector('[data-ascendancy-badge]')?.innerText?.trim() ?? '',
+            optgroupsCount: optgroups.length,
+            optionsCount: options.length,
+            avgDps,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(initial.hasStep0, true, `${viewport.width}px: Step 0 renders`)
+        assert.equal(initial.step0BeforeStep1, true, `${viewport.width}px: Step 0 sits above Step 1`)
+        assert.ok(initial.step0Height > 0 && initial.step0Height < 260, `${viewport.width}px: compact initial Step 0 height (${initial.step0Height}px)`)
+        assert.ok(initial.avgDps > 0, `${viewport.width}px: baseline Avg DPS is strictly positive (${initial.avgDps})`)
+        assert.equal(initial.selectValue, '', `${viewport.width}px: defaults to Not ascended yet`)
+        assert.equal(initial.badgeText, 'Not ascended yet')
+        assert.equal(initial.optgroupsCount, 10, `${viewport.width}px: all 10 PoE2 1.0.0 base classes present`)
+        assert.equal(initial.optionsCount, 27, `${viewport.width}px: all 27 named PoE2 1.0.0 ascendancies present`)
+        assert.equal(initial.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow on initial Step 0`)
+
+        // Choose Infernalist -> Hound unlocks in Step 2, check drawer height + overflow; check Lich drawer height + overflow; Clear ascendancy returns focus to picker.
+        await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="ascendancy-quick-infernalist"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const step2 = document.querySelector('details[data-step="step2"]')
+          if (step2) step2.open = true
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        })()`)
+        const infState = await cdp.evaluate(page.sessionId, `(() => ({
+          houndUnlocked: Boolean(document.querySelector('input[name="hound-presence"]')),
+          step0Height: Math.round(document.querySelector('section[data-step="step0"]')?.getBoundingClientRect().height ?? 0),
+          pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        }))()`)
+        assert.equal(infState.houndUnlocked, true, `${viewport.width}px: Infernalist unlocks Infernal Hound in Step 2`)
+        assert.ok(infState.step0Height > initial.step0Height, `${viewport.width}px: Infernalist drawer expands Step 0 (${initial.step0Height}px -> ${infState.step0Height}px)`)
+        assert.equal(infState.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow with Infernalist drawer open`)
+
+        await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="ascendancy-quick-lich"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        })()`)
+        const lichState = await cdp.evaluate(page.sessionId, `(() => ({
+          step0Height: Math.round(document.querySelector('section[data-step="step0"]')?.getBoundingClientRect().height ?? 0),
+          pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        }))()`)
+        assert.ok(lichState.step0Height > initial.step0Height, `${viewport.width}px: Lich drawer expands Step 0 (${initial.step0Height}px -> ${lichState.step0Height}px)`)
+        assert.equal(lichState.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow with Lich drawer open`)
+
+        await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="clear-ascendancy"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        })()`)
+        const afterClear = await cdp.evaluate(page.sessionId, `(() => ({
+          selectValue: document.querySelector('select[name="ascendancy-class"]')?.value ?? null,
+          activeName: document.activeElement?.getAttribute?.('name') ?? '',
+        }))()`)
+        assert.equal(afterClear.selectValue, '', `${viewport.width}px: Clear ascendancy resets to Not ascended yet`)
+        assert.equal(afterClear.activeName, 'ascendancy-class', `${viewport.width}px: Clear ascendancy returns keyboard focus to Step 0 picker`)
+
+        // Re-select Infernalist then switch to Oracle -> Hound re-locks, honest notice renders, DPS stays strictly identical!
+        await cdp.evaluate(page.sessionId, `(async () => {
+          document.querySelector('button[name="ascendancy-quick-infernalist"]')?.click()
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const select = document.querySelector('select[name="ascendancy-class"]')
+          if (select) {
+            select.value = 'oracle'
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+          }
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const saveBtn = document.querySelector('button[name="save-inputs"]')
+          saveBtn?.click()
+        })()`)
+        await cdp.until(page.sessionId, `location.search === '?v=2&asc=oracle' && (${searchSettled})`, `Oracle settled at ${viewport.width}px`)
+
+        const oracleState = await cdp.evaluate(page.sessionId, `(() => {
+          const notice = document.querySelector('.ascendancy-notice')
+          const firstCard = document.querySelector('.generated-card')
+          const avgDps = Number((firstCard?.querySelector('.generated-stats dd strong')?.innerText?.trim() ?? '').replace(/,/g, '')) || 0
+          return {
+            selectValue: document.querySelector('select[name="ascendancy-class"]')?.value ?? '',
+            badgeText: document.querySelector('[data-ascendancy-badge]')?.innerText?.trim() ?? '',
+            noticeStatus: notice?.getAttribute('data-ascendancy-status') ?? '',
+            noticeText: notice?.innerText?.trim() ?? '',
+            houndVisible: Boolean(document.querySelector('input[name="hound-presence"]')),
+            avgDps,
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(oracleState.selectValue, 'oracle')
+        assert.equal(oracleState.badgeText, 'Druid · Oracle')
+        assert.equal(oracleState.noticeStatus, 'unmodeled-minion-spirit')
+        assert.match(oracleState.noticeText, /Oracle.*not modeled yet/)
+        assert.doesNotMatch(oracleState.noticeText, /;/)
+        assert.equal(oracleState.houndVisible, false, `${viewport.width}px: switching from Infernalist to Oracle re-locks Hound`)
+        assert.equal(oracleState.avgDps, initial.avgDps, `${viewport.width}px: Oracle produces identical Avg DPS to Not ascended yet`)
+        assert.equal(oracleState.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow with Oracle notice`)
+
+        // Reload bare URL in the same BrowserContext restores saved Oracle from localStorage; Reset clears back to Not ascended yet.
+        if (viewport.width === 1280) {
+          await cdp.send('Page.navigate', { url: `${server.origin}/` }, page.sessionId)
+          await cdp.until(page.sessionId, `document.readyState === 'complete' && Boolean(document.querySelector('#minion-planning')) && (${searchSettled})`, 'reloaded Oracle settled')
+          const restored = await cdp.evaluate(page.sessionId, `(() => ({
+            selectValue: document.querySelector('select[name="ascendancy-class"]')?.value ?? '',
+            noticeText: document.querySelector('.ascendancy-notice')?.innerText?.trim() ?? '',
+          }))()`)
+          assert.equal(restored.selectValue, 'oracle', 'Reload restores saved Oracle ascendancy from localStorage')
+          assert.match(restored.noticeText, /Oracle.*not modeled yet/)
+
+          // Switch to neutral Stormweaver and check neutral confirmation.
+          await cdp.evaluate(page.sessionId, `(async () => {
+            const select = document.querySelector('select[name="ascendancy-class"]')
+            if (select) {
+              select.value = 'stormweaver'
+              select.dispatchEvent(new Event('change', { bubbles: true }))
+            }
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          })()`)
+          const stormState = await cdp.evaluate(page.sessionId, `(() => ({
+            status: document.querySelector('.ascendancy-notice')?.getAttribute('data-ascendancy-status') ?? '',
+            text: document.querySelector('.ascendancy-notice')?.innerText?.trim() ?? '',
+          }))()`)
+          assert.equal(stormState.status, 'none')
+          assert.match(stormState.text, /No persistent minion or Spirit ascendancy nodes in 1\.0\.0/)
+          assert.doesNotMatch(stormState.text, /;/)
+
+          // Reset clears ascendancy back to Not ascended yet.
+          await cdp.evaluate(page.sessionId, `(() => {
+            document.querySelector('button.setup-sidebar-reset')?.click()
+          })()`)
+          await cdp.until(page.sessionId, `location.search === '' && (${searchSettled})`, 'reset settled')
+          const resetVal = await cdp.evaluate(page.sessionId, `document.querySelector('select[name="ascendancy-class"]')?.value ?? null`)
+          assert.equal(resetVal, '', 'Reset restores Not ascended yet')
+        }
+
+        // Fresh shared URL ?v=2&asc=blood-mage restores Blood Mage cleanly.
+        const sharedPage = await cdp.openPage(`${server.origin}/?v=2&asc=blood-mage`, viewport)
+        try {
+          await cdp.until(sharedPage.sessionId, searchSettled, `shared Blood Mage URL settled at ${viewport.width}px`)
+          const sharedState = await cdp.evaluate(sharedPage.sessionId, `(() => ({
+            selectValue: document.querySelector('select[name="ascendancy-class"]')?.value ?? '',
+            noticeText: document.querySelector('.ascendancy-notice')?.innerText?.trim() ?? '',
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }))()`)
+          assert.equal(sharedState.selectValue, 'blood-mage')
+          assert.match(sharedState.noticeText, /Blood Mage minion effects.*not modeled yet/)
+          assert.equal(sharedState.pageOverflow, 0, `${viewport.width}px: zero overflow on shared Blood Mage URL`)
+        } finally {
+          await sharedPage.close()
         }
 
         assert.deepEqual(page.consoleErrors, [], `${viewport.width}px: zero console errors`)

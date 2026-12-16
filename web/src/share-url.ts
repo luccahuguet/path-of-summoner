@@ -1,7 +1,7 @@
 // Pure share-link codec: no DOM, so Node tests import it directly.
 import { isBossPresetId } from './boss-presets.ts'
 import { canonicalUniqueIds, findUniqueSlotConflicts, isUniqueItemId, type UniqueItemId } from './unique-items.ts'
-import { defaultArmourBreakHorizonSeconds, defaultRageMode, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isRageMode, isRankingObjective, lichMaxManaLimit, lichNodeKeys, lichNodes, lichUnscoredNodeKeys, mapModifierLimits, rageModes, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifiers, type RankingObjective, type SceptreMods } from './minion-budget.ts'
+import { ascendancyClassLabels, ascendancyOverrideForClass, defaultArmourBreakHorizonSeconds, defaultRageMode, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isAscendancyClass, isRageMode, isRankingObjective, lichMaxManaLimit, lichNodeKeys, lichNodes, lichUnscoredNodeKeys, mapModifierLimits, rageModes, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifiers, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
 import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
 
@@ -241,6 +241,8 @@ export function encodeShareUrl(state: ShareState, research?: Pick<MinionComparis
       if (o.ascendancy[key]) tokens.push(lichNodes[key].token)
     }
     values.asc = tokens.join('.')
+  } else if (o.ascendancy) {
+    values.asc = o.ascendancy.class
   }
   if (o.map_mods) {
     const mmEntries: [string, string][] = []
@@ -425,10 +427,22 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
       overrides.sceptre_mods = mods
     }
     if (raw('asc') !== undefined) {
-      const tokens = raw('asc')!.split('.')
-      if (!tokens.length || tokens.some(token => !token)) fail('Ascendancy has an empty token.')
-      const [classToken, ...nodeTokens] = tokens
-      if (classToken === 'inf') {
+      const rawAsc = raw('asc')!
+      if (!rawAsc) fail('Ascendancy has an empty token.')
+      let classToken: string
+      let nodeTokens: string[]
+      if (rawAsc.includes(':')) {
+        const colonParts = rawAsc.split(':')
+        if (colonParts.length !== 2 || !colonParts[0] || !colonParts[1]) fail('Ascendancy has an empty token.')
+        classToken = colonParts[0]
+        nodeTokens = colonParts[1].split(',')
+        if (nodeTokens.some(token => !token)) fail('Ascendancy has an empty token.')
+      } else {
+        const tokens = rawAsc.split('.')
+        if (!tokens.length || tokens.some(token => !token)) fail('Ascendancy has an empty token.')
+        ;[classToken, ...nodeTokens] = tokens
+      }
+      if (classToken === 'inf' || classToken === 'infernalist') {
         if (new Set(nodeTokens).size !== nodeTokens.length) fail('Ascendancy repeats a node token.')
         const ascendancy: InfernalistAscendancyOverrides = { class: 'infernalist' }
         for (const token of nodeTokens) {
@@ -469,6 +483,9 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
         if (sawUptime && !ascendancy.necromantic_conduit) fail('Ascendancy uptime requires Necromantic Conduit (nc).')
         if (sawMaxMana && !ascendancy.blackened_heart) fail('Ascendancy maximum Mana requires Blackened Heart (bh).')
         overrides.ascendancy = ascendancy
+      } else if (isAscendancyClass(classToken)) {
+        if (nodeTokens.length > 0) fail(`Ascendancy ${ascendancyClassLabels[classToken]} does not accept node tokens.`)
+        overrides.ascendancy = ascendancyOverrideForClass(classToken)
       } else {
         fail('Ascendancy class is not a known option.')
       }

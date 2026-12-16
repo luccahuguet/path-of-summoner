@@ -1,5 +1,5 @@
 import { bossPresetProvenanceNote, formatBossPresetSummary, type ResolvedBossPreset } from './boss-presets.ts'
-import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, defaultRageMode, effectiveElementalHitResistance, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, hasMinionMastery, iceArmourHitDamageReduction, infernalistNodes, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifiersProvenanceNote, maxEffectiveGemLevel, monsterBaseMaxResistancePercent, normalizeMapModifiers, pobUnholyMightSourceUrl, poisonMaxStacks, rankingObjectiveWeights, resolveEffectiveMapModifiers, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RageHitTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
+import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyProvenanceNoteFor, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, calculateArmyMetrics, calculateFreezeControl, campaignTarget, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, defaultRageMode, effectiveElementalHitResistance, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeDamageScale, fullyBrokenArmourDurationSeconds, fullyBrokenArmourPhysicalDamageTakenIncrease, getAscendancyMeta, hasMinionMastery, iceArmourHitDamageReduction, infernalistNodes, lichNodes, mapIncomingDpsMultiplier, mapLifeMultiplier, mapModifiersProvenanceNote, maxEffectiveGemLevel, monsterBaseMaxResistancePercent, normalizeMapModifiers, pobUnholyMightSourceUrl, poisonMaxStacks, rankingObjectiveWeights, resolveEffectiveMapModifiers, sceptreModSourceUrl, scoreArmyMetrics, shockDamageTaken, spectreProfiles, summarizeArmyHits, uniquePoiseMultiplier, unscoredAscendancyNotes, type ArmyScoreReference, type ArmyTrace, type AscendancyClass, type DamageAssumptions, type DamageMetric, type HitComponent, type HitRange, type PoolTrace, type RageHitTrace, type RankingObjective, type TypedHit, type UnholyMightTrace } from './minion-budget.ts'
 import { ravenousSwarmCoverageWarning } from './minion-delivery.ts'
 import { contributionInputs, metricsFor, type MinionCandidate } from './minion-search.ts'
 import { appliesReservation, reservationEfficiency, reservationScopeLabels, type PlanningSnapshot } from './minion-planning.ts'
@@ -466,6 +466,7 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     ]
   })() : []
   const activeAscendancy = assumptions.ascendancy ?? context.snapshot.resources?.ascendancy?.config
+  const activeAscMeta = activeAscendancy ? getAscendancyMeta(activeAscendancy.class) : null
   const unscoredAscNotes = unscoredAscendancyNotes(activeAscendancy)
   const mapModsSummary = formatMapModifiersSummary(activeMapMods)
   const mapLifeMult = mapLifeMultiplier(activeMapMods)
@@ -502,6 +503,18 @@ export function traceSections(context: TraceContext, candidate: TraceCandidate, 
     { label: 'Boss DPS', value: `${traceNumber(beforeShock.damage.singleTarget)} ${factor(shock)} = ${traceNumber(metrics.damage.singleTarget)}` },
     { label: `Pack DPS (${assumptions.pack_targets} targets)`, value: `${traceNumber(beforeShock.damage.multipleMobs)} ${factor(shock)} = ${traceNumber(metrics.damage.multipleMobs)}`, sources: one(src.scope('pack_targets', 'Pack targets')) },
     { label: 'Average DPS', value: `(Boss + Pack) / 2 = ${traceNumber(metrics.damage.averageDps)}` },
+    ...(activeAscMeta && activeAscMeta.modelingStatus !== 'modeled' ? [{
+      label: 'Ascendancy',
+      value: `${activeAscMeta.label} (${activeAscMeta.baseClassLabel}) — ${activeAscMeta.notice}`,
+      sources: [{
+        kind: 'Imported' as const,
+        title: `${activeAscMeta.label} (${activeAscMeta.baseClassLabel}, 1.0.0 ascendancy audit)`,
+        source: activeAscMeta.id === 'abyssal-lich' || activeAscMeta.id === 'disciple-of-varashta' ? patchNotes : ascendancyTreeSourceUrl,
+        patch: ascendancyTreePatch,
+        confidence: 'medium',
+        note: ascendancyProvenanceNoteFor(activeAscMeta.id),
+      }],
+    }] : []),
     ...(unscoredAscNotes.length && activeAscendancy ? [{ label: `Unscored ${ascendancyClassLabels[activeAscendancy.class]} nodes`, value: unscoredAscNotes.join(' · '), sources: [src.ascendancyUnscored(activeAscendancy.class)] }] : []),
   ] }
   const ailmentMapSource = activeMapMods?.monster_ailment_threshold_pct
@@ -866,6 +879,7 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
   const effFireRes = effectiveMapElementalResistance(context.assumptions.enemy_fire_resistance ?? 0, activeMapMods)
   const effLightningRes = effectiveMapElementalResistance(context.assumptions.enemy_lightning_resistance ?? 0, activeMapMods)
   const activeAscendancy = context.assumptions.ascendancy ?? context.snapshot.resources?.ascendancy?.config
+  const activeAscMeta = activeAscendancy ? getAscendancyMeta(activeAscendancy.class) : null
   const ascendancyScoredText = formatAscendancyScoredSummary(activeAscendancy)
   const ascendancyUnscoredNotes = unscoredAscendancyNotes(activeAscendancy)
   const armourBreakModeText = armourBreak.source === 'derived'
@@ -877,7 +891,7 @@ export function compactTraceLines(context: TraceContext, candidate: TraceCandida
   return [
     `Lineup #${rank} (${code}) · ranked for ${metricLabels[context.metric]} · Priority ${weights.label}`,
     ...(sceptreModsText ? [`Sceptre ally mods: ${sceptreModsText}`] : []),
-    ...(ascendancyScoredText ? [`Ascendancy: ${ascendancyScoredText}`] : []),
+    ...(ascendancyScoredText ? [`Ascendancy: ${ascendancyScoredText}`] : activeAscMeta && activeAscMeta.modelingStatus !== 'modeled' ? [`Ascendancy: ${activeAscMeta.label} (${activeAscMeta.baseClassLabel}) — ${activeAscMeta.shortNotice}`] : []),
     ...(ascendancyUnscoredNotes.length && activeAscendancy ? [`Unscored ${ascendancyClassLabels[activeAscendancy.class]} nodes: ${ascendancyUnscoredNotes.join(' · ')}`] : []),
     ...(mapModsText ? [`Map modifiers: ${mapModsText}`] : []),
     ...(context.target?.bossPreset ? [`Boss preset: ${context.target.bossPreset.name} (L${context.target.bossPreset.level}${context.target.bossPreset.varietyRow !== null ? `, monster variety row ${context.target.bossPreset.varietyRow}` : ''})`] : []),

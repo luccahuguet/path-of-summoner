@@ -1,5 +1,9 @@
 import {
   armourBreakHorizonRange,
+  ascendancyBaseClasses,
+  ascendancyCatalog,
+  ascendancyCatalogById,
+  ascendancyClasses,
   ascendancyClassLabels,
   ascendancyProvenanceNote,
   ascendancyProvenanceNoteFor,
@@ -13,10 +17,13 @@ import {
   disciplineLevelRange,
   effectiveGemLevelWithSupports,
   formatAscendancyBadge,
+  formatAscendancyNodeBadge,
   formatAscendancyScoredSummary,
   formatAscendancySummary,
+  getAscendancyMeta,
   hasMinionMastery,
   hasNoModeledHits,
+  isAscendancyClass,
   isRageMode,
   infernalistAlreadyModeledNodes,
   infernalistNodeKeys,
@@ -44,8 +51,12 @@ import {
   validateAscendancy,
   validateSceptreMods,
 } from './minion-budget.ts'
-import type { AscendancyClass, AscendancyOverrides, AssumptionEvidence, DamageAssumptions, InfernalistAscendancyOverrides, InfernalistNodeKey, LichAscendancyOverrides, LichNodeKey, MapModifiers, MinionPresence, ResolvedAscendancy, SceptreMods } from './minion-budget.ts'
+import type { AscendancyBaseClassGroup, AscendancyCatalogEntry, AscendancyClass, AscendancyModelingStatus, AscendancyOverrides, AssumptionEvidence, BaseClassId, DamageAssumptions, InfernalistAscendancyOverrides, InfernalistNodeKey, LichAscendancyOverrides, LichNodeKey, MapModifiers, MinionPresence, ResolvedAscendancy, SceptreMods, UnmodeledAscendancyClass, UnmodeledAscendancyOverrides } from './minion-budget.ts'
 export {
+  ascendancyBaseClasses,
+  ascendancyCatalog,
+  ascendancyCatalogById,
+  ascendancyClasses,
   ascendancyClassLabels,
   ascendancyProvenanceNote,
   ascendancyProvenanceNoteFor,
@@ -55,13 +66,16 @@ export {
   combineIncreasedDamagePercent,
   combineIncreasedMinionLifePercent,
   formatAscendancyBadge,
+  formatAscendancyNodeBadge,
   formatAscendancyScoredSummary,
   formatAscendancySummary,
+  getAscendancyMeta,
   infernalistAlreadyModeledNodes,
   infernalistNodeKeys,
   infernalistNodes,
   infernalistScoredNodeKeys,
   infernalistUnscoredNodeKeys,
+  isAscendancyClass,
   lichAscendancyProvenanceNote,
   lichMaxManaLimit,
   lichNodeKeys,
@@ -75,7 +89,7 @@ export {
   unholyMightBaseGainPercent,
   unscoredAscendancyNotes,
 }
-export type { AscendancyClass, AscendancyOverrides, InfernalistAscendancyOverrides, InfernalistNodeKey, LichAscendancyOverrides, LichNodeKey, ResolvedAscendancy }
+export type { AscendancyBaseClassGroup, AscendancyCatalogEntry, AscendancyClass, AscendancyModelingStatus, AscendancyOverrides, BaseClassId, InfernalistAscendancyOverrides, InfernalistNodeKey, LichAscendancyOverrides, LichNodeKey, ResolvedAscendancy, UnmodeledAscendancyClass, UnmodeledAscendancyOverrides }
 import { isBossPresetId, type BossPresetId } from './boss-presets.ts'
 import { deliveryFields, type MinionDelivery } from './minion-delivery.ts'
 import { canonicalUniqueIds, normalizeUniqueIds, type UniqueItemId } from './unique-items.ts'

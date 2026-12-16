@@ -656,6 +656,8 @@ test('PoB2 Infernal Hound import unlocks Hound even when base overrides have Inf
     groups: { hound: { unlocked: false } },
   })
   assert.equal(imported.ok, true)
+  assert.ok(imported.warnings.some(w => /Kept your current Step 0 ascendancy \(Infernalist\)/.test(w)), 'PoB2 import warns explicitly when preserving an active Step 0 ascendancy')
+  assert.ok(imported.warnings.every(w => !w.includes(';')), 'PoB2 import warnings contain zero semicolons')
   assert.equal(imported.overrides.groups?.hound?.unlocked, true, 'PoB2 Hound import preserves deliberate unlocked:true even with Infernalist selected')
   assert.equal(imported.overrides.groups?.hound?.summoned, true)
   const snap = normalizeMinionPlanning(defaultPublicJournal, research, imported.overrides)
@@ -665,4 +667,23 @@ test('PoB2 Infernal Hound import unlocks Hound even when base overrides have Inf
   const afterClearSnap = normalizeMinionPlanning(defaultPublicJournal, research, withoutInfernalist)
   assert.equal(afterClearSnap.groups.find(g => g.id === 'hound').eligible, true, 'Deliberate Hound unlock from PoB2 import survives clearing Infernalist')
   assert.equal(afterClearSnap.groups.find(g => g.id === 'hound').inputs.summoned.value, true)
+})
+
+test('PoB2 import warns explicitly when keeping an existing Step 0 ascendancy such as Lich with active node settings', async () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build targetVersion="0_1"><PlayerStat stat="Spirit" value="180"/></Build>
+	<Skills activeSkillSet="1"><SkillSet id="1">
+		<Skill enabled="true">
+			<Gem nameSpec="Skeletal Sniper" skillId="SummonSkeletalSniperPlayer" level="10" quality="0" enabled="true" count="3"/>
+		</Skill>
+	</SkillSet></Skills>
+</PathOfBuilding2>`
+  const imported = await importPobCode(pobEncodeWithNodeZlib(xml), research, {
+    ascendancy: { class: 'lich', necromantic_conduit: true, necromantic_conduit_uptime: 1 },
+  })
+  assert.equal(imported.ok, true)
+  assert.deepEqual(imported.overrides.ascendancy, { class: 'lich', necromantic_conduit: true, necromantic_conduit_uptime: 1 })
+  assert.ok(imported.warnings.some(w => /Kept your current Step 0 ascendancy \(Lich\) and its node settings\. Check Step 0/.test(w)))
+  assert.ok(imported.warnings.every(w => !w.includes(';')))
 })

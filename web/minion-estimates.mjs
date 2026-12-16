@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 import { formatUniqueItemsSummary } from './src/unique-items.ts'
 import { attributionLine, compareMinionOptions, comparisonCaseLabels, fitBreakdownLine, rankingObjectiveLabel } from './src/minion-comparison.ts'
-import { armyIceArmourMultiplier, ascendancyClassLabels, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, defaultRageMode, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeThresholdSummary, hasMinionMastery, isRageMode, isRankingObjective, mapIncomingDpsMultiplier, mapLifeMultiplier, maxEffectiveGemLevel, minionActorCount, normalizeMapModifiers, packCoverageSummary, rageModes, rankingObjectives, unscoredAscendancyNotes } from './src/minion-budget.ts'
+import { armyIceArmourMultiplier, ascendancyClassLabels, calculateArmyArmourBreak, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, defaultRageMode, effectiveGemLevelWithSupports, effectiveMapElementalResistance, formatAscendancyScoredSummary, formatMapModifiersSummary, formatSceptreMods, freezeThresholdSummary, getAscendancyMeta, hasMinionMastery, isRageMode, isRankingObjective, mapIncomingDpsMultiplier, mapLifeMultiplier, maxEffectiveGemLevel, minionActorCount, normalizeMapModifiers, packCoverageSummary, rageModes, rankingObjectives, unscoredAscendancyNotes } from './src/minion-budget.ts'
 import {
   defaultHoldThresholdSeconds,
   defaultRareKillThresholdSeconds,
@@ -148,14 +148,17 @@ if (generated.snapshot.resources.sceptreMods) console.log(`Sceptre ally mods: ${
 if (generated.snapshot.resources.uniques.length) console.log(`Unique items (preset provenance): ${formatUniqueItemsSummary(generated.snapshot.resources.uniques)}. Conservative rolled-range midpoints applied to editable inputs above, never double-counted.`)
 if (generated.snapshot.resources.ascendancy) {
   const asc = generated.snapshot.resources.ascendancy
+  const meta = getAscendancyMeta(asc.class)
   const scoredLine = formatAscendancyScoredSummary(asc.config)
   if (scoredLine) {
     const provenanceSuffix = asc.class === 'lich'
       ? 'Additive with Gain as Extra supports (1.0.0 preview 73854d1d34 + PoB2 dcfa74d1).'
       : 'Stacks additively with sceptre mods (1.0.0 preview 73854d1d34).'
     console.log(`Ascendancy: ${scoredLine}. ${provenanceSuffix}`)
-  } else {
+  } else if (meta.modelingStatus === 'modeled') {
     console.log(`Ascendancy: ${ascendancyClassLabels[asc.class]} (no scored minion nodes selected).`)
+  } else {
+    console.log(`Ascendancy: ${meta.label} (${meta.baseClassLabel}) — ${meta.notice}`)
   }
   const unscoredNotes = unscoredAscendancyNotes(asc.config)
   if (unscoredNotes.length) console.log(`Unscored ${ascendancyClassLabels[asc.class]} nodes: ${unscoredNotes.join(' · ')}.`)
