@@ -6,12 +6,12 @@ import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyBaseClasses
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache, stabilityCacheKey } from './comparison-cache'
-import { attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalSceptreMods, canonicalUniqueIds, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, nextSpiritBreakpoints, normalizeAscendancy, normalizeAttributeLimits, normalizePlanningMapModifiers, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel, type UniqueItemId } from './minion-planning'
+import { applyProgressionStageOverrides, attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalProgressionStage, canonicalSceptreMods, canonicalUniqueIds, defaultGemLevel, defaultGemQuality, defaultProgressionStage, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, getProgressionStage, isProgressionStage, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, matchesProgressionStagePreset, nextSpiritBreakpoints, normalizeAscendancy, normalizeAttributeLimits, normalizePlanningMapModifiers, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, progressionStages, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type ProgressionStage, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel, type UniqueItemId } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
-import { encodeShareUrl, legacyV1FreeWarriors, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
+import { encodeShareUrl, legacyV1FreeWarriors, legacyV2FreeWarriors, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
 import { buildWrongNumberIssueUrl, formatBrowserContext, readConfiguredIssuesUrl, REPO_URL, resolveIssuesUrl } from './issue-link'
-import { clearUniquesFromOverrides, findUniqueSceptreConflict, formatUniqueItemsBadge, formatUniqueItemsSummary, formatUniqueSceptreOverlapWarning, formatUniqueSceptreSwitchNotice, isUniqueItemId, toggleUniqueInOverrides, uniqueItemsByUiGroup } from './unique-items'
+import { clearUniquesFromOverrides, findUniqueSceptreConflict, formatUniqueItemsBadge, formatUniqueItemsSummary, formatUniqueSceptreOverlapWarning, formatUniqueSceptreStageSkipNotice, formatUniqueSceptreSwitchNotice, isUniqueItemId, toggleUniqueInOverrides, uniqueItemsByUiGroup } from './unique-items'
 import { exportGggBuild } from './ggg-build'
 import { exportLineupToPobCode, importPobCode, type PobImportSuccess } from './pob-code'
 import type { ComparisonRequest, ComparisonResponse, StabilityRequest } from './minion-comparison.worker'
@@ -137,9 +137,14 @@ const shareLink = (query: string) => `${globalThis.location.origin}${globalThis.
 const activeShareLink = (query: string) => globalThis.location ? `${globalThis.location.origin}${globalThis.location.pathname}${query}` : (query || '/')
 const inputKey = (inputs: PlanningOverrides) => JSON.stringify(inputs, (_key, value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))) : value)
-const currentOverrides = ({ attributes, sceptre_mods, ascendancy, map_mods, uniques, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
+const currentOverrides = ({ stage, attributes, sceptre_mods, ascendancy, map_mods, uniques, purchases, groups, ...rest }: PlanningOverrides): PlanningOverrides => {
   const cleanedGroups = Object.fromEntries(Object.entries(groups ?? {}).map(([id, { base_level, quality, ...settings }]) => [id, settings]))
   const cleanedAttributes = canonicalAttributeLimits(attributes)
+  let cleanedStage: ProgressionStage | undefined = stage
+  try {
+    const validated = canonicalProgressionStage(stage)
+    cleanedStage = validated === defaultProgressionStage ? undefined : validated
+  } catch { cleanedStage = stage }
   let cleanedSceptreMods: SceptreMods | undefined = sceptre_mods
   try { cleanedSceptreMods = canonicalSceptreMods(sceptre_mods) } catch { cleanedSceptreMods = sceptre_mods }
   let cleanedAscendancy: AscendancyOverrides | undefined = ascendancy
@@ -148,7 +153,7 @@ const currentOverrides = ({ attributes, sceptre_mods, ascendancy, map_mods, uniq
   try { cleanedMapMods = canonicalMapModifiers(map_mods) } catch { cleanedMapMods = map_mods }
   let cleanedUniques: string[] | undefined = uniques
   try { cleanedUniques = canonicalUniqueIds(uniques) } catch { cleanedUniques = uniques }
-  const extra = { ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), ...(cleanedSceptreMods ? { sceptre_mods: cleanedSceptreMods } : {}), ...(cleanedAscendancy ? { ascendancy: cleanedAscendancy } : {}), ...(cleanedMapMods ? { map_mods: cleanedMapMods } : {}), ...(cleanedUniques ? { uniques: cleanedUniques } : {}) }
+  const extra = { ...(cleanedStage ? { stage: cleanedStage } : {}), ...(cleanedAttributes ? { attributes: cleanedAttributes } : {}), ...(cleanedSceptreMods ? { sceptre_mods: cleanedSceptreMods } : {}), ...(cleanedAscendancy ? { ascendancy: cleanedAscendancy } : {}), ...(cleanedMapMods ? { map_mods: cleanedMapMods } : {}), ...(cleanedUniques ? { uniques: cleanedUniques } : {}) }
   if (rest.warrior_follows_common_level !== true && rest.warrior_sceptre_level !== undefined) {
     const { effective_level: _ignored, ...restWarrior } = cleanedGroups.warrior ?? {}
     if (Object.keys(restWarrior).length) cleanedGroups.warrior = restWarrior
@@ -176,6 +181,7 @@ function migrateLegacyWarriorLevel(inputs: PlanningOverrides): PlanningOverrides
   return next
 }
 const planningLabels: Record<string, string> = {
+  stage: 'Starting stage assumption',
   spirit: 'Total Spirit', free_warriors_from_sceptre: 'Free Warriors from sceptre', discipline_level: 'Discipline aura (Stoic Sceptre)', sceptre_mods: 'Sceptre ally mods', ascendancy: 'Ascendancy', map_mods: 'Map modifiers', uniques: 'Unique items', support_sockets: 'Default support sockets per skill', max_support_gems: 'Support gem limit', support_gems_by_level: 'Support gems by level', skill_gems_by_level: 'Skill gems by level', attributes: 'Support attribute limits', require_full_supports: 'Require full support sets', loyal_pack: 'Loyal Pack (+2 Infernal Hounds)', effective_level: 'Gem level', quality: 'Common gem quality',
   gem_level_bonus: '+ Minion skill levels',
   warrior_follows_common_level: 'Warrior follows Gem level + Minion skill levels',
@@ -287,6 +293,7 @@ function planningValues(inputs: object, path: string[] = []): { label: string; v
       : Array.isArray(value) ? (value.length === 2 && value.every(v => typeof v === 'number' && Number.isFinite(v))
         ? (value[0] === value[1] ? formatBound(value[0]) : `${formatBound(value[0])}–${formatBound(value[1])}`)
         : 'Invalid value')
+      : key === 'stage' ? isProgressionStage(value) ? getProgressionStage(value).label : String(value)
       : key === 'boss_preset' ? isBossPresetId(value) ? getBossPresetDefinition(value).name : String(value)
       : key === 'uptime_basis' ? value === 'encounter' ? 'Whole encounter' : 'While able to act'
       : key === 'rage_mode' ? value === 'steady' ? 'Steady-state 30 Rage' : 'Ramped over fight horizon'
@@ -1915,6 +1922,7 @@ export default function GeneratedMinions(props: {
   issuesUrl?: string | null
 }) {
   const shared = untrack(() => props.share?.state)
+  const sharedVersion = untrack(() => props.share?.version)
   const objective = () => props.objective ?? defaultRankingObjective
   const initialStepsPref = untrack(() => readStepsOpenPreference())
   const [stepsOpen, setStepsOpen] = createSignal<StepsOpenState>(props.forceStepsOpen ? { step1: true, step2: true } : initialStepsPref.state)
@@ -1939,7 +1947,10 @@ export default function GeneratedMinions(props: {
     if (!props.forceStepsOpen) writeStepsOpen(next)
   }
   // A valid shared link supplies the draft and applied inputs. Saved browser inputs stay untouched until Save inputs.
-  const sharedOverrides = shared ? migrateLegacyWarriorLevel(structuredClone(shared.overrides)) : undefined
+  // Only legacy v=1 links migrate fixed Warrior levels into warrior_sceptre_level. v=2 and v=3 preserve explicit wlvl verbatim.
+  const sharedOverrides = shared
+    ? (sharedVersion === '1' ? migrateLegacyWarriorLevel(structuredClone(shared.overrides)) : structuredClone(shared.overrides))
+    : undefined
   const [draft, setDraft] = createSignal<PlanningOverrides>(sharedOverrides ? structuredClone(sharedOverrides) : { ...defaultLevels })
   const [overrides, setOverrides] = createSignal<PlanningOverrides>(structuredClone(sharedOverrides ?? initialDefaultInputs))
   const [stoicSelected, setStoicSelected] = createSignal(sharedOverrides?.discipline_level !== undefined)
@@ -2078,6 +2089,7 @@ export default function GeneratedMinions(props: {
   const selectSceptre = (type: SceptreType) => {
     batch(() => {
       setUniqueSceptreNotice('')
+      setStageSceptreNotice('')
       if (type === 'rattling') {
         setStoicSelected(false)
         setDisciplineEnabled(false)
@@ -2190,6 +2202,7 @@ export default function GeneratedMinions(props: {
   const selectedUniques = createMemo<UniqueItemId[]>(() => (draft().uniques ?? []).filter(isUniqueItemId))
   const uniqueItemsBadgeText = createMemo(() => formatUniqueItemsBadge(selectedUniques()))
   const [uniqueSceptreNotice, setUniqueSceptreNotice] = createSignal('')
+  const [stageSceptreNotice, setStageSceptreNotice] = createSignal('')
   const activeUniqueSceptreConflict = createMemo(() => findUniqueSceptreConflict(selectedUniques()))
   const uniqueSceptreOverlapWarning = createMemo(() => {
     const conflict = activeUniqueSceptreConflict()
@@ -2226,11 +2239,16 @@ export default function GeneratedMinions(props: {
         setDisciplineEnabled(false)
         next.free_warriors_from_sceptre = 0
         delete next.discipline_level
+        setStageSceptreNotice('')
         setUniqueSceptreNotice(formatUniqueSceptreSwitchNotice(nextConflict))
       } else if (!nextConflict) {
         setUniqueSceptreNotice('')
+        setStageSceptreNotice('')
       } else if (uniqueSceptreNotice() && outcome.conflictTriggeredByAdd) {
+        setStageSceptreNotice('')
         setUniqueSceptreNotice(formatUniqueSceptreSwitchNotice(nextConflict))
+      } else if (stageSceptreNotice()) {
+        setStageSceptreNotice(formatUniqueSceptreStageSkipNotice(nextConflict))
       }
       setDraft(next)
     })
@@ -2239,6 +2257,7 @@ export default function GeneratedMinions(props: {
     batch(() => {
       setSceptreAddedHalf({})
       setUniqueSceptreNotice('')
+      setStageSceptreNotice('')
       setDraft(previous => clearUniquesFromOverrides(previous, {
         spirit: defaultBudget.spirit,
         gem_level_bonus: defaultBudget.gem_level_bonus,
@@ -2345,6 +2364,29 @@ export default function GeneratedMinions(props: {
   const clearAscendancy = () => {
     selectAscendancyClass('none')
     if (typeof ascendancySelectElement?.focus === 'function') ascendancySelectElement.focus()
+  }
+  const activeStageState = createMemo(() => {
+    const inputs = currentInputs()
+    const rawStage = draft().stage
+    if (rawStage !== undefined && isProgressionStage(rawStage)) {
+      const preset = getProgressionStage(rawStage)
+      return { id: preset.id, preset, customized: !matchesProgressionStagePreset(preset.id, inputs) }
+    }
+    if (matchesProgressionStagePreset(defaultProgressionStage, inputs)) {
+      const preset = getProgressionStage(defaultProgressionStage)
+      return { id: preset.id, preset, customized: false }
+    }
+    return { id: null as ProgressionStage | null, preset: null, customized: true }
+  })
+  const selectProgressionStage = (stageId: ProgressionStage) => {
+    batch(() => {
+      setStoicSelected(false)
+      setDisciplineEnabled(false)
+      const sceptreConflict = findUniqueSceptreConflict((draft().uniques ?? []).filter(isUniqueItemId))
+      setUniqueSceptreNotice('')
+      setStageSceptreNotice(sceptreConflict ? formatUniqueSceptreStageSkipNotice(sceptreConflict) : '')
+      setDraft(previous => applyProgressionStageOverrides(previous, stageId, { omitDefaultStage: true }))
+    })
   }
   const mapModsDraft = () => draft().map_mods
   const mapModsNormalized = createMemo(() => {
@@ -2697,7 +2739,7 @@ export default function GeneratedMinions(props: {
     }, autoCompareDelayMs)
   }, { defer: true }))
   const step2SignatureOf = (inputs: PlanningOverrides) => {
-    const { spirit: _spirit, free_warriors_from_sceptre: _free, discipline_level: _disc, sceptre_mods: _smods, ascendancy: _asc, map_mods: _mmods, uniques: _uniques, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
+    const { stage: _stage, spirit: _spirit, free_warriors_from_sceptre: _free, discipline_level: _disc, sceptre_mods: _smods, ascendancy: _asc, map_mods: _mmods, uniques: _uniques, bones_of_ullr_efficiency_percent: _ullr, ...step2Fields } = inputs
     return inputKey(step2Fields)
   }
   const step2DraftSignature = createMemo(() => step2SignatureOf(draft()))
@@ -3215,7 +3257,7 @@ export default function GeneratedMinions(props: {
           previousVersion = localStorage.getItem(savedInputsVersionKey)
           previousPayload = localStorage.getItem(savedInputsKey)
           capturedPrevious = true
-          localStorage.setItem(savedInputsVersionKey, '2')
+          localStorage.setItem(savedInputsVersionKey, '3')
           localStorage.setItem(savedInputsKey, serialized)
         } catch {
           if (capturedPrevious) {
@@ -3333,6 +3375,7 @@ export default function GeneratedMinions(props: {
         setDisciplineEnabled(hasDisc)
         setSceptreAddedHalf({})
         setUniqueSceptreNotice('')
+        setStageSceptreNotice('')
         resetSkillLevelVisibility()
         setDraft(structuredClone(imported.overrides))
         setImportedSandbox(imported.sandboxRows.length ? { id: ++nextImportedSandboxId, rows: imported.sandboxRows } : undefined)
@@ -3378,6 +3421,7 @@ export default function GeneratedMinions(props: {
       setDisciplineEnabled(false)
       setSceptreAddedHalf({})
       setUniqueSceptreNotice('')
+      setStageSceptreNotice('')
       resetSkillLevelVisibility()
       setDraft({ ...defaultLevels })
       apply({ ...defaultLevels })
@@ -3399,25 +3443,32 @@ export default function GeneratedMinions(props: {
     try {
       stored = globalThis.localStorage?.getItem(savedInputsKey)
       if (stored == null) return
-      const isLegacySavedInputs = globalThis.localStorage?.getItem(savedInputsVersionKey) !== '2'
+      const storedVersion = globalThis.localStorage?.getItem(savedInputsVersionKey)
+      const isV3SavedInputs = storedVersion === '3'
+      const isV2SavedInputs = storedVersion === '2'
+      const isLegacySavedInputs = !isV3SavedInputs && !isV2SavedInputs
       const restored = JSON.parse(stored)
       prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, case: 'default', overrides: restored })
       const cleaned = currentOverrides(restored)
-      // Pre-pos-bc94 saved records have no version-2 marker: migrate omitted free_warriors_from_sceptre
+      // Pre-pos-bc94 saved records have no version marker: migrate omitted free_warriors_from_sceptre
       // to the old default (2) and omitted non-Infernalist groups.hound.unlocked to true.
-      // Post-pos-bc94 saves (savedInputsVersionKey === '2') restore verbatim with zero migration or stripping.
+      // pos-bc94 saves (version '2') had neutral fw=0 default and locked Hound: preserve omitted fw as 0 without unlocking Hound.
+      // Current saves (version '3') restore verbatim with zero migration.
       const migratedGroups = isLegacySavedInputs
         && cleaned.ascendancy?.class !== 'infernalist'
         && cleaned.groups?.hound?.unlocked === undefined
         ? { ...cleaned.groups, hound: { ...cleaned.groups?.hound, unlocked: true } }
         : cleaned.groups
+      const migratedFreeWarriors = restored.free_warriors_from_sceptre === undefined
+        ? (isLegacySavedInputs ? { free_warriors_from_sceptre: legacyV1FreeWarriors } : isV2SavedInputs ? { free_warriors_from_sceptre: legacyV2FreeWarriors } : {})
+        : {}
       const migratedBase: PlanningOverrides = {
         effective_level: defaultGemLevel,
-        ...(isLegacySavedInputs && restored.free_warriors_from_sceptre === undefined ? { free_warriors_from_sceptre: legacyV1FreeWarriors } : {}),
+        ...migratedFreeWarriors,
         ...cleaned,
         ...(migratedGroups ? { groups: migratedGroups } : {}),
       }
-      const next = withSavedDefaults(migrateLegacyWarriorLevel(migratedBase))
+      const next = withSavedDefaults(isLegacySavedInputs ? migrateLegacyWarriorLevel(migratedBase) : migratedBase)
       if (!shared) ignoredRestoredStep2Signature = step2SignatureOf(next)
       batch(() => {
         setSavedInputs(JSON.stringify(next))
@@ -3427,6 +3478,7 @@ export default function GeneratedMinions(props: {
         setDisciplineEnabled(hasDisc)
         setSceptreAddedHalf({})
         setUniqueSceptreNotice('')
+        setStageSceptreNotice('')
         setDraft(next)
         setOverrides(structuredClone(next))
       })
@@ -3905,6 +3957,50 @@ export default function GeneratedMinions(props: {
                   </select>
                 </label>
               </div>
+              <div class="step0-stage-block" data-stage-picker>
+                <div class="step0-stage-row">
+                  <span id="step0-stage-label" class="step0-stage-label">Where are you?</span>
+                  <div class="step0-stage-picks" role="group" aria-labelledby="step0-stage-label">
+                    <For each={progressionStages}>{stage => {
+                      const isSelected = () => activeStageState().id === stage.id
+                      const isEdited = () => isSelected() && activeStageState().customized
+                      return (
+                        <button
+                          type="button"
+                          name={`stage-${stage.id}`}
+                          data-stage={stage.id}
+                          class="step0-chip step0-stage-chip"
+                          classList={{ active: isSelected(), 'is-edited': isEdited() }}
+                          aria-pressed={isSelected()}
+                          title={`Starting assumptions: ${stage.assumptionSummary}`}
+                          onClick={() => selectProgressionStage(stage.id)}
+                        >{stage.label}</button>
+                      )
+                    }}</For>
+                  </div>
+                  <Show when={activeStageState().customized}>
+                    <span class="step0-stage-edited-badge" data-stage-status>
+                      {activeStageState().preset ? `${activeStageState().preset!.label} (edited)` : 'Customized'}
+                    </span>
+                  </Show>
+                </div>
+                <p class="step0-stage-caption" data-stage-caption>
+                  <Show
+                    when={activeStageState().preset}
+                    fallback={<>Customized — starting assumptions were edited below. Pick a stage above to load its starting values.</>}
+                  >{preset => (
+                    <Show
+                      when={!activeStageState().customized}
+                      fallback={<>{preset().label} (edited) — started from {preset().assumptionSummary}. Your edits below are kept.</>}
+                    >
+                      Starting assumptions: {preset().assumptionSummary}. All values stay editable below.
+                    </Show>
+                  )}</Show>
+                </p>
+                <Show when={stageSceptreNotice()}>
+                  {notice => <p class="unique-sceptre-notice step0-stage-sceptre-notice" data-stage-sceptre-notice role="status">{notice()}</p>}
+                </Show>
+              </div>
               <Show when={ascendancyDraft()?.class === 'infernalist'}>
                 <details class="ascendancy-drawer army-guidance step0-nodes-drawer" open>
                   <summary>Infernalist nodes<Show when={ascendancyNodeBadgeText()}><span class="per-skill-count"> · {ascendancyNodeBadgeText()}</span></Show></summary>
@@ -4129,7 +4225,7 @@ export default function GeneratedMinions(props: {
             </summary>
             <div class="step-body">
               <p class="step-lede">Set your Spirit pool and sceptre type, or expand gear options below.</p>
-              <p class="defaults-hint" data-defaults-hint="early-campaign">Early campaign defaults — set yours. Starts at 100 Spirit and gem level 7 with no sceptre bonus.</p>
+              <p class="defaults-hint" data-defaults-hint="early-campaign">Early campaign defaults — set yours. Starts at 100 Spirit, gem level 7, and Rattling Sceptre (2 free Warriors).</p>
               <div class="planning-fields planning-basics">
                 <label><span class="field-label"><InputIcon path={inputIconPaths.spirit} />Total Spirit</span>
                   <NumberInput name="spirit" waitOnClear min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} fallback={savedValues().spirit ?? defaultBudget.spirit} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />

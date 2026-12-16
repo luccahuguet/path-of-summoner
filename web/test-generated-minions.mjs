@@ -155,7 +155,7 @@ const inputEvent = value => ({ currentTarget: { value: String(value), valueAsNum
 const savedInputsKey = 'path-of-summoner:inputs:v1'
 const savedInputsVersionKey = 'path-of-summoner:inputs-version'
 const stepsOpenKey = 'path-of-summoner:steps-open:v1'
-const defaultBudget = { spirit: 100, free_warriors_from_sceptre: 0, bones_of_ullr_efficiency_percent: 0, gem_level_bonus: 0, groups: { warrior: { effective_level: 7 } } }
+const defaultBudget = { spirit: 100, free_warriors_from_sceptre: 2, bones_of_ullr_efficiency_percent: 0, gem_level_bonus: 0, groups: { warrior: { effective_level: 7 } } }
 const defaultInputs = { effective_level: 7, ...defaultBudget, warrior_follows_common_level: true }
 function browserStorage(t, initial = {}) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -405,7 +405,7 @@ test('public web shell uses neutral defaultPublicJournal, renders three steps wi
   assert.deepEqual(ready.request.journal, defaultPublicJournal, 'Worker receives neutral defaultPublicJournal')
   const result = compareMinionOptions(ready.request.journal, ready.request.research, ready.request.options)
   assert.equal(result.snapshot.resources.spirit.value, 100)
-  assert.equal(result.snapshot.resources.freeWarriorsFromSceptre.value, 0)
+  assert.equal(result.snapshot.resources.freeWarriorsFromSceptre.value, 2)
   assert.equal(result.snapshot.resources.reservationModifiers[0].percent, 0)
   assert.ok(result.snapshot.groups.every(g => g.inputs.quality.value === 0))
   assert.equal(result.snapshot.groups.find(g => g.id === 'hound').eligible, false)
@@ -457,7 +457,7 @@ test('Save inputs persists and applies the draft, restores on remount, and Reset
     const compared = requests.length
     submit(true)
     assert.deepEqual(JSON.parse(items.get(savedInputsKey)), saved)
-    assert.equal(items.get(savedInputsVersionKey), '2')
+    assert.equal(items.get(savedInputsVersionKey), '3')
     assert.deepEqual(requests.at(-1).options.overrides, saved)
     assert.equal(requests.length, compared + 1, 'Save applies the draft without needing Compare first')
     submit(true)
@@ -1170,8 +1170,8 @@ test('planning controls preserve identities and neutral defaults without per-ski
   assert.equal(view.control('hound-presence').props.disabled, false, 'Show unavailable allows manually unlocking Infernal Hound')
   assert.equal(view.control('spirit').props.placeholder, '100')
   assert.equal(sceptreRadio(view, 'other').props.type, 'radio')
-  assert.equal(sceptreRadio(view, 'other').props.checked, true)
-  assert.equal(sceptreRadio(view, 'rattling').props.checked, false)
+  assert.equal(sceptreRadio(view, 'other').props.checked, false)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
   assert.equal(sceptreRadio(view, 'stoic').props.checked, false)
   assert.equal(valueOf(view.control('quality')), 0)
   assertAbsent(view.control('strength'))
@@ -1289,7 +1289,8 @@ test('Warrior effective level is controlled from the Minion pool, saved and pres
   assert.match(warriorReadout(), /Sceptre Lv 12/)
   assert.ok(view.control('warrior-level-reset'))
 
-  // Legacy saves without warrior_follows_common_level retain their former calculated Warrior level once via one-time migration.
+  // Legacy saves without warrior_follows_common_level (pre-v2, no version marker) retain their former calculated Warrior level once via one-time migration.
+  items.delete(savedInputsVersionKey)
   view = await reloadSavedInputs(t, view, items, { effective_level: 8, gem_level_bonus: 4, groups: { warrior: { summoned: false, presence: { present: .8 }, base_spirit: [3, 3] } } }, WorkerClass)
   assert.match(warriorReadout(), /Sceptre Lv 8/, 'Legacy restore migrates final 12 with +4 bonus once to Sceptre Lv 8')
   assert.equal(level(), 12, 'Migrated legacy Warrior retains exact effective level 12 on restore')
@@ -1307,7 +1308,8 @@ test('Warrior effective level is controlled from the Minion pool, saved and pres
   submit(true)
   assert.equal(level(), 3)
 
-  // Unrepresentable legacy final save (effective_level 1 <= gem_level_bonus 2) stays final Lv 1 and never silently gains levels.
+  // Unrepresentable legacy final save (pre-v2, effective_level 1 <= gem_level_bonus 2) stays final Lv 1 and never silently gains levels.
+  items.delete(savedInputsVersionKey)
   view = await reloadSavedInputs(t, view, items, { effective_level: 7, gem_level_bonus: 2, warrior_follows_common_level: false, groups: { warrior: { effective_level: 1 } } }, WorkerClass)
   assert.match(warriorReadout(), /Lv 1/)
   assert.doesNotMatch(warriorReadout(), /Sceptre/)
@@ -2836,22 +2838,22 @@ test('Your sceptre 3-way selector supports Rattling, Stoic (optional Discipline 
 
   assert.ok(sceptreGroup(), 'Your sceptre group renders in Step 1')
   assert.match(text(sceptreGroup().children[0]), /Your sceptre/)
-  assert.equal(sceptreRadio(view, 'other').props.checked, true)
-  assert.equal(sceptreRadio(view, 'rattling').props.checked, false)
+  assert.equal(sceptreRadio(view, 'other').props.checked, false)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
   assert.equal(sceptreRadio(view, 'stoic').props.checked, false)
-  assertAbsent(view.control('discipline-aura'), 'Discipline checkbox stays hidden while Other / no sceptre is selected')
-  assertAbsent(customBanner(), 'Default 0 free Warriors shows no custom count banner')
-  assert.equal(sidebarSpiritNote(), 'No Warrior sceptre')
-  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
+  assertAbsent(view.control('discipline-aura'), 'Discipline checkbox stays hidden while Rattling Sceptre is selected')
+  assertAbsent(customBanner(), 'Default 2 free Warriors shows no custom count banner')
+  assert.equal(sidebarSpiritNote(), 'Rattling Sceptre (2 free Warriors)')
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
   assert.equal(requests.at(-1).options.overrides.discipline_level, undefined)
-  assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Free Warriors from sceptre0/)
+  assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Free Warriors from sceptre2/)
   const withDefault = await runWorker(requests.at(-1))
   assert.ok(withDefault.result, withDefault.error)
-  assert.equal(withDefault.result.snapshot.resources.freeWarriorsFromSceptre.value, 0)
+  assert.equal(withDefault.result.snapshot.resources.freeWarriorsFromSceptre.value, 2)
   assert.equal(withDefault.result.snapshot.resources.disciplineLevel, null)
   assert.equal(withDefault.result.snapshot.resources.extraShield, 0)
 
-  // Selecting Rattling Sceptre sets 2 free Warriors and encodes ?v=2&fw=2.
+  // Selecting Rattling Sceptre keeps 2 free Warriors and omits fw (default in v=3).
   selectSceptreOption(view, 'rattling')
   assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
   assert.match(text(sceptreGroup()), /Any sceptre that grants Skeletal Warrior counts\. Applies while Skeletal Warrior is enabled in Step 2\./)
@@ -2859,7 +2861,7 @@ test('Your sceptre 3-way selector supports Rattling, Stoic (optional Discipline 
   submit(false)
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
   assert.equal(requests.at(-1).options.overrides.discipline_level, undefined)
-  assert.equal(encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }), '?v=2&fw=2')
+  assert.equal(encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }), '')
 
   // Switching Rattling -> Stoic clears free Warriors (2 -> 0) and reveals optional Discipline toggle (default OFF).
   selectSceptreOption(view, 'stoic')
@@ -2873,7 +2875,7 @@ test('Your sceptre 3-way selector supports Rattling, Stoic (optional Discipline 
   submit(false)
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
   assert.equal(requests.at(-1).options.overrides.discipline_level, undefined)
-  assert.equal(encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }), '')
+  assert.equal(encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }), '?v=3&fw=0')
 
   // Toggling Discipline ON reveals Discipline level input; setting Level 5 adds +41 ES, updates sidebar, share URL, Copy, card details, and Trace.
   view.control('discipline-aura').props.onChange({ currentTarget: { checked: true } })
@@ -2888,7 +2890,7 @@ test('Your sceptre 3-way selector supports Rattling, Stoic (optional Discipline 
   submit(false)
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
   assert.equal(requests.at(-1).options.overrides.discipline_level, 5)
-  assert.equal(encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }), '?v=2&disc=5')
+  assert.equal(encodeShareUrl({ overrides: requests.at(-1).options.overrides, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }), '?v=3&fw=0&disc=5')
   assert.match(text(view.nodes().find(n => n.props?.['aria-label'] === 'Current overrides')), /Discipline Lv 5 \(\+41 ES, 0 Spirit\)/)
   const withDisc5 = await runWorker(requests.at(-1))
   assert.ok(withDisc5.result, withDisc5.error)
@@ -3046,17 +3048,17 @@ test('Your sceptre 3-way selector supports Rattling, Stoic (optional Discipline 
   assert.equal(sidebarSpiritNote(), 'No Warrior sceptre')
   assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
 
-  // Reset restores fresh neutral defaults (Other / no sceptre, 0 free Warriors).
+  // Reset restores fresh Early campaign defaults (Rattling Sceptre, 2 free Warriors).
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(items.has(savedInputsKey), false)
-  assert.equal(sceptreRadio(view, 'other').props.checked, true)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
   assertAbsent(customBanner())
-  assert.equal(sidebarSpiritNote(), 'No Warrior sceptre')
-  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
+  assert.equal(sidebarSpiritNote(), 'Rattling Sceptre (2 free Warriors)')
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
   assert.equal(requests.at(-1).options.overrides.discipline_level, undefined)
   const resetResult = await runWorker(requests.at(-1))
   assert.ok(resetResult.result, resetResult.error)
-  assert.equal(resetResult.result.snapshot.resources.freeWarriorsFromSceptre.value, 0)
+  assert.equal(resetResult.result.snapshot.resources.freeWarriorsFromSceptre.value, 2)
 })
 
 test("Your sceptre renders the 3-way sceptre selector with zero Spirit inputs while the Spirit helper sums flat Sceptre Spirit, gear, campaign and Beidat's Will", async t => {
@@ -3256,7 +3258,7 @@ test('collapsible Step 1/2 cards, one-line summaries, path-of-summoner localStor
   assert.equal(stepNode('step1').props.open, true)
   assert.equal(stepNode('step2').props.open, true)
   assert.equal(items.size, 0, 'First visit does not write collapse state or inputs to localStorage')
-  assert.equal(summaryText('step1'), '100 Spirit')
+  assert.equal(summaryText('step1'), '100 Spirit · 2 free Warriors')
   assert.equal(summaryText('step2'), 'Gem level 7 · 4 sockets · 6 minions enabled')
   // Live one-line summary updates as draft changes.
   selectSceptreOption(view, 'rattling')
@@ -3499,12 +3501,12 @@ test('share links sync applied inputs to the URL, copy the exact link, and resto
   view.control('hound-presence').props.onChange({ currentTarget: { checked: true } })
   assert.deepEqual(replaced, [], 'Typing unapplied drafts never touches the URL')
   submit()
-  assert.equal(location.search, '?v=2&spirit=150&lvl=12&qual=5&sock=3&on=hound')
+  assert.equal(location.search, '?v=3&spirit=150&lvl=12&qual=5&sock=3&on=hound')
   assert.equal(location.hash, '#calculator', 'The hash is preserved')
   select('army-ranking').props.onChange({ currentTarget: { value: 'singleTarget' } })
   select('army-scenario').props.onChange({ currentTarget: { value: 'reducedUptime' } })
   view.control('support-variants').props.onChange({ currentTarget: { checked: true } })
-  const sharedSearch = '?v=2&spirit=150&lvl=12&qual=5&sock=3&on=hound&metric=singleTarget&case=reducedUptime&variants=1'
+  const sharedSearch = '?v=3&spirit=150&lvl=12&qual=5&sock=3&on=hound&metric=singleTarget&case=reducedUptime&variants=1'
   assert.equal(location.search, sharedSearch, 'Rank for, preset and support variants update the URL')
   assert.equal(replaced.length, 4, 'One replaceState per applied change')
   const applied = workers.at(-1).request.options
@@ -3944,10 +3946,12 @@ test('MinionPool cost badges update live in the draft and breakpoints stay insid
   }
   for (const summary of view.nodes().filter(n => n.type === 'summary' && n.props?.class === 'list-heading army-heading')) assert.doesNotMatch(text(summary), /breakpoint|Efficiency check/)
   const posted = requests()
-  // Public defaults: 100 Spirit, 0 free Warriors, level 7 (Warrior 23, Frost Mage 46, Sniper 35), no efficiency, Hound locked.
-  assert.equal(badge('warrior'), '23 Spirit · max 4')
+  // Public defaults: 100 Spirit, 2 free Warriors (Rattling Sceptre), level 7 (Warrior 23, Frost Mage 46, Sniper 35), no efficiency, Hound locked.
+  assert.equal(badge('warrior'), '2 free + 23 Spirit · max 6')
   assert.equal(badge('frost-mage'), '46 Spirit · max 2')
   assert.equal(badge('sniper'), '35 Spirit · max 2')
+  selectSceptreOption(view, 'other')
+  assert.equal(badge('warrior'), '23 Spirit · max 4')
   selectSceptreOption(view, 'rattling')
   view.control('ascendancy-class').props.onChange({ currentTarget: { value: 'infernalist' } })
   assert.equal(badge('warrior'), '2 free + 23 Spirit · max 6')
@@ -4011,7 +4015,7 @@ test('auto-compare coalesces rapid edits into one search after the quiet period 
   assert.equal(ui.allRequests.at(-1).options.overrides.spirit, 55, 'The search uses the final draft')
   assert.equal(ui.workers.at(-1), warm, 'The idle warm worker is reused')
   assert.equal(warm.terminated, false)
-  assert.deepEqual(ui.replaced.slice(urls), ['/?v=2&spirit=55'], 'The address bar updates once for the settled inputs')
+  assert.deepEqual(ui.replaced.slice(urls), ['/?v=3&spirit=55'], 'The address bar updates once for the settled inputs')
   t.mock.timers.tick(5000)
   assert.equal(ui.allRequests.length, requests + 1, 'No polling follows the applied search')
   assert.equal(ui.replaced.length, urls + 1)
@@ -4062,7 +4066,7 @@ test('auto-compare cancels an in-flight search, ignores its stale reply and serv
   ui.spirit('50'); t.mock.timers.tick(ui.view.autoCompareDelayMs)
   assert.equal(fresh.requests.length, 2, 'Cached inputs post no worker message')
   assert.ok(ui.cards() > 0)
-  assert.equal(ui.location.search, '?v=2&spirit=50')
+  assert.equal(ui.location.search, '?v=3&spirit=50')
 })
 
 test('auto-compare waits through cleared or invalid fields without clearing results or alerting', async t => {
@@ -4585,7 +4589,7 @@ test('Priority selector reruns the worker and syncs the Fit formula, Copy text, 
     assert.equal(requests.length, before + 1, `${objective} reruns the worker`)
     assert.equal(requests.at(-1).options.objective, objective)
     assert.equal(select('army-objective').props.value, objective)
-    assert.equal(location.search, objective === 'balanced' ? '' : `?v=2&obj=${objective}`, `${objective} share URL`)
+    assert.equal(location.search, objective === 'balanced' ? '' : `?v=3&obj=${objective}`, `${objective} share URL`)
     const result = respond()
     assert.equal(result.objective, objective)
     seen.set(objective, result.rows.map(row => row.candidate.id))
@@ -4611,7 +4615,7 @@ test('Priority selector reruns the worker and syncs the Fit formula, Copy text, 
   }
   assert.notDeepEqual(seen.get('dps'), seen.get('defensive'), 'Priorities change the ranking at public defaults')
   await view.control('copy-share-link').props.onClick()
-  assert.equal(copied.at(-1), 'https://summoner.example/?v=2#calculator', 'Copy share link on Balanced default emits explicit ?v=2 so reopening overrides recipient saved inputs')
+  assert.equal(copied.at(-1), 'https://summoner.example/?v=3#calculator', 'Copy share link on Balanced default emits explicit ?v=3 so reopening overrides recipient saved inputs')
 })
 
 test('a shared Priority link restores the selector and first search, and an unknown Priority shows a plain notice', async t => {
@@ -5064,7 +5068,7 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   assert.ok(sidebar(), 'Setup sidebar renders')
   assert.equal(sidebar().props['aria-label'], 'Setup summary')
   assert.deepEqual(sidebarPairs(), {
-    Spirit: '100 SpiritNo Warrior sceptre',
+    Spirit: '100 SpiritRattling Sceptre (2 free Warriors)',
     'Gem level': 'Level 7',
     Sockets: '4 sockets',
     Minions: '6 enabled',
@@ -5112,7 +5116,7 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   view.control('support-sockets').props.onChange({ currentTarget: { value: '5' } })
   view.control('frost-mage-pin').props.onClick()
   assert.deepEqual(sidebarPairs(), {
-    Spirit: '150 SpiritNo Warrior sceptre',
+    Spirit: '150 SpiritRattling Sceptre (2 free Warriors)',
     'Gem level': 'Level 7 +2',
     Sockets: '5 sockets',
     Minions: '6 enabled · 1 pinned',
@@ -5195,7 +5199,7 @@ test('setup sidebar renders live setup summary, status transitions, Compare/Save
   // Reset returns to Default setup.
   view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
   assert.equal(text(statusNode()), 'Default setup')
-  assert.equal(sidebarPairs().Spirit, '100 SpiritNo Warrior sceptre')
+  assert.equal(sidebarPairs().Spirit, '100 SpiritRattling Sceptre (2 free Warriors)')
 })
 
 test('setup sidebar quick-edit controls mirror main-form draft state, Priority select, and compact support-limit warning', async t => {
@@ -6518,13 +6522,13 @@ test('issue links default to REPO_URL/issues/new on sidebar and every lineup car
   const updatedHref = sidebarLink().props.href
   const updatedParsed = new URL(updatedHref)
   assert.equal(updatedParsed.searchParams.get('template'), 'wrong-number.yml')
-  assert.equal(updatedParsed.searchParams.get('share-link'), 'https://summoner-of-exile.vercel.app/?v=2&spirit=150&variants=1')
+  assert.equal(updatedParsed.searchParams.get('share-link'), 'https://summoner-of-exile.vercel.app/?v=3&spirit=150&variants=1')
   assert.equal(updatedParsed.searchParams.get('game-patch'), research.planning_catalog.source.game_patch)
   assert.equal(updatedParsed.searchParams.get('browser'), 'MockChrome/130 (1607x900)')
 
   const updatedCardParsed = new URL(firstCardLink().props.href)
   assert.equal(updatedCardParsed.searchParams.get('template'), 'wrong-number.yml')
-  assert.equal(updatedCardParsed.searchParams.get('share-link'), 'https://summoner-of-exile.vercel.app/?v=2&spirit=150&variants=1')
+  assert.equal(updatedCardParsed.searchParams.get('share-link'), 'https://summoner-of-exile.vercel.app/?v=3&spirit=150&variants=1')
   assert.match(updatedCardParsed.searchParams.get('lineup'), /^#1 \(/)
   assert.match(updatedCardParsed.searchParams.get('calculation-trace'), /^Lineup #1 \(/)
 
@@ -6559,7 +6563,7 @@ test('issue links default to REPO_URL/issues/new on sidebar and every lineup car
     holdView.control('spirit').props.onInput(inputEvent('240'))
     const holdForm = holdView.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning')
     holdForm.props.onSubmit({ preventDefault() {}, submitter: null })
-    assert.equal(globalThis.location.search, '?v=2&spirit=240', 'Applying Compare updates the browser address bar to the new applied setup')
+    assert.equal(globalThis.location.search, '?v=3&spirit=240', 'Applying Compare updates the browser address bar to the new applied setup')
     // Previous cards stay visible while worker is pending and compareFeedbackMinMs has not elapsed.
     assert.ok(Boolean(holdCardLink()), 'Previous cards remain visible during held Compare transition')
     assert.equal(
@@ -6568,14 +6572,14 @@ test('issue links default to REPO_URL/issues/new on sidebar and every lineup car
       'Card report link stays pinned to the displayed result setup until the new search result commits',
     )
     // Copy share link copies the displayed lineup's setup while Compare is still pending,
-    // without rewinding the browser address bar away from ?v=2&spirit=240.
+    // without rewinding the browser address bar away from ?v=3&spirit=240.
     const replaceCountBeforeCopy = replacedUrls.length
     const copyShareBtn = holdView.nodes().find(n => n.type === 'button' && text(n) === 'Copy share link')
     assert.ok(Boolean(copyShareBtn), 'Copy share link button exists')
     await copyShareBtn.props.onClick()
-    assert.equal(copiedLinks.at(-1), 'https://summoner-of-exile.vercel.app/?v=2', 'Copy share link carries explicit ?v=2 for the displayed neutral lineup during held Compare')
+    assert.equal(copiedLinks.at(-1), 'https://summoner-of-exile.vercel.app/?v=3', 'Copy share link carries explicit ?v=3 for the displayed default lineup during held Compare')
     assert.equal(replacedUrls.length, replaceCountBeforeCopy, 'Copy share link during held Compare does not call replaceState')
-    assert.equal(globalThis.location.search, '?v=2&spirit=240', 'Address bar stays on ?v=2&spirit=240 after Copy share link during held Compare')
+    assert.equal(globalThis.location.search, '?v=3&spirit=240', 'Address bar stays on ?v=3&spirit=240 after Copy share link during held Compare')
 
     const nextResult = compareMinionOptions(defaultPublicJournal, research, { overrides: { spirit: 240 } })
     workers.at(-1).onmessage({ data: { result: nextResult } })
@@ -6588,10 +6592,10 @@ test('issue links default to REPO_URL/issues/new on sidebar and every lineup car
     await new Promise(resolve => setTimeout(resolve, 300))
     assert.equal(
       new URL(holdCardLink().props.href).searchParams.get('share-link'),
-      'https://summoner-of-exile.vercel.app/?v=2&spirit=240',
+      'https://summoner-of-exile.vercel.app/?v=3&spirit=240',
       'Card report link updates to the new setup once the new result is revealed',
     )
-    assert.equal(globalThis.location.search, '?v=2&spirit=240', 'Address bar remains synced to ?v=2&spirit=240 after held Compare completes')
+    assert.equal(globalThis.location.search, '?v=3&spirit=240', 'Address bar remains synced to ?v=3&spirit=240 after held Compare completes')
   } finally {
     if (prevClipboard) Object.defineProperty(globalThis.navigator, 'clipboard', prevClipboard)
     else delete globalThis.navigator.clipboard
@@ -7584,7 +7588,7 @@ test('Sceptre ally mods (optional) drawer updates badge, Step 1 summary, worker 
     minion_life_percent: 24,
     ally_added_attack_physical: [2, 4],
   })
-  assert.equal(address.location.search, '?v=2&smods=as:7,life:24,phys:2-4')
+  assert.equal(address.location.search, '?v=3&smods=as:7,life:24,phys:2-4')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)).sceptre_mods, {
     ally_attack_speed_percent: 7,
     minion_life_percent: 24,
@@ -8487,7 +8491,7 @@ test('Ascendancy (optional) Infernalist drawer, scored/unscored toggles, Clear, 
     infernal_covenant: true,
     minion_revive_speed: true,
   })
-  assert.equal(address.location.search, '?v=2&asc=inf.dmg.life.ktash.cov.rev')
+  assert.equal(address.location.search, '?v=3&asc=inf.dmg.life.ktash.cov.rev')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)).ascendancy, {
     class: 'infernalist',
     minion_damage_node: true,
@@ -8609,7 +8613,7 @@ test('Ascendancy (optional) Lich drawer, explicit uptime presets, Blackened Hear
     incessant_cacophony: true,
     crystalline_phylactery: true,
   })
-  assert.equal(address.location.search, '?v=2&asc=lich.nc.u80.bh.m1200.rts.ic.cp')
+  assert.equal(address.location.search, '?v=3&asc=lich.nc.u80.bh.m1200.rts.ic.cp')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)).ascendancy, {
     class: 'lich',
     necromantic_conduit: true,
@@ -8723,7 +8727,7 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   // Save + Compare: encodes compact nosup=all, saves all 37 excluded supports, and ranks bare lineups with bare note.
   submit(true)
   assert.deepEqual(requests.at(-1).options.overrides.excluded_supports, allSupports)
-  assert.equal(address.location.search, '?v=2&nosup=all')
+  assert.equal(address.location.search, '?v=3&nosup=all')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)).excluded_supports, allSupports)
 
   const bareReq = workers.at(-1).request
@@ -8784,7 +8788,7 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   // Exclude all again, Save, and reload from localStorage: restores all 37 excluded cleanly.
   view.control('support-pool-exclude-all').props.onClick()
   submit(true)
-  assert.equal(address.location.search, '?v=2&nosup=all')
+  assert.equal(address.location.search, '?v=3&nosup=all')
   view.dispose()
   address.location.search = ''
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
@@ -8810,11 +8814,11 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   assert.match(text(supportPool()), /All 42 supports/)
   submit(false)
   assert.equal(requests.at(-1).options.overrides.excluded_supports, undefined)
-  assert.match(address.location.search, /^\?v=2&fw=2&groups=/)
+  assert.match(address.location.search, /^\?v=3&groups=/)
 
-  // Load ?v=2&nosup=all share URL and test pin-preservation parity cleanly on v=2 neutral setup.
+  // Load ?v=3&nosup=all share URL and test pin-preservation parity cleanly on v=3 default setup.
   view.dispose()
-  address.location.search = '?v=2&nosup=all'
+  address.location.search = '?v=3&nosup=all'
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   view.control('support-pool-select-all').props.onClick()
   submit(false)
@@ -8830,18 +8834,18 @@ test('Support pool Exclude all, bare-lineup note, require_full_supports diagnost
   const bulkWithPin = JSON.parse(items.get(savedInputsKey))
   assert.deepEqual(bulkWithPin.required_groups, ['warrior'])
   assert.equal(bulkWithPin.excluded_supports.length, allSupports.length)
-  assert.equal(address.location.search, '?v=2&pin=warrior&nosup=all')
+  assert.equal(address.location.search, '?v=3&pin=warrior&nosup=all')
 
   view.control('support-pool-select-all').props.onClick()
   submit(true)
-  assert.equal(address.location.search, '?v=2&pin=warrior')
+  assert.equal(address.location.search, '?v=3&pin=warrior')
   assert.equal(JSON.parse(items.get(savedInputsKey)).excluded_supports, undefined)
   for (const name of allSupports) {
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
     view.control(`support-${slug}`).props.onChange({ currentTarget: { checked: false } })
   }
   submit(true)
-  assert.equal(address.location.search, '?v=2&pin=warrior&nosup=all', 'Unticking all supports individually produces the same compact URL as Exclude all')
+  assert.equal(address.location.search, '?v=3&pin=warrior&nosup=all', 'Unticking all supports individually produces the same compact URL as Exclude all')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)), bulkWithPin, 'Exclude all matches unticking every support one by one')
   assert.equal(warriorPin.props['aria-pressed'], true)
   assert.equal(view.control('support-pool-exclude-all').props.disabled, true)
@@ -9089,7 +9093,7 @@ test('Super copy button exports exact full Markdown, preserves short Copy, handl
     view.control('spirit').props.onInput(inputEvent('240'))
     const form = view.nodes().find(n => n.type === 'form' && n.props?.id === 'minion-planning')
     form.props.onSubmit({ preventDefault() {}, submitter: null })
-    assert.equal(globalThis.location.search, '?v=2&spirit=240', 'Address bar updates to applied setup')
+    assert.equal(globalThis.location.search, '?v=3&spirit=240', 'Address bar updates to applied setup')
 
     await superBtn().props.onClick()
     assert.ok(
@@ -9109,7 +9113,7 @@ test('Super copy button exports exact full Markdown, preserves short Copy, handl
     await new Promise(resolve => setTimeout(resolve, 300))
     await superBtn().props.onClick()
     assert.ok(
-      copied.at(-1).includes('**Share link**: https://summoner-of-exile.vercel.app/?v=2&spirit=240\n'),
+      copied.at(-1).includes('**Share link**: https://summoner-of-exile.vercel.app/?v=3&spirit=240\n'),
       'Super copy updates to new share URL once the new result reveals',
     )
 
@@ -9376,7 +9380,7 @@ test('Map modifiers drawer in Step 1 supports T4 presets, manual inputs, localSt
     monster_speed_pct: 15,
     monster_extra_damage_pct: 24,
   })
-  assert.equal(address.location.search, '?v=2&mmods=ele:40,life:30,dmg:24,spd:15,extra:24')
+  assert.equal(address.location.search, '?v=3&mmods=ele:40,life:30,dmg:24,spd:15,extra:24')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)).map_mods, {
     monster_elemental_resistance_pct: 40,
     monster_more_life_pct: 30,
@@ -9660,7 +9664,7 @@ test('Skill gems by level pre-shows blank Lv 1-5 rows by default without alterin
   submit('save-inputs')
   const savedPayload = JSON.parse(items.get(savedInputsKey))
   assert.deepEqual(savedPayload, publicDefaultInputs, 'Saved payload matches publicDefaultInputs identically with skill_gems_by_level omitted')
-  assert.equal(items.get(savedInputsVersionKey), '2')
+  assert.equal(items.get(savedInputsVersionKey), '3')
   assert.equal(savedPayload.skill_gems_by_level, undefined)
   assert.equal(address.location.search, '')
 
@@ -9915,7 +9919,7 @@ test('Per-minion support sockets control in MinionPool updates summaries, worker
   assert.doesNotMatch(summaryText('step2'), /2–4 sockets/)
   submit('compare-inputs')
   assert.equal(requests.at(-1).options.overrides.groups?.['frost-mage'], undefined)
-  assert.equal(address.location.search, '?v=2&sock=2')
+  assert.equal(address.location.search, '?v=3&sock=2')
 
   // Explicit 3 vs Default (3) through the actual select controls: changing global default to 4 keeps explicit 3 pinned.
   view.control('support-sockets').props.onChange({ currentTarget: { value: '3' } })
@@ -10100,7 +10104,7 @@ test('Advanced assumptions Effective Chaos resistance input updates worker overr
   submit('save-inputs')
   assert.equal(requests.at(-1).options.overrides.target?.chaos_resistance, 50)
   assert.equal(requests.at(-1).options.overrides.target?.boss_preset, 'arbiter-of-ash')
-  assert.equal(address.location.search, '?v=2&boss=arbiter-of-ash&target=chaos_resistance:50')
+  assert.equal(address.location.search, '?v=3&boss=arbiter-of-ash&target=chaos_resistance:50')
   const saved = JSON.parse(items.get(savedInputsKey))
   assert.equal(saved.target?.chaos_resistance, 50)
   assert.match(fullText(), /Cold \/ Fire \/ Lightning -15% \/ 45% \/ 0% · Chaos 50%/)
@@ -10273,27 +10277,27 @@ test('Front door states the use case with example line, neutral defaults, explic
   assert.match(text(defaultsHint), /^Early campaign defaults — set yours\./)
   assert.doesNotMatch(`${text(lede)}\n${text(example)}\n${text(defaultsHint)}`, /;/)
 
-  // Neutral first-visit defaults: Other / no sceptre (0 free Warriors), 100 Spirit, level 7, Infernal Hound locked.
-  assert.equal(sceptreRadio(view, 'other').props.checked, true)
-  assert.equal(sceptreRadio(view, 'rattling').props.checked, false)
-  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
+  // Early campaign first-visit defaults: Rattling Sceptre (2 free Warriors), 100 Spirit, level 7, Infernal Hound locked.
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
+  assert.equal(sceptreRadio(view, 'other').props.checked, false)
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
   assert.equal(valueOf(view.control('spirit')), 100)
   assert.equal(valueOf(view.control('effective-level')), 7)
   assertAbsent(view.control('hound-presence'), 'Infernal Hound starts locked and hidden for non-Infernalists')
 
-  // Copying a neutral setup emits explicit ?v=2 so reopening it over different localStorage saved inputs loads the neutral setup.
+  // Copying a default setup emits explicit ?v=3 so reopening it over different localStorage saved inputs loads the default setup.
   await view.control('copy-share-link').props.onClick()
-  const copiedNeutral = address.copied.at(-1)
-  assert.equal(new URL(copiedNeutral).search, '?v=2', 'Copy share link on neutral setup keeps ?v=2 version marker')
-  assert.equal(address.location.search, '?v=2', 'Address bar carries ?v=2 after copying neutral share link')
+  const copiedDefault = address.copied.at(-1)
+  assert.equal(new URL(copiedDefault).search, '?v=3', 'Copy share link on default setup keeps ?v=3 version marker')
+  assert.equal(address.location.search, '?v=3', 'Address bar carries ?v=3 after copying default share link')
   view.dispose()
-  items.set(savedInputsKey, JSON.stringify({ spirit: 250, free_warriors_from_sceptre: 2, effective_level: 14 }))
-  address.location.search = new URL(copiedNeutral).search
+  items.set(savedInputsKey, JSON.stringify({ spirit: 250, free_warriors_from_sceptre: 0, effective_level: 14 }))
+  address.location.search = new URL(copiedDefault).search
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
-  assert.equal(valueOf(view.control('spirit')), 100, 'Reopening ?v=2 overrides recipient localStorage saved Spirit')
-  assert.equal(valueOf(view.control('effective-level')), 7, 'Reopening ?v=2 overrides recipient localStorage saved Gem level')
-  assert.equal(sceptreRadio(view, 'other').props.checked, true, 'Reopening ?v=2 restores Other / no sceptre (0 free Warriors)')
-  assertAbsent(view.control('hound-presence'), 'Reopening ?v=2 keeps Infernal Hound locked')
+  assert.equal(valueOf(view.control('spirit')), 100, 'Reopening ?v=3 overrides recipient localStorage saved Spirit')
+  assert.equal(valueOf(view.control('effective-level')), 7, 'Reopening ?v=3 overrides recipient localStorage saved Gem level')
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true, 'Reopening ?v=3 restores Rattling Sceptre (2 free Warriors)')
+  assertAbsent(view.control('hound-presence'), 'Reopening ?v=3 keeps Infernal Hound locked')
 
   // Show unavailable exposes Infernal Hound with manual unlock still possible.
   view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
@@ -10305,7 +10309,7 @@ test('Front door states the use case with example line, neutral defaults, explic
   houndBox.props.onChange({ currentTarget: { checked: true } })
   assert.equal(view.control('hound-presence').props.checked, true)
   view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: null })
-  assert.equal(address.location.search, '?v=2&on=hound')
+  assert.equal(address.location.search, '?v=3&on=hound')
 
   // Pre-pos-bc94 v=1 links preserve 2 free Warriors (when fw omitted) AND legacy Hound availability (available, unchecked), even for Lich.
   view.dispose()
@@ -10319,7 +10323,7 @@ test('Front door states the use case with example line, neutral defaults, explic
   assert.ok(view.control('hound-presence'), 'v=1 Lich link preserves legacy Infernal Hound availability in Step 2')
   assert.equal(view.control('hound-presence').props.checked, false)
 
-  // Loading ?v=1&fw=0 and clicking Copy share link emits a versioned ?v=2 URL that overrides recipient saved inputs on reopen.
+  // Loading ?v=1&fw=0 and clicking Copy share link emits a versioned ?v=3 URL that overrides recipient saved inputs on reopen.
   view.dispose()
   address.location.search = '?v=1&fw=0'
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
@@ -10327,7 +10331,7 @@ test('Front door states the use case with example line, neutral defaults, explic
   assert.ok(view.control('hound-presence'), '?v=1&fw=0 preserves legacy Hound availability')
   await view.control('copy-share-link').props.onClick()
   const copiedV1Fw0 = address.copied.at(-1)
-  assert.ok(new URL(copiedV1Fw0).search.startsWith('?v=2'), 'Copy share link after ?v=1&fw=0 keeps ?v=2 version marker')
+  assert.ok(new URL(copiedV1Fw0).search.startsWith('?v=3'), 'Copy share link after ?v=1&fw=0 keeps ?v=3 version marker')
   view.dispose()
   items.set(savedInputsKey, JSON.stringify({ spirit: 280, free_warriors_from_sceptre: 2, effective_level: 15 }))
   address.location.search = new URL(copiedV1Fw0).search
@@ -10335,6 +10339,16 @@ test('Front door states the use case with example line, neutral defaults, explic
   assert.equal(valueOf(view.control('spirit')), 100, 'Reopening copied ?v=1&fw=0 link overrides recipient saved inputs')
   assert.equal(sceptreRadio(view, 'other').props.checked, true)
   assert.ok(view.control('hound-presence'))
+
+  // Links created under v=2 (between pos-bc94 and pos-hyp7.1) decode omitted fw to 0 (Other / no sceptre) and keep Hound locked!
+  view.dispose()
+  items.clear()
+  address.location.search = '?v=2&spirit=150'
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(valueOf(view.control('spirit')), 150)
+  assert.equal(sceptreRadio(view, 'other').props.checked, true, 'v=2 link with omitted fw restores Other / no sceptre (0 free Warriors)')
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
+  assertAbsent(view.control('hound-presence'), 'v=2 link keeps Infernal Hound locked')
   view.dispose()
 })
 
@@ -10372,39 +10386,39 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
   assert.equal(legacyFalseSnap.groups.find(g => g.id === 'hound').inputs.summoned.value, false)
   view.dispose()
 
-  // 1c. Saving a fresh neutral build writes savedInputsVersionKey='2', keeps savedInputsKey clean, remounts locked & hidden, and unlocks Hound when Infernalist is later selected.
+  // 1c. Saving a fresh default build writes savedInputsVersionKey='3', keeps savedInputsKey clean, remounts locked & hidden, and unlocks Hound when Infernalist is later selected.
   items.clear()
   view = await clientView(t, WorkerClass)
   submitOf(view, true)
-  assert.equal(items.get(savedInputsVersionKey), '2', 'Save writes version 2 storage marker')
-  assert.equal(JSON.parse(items.get(savedInputsKey)).groups?.hound, undefined, 'Saved neutral payload omits groups.hound cleanly')
+  assert.equal(items.get(savedInputsVersionKey), '3', 'Save writes version 3 storage marker')
+  assert.equal(JSON.parse(items.get(savedInputsKey)).groups?.hound, undefined, 'Saved default payload omits groups.hound cleanly')
   assert.equal(requests.at(-1).options.overrides.groups?.hound, undefined)
   assert.equal(sidebarStatusOf(view), 'Saved')
   view.dispose()
   view = await clientView(t, WorkerClass)
-  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
   assert.equal(requests.at(-1).options.overrides.groups?.hound, undefined)
-  assertAbsent(view.control('hound-presence'), 'Remounted neutral save keeps Infernal Hound locked and hidden')
-  assert.equal(sidebarStatusOf(view), 'Saved', 'Remounted neutral save reports no unsaved changes')
+  assertAbsent(view.control('hound-presence'), 'Remounted v3 save keeps Infernal Hound locked and hidden')
+  assert.equal(sidebarStatusOf(view), 'Saved', 'Remounted v3 save reports no unsaved changes')
   assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === 'hound').eligible, false)
   selectAscOf(view, 'infernalist')
   submitOf(view, false)
-  assert.ok(view.control('hound-presence'), 'Selecting Infernalist after remounting a neutral save unlocks Hound')
+  assert.ok(view.control('hound-presence'), 'Selecting Infernalist after remounting a v3 save unlocks Hound')
   assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === 'hound').eligible, true)
   view.dispose()
 
-  // 1d. Saving an explicit Hound lock (?v=2&on=hound&pin=hound with groups.hound.unlocked:false) and remounting without query preserves the explicit lock even after selecting Infernalist.
+  // 1d. Saving an explicit Hound lock (?v=3&on=hound&pin=hound with groups.hound.unlocked:false) and remounting without query preserves the explicit lock even after selecting Infernalist.
   items.clear()
-  address.location.search = '?v=2&on=hound&pin=hound&groups=%7B%22hound%22%3A%7B%22unlocked%22%3Afalse%7D%7D'
+  address.location.search = '?v=3&on=hound&pin=hound&groups=%7B%22hound%22%3A%7B%22unlocked%22%3Afalse%7D%7D'
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   assert.equal(requests.at(-1).options.overrides.groups?.hound?.unlocked, false)
   submitOf(view, true)
-  assert.equal(items.get(savedInputsVersionKey), '2')
+  assert.equal(items.get(savedInputsVersionKey), '3')
   assert.equal(JSON.parse(items.get(savedInputsKey)).groups?.hound?.unlocked, false)
   view.dispose()
   address.location.search = ''
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
-  assert.equal(requests.at(-1).options.overrides.groups?.hound?.unlocked, false, 'Remounting a v2 save preserves explicit groups.hound.unlocked:false')
+  assert.equal(requests.at(-1).options.overrides.groups?.hound?.unlocked, false, 'Remounting a v3 save preserves explicit groups.hound.unlocked:false')
   selectAscOf(view, 'infernalist')
   submitOf(view, false)
   const explicitLockInfernalistSnap = normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides)
@@ -10412,9 +10426,24 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
   assert.ok(explicitLockInfernalistSnap.diagnostics.some(d => d.code === 'pinned-unavailable'), 'Explicit saved lock preserves pinned-unavailable after selecting Infernalist')
   view.dispose()
 
-  // 2. Opening ?v=2&asc=inf&on=hound&pin=hound, clearing Infernalist, and copying the share link preserves Hound ineligibility and pinned-unavailable on reopen.
+  // 1e. Mounting a v=2 storage record with explicit groups.hound.unlocked:false also preserves the explicit lock and fw=0 even after selecting Infernalist.
   items.clear()
-  address.location.search = '?v=2&asc=inf&on=hound&pin=hound'
+  items.set(savedInputsVersionKey, '2')
+  items.set(savedInputsKey, JSON.stringify({ spirit: 120, effective_level: 7, required_groups: ['hound'], groups: { hound: { unlocked: false, summoned: true } } }))
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0, 'v=2 save preserves omitted fw=0')
+  assert.equal(requests.at(-1).options.overrides.groups?.hound?.unlocked, false, 'Mounting a v=2 save preserves explicit groups.hound.unlocked:false')
+  selectAscOf(view, 'infernalist')
+  submitOf(view, false)
+  const v2ExplicitLockSnap = normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides)
+  assert.equal(v2ExplicitLockSnap.groups.find(g => g.id === 'hound').eligible, false, 'v=2 explicit Hound lock stays locked even after selecting Infernalist')
+  assert.ok(v2ExplicitLockSnap.diagnostics.some(d => d.code === 'pinned-unavailable'), 'v=2 explicit Hound lock preserves pinned-unavailable after selecting Infernalist')
+  view.dispose()
+
+  // 2. Opening ?v=3&asc=inf&on=hound&pin=hound, clearing Infernalist, and copying the share link preserves Hound ineligibility and pinned-unavailable on reopen.
+  items.clear()
+  address.location.search = '?v=3&asc=inf&on=hound&pin=hound'
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   assert.equal(view.control('ascendancy-class').props.value, 'infernalist')
   assert.equal(view.control('hound-presence').props.checked, true)
@@ -10429,7 +10458,7 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
   assert.ok(beforeCopySnap.diagnostics.some(d => d.code === 'pinned-unavailable'), 'Clearing Infernalist reports pinned-unavailable before copying')
   await view.control('copy-share-link').props.onClick()
   const copiedAfterClear = address.copied.at(-1)
-  assert.equal(new URL(copiedAfterClear).search, '?v=2&pin=hound', 'Copied link omits on=hound so Hound stays ineligible on reopen')
+  assert.equal(new URL(copiedAfterClear).search, '?v=3&pin=hound', 'Copied link omits on=hound so Hound stays ineligible on reopen')
   view.dispose()
   address.location.search = new URL(copiedAfterClear).search
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
@@ -10440,7 +10469,7 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
 
   // 3a. With asc=inf AND groups.hound.unlocked: false, checking Hound under Show unavailable unlocks Hound, preserves unlocked:true through Copy & reopen, and survives clearing Infernalist.
   items.clear()
-  address.location.search = '?v=2&asc=inf&groups=%7B%22hound%22%3A%7B%22unlocked%22%3Afalse%7D%7D'
+  address.location.search = '?v=3&asc=inf&groups=%7B%22hound%22%3A%7B%22unlocked%22%3Afalse%7D%7D'
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   assert.equal(view.control('ascendancy-class').props.value, 'infernalist')
   const lockedNote = view.nodes().find(n => n.props?.class === 'ascendancy-unlock-note')
@@ -10465,7 +10494,7 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
   assert.equal(unlockedSnap.groups.find(g => g.id === 'hound').inputs.summoned.value, true)
   await view.control('copy-share-link').props.onClick()
   const copiedDeliberateUnlock = address.copied.at(-1)
-  assert.equal(new URL(copiedDeliberateUnlock).search, '?v=2&asc=inf&on=hound&groups=%7B%22hound%22:%7B%22unlocked%22:true%7D%7D')
+  assert.equal(new URL(copiedDeliberateUnlock).search, '?v=3&asc=inf&on=hound&groups=%7B%22hound%22:%7B%22unlocked%22:true%7D%7D')
   view.dispose()
   address.location.search = new URL(copiedDeliberateUnlock).search
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
@@ -10479,7 +10508,7 @@ test('Legacy saves preserve Infernal Hound availability, neutral saves stay lock
 
   // 3b. With asc=inf AND groups.hound.unlocked: false, importing a PoB2 code with Infernal Hound sets unlocked:true and survives clearing Infernalist.
   items.clear()
-  address.location.search = '?v=2&asc=inf&groups=%7B%22hound%22%3A%7B%22unlocked%22%3Afalse%7D%7D'
+  address.location.search = '?v=3&asc=inf&groups=%7B%22hound%22%3A%7B%22unlocked%22%3Afalse%7D%7D'
   view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
   const houndPobCode = await encodeXmlToPobCode(`<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
@@ -10529,7 +10558,7 @@ test('Save rolls back storage atomically when QuotaExceededError hits either sav
       storage.setItem = originalSetItem
       view = await clientView(t, WorkerClass)
       assert.equal(valueOf(view.control('spirit')), 100, 'Reload restores clean fresh default Spirit')
-      assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
+      assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
       assertAbsent(view.control('hound-presence'), 'Reload keeps Infernal Hound locked and hidden')
       view.dispose()
     })
@@ -10561,6 +10590,35 @@ test('Save rolls back storage atomically when QuotaExceededError hits either sav
       assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2, 'Reload preserves legacy Rattling Sceptre migration')
       assert.ok(view.control('hound-presence'), 'Reload preserves legacy Hound availability')
       assert.equal(view.control('hound-presence').props.checked, false)
+      view.dispose()
+    })
+
+    await t.test(`QuotaExceededError on ${failingKey} over an existing v=2 save`, async t => {
+      const v2Payload = JSON.stringify({ spirit: 160, effective_level: 9 })
+      const { items, storage } = browserStorage(t, { [savedInputsVersionKey]: '2', [savedInputsKey]: v2Payload })
+      const originalSetItem = storage.setItem
+      let view = await clientView(t, WorkerClass)
+      assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0, 'v=2 save starts with fw=0')
+      assertAbsent(view.control('hound-presence'), 'v=2 save keeps Infernal Hound locked')
+      storage.setItem = (key, value) => {
+        if (key === failingKey) {
+          const err = new Error('QuotaExceededError')
+          err.name = 'QuotaExceededError'
+          throw err
+        }
+        return originalSetItem(key, value)
+      }
+      view.control('spirit').props.onInput(inputEvent('260'))
+      submitSave(view)
+      assert.match(text(view.nodes().find(n => n.props?.role === 'alert')), /browser could not save/)
+      assert.equal(items.get(savedInputsKey), v2Payload, 'Failed save preserves prior v=2 payload verbatim')
+      assert.equal(items.get(savedInputsVersionKey), '2', 'Failed save rolls back version marker to 2')
+      view.dispose()
+      storage.setItem = originalSetItem
+      view = await clientView(t, WorkerClass)
+      assert.equal(valueOf(view.control('spirit')), 160, 'Reload restores prior v=2 Spirit')
+      assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0, 'Reload preserves v=2 fw=0')
+      assertAbsent(view.control('hound-presence'), 'Reload keeps Infernal Hound locked')
       view.dispose()
     })
   }
@@ -10630,7 +10688,7 @@ test('Step 0 ascendancy picker covers all 10 classes and 27 ascendancies, quick 
   selectAsc('oracle')
   submit(true)
   assert.deepEqual(requests.at(-1).options.overrides.ascendancy, { class: 'oracle' })
-  assert.equal(address.location.search, '?v=2&asc=oracle')
+  assert.equal(address.location.search, '?v=3&asc=oracle')
   assert.deepEqual(JSON.parse(items.get(savedInputsKey)).ascendancy, { class: 'oracle' })
 
   const req = workers.at(-1).request
@@ -10665,5 +10723,273 @@ test('Step 0 ascendancy picker covers all 10 classes and 27 ascendancies, quick 
   assert.equal(view.control('ascendancy-class').props.value, '')
   assertAbsent(noticeNode())
   assert.equal(requests.at(-1).options.overrides.ascendancy, undefined)
+  view.dispose()
+})
+
+test('Step 0 Where are you? stage picker populates editable presets, tracks manual edits, migrates legacy/v2/v3 localStorage cleanly, and resets to Early campaign', async t => {
+  const { items, storage } = browserStorage(t)
+  const address = browserAddress(t, '')
+  const requests = []
+  const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
+  const submit = (view, save = false) => view.nodes().find(n => n.type === 'form').props.onSubmit({ preventDefault() {}, submitter: save ? { name: 'save-inputs' } : null })
+  const stageCaption = view => text(view.nodes().find(n => n.props?.['data-stage-caption'] !== undefined))
+  const stageStatus = view => view.nodes().find(n => n.props?.['data-stage-status'] !== undefined)
+
+  // 1. Fresh load defaults to Early campaign (Lv 7, +0, 100 Spirit, Rattling Sceptre 2 free Warriors, Hound locked).
+  let view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(view.control('stage-early-campaign').props['aria-pressed'], true)
+  assert.equal(view.control('stage-late-campaign').props['aria-pressed'], false)
+  assert.equal(view.control('stage-early-maps').props['aria-pressed'], false)
+  assert.equal(view.control('stage-endgame').props['aria-pressed'], false)
+  assertAbsent(stageStatus(view))
+  assert.match(stageCaption(view), /Starting assumptions: Lv 7, \+0 minion levels, 100 Spirit, Rattling Sceptre \(2 free Warriors\)\. All values stay editable below\./)
+  assert.doesNotMatch(stageCaption(view), /;/)
+
+  // 2. Picking Stoic Discipline first, then clicking Late campaign / Early maps / Endgame applies each stage's values and restores Rattling Sceptre cleanly.
+  selectSceptreOption(view, 'stoic')
+  view.control('discipline-aura').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(sceptreRadio(view, 'stoic').props.checked, true)
+  assert.equal(text(stageStatus(view)), 'Customized')
+  assert.match(stageCaption(view), /Customized — starting assumptions were edited below/)
+
+  const stageChecks = [
+    ['late-campaign', 'Late campaign', 13, 2, 200, '?v=3&stage=late-campaign&spirit=200&lvl=13&bonus=2'],
+    ['early-maps', 'Early maps', 15, 4, 280, '?v=3&stage=early-maps&spirit=280&lvl=15&bonus=4'],
+    ['endgame', 'Endgame', 19, 8, 350, '?v=3&stage=endgame&spirit=350&lvl=19&bonus=8'],
+    ['early-campaign', 'Early campaign', 7, 0, 100, ''],
+  ]
+  for (const [id, label, lvl, bonus, spirit, expectedSearch] of stageChecks) {
+    view.control(`stage-${id}`).props.onClick()
+    assert.equal(view.control(`stage-${id}`).props['aria-pressed'], true, `${id} marked active`)
+    assertAbsent(stageStatus(view), `${id} unedited shows no edited badge`)
+    assert.equal(valueOf(view.control('effective-level')), lvl, `${id} sets Gem level ${lvl}`)
+    assert.equal(valueOf(view.control('gem-level-bonus')), bonus, `${id} sets + Minion skill levels ${bonus}`)
+    assert.equal(valueOf(view.control('spirit')), spirit, `${id} sets Spirit ${spirit}`)
+    assert.equal(sceptreRadio(view, 'rattling').props.checked, true, `${id} sets Rattling Sceptre`)
+    assertAbsent(view.control('discipline-aura'), `${id} clears Stoic Discipline`)
+    assert.match(stageCaption(view), new RegExp(`Starting assumptions: Lv ${lvl}, \\+${bonus} minion levels, ${spirit} Spirit, Rattling Sceptre \\(2 free Warriors\\)\\. All values stay editable below\\.`))
+    assert.doesNotMatch(stageCaption(view), /;/)
+    submit(view, false)
+    assert.equal(address.location.search, expectedSearch, `${id} syncs expected share URL`)
+    assert.equal(requests.at(-1).options.overrides.stage, id === 'early-campaign' ? undefined : id)
+  }
+
+  // 3. Pick Early maps -> manually edit Spirit to 310 -> edit sticks freely, other fields stay untouched, and UI shows Early maps (edited).
+  view.control('stage-early-maps').props.onClick()
+  view.control('spirit').props.onInput(inputEvent('310'))
+  assert.equal(valueOf(view.control('spirit')), 310)
+  assert.equal(valueOf(view.control('effective-level')), 15)
+  assert.equal(valueOf(view.control('gem-level-bonus')), 4)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
+  assert.equal(view.control('stage-early-maps').props['aria-pressed'], true)
+  assert.equal(text(stageStatus(view)), 'Early maps (edited)')
+  assert.match(stageCaption(view), /Early maps \(edited\) — started from Lv 15, \+4 minion levels, 280 Spirit, Rattling Sceptre \(2 free Warriors\)\. Your edits below are kept\./)
+  assert.doesNotMatch(stageCaption(view), /;/)
+  submit(view, true)
+  assert.equal(items.get(savedInputsVersionKey), '3')
+  assert.equal(JSON.parse(items.get(savedInputsKey)).stage, 'early-maps')
+  assert.equal(JSON.parse(items.get(savedInputsKey)).spirit, 310)
+  assert.equal(address.location.search, '?v=3&stage=early-maps&spirit=310&lvl=15&bonus=4')
+
+  // Reloading restores saved Early maps (edited) from localStorage v3; Reset restores Early campaign + Rattling + Hound locked.
+  view.dispose()
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(valueOf(view.control('spirit')), 310)
+  assert.equal(valueOf(view.control('effective-level')), 15)
+  assert.equal(valueOf(view.control('gem-level-bonus')), 4)
+  assert.equal(text(stageStatus(view)), 'Early maps (edited)')
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(valueOf(view.control('spirit')), 100)
+  assert.equal(valueOf(view.control('effective-level')), 7)
+  assert.equal(valueOf(view.control('gem-level-bonus')), 0)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true)
+  assert.equal(view.control('stage-early-campaign').props['aria-pressed'], true)
+  assertAbsent(stageStatus(view))
+  assertAbsent(view.control('hound-presence'))
+  view.dispose()
+
+  // 4. localStorage migration matrix: v=2 (pos-bc94) preserves omitted fw=0 and locked Hound; legacy preserves fw=2 and unlocked Hound; v=3 preserves fw=2 and locked Hound.
+  items.clear()
+  items.set(savedInputsVersionKey, '2')
+  items.set(savedInputsKey, JSON.stringify({ spirit: 160, effective_level: 9 }))
+  view = await clientView(t, WorkerClass)
+  assert.equal(valueOf(view.control('spirit')), 160)
+  assert.equal(sceptreRadio(view, 'other').props.checked, true, 'v=2 save with omitted fw migrates cleanly to 0 (Other / no sceptre)')
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 0)
+  assertAbsent(view.control('hound-presence'), 'v=2 save keeps Infernal Hound locked')
+  assert.equal(text(stageStatus(view)), 'Customized')
+
+  // Atomic rollback over existing v=2 save preserves v=2 marker and payload on QuotaExceededError.
+  const originalSetItem = storage.setItem
+  storage.setItem = (key, value) => {
+    if (key === savedInputsKey) {
+      const err = new Error('QuotaExceededError')
+      err.name = 'QuotaExceededError'
+      throw err
+    }
+    return originalSetItem(key, value)
+  }
+  view.control('spirit').props.onInput(inputEvent('220'))
+  submit(view, true)
+  assert.equal(items.get(savedInputsVersionKey), '2', 'Failed save over v=2 save rolls back version marker to 2')
+  assert.equal(items.get(savedInputsKey), JSON.stringify({ spirit: 160, effective_level: 9 }), 'Failed save over v=2 save preserves original v=2 payload')
+  storage.setItem = originalSetItem
+  view.dispose()
+
+  // v=3 sparse save restores Rattling (2) and locked Hound.
+  items.clear()
+  items.set(savedInputsVersionKey, '3')
+  items.set(savedInputsKey, JSON.stringify({ spirit: 200, effective_level: 13, gem_level_bonus: 2, stage: 'late-campaign' }))
+  view = await clientView(t, WorkerClass)
+  assert.equal(sceptreRadio(view, 'rattling').props.checked, true, 'v=3 save with omitted fw restores Rattling Sceptre (2 free Warriors)')
+  assert.equal(requests.at(-1).options.overrides.free_warriors_from_sceptre, 2)
+  assertAbsent(view.control('hound-presence'), 'v=3 save keeps Infernal Hound locked')
+  assert.equal(view.control('stage-late-campaign').props['aria-pressed'], true)
+  assertAbsent(stageStatus(view))
+  view.dispose()
+
+  // 5. Equipping two-handed Chober Chaber then picking Endgame or Early campaign keeps Chober Chaber equipped, keeps fw=0, treats conflict-adjusted values as matching the selected stage, and shows the notice right inside Step 0 even with the Unique items drawer collapsed.
+  items.clear()
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  const stagePickerBlock = () => view.nodes().find(n => n.props?.['data-stage-picker'] !== undefined)
+  const collectSubtree = node => !node || typeof node !== 'object' ? [] : [node, ...(node.children ?? []).flatMap(collectSubtree)]
+  const stageNoticeInStep0 = () => collectSubtree(stagePickerBlock()).find(n => n.props?.['data-stage-sceptre-notice'] !== undefined)
+  const uniqueDrawer = () => view.nodes().find(n => String(n.props?.class ?? '').includes('unique-items-drawer'))
+  const sceptreStatusNotices = () => view.nodes().filter(n => n.props?.role === 'status' && String(n.props?.class ?? '').includes('unique-sceptre-notice'))
+  const drawerSceptreNotices = () => collectSubtree(uniqueDrawer()).filter(n => n.props?.role === 'status' && String(n.props?.class ?? '').includes('unique-sceptre-notice'))
+  assert.equal(Boolean(uniqueDrawer().props?.open), false, 'Unique items drawer starts collapsed')
+  // Open the Unique items drawer to verify notices never duplicate across Step 0 and the drawer when open.
+  uniqueDrawer().props.open = true
+  view.control('unique-item-chober-chaber').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(view.control('unique-item-chober-chaber').props.checked, true)
+  assert.equal(sceptreRadio(view, 'other').props.checked, true)
+  assert.equal(sceptreStatusNotices().length, 1, 'Toggling Chober Chaber renders exactly 1 role="status" sceptre-conflict notice')
+  assert.equal(drawerSceptreNotices().length, 1, 'Unique-toggle notice renders only inside the Unique items drawer')
+  assertAbsent(stageNoticeInStep0(), 'Unique-toggle notice does not duplicate into Step 0')
+  // Collapse drawer before picking Endgame to confirm Step 0 still shows the notice, then open drawer to confirm still only 1 notice exists.
+  uniqueDrawer().props.open = false
+  view.control('stage-endgame').props.onClick()
+  assert.equal(Boolean(uniqueDrawer().props?.open), false, 'Unique items drawer remains collapsed when picking Endgame')
+  assert.equal(view.control('unique-item-chober-chaber').props.checked, true, 'Chober Chaber stays equipped when picking Endgame')
+  assert.equal(sceptreRadio(view, 'other').props.checked, true, 'Your sceptre stays on Other / no sceptre while Chober Chaber is equipped')
+  assert.equal(view.control('stage-endgame').props['aria-pressed'], true, 'Endgame stays selected with Chober Chaber equipped')
+  assert.equal(String(view.control('stage-endgame').props.class ?? '').includes('is-edited'), false, 'Endgame chip is not marked edited')
+  assertAbsent(stageStatus(view), 'Endgame with Chober Chaber does not show Endgame (edited) badge')
+  assert.doesNotMatch(stageCaption(view), /edited|Customized/)
+  assert.equal(valueOf(view.control('effective-level')), 19)
+  assert.equal(valueOf(view.control('gem-level-bonus')), 8)
+  assert.equal(valueOf(view.control('spirit')), 350)
+  const skipNotice = stageNoticeInStep0()
+  assert.ok(skipNotice, 'Step 0 stage picker renders the sceptre-conflict notice even with Unique items drawer collapsed')
+  assert.equal(skipNotice.props.role, 'status')
+  assert.match(text(skipNotice), /Chober Chaber is two-handed.*Rattling Sceptre free Warriors skipped/)
+  assert.doesNotMatch(text(skipNotice), /;/)
+  uniqueDrawer().props.open = true
+  assert.equal(sceptreStatusNotices().length, 1, 'Picking Endgame renders exactly 1 role="status" sceptre-conflict notice even with Unique items drawer open')
+  assert.equal(drawerSceptreNotices().length, 0, 'Stage-selection notice does not duplicate inside the Unique items drawer')
+  submit(view, false)
+  const appliedConflictOverrides = requests.at(-1).options.overrides
+  assert.deepEqual(appliedConflictOverrides.uniques, ['chober-chaber'])
+  assert.equal(appliedConflictOverrides.free_warriors_from_sceptre, 0, 'Applied overrides keep free_warriors_from_sceptre at 0')
+  const conflictSnap = normalizeMinionPlanning(defaultPublicJournal, research, appliedConflictOverrides)
+  assert.equal(conflictSnap.groups.find(g => g.id === 'warrior').freeCount, 0, 'Calculator grants 0 free Rattling Warriors with Chober Chaber equipped')
+  // Equipping an unrelated unique (Bones of Ullr) after Chober Chaber + Endgame keeps the Step 0 notice visible (still 1 role="status" notice).
+  view.control('unique-item-bones-of-ullr').props.onChange({ currentTarget: { checked: true } })
+  assert.equal(sceptreStatusNotices().length, 1, 'Equipping Bones of Ullr after Chober Chaber + Endgame keeps the Step 0 sceptre-conflict notice visible (still 1 role="status" notice)')
+  assert.match(text(stageNoticeInStep0()), /Chober Chaber is two-handed.*Rattling Sceptre free Warriors skipped/)
+
+  // Switching to Early campaign with Chober Chaber equipped keeps Early campaign selected (not Customized) and keeps exactly 1 notice in Step 0.
+  view.control('stage-early-campaign').props.onClick()
+  assert.equal(view.control('stage-early-campaign').props['aria-pressed'], true, 'Early campaign stays selected with Chober Chaber equipped')
+  assert.equal(String(view.control('stage-early-campaign').props.class ?? '').includes('is-edited'), false, 'Early campaign chip is not marked edited')
+  assertAbsent(stageStatus(view), 'Early campaign with Chober Chaber does not show Customized badge')
+  assert.doesNotMatch(stageCaption(view), /edited|Customized/)
+  assert.equal(sceptreRadio(view, 'other').props.checked, true)
+  const earlySkipNotice = stageNoticeInStep0()
+  assert.ok(earlySkipNotice, 'Step 0 sceptre-conflict notice stays visible when picking Early campaign')
+  assert.match(text(earlySkipNotice), /Chober Chaber is two-handed.*Rattling Sceptre free Warriors skipped/)
+  assert.doesNotMatch(text(earlySkipNotice), /;/)
+  assert.equal(sceptreStatusNotices().length, 1, 'Early campaign with open Unique items drawer still renders exactly 1 role="status" sceptre-conflict notice')
+  assert.equal(drawerSceptreNotices().length, 0)
+  // Unchecking Chober Chaber clears the Step 0 stage notice cleanly.
+  view.control('unique-item-chober-chaber').props.onChange({ currentTarget: { checked: false } })
+  assert.equal(sceptreStatusNotices().length, 0, 'Removing Chober Chaber clears all sceptre-conflict notices')
+  view.dispose()
+
+  // 6. Version 3 and version 2 saves preserve fixed Warrior level representation verbatim without running legacy Warrior-level migration.
+  items.clear()
+  address.location.search = '?v=3&bonus=8&wfollow=0&wlvl=6'
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(requests.at(-1).options.overrides.warrior_follows_common_level, false)
+  assert.equal(requests.at(-1).options.overrides.warrior_sceptre_level, undefined)
+  assert.equal(requests.at(-1).options.overrides.groups?.warrior?.effective_level, 6)
+  view.control('gem-level-bonus').props.onInput(inputEvent('2'))
+  submit(view, true)
+  assert.equal(items.get(savedInputsVersionKey), '3')
+  assert.equal(JSON.parse(items.get(savedInputsKey)).warrior_sceptre_level, undefined)
+  assert.equal(JSON.parse(items.get(savedInputsKey)).groups?.warrior?.effective_level, 6)
+  view.dispose()
+
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(requests.at(-1).options.overrides.warrior_follows_common_level, false, 'Reloaded v3 save keeps warrior_follows_common_level false')
+  assert.equal(requests.at(-1).options.overrides.warrior_sceptre_level, undefined, 'Reloaded v3 save does not migrate fixed Warrior level into warrior_sceptre_level')
+  assert.equal(requests.at(-1).options.overrides.groups?.warrior?.effective_level, 6, 'Reloaded v3 save preserves fixed Warrior level 6')
+  view.control('gem-level-bonus').props.onInput(inputEvent('5'))
+  submit(view, false)
+  assert.equal(requests.at(-1).options.overrides.warrior_sceptre_level, undefined, 'Raising bonus after v3 reload leaves fixed Warrior level unmigrated')
+  assert.equal(requests.at(-1).options.overrides.groups?.warrior?.effective_level, 6, 'Raising bonus to +5 keeps fixed Warrior level at 6 instead of 9')
+  const v3FixedWarriorSnap = normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides)
+  assert.equal(v3FixedWarriorSnap.groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 6)
+  view.dispose()
+
+  // Version 2 save with fixed Warrior level 6 and bonus +2 also stays fixed at level 6 after reload and raising bonus to +5.
+  items.clear()
+  items.set(savedInputsVersionKey, '2')
+  items.set(savedInputsKey, JSON.stringify({ spirit: 100, effective_level: 7, gem_level_bonus: 2, warrior_follows_common_level: false, groups: { warrior: { effective_level: 6 } } }))
+  address.location.search = ''
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(requests.at(-1).options.overrides.warrior_sceptre_level, undefined, 'Reloaded v2 save does not migrate fixed Warrior level')
+  assert.equal(requests.at(-1).options.overrides.groups?.warrior?.effective_level, 6)
+  view.control('gem-level-bonus').props.onInput(inputEvent('5'))
+  submit(view, false)
+  assert.equal(requests.at(-1).options.overrides.groups?.warrior?.effective_level, 6)
+  assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 6)
+  view.dispose()
+
+  // 7. Opening v=3 and v=2 share links with wfollow=0&wlvl=6&bonus=2 preserves fixed Warrior level 6 (does NOT run legacy migration), while v=1 still migrates.
+  for (const version of ['3', '2']) {
+    items.clear()
+    address.location.search = `?v=${version}&bonus=2&wfollow=0&wlvl=6`
+    view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+    assert.equal(requests.at(-1).options.overrides.warrior_follows_common_level, false, `v=${version} share link keeps warrior_follows_common_level false`)
+    assert.equal(requests.at(-1).options.overrides.warrior_sceptre_level, undefined, `v=${version} share link does not migrate fixed wlvl=6 to warrior_sceptre_level`)
+    assert.equal(requests.at(-1).options.overrides.groups?.warrior?.effective_level, 6, `v=${version} share link preserves fixed Warrior level 6`)
+    view.control('gem-level-bonus').props.onInput(inputEvent('5'))
+    submit(view, false)
+    assert.equal(requests.at(-1).options.overrides.warrior_sceptre_level, undefined, `v=${version} share link keeps warrior_sceptre_level undefined after raising bonus`)
+    assert.equal(requests.at(-1).options.overrides.groups?.warrior?.effective_level, 6, `v=${version} share link keeps Warrior fixed at Lv 6 when bonus rises to +5`)
+    assert.equal(
+      normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value,
+      6,
+      `v=${version} share link scores Warrior at Lv 6 (not Lv 9) after raising bonus to +5`,
+    )
+    view.dispose()
+  }
+
+  // Legacy v=1 share links continue migrating representable fixed wlvl into warrior_sceptre_level.
+  items.clear()
+  address.location.search = '?v=1&bonus=2&wfollow=0&wlvl=6'
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(requests.at(-1).options.overrides.warrior_sceptre_level, 4, 'v=1 legacy share link migrates wlvl=6 with bonus=2 to warrior_sceptre_level=4')
+  view.control('gem-level-bonus').props.onInput(inputEvent('5'))
+  submit(view, false)
+  assert.equal(
+    normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value,
+    9,
+    'v=1 legacy share link scales migrated Warrior level with +5 bonus to Lv 9',
+  )
   view.dispose()
 })

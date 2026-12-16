@@ -261,7 +261,7 @@ test('share URL encodes and decodes disc parameter with backward compatibility a
   })
   assert.equal(defaultQuery, '')
 
-  // Stoic Sceptre with Discipline Lv 5 encodes disc=5 (neutral fw=0 omitted) and round-trips cleanly.
+  // Stoic Sceptre with Discipline Lv 5 encodes fw=0&disc=5 (Rattling fw=2 is default in v=3) and round-trips cleanly.
   const stoicQuery = encodeShareUrl({
     overrides: { ...publicDefaultInputs, free_warriors_from_sceptre: 0, discipline_level: 5 },
     metric: 'averageDps',
@@ -269,12 +269,19 @@ test('share URL encodes and decodes disc parameter with backward compatibility a
     case: 'default',
     includeSupportVariants: false,
   })
-  assert.equal(stoicQuery, '?v=2&disc=5')
+  assert.equal(stoicQuery, '?v=3&fw=0&disc=5')
   const decodedStoic = decodeShareUrl(stoicQuery, research, defaultPublicJournal)
   assert.equal(decodedStoic.error, undefined)
   assert.equal(decodedStoic.state.overrides.free_warriors_from_sceptre, 0)
   assert.equal(decodedStoic.state.overrides.discipline_level, 5)
   assert.equal(encodeShareUrl(decodedStoic.state), stoicQuery)
+
+  // Legacy ?v=2&disc=5 (created between pos-bc94 and pos-hyp7.1) preserves fw=0 and disc=5 with zero overlap.
+  const decodedV2Stoic = decodeShareUrl('?v=2&disc=5', research, defaultPublicJournal)
+  assert.equal(decodedV2Stoic.error, undefined)
+  assert.equal(decodedV2Stoic.state.overrides.free_warriors_from_sceptre, 0)
+  assert.equal(decodedV2Stoic.state.overrides.discipline_level, 5)
+  assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, decodedV2Stoic.state.overrides).diagnostics.some(d => d.code === 'sceptre-overlap'), false)
 
   // Legacy ?v=1&fw=0&disc=5 preserves fw=0 and disc=5 (no overlap).
   const decodedLegacyStoic = decodeShareUrl('?v=1&fw=0&disc=5', research, defaultPublicJournal)

@@ -1,5 +1,6 @@
 import { defaultRankingObjective, normalizeMapModifiers, validateAscendancy } from './minion-budget.ts'
 import type { MinionComparisonOptions } from './minion-comparison.ts'
+import { validateProgressionStage } from './minion-planning.ts'
 import { canonicalUniqueIds } from './unique-items.ts'
 
 export const defaultComparisonCacheSize = 16
@@ -76,12 +77,26 @@ function normalizeAscendancyField<T extends { ascendancy?: unknown } | undefined
   }
 }
 
+function normalizeStageField<T extends { stage?: unknown } | undefined>(value: T): T {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'stage') || value.stage === undefined) return value
+  try {
+    const normalized = validateProgressionStage(value.stage)
+    if (normalized === undefined) {
+      const { stage: _removed, ...rest } = value
+      return rest as T
+    }
+    return { ...value, stage: normalized }
+  } catch {
+    return value
+  }
+}
+
 export function comparisonCacheKey(
   options: MinionComparisonOptions,
   journal?: object,
   research?: object,
 ): string {
-  const normalizedOverrides = normalizeAscendancyField(normalizeUniquesField(normalizeMapModsField(options.overrides, false)))
+  const normalizedOverrides = normalizeStageField(normalizeAscendancyField(normalizeUniquesField(normalizeMapModsField(options.overrides, false))))
   const overridesHasMapMods = Boolean(
     normalizedOverrides && typeof normalizedOverrides === 'object' && !Array.isArray(normalizedOverrides)
     && Object.hasOwn(normalizedOverrides, 'map_mods') && normalizedOverrides.map_mods !== undefined,

@@ -23,7 +23,7 @@ import {
 import { bossPresetIds, formatBossPresetSummary, isBossPresetId } from './src/boss-presets.ts'
 import { estimateAreaCadence, estimateBossEncounter, formatExpectedHits, formatOverkillPercent } from './src/cadence-kill-time.ts'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './src/minion-delivery.ts'
-import { candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, createDefaultPlanningJournal, formatAttributeUsage, formatSkillGemAssignments, formatSkillInventoryUsage, formatSupportInventoryUsage, reservationGroupSummary, reservationSummary, searchConstraintSummary, skillGemBudgetSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
+import { applyProgressionStageOverrides, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, createDefaultPlanningJournal, formatAttributeUsage, formatProgressionStageSummary, formatSkillGemAssignments, formatSkillInventoryUsage, formatSupportInventoryUsage, isProgressionStage, matchesProgressionStagePreset, progressionStageIds, reservationGroupSummary, reservationSummary, searchConstraintSummary, skillGemBudgetSummary, supportGemBudgetSummary, supportSocketSummary } from './src/minion-planning.ts'
 
 const build = createDefaultPlanningJournal()
 const research = loadResolvedMinionCatalog()
@@ -31,6 +31,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     planning: { type: 'string' },
+    stage: { type: 'string' },
     objective: { type: 'string', default: 'balanced' },
     'support-variants': { type: 'boolean', default: false },
     'area-levels': { type: 'boolean', default: false },
@@ -109,21 +110,27 @@ if (cliRageMode !== undefined) {
     }
   }
 }
+const cliStage = values.stage
+if (cliStage !== undefined) {
+  assert.ok(isProgressionStage(cliStage), `Progression stage must be one of ${progressionStageIds.join(', ')}`)
+  assert.ok(rawOverrides && typeof rawOverrides === 'object' && !Array.isArray(rawOverrides), 'Planning overrides must be a mapping object')
+}
 const hasCliTarget = cliBossPreset !== undefined || cliTargetChaosRes !== undefined
+const stagedOverrides = cliStage !== undefined ? applyProgressionStageOverrides(rawOverrides, cliStage) : rawOverrides
 const overrides = hasCliMapMods || hasCliTarget || cliRageMode !== undefined
   ? {
-      ...rawOverrides,
-      ...(hasCliMapMods ? { map_mods: { ...(rawOverrides.map_mods ?? {}), ...cliMapMods } } : {}),
+      ...stagedOverrides,
+      ...(hasCliMapMods ? { map_mods: { ...(stagedOverrides.map_mods ?? {}), ...cliMapMods } } : {}),
       ...(hasCliTarget ? {
         target: {
-          ...(rawOverrides.target ?? {}),
+          ...(stagedOverrides.target ?? {}),
           ...(cliBossPreset !== undefined ? { boss_preset: cliBossPreset } : {}),
           ...(cliTargetChaosRes !== undefined ? { chaos_resistance: cliTargetChaosRes } : {}),
         },
       } : {}),
-      ...(cliRageMode !== undefined ? { combat: { ...(rawOverrides.combat ?? {}), rage_mode: cliRageMode } } : {}),
+      ...(cliRageMode !== undefined ? { combat: { ...(stagedOverrides.combat ?? {}), rage_mode: cliRageMode } } : {}),
     }
-  : rawOverrides
+  : stagedOverrides
 const metric = positionals[2] ?? 'averageDps'
 const selectedCase = positionals[3] ?? 'default'
 assert.ok(Object.hasOwn(comparisonCaseLabels, selectedCase), `Case must be ${Object.keys(comparisonCaseLabels).join(', ')}`)
@@ -143,6 +150,18 @@ if (skillBudget) console.log(skillBudget)
 console.log(supportGemBudgetSummary(generated.snapshot))
 const constraints = searchConstraintSummary(generated.snapshot)
 if (constraints) console.log(`Search constraints: ${constraints}.`)
+if (generated.snapshot.resources.stage !== null) {
+  const activeStage = generated.snapshot.resources.stage
+  const customized = !matchesProgressionStagePreset(activeStage, {
+    effective_level: generated.commonGemLevel,
+    gem_level_bonus: generated.gemLevelBonus,
+    spirit: generated.snapshot.resources.spirit.value ?? undefined,
+    free_warriors_from_sceptre: generated.snapshot.resources.freeWarriorsFromSceptre.value ?? undefined,
+    discipline_level: generated.snapshot.resources.disciplineLevel ?? undefined,
+    uniques: generated.snapshot.resources.uniques,
+  })
+  console.log(`Starting stage assumption: ${formatProgressionStageSummary(activeStage, customized)}. Editable starting values only, never applied as a hidden modifier.`)
+}
 if (generated.snapshot.resources.disciplineLevel !== null) console.log(`Stoic Sceptre aura: Discipline Lv ${generated.snapshot.resources.disciplineLevel} (+${generated.snapshot.resources.extraShield} ES, 0 Spirit). Applies to minions assumed in your Presence, not raised by + Minion skill levels, persistent supports unmodeled.`)
 if (generated.snapshot.resources.sceptreMods) console.log(`Sceptre ally mods: ${formatSceptreMods(generated.snapshot.resources.sceptreMods)}. Presence mods assume minions stay in your Presence. Minions increased max Life applies unconditionally to targetable minion Life only. Ally Elemental Resistances remain unscored.`)
 if (generated.snapshot.resources.uniques.length) console.log(`Unique items (preset provenance): ${formatUniqueItemsSummary(generated.snapshot.resources.uniques)}. Conservative rolled-range midpoints applied to editable inputs above, never double-counted.`)

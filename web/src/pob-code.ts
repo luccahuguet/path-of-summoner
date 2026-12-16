@@ -758,6 +758,7 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
   // 5. Merge PoB-sourced fields onto existing overrides so non-PoB settings stay untouched.
   const base = baseOverrides ? structuredClone(baseOverrides) : { ...publicDefaultLevels }
   const overrides: PlanningOverrides = { ...base }
+  delete overrides.stage
   const existingBonus = overrides.gem_level_bonus ?? publicDefaultBudget.gem_level_bonus
   const existingFreeWarriors = overrides.free_warriors_from_sceptre ?? publicDefaultBudget.free_warriors_from_sceptre
 

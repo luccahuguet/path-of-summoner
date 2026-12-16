@@ -382,7 +382,7 @@ test('share URL boss parameter round-trips cleanly, composes with target/mmods, 
     case: 'default',
     includeSupportVariants: false,
   }, research)
-  assert.equal(bossOnly, '?v=2&boss=xesht')
+  assert.equal(bossOnly, '?v=3&boss=xesht')
   const decodedBossOnly = decodeShareUrl(bossOnly, research, journal)
   assert.equal(decodedBossOnly.error, undefined)
   assert.equal(decodedBossOnly.state.overrides.target.boss_preset, 'xesht')

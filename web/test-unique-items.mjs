@@ -411,7 +411,7 @@ test('share URL (uniq=...), Super copy provenance/sources, and default share URL
     uniques: ['enfolding-dawn', 'bones-of-ullr'],
   }
   const query = encodeShareUrl({ ...baseState, overrides: equippedOverrides }, research)
-  assert.equal(query, '?v=2&spirit=200&uniq=bones-of-ullr,enfolding-dawn&ullr=25')
+  assert.equal(query, '?v=3&spirit=200&uniq=bones-of-ullr,enfolding-dawn&ullr=25')
 
   const decoded = decodeShareUrl(query, research)
   assert.equal(decoded.error, undefined)
@@ -753,7 +753,7 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
         assert.match(afterSwap.noticeText, /Switched Your sceptre to Other \/ no sceptre because Chober Chaber is two-handed/)
         assert.match(afterSwap.noticeText, /Subtract any replaced sceptre's Spirit from Total Spirit/)
         assert.match(afterSwap.noticeText, /Sceptre ally mods/)
-        assert.doesNotMatch(afterSwap.search, /fw=/)
+        assert.match(afterSwap.search, /fw=0/)
         assert.match(afterSwap.search, /bonus=2/)
 
         // Save inputs -> reload clean root URL -> verify localStorage restored uniques & inputs without double-counting
@@ -807,8 +807,8 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
         }))()`)
         assert.equal(afterReset.summaryText, 'Unique items (optional)')
         assert.equal(afterReset.choberChecked, false)
-        assert.equal(afterReset.otherChecked, true)
-        assert.equal(afterReset.rattlingChecked, false)
+        assert.equal(afterReset.otherChecked, false)
+        assert.equal(afterReset.rattlingChecked, true)
         assert.equal(afterReset.stored, null)
 
         // 1H weapon + off-hand unique pair with Rattling Sceptre (Trenchtimbre + Prism Guardian) prevents 3 hand items

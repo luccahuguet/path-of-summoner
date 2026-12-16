@@ -312,7 +312,7 @@ async function checkPage() {
     spiritHelper.querySelector('[name="use-spirit-total"]').click()
     const sceptreRadio = value => form.querySelector(`input[name="sceptre-type"][value="${value}"]`)
     const sidebarSpiritSmall = () => document.querySelector('.setup-sidebar-summary > div small')?.innerText ?? ''
-    const sceptreInitialChecked = sceptreRadio('other').checked
+    const sceptreInitialChecked = sceptreRadio('rattling').checked
     const sceptreNoteBefore = sidebarSpiritSmall()
     sceptreRadio('rattling').click()
     await new Promise(resolve => setTimeout(resolve, 0))
@@ -338,8 +338,6 @@ async function checkPage() {
     await new Promise(resolve => setTimeout(resolve, 0))
     const sceptreNoteRechecked = sidebarSpiritSmall()
     const sceptreRecheckedState = sceptreRadio('rattling').checked
-    sceptreRadio('other').click()
-    await new Promise(resolve => setTimeout(resolve, 0))
     report.spiritHelper = {
       inputCount: helperInputs.length,
       inputNames: helperInputs.map(input => input.getAttribute('name')),
@@ -1688,7 +1686,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   }
   assert.deepEqual(stepCollapse.step1Initial, { open: true, bodyVisible: true, ledeVisible: true, summaryVisible: false, stored: null }, 'Step 1 opens by default without polluting localStorage')
   assert.deepEqual(stepCollapse.step2Initial, { open: true, bodyVisible: true, ledeVisible: true, summaryVisible: false }, 'Step 2 opens by default')
-  assert.deepEqual(stepCollapse.step1Collapsed, { open: false, bodyVisible: false, ledeVisible: false, summaryVisible: true, summaryText: '100 Spirit', overflow: 0, stored: JSON.stringify({ step1: false, step2: true }) }, 'Step 1 collapses cleanly with summary and persisted state')
+  assert.deepEqual(stepCollapse.step1Collapsed, { open: false, bodyVisible: false, ledeVisible: false, summaryVisible: true, summaryText: '100 Spirit · 2 free Warriors', overflow: 0, stored: JSON.stringify({ step1: false, step2: true }) }, 'Step 1 collapses cleanly with summary and persisted state')
   assert.deepEqual(stepCollapse.step2Collapsed, { open: false, bodyVisible: false, ledeVisible: false, summaryVisible: true, summaryText: 'Gem level 7 · 4 sockets · 6 minions enabled', overflow: 0, stored: JSON.stringify({ step1: false, step2: false }) }, 'Step 2 collapses cleanly with summary and persisted state')
   assert.deepEqual(stepCollapse.stepsReopened, { step1Open: true, step2Open: true, stored: JSON.stringify({ step1: true, step2: true }) }, 'Step 1 and Step 2 reopen cleanly and update persisted state')
   assert.doesNotMatch(hintsText, /Blank uses saved input|Engraving|Planning assumption/i, 'Step 1 and Step 2 hints use plain English without internal jargon')
@@ -1721,7 +1719,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.match(spiritHelper.sceptreHelperSummary, /Calculate Spirit from gear and campaign · 115 Spirit/)
   assert.deepEqual(spiritHelper.sceptreToggle, {
     initialChecked: true,
-    before: 'No Warrior sceptre',
+    before: 'Rattling Sceptre (2 free Warriors)',
     rattling: 'Rattling Sceptre (2 free Warriors)',
     rattlingChecked: true,
     other: 'No Warrior sceptre',
@@ -1731,7 +1729,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     stoicLv5: 'Stoic Sceptre · Discipline Lv 5 (+41 ES)',
     rechecked: 'Rattling Sceptre (2 free Warriors)',
     recheckedState: true,
-  }, '3-way sceptre selector defaults to Other / no sceptre and switches cleanly across Rattling, Other, and Stoic (+ Discipline Lv 5)')
+  }, '3-way sceptre selector defaults to Rattling Sceptre and switches cleanly across Rattling, Other, and Stoic (+ Discipline Lv 5)')
   assert.equal(spiritHelper.hasUnsourcedMax, false, 'Spirit helper omits unsourced slot maxima')
   assert.match(spiritHelper.text, /1\.0\.0 rate: 1 Spirit per 25 max Life\. Reserves 33% max Life\./)
   assert.match(spiritHelper.summaryText, /297 Spirit/)
@@ -2035,9 +2033,9 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   }, 'Reset all levels restores every skill to auto and hides itself')
   assert.deepEqual(poolLevels.lockedState, { reaverControl: false, spectreControl: false }, 'Locked rows and locked Spectres show no level control')
   assert.ok(poolLevels.lineupLevels.length > 0 && poolLevels.lineupLevels.every(text => /· Lv \d+/.test(text)), 'Lineup cards show per-minion Lv N')
-  const warriorBadgeMatch = level20.badges.find(b => b.minion === 'warrior-presence')?.text.match(/^(\d+) Spirit · max (\d+)$/)
-  assert.ok(warriorBadgeMatch, 'Default neutral Warrior badge shows paid Spirit cost and max count')
-  assert.equal(Number(warriorBadgeMatch[2]), Math.floor(100 / Number(warriorBadgeMatch[1])), 'Warrior max counts paid Warriors within 100 Spirit under neutral no-sceptre default')
+  const warriorBadgeMatch = level20.badges.find(b => b.minion === 'warrior-presence')?.text.match(/^2 free \+ (\d+) Spirit · max (\d+)$/)
+  assert.ok(warriorBadgeMatch, 'Default Rattling Warrior badge shows 2 free + paid Spirit cost and max count')
+  assert.equal(Number(warriorBadgeMatch[2]), 2 + Math.floor(100 / Number(warriorBadgeMatch[1])), 'Warrior max counts 2 free + paid Warriors within 100 Spirit under Rattling default')
   assert.deepEqual([constraints.pinPressed, constraints.pinText, constraints.pinInsideRow], ['true', 'Pinned', true], 'The Pin toggle presses and stays inside its minion row')
   assert.equal(constraints.supportCheckboxes, 42)
   assert.deepEqual(constraints.unchecked, ['support-deep-freeze', 'support-elemental-army', 'support-last-gasp', 'support-maim'])
@@ -2100,7 +2098,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   }
   assert.deepEqual(badNumber, { badInput: true, exports: 0, submitted: 0, saved: null }, 'Incomplete optional numbers cannot apply, save or export default values')
   assert.equal(externalNumber, '22', 'Slider changes synchronize an edited number control')
-  assert.equal(typedSave.free_warriors_from_sceptre, 0)
+  assert.equal(typedSave.free_warriors_from_sceptre, 2)
   assert.equal(typedSave.max_support_gems, 5)
   assert.equal(typedSave.bones_of_ullr_efficiency_percent, 22)
   assert.equal(typedSave.target.cold_resistance, -25.5)
@@ -2150,7 +2148,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.equal(floatingBarFlow.sidebarInitial.bonusInputValue, '0')
     assert.equal(floatingBarFlow.sidebarInitial.supportLimitInputValue, '')
     assert.equal(floatingBarFlow.sidebarInitial.prioritySelectValue, 'balanced')
-    assert.match(floatingBarFlow.sidebarInitial.summaryText, /No Warrior sceptre/)
+    assert.match(floatingBarFlow.sidebarInitial.summaryText, /Rattling Sceptre \(2 free Warriors\)/)
     assert.match(floatingBarFlow.sidebarInitial.summaryText, /Lv/)
     assert.match(floatingBarFlow.sidebarInitial.summaryText, /limit · 4 sockets/)
     assert.match(floatingBarFlow.sidebarInitial.summaryText, /6 enabled/)
@@ -2228,7 +2226,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(floatingBarFlow.hiddenAfterFinalReset, true, 'Floating action bar stays hidden after final reset')
   assert.equal(stoicDisciplineFlow.discDefaultOff, true, 'Switching Rattling -> Stoic leaves Discipline checkbox OFF by default')
   assert.match(stoicDisciplineFlow.stoicSearch, /disc=5/, 'Applying Stoic + Discipline Lv 5 updates the URL to disc=5')
-  assert.doesNotMatch(stoicDisciplineFlow.stoicSearch, /fw=/, 'Stoic Sceptre omits neutral fw=0 in v=2 URL')
+  assert.match(stoicDisciplineFlow.stoicSearch, /fw=0/, 'Stoic Sceptre explicitly encodes fw=0 in v=3 URL')
   assert.match(stoicDisciplineFlow.stoicCardDetailText, /Discipline Lv 5 \(\+41 ES\)/, 'Ranked card shows Discipline Lv 5 (+41 ES)')
   assert.match(stoicDisciplineFlow.stoicTraceText, /\+ 41 ES \(Discipline Lv 5\)/, 'Calculation trace displays + 41 ES (Discipline Lv 5)')
   assert.match(stoicDisciplineFlow.stoicCopiedText, /Discipline Lv 5 \(\+41 ES, 0 Spirit\)/, 'Copied summary includes Discipline Lv 5 (+41 ES, 0 Spirit)')
@@ -2482,12 +2480,12 @@ if (!hasSmokeUrlFlag) test('a copied share link restores the same inputs, result
   assert.ifError(error)
   assert.equal(auto.typingSearch, '', 'Keystrokes leave the address bar alone')
   assert.equal(auto.midPauseSearch, '', 'The address bar waits for the quiet period')
-  assert.equal(auto.search, '?v=2&spirit=120', 'Auto-compare syncs the settled inputs into the address bar')
+  assert.equal(auto.search, '?v=3&spirit=120', 'Auto-compare syncs the settled inputs into the address bar')
   assert.ok(auto.appliedAfterMs >= 450, `Auto-compare waits for the quiet period (${auto.appliedAfterMs}ms)`)
   assert.equal(auto.submits, 0, 'Auto-compare needs no Compare click')
   assert.equal(auto.changed, true, 'Auto-compare refreshes the ranked lineups')
   assert.equal(auto.saved, null, 'Auto-compare never saves inputs')
-  const search = '?v=2&spirit=150&lvl=12&qual=5&sock=3&on=hound&metric=singleTarget&case=reducedUptime&variants=1'
+  const search = '?v=3&spirit=150&lvl=12&qual=5&sock=3&on=hound&metric=singleTarget&case=reducedUptime&variants=1'
   assert.equal(start.typedSearch, auto.search, 'Typing drafts leaves the address bar on the last applied inputs')
   assert.equal(start.search, search, 'Compare and view changes sync the address bar')
   assert.equal(start.copied, `${origin}/${search}`)
@@ -3073,7 +3071,7 @@ if (!hasSmokeUrlFlag) test('wide sidebar quick-edit controls mirror main-form dr
       const afterSpiritStep = await run(`(() => ({
         sidebar: document.querySelector('input[name="sidebar-spirit"]').value,
         main: document.querySelector('#minion-planning').elements.namedItem('spirit').value,
-        freeNote: document.querySelector('.setup-sidebar-summary').innerText.includes('No Warrior sceptre'),
+        freeNote: document.querySelector('.setup-sidebar-summary').innerText.includes('Rattling Sceptre (2 free Warriors)'),
       }))()`)
       assert.deepEqual(afterSpiritStep, { sidebar: '101', main: '101', freeNote: true }, `${viewport.width}px: sidebar Spirit + steps by 1 and syncs main form`)
       await cdp.until(page.sessionId, `${searchSettled} && document.querySelector('.setup-sidebar-spirit')?.innerText.includes('/ 101 Spirit')`, `auto-compare after Spirit + at ${viewport.width}px`)
@@ -5373,7 +5371,7 @@ if (!hasSmokeUrlFlag) {
         assert.equal(excludeClickState.poolOverflow, 0, `${viewport.width}px: zero overflow inside Support pool`)
         assert.equal(excludeClickState.pageOverflow, 0, `${viewport.width}px: zero page overflow after Exclude all`)
 
-        await cdp.until(page.sessionId, `location.search === '?v=2&nosup=all' && (${searchSettled})`, `bare-lineup search settled at ${viewport.width}px`)
+        await cdp.until(page.sessionId, `location.search === '?v=3&nosup=all' && (${searchSettled})`, `bare-lineup search settled at ${viewport.width}px`)
 
         const bareState = await cdp.evaluate(page.sessionId, `(() => {
           const cards = [...document.querySelectorAll('.generated-card')]
@@ -5390,7 +5388,7 @@ if (!hasSmokeUrlFlag) {
         assert.ok(bareState.cardCount > 0, `${viewport.width}px: bare search produces ranked cards`)
         assert.equal(bareState.bareNote, 'All supports are excluded. Lineups are ranked bare with no support gems.')
         assert.equal(bareState.filledSupportCount, 0, `${viewport.width}px: bare lineups have 0 filled support slots`)
-        assert.equal(bareState.urlSearch, '?v=2&nosup=all')
+        assert.equal(bareState.urlSearch, '?v=3&nosup=all')
         assert.equal(bareState.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow on bare results`)
 
         // Tick 2 supports and re-rank: Exclude all re-enables and bare note disappears.
@@ -6939,8 +6937,8 @@ if (!hasSmokeUrlFlag) {
         assert.doesNotMatch(state.defaultsHintText, /;/, `${viewport.width}px: defaults hint has zero semicolons`)
         assert.equal(state.spiritValue, '100', `${viewport.width}px: Spirit starts at 100`)
         assert.equal(state.levelValue, '7', `${viewport.width}px: Gem level starts at 7`)
-        assert.equal(state.otherChecked, true, `${viewport.width}px: Other / no sceptre is checked by default (0 free Warriors)`)
-        assert.equal(state.rattlingChecked, false, `${viewport.width}px: Rattling Sceptre is not checked by default`)
+        assert.equal(state.otherChecked, false, `${viewport.width}px: Other / no sceptre is not checked by default`)
+        assert.equal(state.rattlingChecked, true, `${viewport.width}px: Rattling Sceptre (2 free Warriors) is checked by default`)
         assert.equal(state.houndLockedByDefault, true, `${viewport.width}px: Infernal Hound starts locked`)
         assert.equal(state.pageOverflow, 0, `${viewport.width}px: zero horizontal overflow`)
         if (viewport.width >= 1280) {
@@ -6967,7 +6965,7 @@ if (!hasSmokeUrlFlag) {
           assert.equal(unlockState.disabledBefore, false, 'Infernal Hound checkbox is manually unlockable in Step 2')
           assert.equal(unlockState.checkedAfter, true, 'Clicking Infernal Hound unlocks and enables it')
           assert.equal(unlockState.loyalPackVisible, true, 'Loyal Pack sub-option appears once Infernal Hound is unlocked and enabled')
-          await cdp.until(page.sessionId, `location.search === '?v=2&on=hound' && (${searchSettled})`, 'manual Hound unlock syncs ?v=2&on=hound')
+          await cdp.until(page.sessionId, `location.search === '?v=3&on=hound' && (${searchSettled})`, 'manual Hound unlock syncs ?v=3&on=hound')
         }
 
         assert.deepEqual(page.consoleErrors, [], `${viewport.width}px: zero console errors`)
@@ -7017,7 +7015,7 @@ if (!hasSmokeUrlFlag) {
         })()`)
         assert.equal(initial.hasStep0, true, `${viewport.width}px: Step 0 renders`)
         assert.equal(initial.step0BeforeStep1, true, `${viewport.width}px: Step 0 sits above Step 1`)
-        assert.ok(initial.step0Height > 0 && initial.step0Height < 260, `${viewport.width}px: compact initial Step 0 height (${initial.step0Height}px)`)
+        assert.ok(initial.step0Height > 0 && initial.step0Height < (viewport.width >= 1280 ? 280 : 380), `${viewport.width}px: compact initial Step 0 height (${initial.step0Height}px)`)
         assert.ok(initial.avgDps > 0, `${viewport.width}px: baseline Avg DPS is strictly positive (${initial.avgDps})`)
         assert.equal(initial.selectValue, '', `${viewport.width}px: defaults to Not ascended yet`)
         assert.equal(initial.badgeText, 'Not ascended yet')
@@ -7077,7 +7075,7 @@ if (!hasSmokeUrlFlag) {
           const saveBtn = document.querySelector('button[name="save-inputs"]')
           saveBtn?.click()
         })()`)
-        await cdp.until(page.sessionId, `location.search === '?v=2&asc=oracle' && (${searchSettled})`, `Oracle settled at ${viewport.width}px`)
+        await cdp.until(page.sessionId, `location.search === '?v=3&asc=oracle' && (${searchSettled})`, `Oracle settled at ${viewport.width}px`)
 
         const oracleState = await cdp.evaluate(page.sessionId, `(() => {
           const notice = document.querySelector('.ascendancy-notice')
@@ -7139,8 +7137,8 @@ if (!hasSmokeUrlFlag) {
           assert.equal(resetVal, '', 'Reset restores Not ascended yet')
         }
 
-        // Fresh shared URL ?v=2&asc=blood-mage restores Blood Mage cleanly.
-        const sharedPage = await cdp.openPage(`${server.origin}/?v=2&asc=blood-mage`, viewport)
+        // Fresh shared URL ?v=3&asc=blood-mage restores Blood Mage cleanly (and v=2 link ?v=2&asc=blood-mage keeps fw=0).
+        const sharedPage = await cdp.openPage(`${server.origin}/?v=3&asc=blood-mage`, viewport)
         try {
           await cdp.until(sharedPage.sessionId, searchSettled, `shared Blood Mage URL settled at ${viewport.width}px`)
           const sharedState = await cdp.evaluate(sharedPage.sessionId, `(() => ({
@@ -7153,6 +7151,175 @@ if (!hasSmokeUrlFlag) {
           assert.equal(sharedState.pageOverflow, 0, `${viewport.width}px: zero overflow on shared Blood Mage URL`)
         } finally {
           await sharedPage.close()
+        }
+
+        assert.deepEqual(page.consoleErrors, [], `${viewport.width}px: zero console errors`)
+        assert.deepEqual(page.pageErrors, [], `${viewport.width}px: zero uncaught page errors`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
+
+  test('Step 0 Where are you? stage picker updates Step 1/2 inputs and results, keeps manual edits, restores Reset and v=2 links cleanly across 390px, 1279px, 1280px, and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-step0-stage-browser-'))
+    const server = await serveDist()
+    const cdp = await openCdpChrome(directory)
+    t.after(async () => {
+      await cdp.close()
+      await server.close()
+      rmSync(directory, { recursive: true, force: true })
+    })
+    const searchSettled = `document.querySelector('.search-progress-heading strong')?.textContent === 'Search complete' && document.querySelectorAll('.generated-card').length > 0`
+    const viewports = [
+      { width: 390, height: 844, mobile: true },
+      { width: 1279, height: 900, mobile: false },
+      { width: 1280, height: 900, mobile: false },
+      { width: 1607, height: 900, mobile: false },
+    ]
+    for (const viewport of viewports) {
+      const page = await cdp.openPage(`${server.origin}/`, viewport)
+      try {
+        await cdp.until(page.sessionId, searchSettled, `Stage picker initial settled at ${viewport.width}px`)
+        const initial = await cdp.evaluate(page.sessionId, `(() => {
+          const step2 = document.querySelector('details[data-step="step2"]')
+          if (step2) step2.open = true
+          const form = document.querySelector('#minion-planning')
+          const stageBtns = Array.from(document.querySelectorAll('[data-stage-picker] button[data-stage]')).map(b => ({
+            id: b.getAttribute('data-stage'),
+            label: b.innerText.trim(),
+            pressed: b.getAttribute('aria-pressed'),
+          }))
+          const caption = document.querySelector('[data-stage-caption]')?.innerText?.trim() ?? ''
+          return {
+            stageBtns,
+            caption,
+            spirit: form?.elements?.namedItem('spirit')?.value ?? '',
+            lvl: form?.elements?.namedItem('effective-level')?.value ?? '',
+            bonus: form?.elements?.namedItem('gem-level-bonus')?.value ?? '',
+            rattlingChecked: Boolean(document.querySelector('input[name="sceptre-type"][value="rattling"]')?.checked),
+            houndVisible: Boolean(document.querySelector('input[name="hound-presence"]')),
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.deepEqual(initial.stageBtns, [
+          { id: 'early-campaign', label: 'Early campaign', pressed: 'true' },
+          { id: 'late-campaign', label: 'Late campaign', pressed: 'false' },
+          { id: 'early-maps', label: 'Early maps', pressed: 'false' },
+          { id: 'endgame', label: 'Endgame', pressed: 'false' },
+        ], `${viewport.width}px: all 4 progression stages render with Early campaign active`)
+        assert.match(initial.caption, /Starting assumptions: Lv 7, \+0 minion levels, 100 Spirit, Rattling Sceptre \(2 free Warriors\)\. All values stay editable below\./)
+        assert.doesNotMatch(initial.caption, /;/)
+        assert.equal(initial.spirit, '100')
+        assert.equal(initial.lvl, '7')
+        assert.equal(initial.bonus, '0')
+        assert.equal(initial.rattlingChecked, true)
+        assert.equal(initial.houndVisible, false)
+        assert.equal(initial.pageOverflow, 0, `${viewport.width}px: zero overflow on initial stage picker`)
+
+        // Click each stage -> verify exact inputs, honest caption, zero overflow, and updated search URL.
+        const stagesToTest = [
+          ['late-campaign', '13', '2', '200', '?v=3&stage=late-campaign&spirit=200&lvl=13&bonus=2'],
+          ['early-maps', '15', '4', '280', '?v=3&stage=early-maps&spirit=280&lvl=15&bonus=4'],
+          ['endgame', '19', '8', '350', '?v=3&stage=endgame&spirit=350&lvl=19&bonus=8'],
+        ]
+        for (const [id, lvl, bonus, spirit, expectedSearch] of stagesToTest) {
+          await cdp.evaluate(page.sessionId, `(() => {
+            document.querySelector('button[name="stage-${id}"]')?.click()
+          })()`)
+          await cdp.until(page.sessionId, `location.search === '${expectedSearch}' && (${searchSettled})`, `${id} settled at ${viewport.width}px`)
+          const picked = await cdp.evaluate(page.sessionId, `(() => {
+            const form = document.querySelector('#minion-planning')
+            return {
+              pressed: document.querySelector('button[name="stage-${id}"]')?.getAttribute('aria-pressed'),
+              caption: document.querySelector('[data-stage-caption]')?.innerText?.trim() ?? '',
+              spirit: form?.elements?.namedItem('spirit')?.value ?? '',
+              lvl: form?.elements?.namedItem('effective-level')?.value ?? '',
+              bonus: form?.elements?.namedItem('gem-level-bonus')?.value ?? '',
+              rattlingChecked: Boolean(document.querySelector('input[name="sceptre-type"][value="rattling"]')?.checked),
+              pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            }
+          })()`)
+          assert.equal(picked.pressed, 'true', `${viewport.width}px: ${id} active`)
+          assert.equal(picked.lvl, lvl, `${viewport.width}px: ${id} Lv ${lvl}`)
+          assert.equal(picked.bonus, bonus, `${viewport.width}px: ${id} +${bonus}`)
+          assert.equal(picked.spirit, spirit, `${viewport.width}px: ${id} ${spirit} Spirit`)
+          assert.equal(picked.rattlingChecked, true, `${viewport.width}px: ${id} Rattling Sceptre`)
+          assert.doesNotMatch(picked.caption, /;/)
+          assert.equal(picked.pageOverflow, 0, `${viewport.width}px: zero overflow on ${id}`)
+        }
+
+        // Manual edit after picking Endgame sticks cleanly and shows Endgame (edited); Reset restores Early campaign + Rattling.
+        await cdp.evaluate(page.sessionId, `(() => {
+          const spiritInput = document.querySelector('#minion-planning input[name="spirit"]')
+          spiritInput.value = '375'
+          spiritInput.dispatchEvent(new Event('input', { bubbles: true }))
+        })()`)
+        await cdp.until(page.sessionId, `location.search === '?v=3&stage=endgame&spirit=375&lvl=19&bonus=8' && (${searchSettled})`, `Endgame edited settled at ${viewport.width}px`)
+        const edited = await cdp.evaluate(page.sessionId, `(() => {
+          const form = document.querySelector('#minion-planning')
+          return {
+            spirit: form?.elements?.namedItem('spirit')?.value ?? '',
+            lvl: form?.elements?.namedItem('effective-level')?.value ?? '',
+            bonus: form?.elements?.namedItem('gem-level-bonus')?.value ?? '',
+            statusBadge: document.querySelector('[data-stage-status]')?.innerText?.trim() ?? '',
+            caption: document.querySelector('[data-stage-caption]')?.innerText?.trim() ?? '',
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(edited.spirit, '375')
+        assert.equal(edited.lvl, '19')
+        assert.equal(edited.bonus, '8')
+        assert.equal(edited.statusBadge, 'Endgame (edited)')
+        assert.match(edited.caption, /Endgame \(edited\).*Your edits below are kept\./)
+        assert.doesNotMatch(edited.caption, /;/)
+        assert.equal(edited.pageOverflow, 0, `${viewport.width}px: zero overflow on edited stage`)
+
+        await cdp.evaluate(page.sessionId, `(() => {
+          document.querySelector('button.setup-sidebar-reset')?.click()
+        })()`)
+        await cdp.until(page.sessionId, `location.search === '' && (${searchSettled})`, `Reset from edited stage settled at ${viewport.width}px`)
+        const afterReset = await cdp.evaluate(page.sessionId, `(() => {
+          const form = document.querySelector('#minion-planning')
+          return {
+            earlyPressed: document.querySelector('button[name="stage-early-campaign"]')?.getAttribute('aria-pressed'),
+            spirit: form?.elements?.namedItem('spirit')?.value ?? '',
+            lvl: form?.elements?.namedItem('effective-level')?.value ?? '',
+            bonus: form?.elements?.namedItem('gem-level-bonus')?.value ?? '',
+            rattlingChecked: Boolean(document.querySelector('input[name="sceptre-type"][value="rattling"]')?.checked),
+            houndVisible: Boolean(document.querySelector('input[name="hound-presence"]')),
+            pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          }
+        })()`)
+        assert.equal(afterReset.earlyPressed, 'true')
+        assert.equal(afterReset.spirit, '100')
+        assert.equal(afterReset.lvl, '7')
+        assert.equal(afterReset.bonus, '0')
+        assert.equal(afterReset.rattlingChecked, true)
+        assert.equal(afterReset.houndVisible, false)
+        assert.equal(afterReset.pageOverflow, 0, `${viewport.width}px: zero overflow after Reset`)
+
+        // On desktop 1280px, also verify opening a legacy ?v=2&spirit=150 link preserves Other / no sceptre (fw=0) and Customized hint.
+        if (viewport.width === 1280) {
+          const v2Page = await cdp.openPage(`${server.origin}/?v=2&spirit=150`, viewport)
+          try {
+            await cdp.until(v2Page.sessionId, searchSettled, 'v=2 link settled in Chrome')
+            const v2State = await cdp.evaluate(v2Page.sessionId, `(() => ({
+              spirit: document.querySelector('#minion-planning input[name="spirit"]')?.value ?? '',
+              otherChecked: Boolean(document.querySelector('input[name="sceptre-type"][value="other"]')?.checked),
+              rattlingChecked: Boolean(document.querySelector('input[name="sceptre-type"][value="rattling"]')?.checked),
+              statusBadge: document.querySelector('[data-stage-status]')?.innerText?.trim() ?? '',
+              houndVisible: Boolean(document.querySelector('input[name="hound-presence"]')),
+            }))()`)
+            assert.equal(v2State.spirit, '150')
+            assert.equal(v2State.otherChecked, true, 'v=2 link preserves Other / no sceptre (fw=0) in real Chrome')
+            assert.equal(v2State.rattlingChecked, false)
+            assert.equal(v2State.statusBadge, 'Customized')
+            assert.equal(v2State.houndVisible, false)
+          } finally {
+            await v2Page.close()
+          }
         }
 
         assert.deepEqual(page.consoleErrors, [], `${viewport.width}px: zero console errors`)

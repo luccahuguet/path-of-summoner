@@ -69,14 +69,17 @@ import {
   candidateSkillInventoryUsage,
   candidateSupportInventoryUsage,
   defaultGemQuality,
+  defaultProgressionStage,
   formatAttributeLimits,
   formatAttributeUsage,
   formatAttributeUsageDetail,
+  formatProgressionStageSummary,
   formatSkillGemAssignments,
   formatSkillInventory,
   formatSkillInventoryUsage,
   formatSupportInventory,
   formatSupportInventoryUsage,
+  matchesProgressionStagePreset,
   reservationEfficiency,
   reservationSummary,
   searchConstraintSummary,
@@ -291,6 +294,26 @@ function describeSceptreSetup(result: SuperCopyComparison): string {
     parts.push(`Discipline Lv ${disciplineLevel} (+${wholeFormat.format(extraShield)} ES, 0 Spirit)`)
   }
   return parts.join(' · ')
+}
+
+function describeProgressionStage(result: SuperCopyComparison): string {
+  const { stage, spirit, freeWarriorsFromSceptre, disciplineLevel, gemLevelBonus, uniques } = result.snapshot.resources
+  const currentInputs = {
+    effective_level: result.commonGemLevel,
+    gem_level_bonus: gemLevelBonus,
+    spirit: spirit.value ?? undefined,
+    free_warriors_from_sceptre: freeWarriorsFromSceptre.value ?? undefined,
+    discipline_level: disciplineLevel ?? undefined,
+    uniques,
+  }
+  if (stage !== null) {
+    const customized = !matchesProgressionStagePreset(stage, currentInputs)
+    return `${formatProgressionStageSummary(stage, customized)} — editable starting assumption only, never applied as a hidden modifier`
+  }
+  if (matchesProgressionStagePreset(defaultProgressionStage, currentInputs)) {
+    return `${formatProgressionStageSummary(defaultProgressionStage, false)} — default editable starting assumption only, never applied as a hidden modifier`
+  }
+  return 'Custom / none specified (editable inputs directly)'
 }
 
 function describeAscendancy(result: SuperCopyComparison): string[] {
@@ -605,6 +628,7 @@ export function buildSuperCopyMarkdown(input: SuperCopyInput): string {
   lines.push(`- **Support variants**: ${result.includeSupportVariants ? 'Included' : 'Best support set per composition'}`)
   lines.push('')
   lines.push('### Spirit, Sceptre & Ascendancy')
+  lines.push(`- **Starting stage assumption**: ${describeProgressionStage(result)}`)
   lines.push(`- **Spirit budget**: ${spiritUsedText} (input kind: ${snapshot.resources.spirit.kind})`)
   lines.push(`- **Reservation efficiency**: ${reservationSummary(snapshot).join(' · ')}`)
   lines.push(`- **Sceptre setup**: ${describeSceptreSetup(result)}`)

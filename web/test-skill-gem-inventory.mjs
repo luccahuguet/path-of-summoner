@@ -615,7 +615,7 @@ test('share URL skinv encodes, decodes, round-trips cleanly and rejects invalid 
   const base = { metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }
   const luccaOverrides = { ...publicDefaultInputs, skill_gems_by_level: { 1: 1, 2: 1, 3: 1 } }
   const query = encodeShareUrl({ ...base, overrides: luccaOverrides })
-  assert.equal(query, '?v=2&skinv=1x1,2x1,3x1')
+  assert.equal(query, '?v=3&skinv=1x1,2x1,3x1')
   const decoded = decodeShareUrl(query, research)
   assert.equal(decoded.error, undefined)
   assert.deepEqual(decoded.state.overrides, canonicalShareOverrides(luccaOverrides))
@@ -623,9 +623,9 @@ test('share URL skinv encodes, decodes, round-trips cleanly and rejects invalid 
 
   // Blank/empty omits skinv; zero entries dropped when positive entries exist; all-zero canonicalizes to 1x0:
   assert.equal(encodeShareUrl({ ...base, overrides: { ...publicDefaultInputs, skill_gems_by_level: {} } }), '')
-  assert.equal(encodeShareUrl({ ...base, overrides: { ...publicDefaultInputs, skill_gems_by_level: { 1: 0, 3: 2, 7: 1 } } }), '?v=2&skinv=3x2,7x1')
+  assert.equal(encodeShareUrl({ ...base, overrides: { ...publicDefaultInputs, skill_gems_by_level: { 1: 0, 3: 2, 7: 1 } } }), '?v=3&skinv=3x2,7x1')
   const zeroQuery = encodeShareUrl({ ...base, overrides: { ...publicDefaultInputs, skill_gems_by_level: { 5: 0 } } })
-  assert.equal(zeroQuery, '?v=2&skinv=1x0')
+  assert.equal(zeroQuery, '?v=3&skinv=1x0')
   assert.deepEqual(decodeShareUrl(zeroQuery, research).state.overrides.skill_gems_by_level, { 1: 0 })
 
   // Invalid skinv values rejected cleanly with plain sentence and zero semicolons:
@@ -654,13 +654,13 @@ test('share URL skinv encodes, decodes, round-trips cleanly and rejects invalid 
   // Unlimited skill_gems_by_level encodes as inf in skinv and round-trips cleanly:
   const mixedOverrides = { ...publicDefaultInputs, skill_gems_by_level: { 6: 'unlimited', 10: 1 } }
   const mixedQuery = encodeShareUrl({ ...base, overrides: mixedOverrides })
-  assert.equal(mixedQuery, '?v=2&skinv=6xinf,10x1')
+  assert.equal(mixedQuery, '?v=3&skinv=6xinf,10x1')
   const decodedMixed = decodeShareUrl(mixedQuery, research)
   assert.equal(decodedMixed.error, undefined)
   assert.deepEqual(decodedMixed.state.overrides, canonicalShareOverrides(mixedOverrides))
   assert.equal(encodeShareUrl(decodedMixed.state), mixedQuery)
-  assert.equal(encodeShareUrl({ ...base, overrides: { ...publicDefaultInputs, skill_gems_by_level: { 1: 0, 6: 'unlimited', 10: 1 } } }), '?v=2&skinv=6xinf,10x1')
-  assert.equal(encodeShareUrl({ ...base, overrides: { ...publicDefaultInputs, skill_gems_by_level: { 20: 'unlimited' } } }), '?v=2&skinv=20xinf')
+  assert.equal(encodeShareUrl({ ...base, overrides: { ...publicDefaultInputs, skill_gems_by_level: { 1: 0, 6: 'unlimited', 10: 1 } } }), '?v=3&skinv=6xinf,10x1')
+  assert.equal(encodeShareUrl({ ...base, overrides: { ...publicDefaultInputs, skill_gems_by_level: { 20: 'unlimited' } } }), '?v=3&skinv=20xinf')
 })
 
 test('skill_gems_by_level unlimited per level: normalization, matching, YAML/JSON round-trip, and formatting', () => {

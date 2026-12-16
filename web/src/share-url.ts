@@ -3,7 +3,7 @@ import { isBossPresetId } from './boss-presets.ts'
 import { canonicalUniqueIds, findUniqueSlotConflicts, isUniqueItemId, type UniqueItemId } from './unique-items.ts'
 import { ascendancyClassLabels, ascendancyOverrideForClass, defaultArmourBreakHorizonSeconds, defaultRageMode, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isAscendancyClass, isRageMode, isRankingObjective, lichMaxManaLimit, lichNodeKeys, lichNodes, lichUnscoredNodeKeys, mapModifierLimits, rageModes, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifiers, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
-import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
+import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalProgressionStage, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultProgressionStage, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, isProgressionStage, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
 
 export interface ShareState {
   overrides: PlanningOverrides
@@ -13,19 +13,21 @@ export interface ShareState {
   case: MinionComparisonCase
   includeSupportVariants: boolean
 }
-export interface ShareDecodeResult { hasParams: boolean; state?: ShareState & { objective: RankingObjective }; error?: string }
+export type ShareVersion = '1' | '2' | '3'
+export interface ShareDecodeResult { hasParams: boolean; version?: ShareVersion; state?: ShareState & { objective: RankingObjective }; error?: string }
 
-export const shareVersion = '2'
+export const shareVersion = '3'
 export const legacyV1FreeWarriors = 2
+export const legacyV2FreeWarriors = 0
 // Public calculator defaults. A link omits any field equal to these values.
-export const publicDefaultBudget = { spirit: 100, free_warriors_from_sceptre: 0, bones_of_ullr_efficiency_percent: 0, gem_level_bonus: 0 }
+export const publicDefaultBudget = { spirit: 100, free_warriors_from_sceptre: 2, bones_of_ullr_efficiency_percent: 0, gem_level_bonus: 0 }
 export const publicDefaultLevels = { effective_level: defaultGemLevel, warrior_follows_common_level: true }
 export const publicDefaultInputs: PlanningOverrides = { ...publicDefaultLevels, ...publicDefaultBudget, groups: { warrior: { effective_level: defaultGemLevel } } }
 const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
 // Fixed parameter order keeps identical setups on identical URLs.
-const params = ['v', 'spirit', 'fw', 'disc', 'smods', 'asc', 'mmods', 'boss', 'uniq', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'rmode', 'groups', 'metric', 'obj', 'case', 'variants'] as const
+const params = ['v', 'stage', 'spirit', 'fw', 'disc', 'smods', 'asc', 'mmods', 'boss', 'uniq', 'lvl', 'bonus', 'qual', 'skinv', 'sock', 'maxsup', 'supinv', 'attr', 'full', 'loyal', 'ullr', 'wfollow', 'wsceptre', 'wlvl', 'passives', 'on', 'off', 'pin', 'nosup', 'custom', 'target', 'combat', 'rmode', 'groups', 'metric', 'obj', 'case', 'variants'] as const
 type Param = typeof params[number]
 const infernalistTokenToKey: Record<string, InfernalistNodeKey> = Object.fromEntries(
   infernalistNodeKeys.map(key => [infernalistNodes[key].token, key]),
@@ -94,6 +96,8 @@ export function canonicalShareOverrides(overrides: PlanningOverrides): PlanningO
     bones_of_ullr_efficiency_percent: overrides.bones_of_ullr_efficiency_percent ?? publicDefaultBudget.bones_of_ullr_efficiency_percent,
     gem_level_bonus: bonus,
   }
+  const stage = canonicalProgressionStage(overrides.stage)
+  if (stage !== undefined && stage !== defaultProgressionStage) result.stage = stage
   if (overrides.discipline_level !== undefined) result.discipline_level = overrides.discipline_level
   const sceptreMods = canonicalSceptreMods(overrides.sceptre_mods)
   if (sceptreMods) result.sceptre_mods = sceptreMods
@@ -202,6 +206,7 @@ export function encodeShareUrl(state: ShareState, research?: Pick<MinionComparis
   const o = canonicalShareOverrides(state.overrides)
   const values: Partial<Record<Param, string>> = {}
   const number = (param: Param, value: number | undefined, neutral?: number) => { if (value !== undefined && value !== neutral) values[param] = formatNumber(value) }
+  if (o.stage !== undefined && o.stage !== defaultProgressionStage) values.stage = o.stage
   number('spirit', o.spirit, publicDefaultBudget.spirit)
   number('fw', o.free_warriors_from_sceptre, publicDefaultBudget.free_warriors_from_sceptre)
   number('disc', o.discipline_level)
@@ -382,23 +387,34 @@ const onlyKeys = (value: unknown, allowed: string[], label: string): Plain => {
 export function decodeShareUrl(search: string, research: MinionComparisonResearch, journal: PlanningJournal = defaultPublicJournal): ShareDecodeResult {
   let query: URLSearchParams
   try { query = new URLSearchParams(search) } catch { return { hasParams: false } }
-  if (!params.some(param => query.has(param))) return { hasParams: false }
+  const relevantParams = query.get('v') === shareVersion ? params : params.filter(param => param !== 'stage')
+  if (!relevantParams.some(param => query.has(param))) return { hasParams: false }
   try {
-    for (const param of params) if (query.getAll(param).length > 1) fail(`The ${param} setting appears more than once.`)
+    if (query.getAll('v').length > 1) fail('The v setting appears more than once.')
     const raw = (param: Param) => query.get(param) ?? undefined
     const version = raw('v')
     if (version === undefined) fail('Shared link is missing its version.')
-    if (version !== '1' && version !== shareVersion) fail('Shared link version is not supported.')
+    if (version !== '1' && version !== '2' && version !== shareVersion) fail('Shared link version is not supported.')
+    for (const param of relevantParams) if (query.getAll(param).length > 1) fail(`The ${param} setting appears more than once.`)
     const groupIds = research.planning_catalog.skills.map(skill => skill.id)
     const overrides: PlanningOverrides = {}
+    if (version === shareVersion) {
+      const rawStage = raw('stage')
+      if (rawStage !== undefined) {
+        if (!isProgressionStage(rawStage)) return fail('Progression stage is not a known option.')
+        overrides.stage = rawStage
+      }
+    }
     const integerParam = (param: Param, label: string, min = 0, max?: number) => { const value = raw(param); return value === undefined ? undefined : parseInteger(value, label, min, max) }
     overrides.spirit = integerParam('spirit', 'Spirit')
     overrides.free_warriors_from_sceptre = integerParam('fw', 'Free Warriors')
     overrides.discipline_level = integerParam('disc', 'Discipline level', 1, 20)
-    // Legacy v=1 links omitted fw when using the old Rattling Sceptre default (2 free Warriors),
+    // Legacy v=1 links omitted fw when using the Rattling Sceptre default (2 free Warriors),
     // even when disc was present (which intentionally surfaced the sceptre-overlap diagnostic).
-    if (version === '1' && overrides.free_warriors_from_sceptre === undefined) {
-      overrides.free_warriors_from_sceptre = legacyV1FreeWarriors
+    // v=2 links (created between pos-bc94 and pos-hyp7.1) omitted fw when using the neutral 0 free Warriors default.
+    if (overrides.free_warriors_from_sceptre === undefined) {
+      if (version === '1') overrides.free_warriors_from_sceptre = legacyV1FreeWarriors
+      else if (version === '2') overrides.free_warriors_from_sceptre = legacyV2FreeWarriors
     }
     if (raw('smods') !== undefined) {
       const nonnegDecimal = /^(?:\d+\.?\d*|\.\d+)$/
@@ -638,7 +654,7 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     const canonical = canonicalShareOverrides(defined(overrides))
     try { prepareMinionComparison(journal, research, { metric: metric as DamageMetric, objective: objective as RankingObjective, case: selectedCase as MinionComparisonCase, overrides: canonical }) }
     catch (e) { fail(`${(e instanceof Error ? e.message : 'Invalid inputs').replace(/[.\s]+$/, '')}.`) }
-    return { hasParams: true, state: { overrides: canonical, metric: metric as DamageMetric, objective: objective as RankingObjective, case: selectedCase as MinionComparisonCase, includeSupportVariants } }
+    return { hasParams: true, version: version as ShareVersion, state: { overrides: canonical, metric: metric as DamageMetric, objective: objective as RankingObjective, case: selectedCase as MinionComparisonCase, includeSupportVariants } }
   } catch (e) {
     const message = e instanceof ShareError ? e.message : 'Shared link settings are invalid.'
     return { hasParams: true, error: message.replace(/;/g, ',') }

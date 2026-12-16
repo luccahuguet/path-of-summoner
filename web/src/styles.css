@@ -903,6 +903,15 @@ footer a:hover, footer a:focus-visible { color: #ead099; }
 .step0-select:hover { border-color: #8b734b; }
 .step0-select:focus-visible { outline: 2px solid #ead099; outline-offset: 2px; }
 .step0-select optgroup, .step0-select option { background: #111416; color: #f3e6c8; }
+.step0-stage-block { margin-top: 0.65rem; padding-top: 0.6rem; border-top: 1px solid #2b2924; min-width: 0; }
+.step0-stage-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.42rem 0.65rem; min-width: 0; }
+.step0-stage-label { color: #d9c497; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; }
+.step0-stage-picks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; min-width: 0; max-width: 100%; }
+.step0-stage-chip { min-height: 2rem; padding: 0.26rem 0.66rem; font-size: 0.78rem; }
+.step0-stage-chip.active.is-edited { border-style: dashed; border-color: #a88851; background: #1a1711; }
+.step0-stage-edited-badge { padding: 0.1rem 0.48rem; border: 1px solid #594e3c; border-radius: 999px; background: #161511; color: #d8c295; font-size: 0.7rem; font-weight: 500; line-height: 1.35; max-width: 100%; overflow-wrap: anywhere; }
+.step0-stage-caption { margin: 0.42rem 0 0; color: #a9aaa4; font-size: 0.74rem; line-height: 1.42; overflow-wrap: anywhere; }
+.step0-stage-sceptre-notice { margin: 0.45rem 0 0; }
 .step0-nodes-drawer { margin-top: 0.75rem; margin-bottom: 0; border: 1px solid #49402f; border-radius: var(--radius-lg); background: #0e1012; }
 .ascendancy-unlock-note { margin: 0 0 0.6rem; padding: 0.45rem 0.65rem; border: 1px solid #4f4635; border-left: 2px solid #cba76d; border-radius: var(--radius-sm); background: #161510; color: #dcd2bc; font-size: 0.78rem; line-height: 1.45; }
 .ascendancy-unlock-note strong { color: #f3e6c8; }

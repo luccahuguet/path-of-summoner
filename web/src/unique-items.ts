@@ -481,6 +481,10 @@ export function formatUniqueSceptreSwitchNotice(conflict: UniqueSceptreConflict)
   return `Switched Your sceptre to Other / no sceptre because ${sceptreConflictReason(conflict)} (no Rattling Warriors or Stoic Discipline). Subtract any replaced sceptre's Spirit from Total Spirit and remove its rare sceptre mods from Sceptre ally mods.`
 }
 
+export function formatUniqueSceptreStageSkipNotice(conflict: UniqueSceptreConflict): string {
+  return `Kept Your sceptre on Other / no sceptre because ${sceptreConflictReason(conflict)} (Rattling Sceptre free Warriors skipped).`
+}
+
 export function formatUniqueSceptreOverlapWarning(conflict: UniqueSceptreConflict): string {
   return `${sceptreConflictReason(conflict)}, so a Rattling or Stoic sceptre cannot be worn in the same weapon set.`
 }
@@ -762,7 +766,7 @@ export function toggleUniqueInOverrides<T extends UniqueEditableOverrides>(
   const conflictTriggeredByAdd = conflictTriggeredByAdded(sceptreConflict, added)
   let switchedSceptreToOther = false
   if (sceptreConflict && conflictTriggeredByAdd) {
-    const activeFreeWarriors = finiteOr(next.free_warriors_from_sceptre, defaults.free_warriors_from_sceptre ?? 0)
+    const activeFreeWarriors = finiteOr(next.free_warriors_from_sceptre, defaults.free_warriors_from_sceptre ?? 2)
     const activeDiscipline = next.discipline_level !== undefined
     if (activeFreeWarriors > 0 || activeDiscipline) {
       next.free_warriors_from_sceptre = 0

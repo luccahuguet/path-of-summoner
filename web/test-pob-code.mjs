@@ -122,8 +122,8 @@ test('importPobCode decodes a real-format PoB2 v0.25.0 fixture, treats Count as 
   assert.deepEqual(imported.passives.map(p => p.nodeId), [33240, 10315])
   assert.deepEqual(imported.buildMeta, { className: 'Witch', ascendClassName: 'Infernalist', level: 78 })
 
-  // PoB count="1" on item-sourced Skeletal Warrior must NOT overwrite free_warriors_from_sceptre (neutral default 0).
-  assert.equal(imported.overrides.free_warriors_from_sceptre, 0)
+  // PoB count="1" on item-sourced Skeletal Warrior must NOT overwrite free_warriors_from_sceptre (Rattling default 2).
+  assert.equal(imported.overrides.free_warriors_from_sceptre, 2)
   assert.equal(imported.overrides.spirit, 285)
   assert.equal(imported.overrides.effective_level, 14)
   assert.equal(imported.overrides.quality, 20)
@@ -151,10 +151,10 @@ test('importPobCode decodes a real-format PoB2 v0.25.0 fixture, treats Count as 
     count: 1,
     supports: ['Meat Shield I', 'Elemental Army'],
   })
-  // Pure Brutality (unmodeled Tier 5) must NOT be coerced to Brutality I/II. With neutral default (0 free Warriors), sandbox keeps PoB count="1".
+  // Pure Brutality (unmodeled Tier 5) must NOT be coerced to Brutality I/II. With Rattling default (2 free Warriors), sandbox floors to 2.
   assert.deepEqual(imported.sandboxRows[3], {
     group: 'warrior',
-    count: 1,
+    count: 2,
     supports: ['Heavy Swing'],
   })
 
@@ -414,12 +414,12 @@ test('importPobCode handles gzip, whitespace, unpadded base64url, level capping,
   assert.equal(imported.overrides.effective_level, 20)
   assert.equal(imported.overrides.groups?.['frost-mage']?.effective_level, 40)
   assert.equal(imported.commonQuality, 23)
-  // Default free_warriors_from_sceptre (0) is never overwritten by PoB count="1".
-  assert.equal(imported.overrides.free_warriors_from_sceptre, 0)
+  // Default free_warriors_from_sceptre (2) is never overwritten by PoB count="1".
+  assert.equal(imported.overrides.free_warriors_from_sceptre, 2)
   assert.equal(imported.overrides.warrior_sceptre_level, 12)
   assert.equal(imported.overrides.groups?.warrior?.effective_level, undefined)
   assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, imported.overrides).groups.find(g => g.id === 'warrior').inputs.effectiveLevel.value, 12)
-  assert.equal(imported.sandboxRows.find(r => r.group === 'warrior')?.count, 1)
+  assert.equal(imported.sandboxRows.find(r => r.group === 'warrior')?.count, 2)
   assert.deepEqual(imported.sandboxRows.find(r => r.group === 'frost-mage')?.supports, ['Cold Attunement'])
   assert.ok(imported.ignored.some(line => line.includes('level 41 was capped to 40')))
   assert.ok(imported.ignored.some(line => line.includes('one Attunement per skill')))

@@ -330,7 +330,7 @@ test('Area Power, discrete cadence, boss encounter, trace, Super copy, compariso
   for (const chaosRes of [-100, -25.5, 0, 50, 100]) {
     const st = shareState({ ...publicDefaultInputs, target: { chaos_resistance: chaosRes } })
     const q = encodeShareUrl(st, research)
-    assert.equal(q, `?v=2&target=chaos_resistance:${chaosRes}`)
+    assert.equal(q, `?v=3&target=chaos_resistance:${chaosRes}`)
     const dec = decodeShareUrl(q, research)
     assert.equal(dec.error, undefined)
     assert.deepEqual(dec.state.overrides, canonicalShareOverrides(st.overrides))
@@ -343,7 +343,7 @@ test('Area Power, discrete cadence, boss encounter, trace, Super copy, compariso
     target: { boss_preset: 'arbiter-of-ash', armour: 500, cold_resistance: 10, chaos_resistance: -30 },
   })
   const comboQ = encodeShareUrl(combo, research)
-  assert.equal(comboQ, '?v=2&boss=arbiter-of-ash&target=armour:500,chaos_resistance:-30,cold_resistance:10')
+  assert.equal(comboQ, '?v=3&boss=arbiter-of-ash&target=armour:500,chaos_resistance:-30,cold_resistance:10')
   const comboDec = decodeShareUrl(comboQ, research)
   assert.equal(comboDec.error, undefined)
   assert.deepEqual(comboDec.state.overrides, canonicalShareOverrides(combo.overrides))

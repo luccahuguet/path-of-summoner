@@ -21,6 +21,7 @@ Positional arguments (all optional, in order):
 Options:
 
 - `--planning PATH` — Load a JSON or YAML planning overrides file (such as one exported from the website's Advanced assumptions panel).
+- `--stage ID` — Apply one of the four editable starting progression-stage assumptions (`early-campaign`, `late-campaign`, `early-maps`, or `endgame`), populating Gem level, `+ Minion skill levels`, Total Spirit, and Rattling Sceptre (`2` free Warriors) with zero hidden modifiers.
 - `--objective MODE` — Select the score Priority: `balanced` (default), `dps`, `dpsControl`, or `defensive`.
 - `--support-variants` — Rank alternative support loadouts for the same minion composition instead of keeping only the best support set per composition.
 - `--area-levels` — Print an absolute `Power: area level N` headline (with limiter and low-medium confidence monster-DPS note) plus an area-level kill-time, discrete-hit cadence/overkill, and baseline minion hold-time table (offence and minion pool only) for each ranked lineup.

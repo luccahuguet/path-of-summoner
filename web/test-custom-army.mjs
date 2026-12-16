@@ -143,7 +143,7 @@ test('infeasible armies return structured reasons with no Fit score', () => {
   check(result, [warrior(2, ['Heft', 'Brutality I', 'Heavy Swing', 'Muster', 'Maim'])], ['Support socket limit (4): warrior'], ['Skeletal Warrior: more supports than 4 sockets'])
   check(result, [warrior(Number.NaN)], ['Invalid allocation: warrior'], ['Skeletal Warrior: enter a whole-number count'])
   check(result, [{ group: 'not-a-minion', count: 1, supports: [] }], ['Invalid allocation: not-a-minion'], ['not-a-minion: enter a whole-number count'])
-  check(result, [warrior(1), warrior(2)], ['Duplicate skill group'], ['The same minion appears in more than one row'])
+  check(result, [warrior(2), warrior(3)], ['Duplicate skill group'], ['The same minion appears in more than one row'])
 
   const companions = unranked(prepareMinionComparison(defaultPublicJournal, research, { overrides: { ...publicDefaultInputs, spirit: 400, effective_level: 20, groups: { ...publicDefaultInputs.groups, 'wolf-pack': { summoned: true }, 'rhoa-companion': { summoned: true } } } }))
   const pair = [{ group: 'wolf-pack', count: 1, supports: [] }, { group: 'rhoa-companion', count: 1, supports: [] }]
