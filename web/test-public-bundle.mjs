@@ -270,6 +270,34 @@ test('README.md and issue templates use Summoner of Exile branding cleanly', () 
   }
 })
 
+test('README.md links to moved developer docs and ranked-lineup screenshot that exist on disk', () => {
+  const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8')
+  const requiredTargets = [
+    'docs/commands.md',
+    'docs/cli.md',
+    'docs/data-provenance.md',
+    'docs/minion-options.md',
+    'docs/ranked-lineup.png',
+  ]
+  for (const target of requiredTargets) {
+    assert.ok(readme.includes(`(${target})`), `README.md must link to ${target}`)
+    const fullPath = join(repoRoot, target)
+    assert.ok(existsSync(fullPath), `Expected ${target} to exist on disk`)
+  }
+
+  const screenshotBytes = readFileSync(join(repoRoot, 'docs', 'ranked-lineup.png'))
+  assert.ok(screenshotBytes.length >= 24, 'docs/ranked-lineup.png is too small to be a valid PNG')
+  assert.deepEqual(screenshotBytes.subarray(0, 8), PNG_SIGNATURE, 'docs/ranked-lineup.png must start with valid PNG magic bytes')
+  assert.equal(screenshotBytes.subarray(12, 16).toString('ascii'), 'IHDR', 'docs/ranked-lineup.png must have a valid IHDR chunk')
+  assert.ok(screenshotBytes.readUInt32BE(16) > 0 && screenshotBytes.readUInt32BE(20) > 0, 'docs/ranked-lineup.png must have positive dimensions')
+
+  for (const docRel of ['docs/commands.md', 'docs/cli.md', 'docs/data-provenance.md']) {
+    const content = readFileSync(join(repoRoot, docRel), 'utf8')
+    assert.ok(!content.toLowerCase().includes('/home/'), `${docRel} must not contain local /home/ paths`)
+    assert.doesNotMatch(content, /Path of Summoner/i, `${docRel} must not reference old Path of Summoner brand`)
+  }
+})
+
 test('yamlJsonPlugin compiles data/minions.yml to JSON and src/data.ts + GeneratedMinions.tsx avoid top-level yaml imports', () => {
   const plugin = yamlJsonPlugin()
   const minionsPath = join(repoRoot, 'data', 'minions.yml')
