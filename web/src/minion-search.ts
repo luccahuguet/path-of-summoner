@@ -1,7 +1,7 @@
 import { armyIceArmourMultiplier, armyShockMultiplier, ascendancyClassLabels, ascendancyTreePatch, ascendancyTreeSourceUrl, calculateArmyArmourBreak, cappedPoison, combinePoisonSources, corrosionArmourBreakPercent, defaultArmourBreakHorizonSeconds, defaultFreezeWindow, defaultRageMode, derivedArmourBreakUptime, effectiveGemLevelWithSupports, effectiveMapElementalResistance, hasMinionMastery, hasNoModeledHits, iceArmourCapacityMultiplier, isFrostMageProfile, isMeleeProfile, mapModifiersProvenanceNote, maxEffectiveGemLevel, maxFreezePressure, minFreezePressure, minionActionTiming, normalizeMinionPresence, pobUnholyMightSourceUrl, rageDamageMorePerStack, rageDecayDelaySeconds, rageDecayPerSecond, rageGainIcdSeconds, rageSupportSpec, resolveAscendancy, resolveEffectiveMapModifiers, shockMultiplierFor, defaultRankingObjective, hasNativeLightningHit, calculateArmy, calculateArmyMetrics, calculateFreezeControl, minionFiringUptime, rankingObjectiveWeights, sceptreModsProvenanceNote, sceptreModSourceUrl, scoreArmyMetrics, supportValues, validateArmourBreakHorizon, validateAscendancy, validateSceptreMods } from './minion-budget.ts'
 import type { ArmyMetricBound, AscendancyOverrides, LichAscendancyOverrides, MapModifiers, PoisonTotals, RageFreezeSource, RankingObjective, ArmyScoreReference, AssumptionEvidence, DamageAssumptions, DamageMetric, FreezeCalibration, MinionUnit, SceptreMods, SupportProfiles } from './minion-budget.ts'
 import type { AttributeCostTuple, PlanningSnapshot, SkillGemInventory, SupportGemInventory } from './minion-planning.ts'
-import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, effectiveLevelForSkillGem, isSkillGemLevelSupported, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
+import { attributeCostsForSupports, attributeIndex, attributeLimitsFit, baseSpiritForSkillGem, defaultCompanionLimit, effectiveLevelForSkillGem, isSkillGemLevelSupported, isSupportInventoryAllUnlimited, isUndeadMinion, matchSkillInventory, matchSupportInventory, orderReservationModifiers, reservationEfficiency, reservationScopeLabel, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemLevels, supportInventorySuffixes, supportSocketRange } from './minion-planning.ts'
 
 type Group = PlanningSnapshot['groups'][number]
 type Support = PlanningSnapshot['catalog']['supports'][number]
@@ -271,7 +271,7 @@ export function unitFor(g: Group, allocation: MinionAllocation, policy: MinionSe
 }
 
 // Default build context only. Increased Companion capacity needs explicit modeling.
-export const companionsFit = (allocations: MinionAllocation[], groups: Map<string, Group>) => allocations.reduce((n, a) => n + (groups.get(a.group)?.skill.tags.includes('companion') ? a.count : 0), 0) <= 1
+export const companionsFit = (allocations: MinionAllocation[], groups: Map<string, Group>) => allocations.reduce((n, a) => n + (groups.get(a.group)?.skill.tags.includes('companion') ? a.count : 0), 0) <= defaultCompanionLimit
 
 function resourcesFor(snapshot: PlanningSnapshot, allocations: MinionAllocation[], policy: MinionSearchPolicy, context: ReturnType<typeof prepare>, partial = false, fullSupportSets = false) {
   const reasons: string[] = []
@@ -3434,7 +3434,7 @@ function search(snapshot: PlanningSnapshot, assumptions: DamageAssumptions, poli
         }
         if (attrCostsExceed(activeAttr, () => 0)) { prunedBranches++; report(start + share); return }
       }
-      if (searchGroups.reduce((n, g, i) => n + (i < index && g.skill.tags.includes('companion') ? counts[i] : 0), 0) > 1) { prunedBranches++; report(start + share); return }
+      if (searchGroups.reduce((n, g, i) => n + (i < index && g.skill.tags.includes('companion') ? counts[i] : 0), 0) > defaultCompanionLimit) { prunedBranches++; report(start + share); return }
       const remaining = searchGroups.slice(index).filter((_, i) => searchLoadoutSets[index + i].length)
       if ([...required].some(id => !active.some(g => g.id === id) && !remaining.some(g => g.id === id)) || (policy.requiredTypes ?? []).some(type => !active.some(g => suppliesType(g, type, musterScoped)) && !remaining.some(g => suppliesType(g, type, musterScoped)))) { prunedBranches++; report(start + share); return }
       // Reserve Spirit, skill gems and support gems for unsatisfied pins and required types. Weights

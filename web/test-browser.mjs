@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { extname, join, normalize } from 'node:path'
+import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { parse } from 'yaml'
+import { chrome, distDir, openCdpChrome, serveDist } from './cdp-helper.mjs'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
 
 const research = loadResolvedMinionCatalog()
-const chrome = [process.env.CHROME_BIN, 'google-chrome', 'chromium', 'chromium-browser'].filter(Boolean).find(command => spawnSync(command, ['--version']).status === 0)
 const hasSmokeUrlFlag = process.argv.slice(2).some(arg => arg === '--url' || arg.startsWith('--url='))
 
 export function parseSmokeUrlArg(argv = process.argv.slice(2)) {
@@ -39,66 +38,6 @@ export function resolveSmokeBypassHeaders(env = process.env) {
   return {
     'x-vercel-protection-bypass': token,
     'x-vercel-set-bypass-cookie': 'true',
-  }
-}
-
-const distDir = fileURLToPath(new URL('./dist/', import.meta.url))
-const contentTypes = { '.css': 'text/css', '.html': 'text/html', '.ico': 'image/x-icon', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json', '.webp': 'image/webp', '.woff2': 'font/woff2', '.xml': 'application/xml' }
-
-// Serve the production build that run-tests.mjs makes before this file, with one checker injected into
-// index.html. A plain node:http server per Chrome run replaces a Vite dev server and its native Rolldown
-// thread pool, which held ~0.7 GB of RSS in this test worker (pos-648s).
-async function serveDist({ check, phone, onReport, onApiBuild, requireBypassToken, onRequest, dir = distDir } = {}) {
-  assert.ok(existsSync(join(dir, 'index.html')), `${join(dir, 'index.html')} is missing. Run npm test, which builds web/dist first, or npm run build.`)
-  const rawIndex = readFileSync(join(dir, 'index.html'), 'utf8')
-  const index = check ? rawIndex.replace('</head>', `<script>addEventListener('load', ${check})</script></head>`) : rawIndex
-  const server = createServer((request, response) => {
-    onRequest?.(request)
-    if (requireBypassToken && request.headers['x-vercel-protection-bypass'] !== requireBypassToken) {
-      response.statusCode = 401
-      response.setHeader('Content-Type', 'text/plain')
-      response.end('Unauthorized')
-      return
-    }
-    const { pathname } = new URL(request.url, 'http://127.0.0.1')
-    if (pathname === '/__browser-check') {
-      const chunks = []
-      request.on('data', chunk => { chunks.push(chunk) })
-      request.on('end', () => { response.end(); onReport(JSON.parse(Buffer.concat(chunks).toString('utf8'))) })
-      return
-    }
-    if (pathname === '/api/build' || pathname.startsWith('/api/build/')) {
-      onApiBuild?.()
-      response.statusCode = 404
-      response.end()
-      return
-    }
-    // Chrome's minimum headless window is 500px, so a frame supplies the phone viewport.
-    if (phone && pathname === '/__phone') {
-      response.setHeader('Content-Type', 'text/html')
-      response.end(`<iframe src="/" style="border:0;width:${phone.width}px;height:${phone.height}px"></iframe>`)
-      return
-    }
-    const file = normalize(join(dir, decodeURIComponent(pathname)))
-    const dirIndex = join(file, 'index.html')
-    if (pathname !== '/' && file.startsWith(dir) && existsSync(file) && statSync(file).isFile()) {
-      response.setHeader('Content-Type', contentTypes[extname(file)] ?? 'application/octet-stream')
-      response.end(readFileSync(file))
-    } else if (pathname !== '/' && file.startsWith(dir) && existsSync(dirIndex) && statSync(dirIndex).isFile()) {
-      response.setHeader('Content-Type', 'text/html')
-      response.end(readFileSync(dirIndex))
-    } else if (extname(pathname)) {
-      response.statusCode = 404
-      response.end()
-    } else {
-      response.setHeader('Content-Type', 'text/html')
-      response.end(index)
-    }
-  })
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  return {
-    origin: `http://127.0.0.1:${server.address().port}`,
-    close: () => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }),
   }
 }
 
@@ -2700,91 +2639,6 @@ if (!hasSmokeUrlFlag) for (const [width, height] of [[1607, 900], [1280, 900], [
 
 // One setup card at every width (pos-qelt): a sticky sidebar from 1280px, in-column between inputs and results below.
 // Set BROWSER_SCREENSHOT_DIR to save one viewport screenshot per width.
-async function openCdpChrome(directory) {
-  const browser = spawn(chrome, ['--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--remote-debugging-port=0', `--user-data-dir=${directory}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
-  const exited = new Promise(resolve => browser.once('exit', resolve).once('error', resolve))
-  const wsUrl = await new Promise((resolve, reject) => {
-    let stderr = ''
-    const timer = setTimeout(() => reject(new Error(`Timed out waiting for Chrome DevTools. stderr:\n${stderr}`)), 15000)
-    browser.stderr.on('data', chunk => {
-      stderr += chunk
-      const match = stderr.match(/DevTools listening on (ws:\/\/\S+)/)
-      if (match) { clearTimeout(timer); browser.stderr.resume(); resolve(match[1]) }
-    })
-    browser.once('exit', code => { clearTimeout(timer); reject(new Error(`Chrome exited before DevTools opened (${code})`)) })
-  })
-  const ws = new WebSocket(wsUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener('open', resolve, { once: true }); ws.addEventListener('error', reject, { once: true }) })
-  let nextId = 1
-  const pending = new Map()
-  const eventListeners = new Map()
-  ws.addEventListener('message', event => {
-    const message = JSON.parse(String(event.data))
-    if (message.method && message.sessionId) {
-      const list = eventListeners.get(message.sessionId)
-      if (list) for (const fn of list) fn(message)
-    }
-    const entry = message.id && pending.get(message.id)
-    if (!entry) return
-    pending.delete(message.id)
-    if (message.error) entry.reject(new Error(`CDP ${message.error.message}`))
-    else entry.resolve(message.result)
-  })
-  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-    const id = nextId++
-    pending.set(id, { resolve, reject })
-    ws.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }))
-  })
-  const evaluate = async (sessionId, expression) => {
-    const response = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId)
-    if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text)
-    return response.result?.value
-  }
-  const until = async (sessionId, expression, label, timeoutMs = 30000) => {
-    const deadline = Date.now() + timeoutMs
-    while (Date.now() < deadline) {
-      if (await evaluate(sessionId, expression)) return
-      await new Promise(resolve => setTimeout(resolve, 50))
-    }
-    throw new Error(`Timed out waiting for ${label}`)
-  }
-  const openPage = async (url, { width, height, mobile }, { readySelector = '#minion-planning', trackErrors = false } = {}) => {
-    const { browserContextId } = await send('Target.createBrowserContext')
-    const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId })
-    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
-    const consoleErrors = []
-    const pageErrors = []
-    if (trackErrors) {
-      eventListeners.set(sessionId, [message => {
-        if (message.method === 'Runtime.consoleAPICalled' && message.params?.type === 'error') {
-          consoleErrors.push(message.params.args?.map(a => a.value ?? a.description ?? '').join(' ') ?? 'console.error')
-        } else if (message.method === 'Runtime.exceptionThrown') {
-          pageErrors.push(message.params?.exceptionDetails?.exception?.description ?? message.params?.exceptionDetails?.text ?? 'exception')
-        } else if (message.method === 'Log.entryAdded' && message.params?.entry?.level === 'error') {
-          consoleErrors.push(message.params.entry.text ?? 'log.error')
-        }
-      }])
-      await send('Runtime.enable', {}, sessionId)
-      await send('Log.enable', {}, sessionId)
-    }
-    await send('Page.enable', {}, sessionId)
-    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }, sessionId)
-    await send('Page.navigate', { url }, sessionId)
-    await until(sessionId, `document.readyState === 'complete' && Boolean(document.querySelector(${JSON.stringify(readySelector)}))`, `page load (${readySelector}) at ${width}px`)
-    return {
-      sessionId,
-      consoleErrors,
-      pageErrors,
-      close: () => {
-        eventListeners.delete(sessionId)
-        return send('Target.disposeBrowserContext', { browserContextId }).catch(() => {})
-      },
-    }
-  }
-  const close = async () => { try { ws.close() } catch {} browser.kill(); await exited }
-  return { send, evaluate, until, openPage, close }
-}
-
 const searchSettled = `document.querySelector('.search-progress-heading strong')?.textContent === 'Search complete' && document.querySelectorAll('#generated-minion-options .army-card').length >= 1 && !document.querySelector('.setup-sidebar-buttons button')?.disabled`
 
 // Runs in the page. Reports layout facts for one viewport.
@@ -6772,20 +6626,30 @@ if (!hasSmokeUrlFlag) {
       try {
         const calcLinks = await cdp.evaluate(calcPage.sessionId, `(() => {
           const mastheadWiki = document.querySelector('.masthead .masthead-wiki-link')
+          const mastheadGuide = document.querySelector('.masthead .masthead-guide-link')
           const footerWiki = [...document.querySelectorAll('footer a')].find(a => a.textContent.trim() === 'Wiki')
+          const footerGuide = [...document.querySelectorAll('footer a')].find(a => a.textContent.trim() === 'Guide')
           return {
             mastheadVisible: Boolean(mastheadWiki?.checkVisibility()),
             mastheadHref: mastheadWiki?.getAttribute('href') ?? '',
+            mastheadGuideVisible: Boolean(mastheadGuide?.checkVisibility()),
+            mastheadGuideHref: mastheadGuide?.getAttribute('href') ?? '',
             footerVisible: Boolean(footerWiki?.checkVisibility()),
             footerHref: footerWiki?.getAttribute('href') ?? '',
+            footerGuideVisible: Boolean(footerGuide?.checkVisibility()),
+            footerGuideHref: footerGuide?.getAttribute('href') ?? '',
             pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           }
         })()`)
         assert.equal(calcLinks.mastheadVisible, true, `${viewport.width}px: calculator masthead Wiki link visible`)
         assert.equal(calcLinks.mastheadHref, '/wiki/', `${viewport.width}px: calculator masthead Wiki link points to /wiki/`)
+        assert.equal(calcLinks.mastheadGuideVisible, true, `${viewport.width}px: calculator masthead Guide link visible`)
+        assert.equal(calcLinks.mastheadGuideHref, '/wiki/guide/', `${viewport.width}px: calculator masthead Guide link points to /wiki/guide/`)
         assert.equal(calcLinks.footerVisible, true, `${viewport.width}px: calculator footer Wiki link visible`)
         assert.equal(calcLinks.footerHref, '/wiki/', `${viewport.width}px: calculator footer Wiki link points to /wiki/`)
-        assert.equal(calcLinks.pageOverflow, 0, `${viewport.width}px: zero calculator horizontal overflow with Wiki link`)
+        assert.equal(calcLinks.footerGuideVisible, true, `${viewport.width}px: calculator footer Guide link visible`)
+        assert.equal(calcLinks.footerGuideHref, '/wiki/guide/', `${viewport.width}px: calculator footer Guide link points to /wiki/guide/`)
+        assert.equal(calcLinks.pageOverflow, 0, `${viewport.width}px: zero calculator horizontal overflow with Wiki and Guide links`)
         assert.deepEqual(calcPage.consoleErrors, [], `${viewport.width}px: zero console errors on calculator`)
         assert.deepEqual(calcPage.pageErrors, [], `${viewport.width}px: zero page errors on calculator`)
       } finally {
@@ -6812,6 +6676,8 @@ if (!hasSmokeUrlFlag) {
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
             const h1 = document.querySelector('main h1')?.textContent?.trim() ?? ''
             const h2Count = document.querySelectorAll('main h2').length
+            const navGuideVisible = Boolean(document.querySelector('.wiki-nav a[href="/wiki/guide/"]')?.checkVisibility())
+            const footerGuideVisible = Boolean(document.querySelector('.wiki-footer a[href="/wiki/guide/"]')?.checkVisibility())
             const brokenImages = [...document.querySelectorAll('img')].filter(img => !img.complete || img.naturalWidth === 0).map(img => img.getAttribute('src'))
             const bodyBg = getComputedStyle(document.body).backgroundColor
             const pageOverflow = document.documentElement.scrollWidth - document.documentElement.clientWidth
@@ -6846,10 +6712,12 @@ if (!hasSmokeUrlFlag) {
               insideHero: Boolean(heroRect && heroBadgeRect && heroBadgeRect.left >= heroRect.left - 1 && heroBadgeRect.right <= heroRect.right + 1),
               overflow: heroUndeadBadge.scrollWidth - heroUndeadBadge.clientWidth,
             } : null
-            return { h1, h2Count, brokenImages, bodyBg, pageOverflow, scriptCount, legendCheck, minionCards, heroUndeadCheck }
+            return { h1, h2Count, navGuideVisible, footerGuideVisible, brokenImages, bodyBg, pageOverflow, scriptCount, legendCheck, minionCards, heroUndeadCheck }
           })()`)
           assert.equal(report.h1, route.expectedH1, `${viewport.width}px ${route.path}: expected <h1> "${route.expectedH1}"`)
           assert.ok(report.h2Count >= 1, `${viewport.width}px ${route.path}: expected at least one <h2>`)
+          assert.equal(report.navGuideVisible, true, `${viewport.width}px ${route.path}: wiki header nav Guide link visible`)
+          assert.equal(report.footerGuideVisible, true, `${viewport.width}px ${route.path}: wiki footer Guide link visible`)
           assert.deepEqual(report.brokenImages, [], `${viewport.width}px ${route.path}: all images loaded cleanly`)
           assert.equal(report.bodyBg, 'rgb(11, 13, 14)', `${viewport.width}px ${route.path}: dark theme wiki stylesheet applied`)
           assert.equal(report.scriptCount, 0, `${viewport.width}px ${route.path}: zero scripts on static wiki page`)

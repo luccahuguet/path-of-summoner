@@ -279,6 +279,8 @@ test('README.md links to moved developer docs and ranked-lineup screenshot that 
     'docs/minion-options.md',
     'docs/ranked-lineup.png',
   ]
+  assert.ok(!readme.includes('<details>'), 'README.md must not include collapsed <details> feature list')
+  assert.ok(readme.includes('https://summoner-of-exile.vercel.app/wiki/guide/'), 'README.md must link directly to /wiki/guide/')
   for (const target of requiredTargets) {
     assert.ok(readme.includes(`(${target})`), `README.md must link to ${target}`)
     const fullPath = join(repoRoot, target)

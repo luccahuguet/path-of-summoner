@@ -7,17 +7,27 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import { DEFAULT_MINIONS_PATH, DEFAULT_REFERENCES_PATH, loadResolvedMinionCatalog } from './load-catalog.mjs'
+import {
+  defaultHoldThresholdSeconds,
+  defaultRareKillThresholdSeconds,
+  holdThresholdRange,
+  rareKillThresholdRange,
+} from './src/area-power.ts'
+import { bossPresets, mapBossPresets, pinnacleBossPresets } from './src/boss-presets.ts'
 import { extractMarkdownHeadingSlugs } from './src/catalog-overlay.ts'
 import { gameIcons } from './src/icons.ts'
 import { REPO_URL } from './src/issue-link.ts'
 import {
   actorLevel,
   allyLife,
+  ascendancyBaseClasses,
+  ascendancyCatalog,
   calculateArmyCapacityByUnit,
   calculateArmyHits,
   corrosionArmourBreakPercent,
   defaultArmourBreakHorizonSeconds,
   defaultRageMode,
+  defaultRankingObjective,
   firingUptimeScope,
   fullyBrokenArmourDurationSeconds,
   fullyBrokenArmourPhysicalDamageTakenIncrease,
@@ -25,9 +35,12 @@ import {
   hasNativeLightningHit,
   hasNoModeledHits,
   isSpellProfile,
+  mapModifierKeys,
+  mapModifierPresets,
   maxEffectiveGemLevel,
   minionActionTiming,
   minionImpactRadius,
+  monsterBaseMaxResistancePercent,
   nativeEsLifeFraction,
   nativeEsShieldFraction,
   poisonBaseDuration,
@@ -39,11 +52,13 @@ import {
   rageDecayPerSecond,
   rageGainIcdSeconds,
   rageSupportSpec,
+  rankingObjectives,
   ravenousSwarmArmourBreakOnHit,
   shockDamageTaken,
   spectreSpellMultiplier,
   supportValues,
 } from './src/minion-budget.ts'
+import { comparisonCaseLabels, rankedRowLimit } from './src/minion-comparison.ts'
 import {
   bruteCoverageWarning,
   clericCoverageWarning,
@@ -59,20 +74,29 @@ import {
   appliesReservation,
   attributeLabels,
   attributeShortLabels,
+  defaultCompanionLimit,
+  defaultProgressionStage,
+  defaultSupportSockets,
   isUndeadMinion,
+  progressionStages,
   reservationPassives,
+  skillGemLevels,
   supportAttributes,
   supportGemLevels,
+  supportSocketRange,
   supportWikiSlug,
   usesUncutSkillGem,
 } from './src/minion-planning.ts'
+import { monsterRarityLifeMultipliers, monsterTableLevelRange } from './src/monster-tables.ts'
+import { nearTiePillLabel } from './src/ranking-stability.ts'
 import {
   buildModeledSupportIndex,
   getRecommendedSupportsForSkill,
   normalizeSupportLookupName,
   recommendedSupportsData,
 } from './src/recommended-supports.ts'
-import { publicDefaultBudget } from './src/share-url.ts'
+import { publicDefaultBudget, shareVersion } from './src/share-url.ts'
+import { uniqueItems, uniqueSlotGroupOrder } from './src/unique-items.ts'
 
 export { supportWikiSlug }
 
@@ -1644,6 +1668,116 @@ export function buildWikiModel({
     }
   }).filter(Boolean)
 
+  const guideRefMap = new Map()
+  const addGuideRef = (key, anchor, label) => {
+    if (!validRefSlugs.has(anchor)) {
+      throw new Error(`Wiki guide reference anchor "${anchor}" (${key}) does not exist in REFERENCES.md`)
+    }
+    guideRefMap.set(key, { anchor, label, url: `${REFERENCES_URL}#${anchor}` })
+  }
+  addGuideRef('ascendancy', 'content-update-100--ascendancy-minion-companion-and-spirit-audit-pos-hyp7-checked-2026-12-15', '1.0.0 ascendancy audit')
+  addGuideRef('stages', 'step-0-progression-stage-presets-pos-hyp71-checked-2026-12-15', 'Step 0 stage presets')
+  addGuideRef('reservation', 'content-update-100--verified-100-passive-tree-spirit-reservation-efficiency-presets-pos-bbjv-checked-2026-12-14', '1.0.0 reservation passives')
+  addGuideRef('stoic', 'stoic-sceptre-and-discipline-aura-pos-913a-checked-2026-12-12', 'Stoic Sceptre and Discipline')
+  addGuideRef('ullr', 'bones-of-ullr-control', 'Bones of Ullr scope')
+  addGuideRef('levels', 'content-update-1001--effective-gem-levels-140-and-actor-levels-180-pos-3l3t1-checked-2026-12-14', `Effective gem levels ${skillGemLevels[0]}–${maxEffectiveGemLevel}`)
+  addGuideRef('spectreSpirit', 'content-update-100--bind-spectre-spirit-costs-pos-5s5p6-checked-2026-12-14', 'Bind Spectre Spirit costs')
+  addGuideRef('skillInventory', 'uncut-skill-gem-inventory-and-per-species-bind-spectre-rules-pos-lpiw-checked-2026-12-12', 'Uncut Skill Gem inventory')
+  addGuideRef('commands', 'unscored-minion-command-skills-checked-2026-12-10', 'Unscored command skills')
+  addGuideRef('muster', 'muster', 'Muster Undead rules')
+  addGuideRef('supportTiers', 'uncut-support-gem-levels-and-support-tiers-checked-2026-12-12', 'Uncut Support Gem tiers')
+  addGuideRef('supportAttrs', 'support-gem-attribute-requirements-checked-2026-12-12', 'Support attribute requirements')
+  addGuideRef('inGameRecs', 'content-update-1002--in-game-recommended-support-gems-pos-iycn-checked-2026-12-14', 'In-game Recommended Supports')
+  addGuideRef('power', 'absolute-power-level-per-lineup-pos-5s5p8-checked-2026-12-13', 'Absolute Power level')
+  addGuideRef('cadence', 'discrete-hit-kill-time-and-overkill-cadence-pos-kz6z-checked-2026-12-13', 'Discrete-hit kill time')
+  addGuideRef('sensitivity', 'near-tie-label-and-sensitivity-rank-stability-pos-5s5p9-checked-2026-12-14', 'Sensitivity and near-tie band')
+  addGuideRef('uniques', 'content-update-100--minion-and-spirit-uniques-inventory-pos-xzwf-checked-2026-12-15', '1.0.0 unique items')
+  addGuideRef('waystones', 'content-update-1001--waystone-map-modifier-inputs-pos-5s5p2-checked-2026-12-14', 'Waystone map modifiers')
+  addGuideRef('bosses', 'content-update-1001--endgame-boss-presets-pos-5s5p3-checked-2026-12-14', 'Endgame boss presets')
+  addGuideRef('pob', 'path-of-building-poe2-code-format-checked-2026-12-11', 'PoB2 code format')
+  addGuideRef('gggBuild', 'ggg-in-game-build-planner-build-format-checked-2026-12-12', 'GGG .build format')
+  addGuideRef('superCopy', 'super-copy-full-reasoning-markdown-export-pos-5s5p5-checked-2026-12-14', 'Super copy Markdown report')
+
+  const modeledAscendancies = ascendancyCatalog.filter(entry => entry.modelingStatus === 'modeled')
+  const unmodeledMinionSpiritAscendancies = ascendancyCatalog.filter(entry => entry.modelingStatus === 'unmodeled-minion-spirit')
+  const supportAttrCosts = [...new Set(supports.map(item => item.attributeCost))]
+  const supportAttrCostText = supportAttrCosts.length === 1
+    ? `+${supportAttrCosts[0]}`
+    : `+${Math.min(...supportAttrCosts)}–${Math.max(...supportAttrCosts)}`
+  const spiritGemMinions = skills.filter(entry => !usesUncutSkillGem(entry.skill) && entry.skill.grant === null)
+  const grantedMinions = skills.filter(entry => entry.skill.grant !== null)
+  const companionMinions = skills.filter(entry => entry.isCompanion)
+  const spectreMinions = skills.filter(entry => entry.isSpectre)
+  const nonSpectreMinions = skills.filter(entry => !entry.isSpectre)
+  const creatorObservedSpectres = spectreMinions.filter(entry => entry.spirit.source === 'ghazzy_10_spectres')
+  const bonesOfUllr = uniqueItems.find(item => item.id === 'bones-of-ullr') ?? null
+  const frostMageEntry = skills.find(entry => entry.id === 'frost-mage')
+  const warriorEntry = skills.find(entry => entry.id === 'warrior')
+  const houndEntry = skills.find(entry => entry.id === 'hound')
+  const musterEntry = supports.find(entry => entry.name === 'Muster')
+  if (!frostMageEntry || !warriorEntry || !houndEntry || !musterEntry) {
+    throw new Error('Wiki guide requires frost-mage, warrior, hound, and Muster entries in the resolved catalog')
+  }
+
+  const guide = {
+    refs: Object.fromEntries(guideRefMap),
+    baseClassCount: ascendancyBaseClasses.length,
+    ascendancyCount: ascendancyCatalog.length,
+    modeledAscendancies,
+    unmodeledMinionSpiritAscendancies,
+    stages: progressionStages,
+    defaultStage: progressionStages.find(stage => stage.id === defaultProgressionStage) ?? progressionStages[0],
+    reservationPassiveCount: reservationPassives.length,
+    reservationNotableList: reservationPassives.filter(p => p.kind === 'notable'),
+    reservationSmallList: reservationPassives.filter(p => p.kind === 'small'),
+    reservationSummary: formatPassiveScopeSummary(reservationPassives),
+    bonesOfUllr,
+    minEngravingLevel: skillGemLevels[0],
+    maxEngravingLevel: skillGemLevels[skillGemLevels.length - 1],
+    maxEffectiveLevel: maxEffectiveGemLevel,
+    spiritGemMinions,
+    grantedMinions,
+    companionMinions,
+    companionCap: defaultCompanionLimit,
+    spectreSkillCount: spectreMinions.length,
+    nonSpectreSkillCount: nonSpectreMinions.length,
+    creatorObservedSpectres,
+    minSupportSockets: supportSocketRange[0],
+    maxSupportSockets: supportSocketRange[1],
+    defaultSupportSockets,
+    minSupportTier: supportGemLevels[0],
+    maxSupportTier: supportGemLevels[supportGemLevels.length - 1],
+    supportAttrCostText,
+    rankedRowLimit,
+    objectives: Object.entries(rankingObjectives).map(([id, entry]) => ({ id, ...entry })),
+    defaultObjectiveLabel: rankingObjectives[defaultRankingObjective].label,
+    minAreaLevel: monsterTableLevelRange[0],
+    maxAreaLevel: monsterTableLevelRange[1],
+    defaultRareKillThresholdSeconds,
+    rareKillThresholdRange,
+    defaultHoldThresholdSeconds,
+    holdThresholdRange,
+    rarityLifeMultipliers: monsterRarityLifeMultipliers,
+    sensitivityPresetCount: Object.keys(comparisonCaseLabels).length,
+    nearTiePillLabel,
+    uniqueItemCount: uniqueItems.length,
+    uniqueSlotGroupCount: uniqueSlotGroupOrder.length,
+    waystonePresetCount: mapModifierPresets.length,
+    waystoneFieldCount: mapModifierKeys.length,
+    waystoneMaxEleResPercent: monsterBaseMaxResistancePercent,
+    bossPresetCount: bossPresets.length,
+    mapBossPresetCount: mapBossPresets.length,
+    pinnacleBossPresetCount: pinnacleBossPresets.length,
+    pinnacleBossNames: pinnacleBossPresets.map(preset => preset.shortName),
+    shareVersion,
+    links: {
+      frostMage: frostMageEntry.href,
+      warrior: warriorEntry.href,
+      hound: houndEntry.href,
+      muster: musterEntry.href,
+    },
+  }
+
   return {
     patch: planning.source.game_patch,
     recommendedSupportsPatch: recommendedSupportsData.patch,
@@ -1657,6 +1791,7 @@ export function buildWikiModel({
     supports,
     supportAttributeGroups,
     unmodeledRecommendedSupports,
+    guide,
     catalog,
   }
 }
@@ -1699,6 +1834,7 @@ function renderShell({ title, description, path, siteUrl, model, activeNav, brea
   const navLinks = [
     { href: '/', label: 'Calculator', key: 'calc' },
     { href: '/wiki/', label: 'Wiki', key: 'wiki' },
+    { href: '/wiki/guide/', label: 'Guide', key: 'guide' },
     { href: '/wiki/minions/', label: 'Minions', key: 'minions' },
     { href: '/wiki/supports/', label: 'Supports', key: 'supports' },
   ]
@@ -1750,6 +1886,8 @@ function renderShell({ title, description, path, siteUrl, model, activeNav, brea
         <span aria-hidden="true">·</span>
         <a href="/wiki/">Wiki</a>
         <span aria-hidden="true">·</span>
+        <a href="/wiki/guide/">Guide</a>
+        <span aria-hidden="true">·</span>
         <a href="/wiki/minions/">Minions</a>
         <span aria-hidden="true">·</span>
         <a href="/wiki/supports/">Supports</a>
@@ -1775,6 +1913,7 @@ function renderWikiHubPage(model, siteUrl) {
         <h1>Summoner of Exile Wiki</h1>
         <p class="wiki-lede">Static reference pages generated directly at build time from the exact calculator catalog and pinned PoE2 ${escapeHtml(model.patch)} game data. Every Spirit table, actor stat, support multiplier, legal compatibility rule, and scoring detail stays synchronized with the optimizer with zero hand-copied numbers.</p>
         <div class="wiki-hero-actions">
+          <a class="wiki-btn wiki-btn-primary" href="/wiki/guide/">Read the player guide</a>
           <a class="wiki-btn wiki-btn-primary" href="/wiki/minions/">Browse all ${model.skills.length} minions</a>
           <a class="wiki-btn wiki-btn-primary" href="/wiki/supports/">Browse all ${model.supports.length} supports</a>
           <a class="wiki-btn" href="/">Open Spirit calculator</a>
@@ -1783,9 +1922,16 @@ function renderWikiHubPage(model, siteUrl) {
 
       <section class="wiki-hub-grid" aria-label="Wiki sections">
         <article class="wiki-card">
+          <p class="wiki-eyebrow">Start here · How to use the calculator</p>
+          <h2><a href="/wiki/guide/">Player Guide</a></h2>
+          <p>Plain-English walkthrough of every calculator step and option. Covers Step 0 ascendancies and stage presets, Spirit and sceptres, gem levels, support limits, Score and Power level, Check my current army, uniques, Waystones, bosses, and share exports.</p>
+          <p class="wiki-card-link"><a href="/wiki/guide/">Open the Player Guide →</a></p>
+        </article>
+
+        <article class="wiki-card">
           <p class="wiki-eyebrow">Live now · ${model.skills.length} pages</p>
           <h2><a href="/wiki/minions/">Minions, Companions and Spectres</a></h2>
-          <p>Dedicated pages covering ${escapeHtml(categoryCounts)}. Includes Lv 1–40 Spirit tables, actor Life and ES scaling, damage delivery, legal modeled supports, official in-game recommended supports, and honest calculator coverage.</p>
+          <p>Dedicated pages covering ${escapeHtml(categoryCounts)}. Includes Lv 1–${maxEffectiveGemLevel} Spirit tables, actor Life and ES scaling, damage delivery, legal modeled supports, official in-game recommended supports, and honest calculator coverage.</p>
           <p class="wiki-card-link"><a href="/wiki/minions/">Explore the Minions index →</a></p>
         </article>
 
@@ -1806,7 +1952,7 @@ function renderWikiHubPage(model, siteUrl) {
   `
   return renderShell({
     title: `PoE2 ${model.patch} Minion Wiki`,
-    description: `Data-driven Path of Exile 2 (${model.patch}) minion and support gem wiki generated from the Summoner of Exile calculator catalog. Browse ${model.skills.length} minions, ${model.supports.length} modeled supports, Lv 1-40 Spirit costs, and scoring rules.`,
+    description: `Data-driven Path of Exile 2 (${model.patch}) player guide, minion reference, and support gem wiki generated from the Summoner of Exile calculator catalog. Browse ${model.skills.length} minions, ${model.supports.length} modeled supports, Lv 1-${maxEffectiveGemLevel} Spirit costs, and scoring rules.`,
     path: '/wiki/',
     siteUrl,
     model,
@@ -1814,6 +1960,221 @@ function renderWikiHubPage(model, siteUrl) {
     breadcrumbs: [
       { label: 'Calculator', href: '/' },
       { label: 'Wiki' },
+    ],
+    bodyHtml,
+  })
+}
+
+function renderGuideRefLink(ref) {
+  return `<a href="${escapeHtml(ref.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(ref.label)} ↗</a>`
+}
+
+function renderGuidePage(model, siteUrl) {
+  const g = model.guide
+  const modeledAscendancyNames = formatList(g.modeledAscendancies.map(entry => entry.label))
+  const reservationNotables = g.reservationNotableList.map(p => `${p.name} (+${p.percent}%)`)
+  const spiritGemMinionNames = formatList(g.spiritGemMinions.map(entry => entry.name))
+  const grantedMinionNames = formatList(g.grantedMinions.map(entry => entry.name))
+  const companionNames = formatList(g.companionMinions.map(entry => entry.name))
+  const creatorSpectreNames = formatList(g.creatorObservedSpectres.map(entry => entry.name))
+  const bonesText = g.bonesOfUllr
+    ? `Bones of Ullr (${g.bonesOfUllr.rolledRangeText.replace(/^\(([^)]+)\)/, '$1')})`
+    : 'Bones of Ullr'
+  const raritySummary = [
+    `Normal (${formatNum(g.rarityLifeMultipliers.normal)}×)`,
+    `Magic (${formatNum(g.rarityLifeMultipliers.magic)}×)`,
+    `Rare (${formatNum(g.rarityLifeMultipliers.rare)}×)`,
+    `Generic Unique (${formatNum(g.rarityLifeMultipliers.unique)}×)`,
+  ].join(', ')
+
+  const stageRowsHtml = g.stages.map(stage => `
+    <tr data-guide-stage="${escapeHtml(stage.id)}">
+      <th scope="row">${escapeHtml(stage.label)}${stage.id === g.defaultStage.id ? ' <span class="wiki-badge wiki-badge-ok">Default</span>' : ''}</th>
+      <td>Lv ${stage.effective_level}</td>
+      <td>+${stage.gem_level_bonus}</td>
+      <td>${stage.spirit} Spirit</td>
+      <td>Rattling (${stage.free_warriors_from_sceptre} free Warriors)</td>
+    </tr>
+  `).join('')
+
+  const objectiveRowsHtml = g.objectives.map(obj => `
+    <tr data-guide-objective="${escapeHtml(obj.id)}">
+      <th scope="row">${escapeHtml(obj.label)}${obj.label === g.defaultObjectiveLabel ? ' <span class="wiki-badge wiki-badge-ok">Default</span>' : ''}</th>
+      <td>${escapeHtml(obj.description)}</td>
+    </tr>
+  `).join('')
+
+  const bodyHtml = `
+      <section class="wiki-hero">
+        <p class="wiki-eyebrow">How to use Summoner of Exile · Patch ${escapeHtml(model.patch)}</p>
+        <h1>Player Guide</h1>
+        <p class="wiki-lede">Enter your Spirit, gem levels, and unlocked minions to rank the strongest setups across ${model.skills.length} modeled minions and ${model.supports.length} support gems. Every number below comes directly from the active calculator catalog, and editable modeling assumptions stay clearly separated from verified PoE2 ${escapeHtml(model.patch)} game data.</p>
+        <div class="wiki-hero-actions">
+          <a class="wiki-btn wiki-btn-primary" href="/">Open Spirit calculator</a>
+          <a class="wiki-btn" href="/wiki/minions/">Browse all ${model.skills.length} minions</a>
+          <a class="wiki-btn" href="/wiki/supports/">Browse all ${model.supports.length} supports</a>
+        </div>
+        <nav class="wiki-toc" aria-label="Guide sections">
+          <a href="#step-0-ascendancy-stage">1. Ascendancy and stage</a>
+          <a href="#step-1-spirit-sceptre">2. Spirit, sceptre, and reservation</a>
+          <a href="#step-2-minions-levels-pins">3. Minion pool, levels, and pins</a>
+          <a href="#supports-sockets-attributes">4. Supports, sockets, and attributes</a>
+          <a href="#step-3-score-power-sensitivity">5. Score, Power level, and sensitivity</a>
+          <a href="#sandbox-current-army">6. Check my current army</a>
+          <a href="#uniques-waystones-bosses">7. Uniques, Waystones, and bosses</a>
+          <a href="#share-pob-build-export">8. Share links, PoB2, and exports</a>
+        </nav>
+      </section>
+
+      <section class="wiki-section" id="step-0-ascendancy-stage" aria-labelledby="heading-step-0">
+        <p class="wiki-eyebrow">Section 1 · Starting point</p>
+        <h2 id="heading-step-0">Step 0 — Ascendancy and progression stage</h2>
+        <div class="wiki-guide-prose">
+          <p>Start by picking your ascendancy across all ${g.baseClassCount} PoE2 ${escapeHtml(model.patch)} classes and ${g.ascendancyCount} ascendancies, or leave it on <strong>Not ascended yet</strong>. ${escapeHtml(modeledAscendancyNames)} expose verified scored nodes (Infernalist also unlocks <a href="${escapeHtml(g.links.hound)}">Infernal Hound</a> automatically), while the ${g.unmodeledMinionSpiritAscendancies.length} other minion or Spirit ascendancies display honest notices with zero invented bonuses.</p>
+          <p>Next, pick a <strong>Where are you?</strong> stage preset to prefill starting gem levels, gear bonuses, and Spirit in one click. Stage presets are editable starting assumptions only and never add hidden combat modifiers — changing any input below overrides them cleanly.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="wiki-table" aria-label="Step 0 progression stage starting assumptions">
+            <thead>
+              <tr>
+                <th scope="col">Stage preset</th>
+                <th scope="col">Gem level</th>
+                <th scope="col">+ Minion levels</th>
+                <th scope="col">Total Spirit</th>
+                <th scope="col">Starting sceptre</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${stageRowsHtml}
+            </tbody>
+          </table>
+        </div>
+        <p class="wiki-guide-links">References: ${renderGuideRefLink(g.refs.ascendancy)} · ${renderGuideRefLink(g.refs.stages)}</p>
+      </section>
+
+      <section class="wiki-section" id="step-1-spirit-sceptre" aria-labelledby="heading-step-1">
+        <p class="wiki-eyebrow">Section 2 · Spirit budget</p>
+        <h2 id="heading-step-1">Step 1 — Spirit, sceptre, and reservation</h2>
+        <div class="wiki-guide-prose">
+          <p>Enter your Total Spirit directly, or open the Spirit helper to sum campaign rewards, sceptre, amulet, body armour, helmet, other sources, and Infernalist Beidat's Will. Choose <strong>Rattling Sceptre</strong> for ${FREE_WARRIORS_DEFAULT} free <a href="${escapeHtml(g.links.warrior)}">Skeletal Warriors</a> at 0 Spirit, <strong>Stoic Sceptre</strong> for an optional Discipline aura granting flat minion Energy Shield at 0 native Spirit, or <strong>Other / no sceptre</strong>.</p>
+          <p>Reservation efficiency reduces base Spirit costs with per-allocation rounding inside each modifier's exact scope. Set ${escapeHtml(bonesText)} for <strong>Undead</strong> minions only, check any of the ${g.reservationPassiveCount} verified ${escapeHtml(model.patch)} passive tree presets (${escapeHtml(formatList(reservationNotables))}, plus ${g.reservationSmallList.length} small minion or Companion nodes), or add custom reservation modifiers.</p>
+        </div>
+        <p class="wiki-callout"><strong>Verified scope summary (${g.reservationPassiveCount} tree presets):</strong> ${escapeHtml(g.reservationSummary)}. Open any page in the <a href="/wiki/minions/">Minions index</a> to check exact Bones of Ullr and passive eligibility.</p>
+        <p class="wiki-guide-links">References: ${renderGuideRefLink(g.refs.reservation)} · ${renderGuideRefLink(g.refs.ullr)} · ${renderGuideRefLink(g.refs.stoic)}</p>
+      </section>
+
+      <section class="wiki-section" id="step-2-minions-levels-pins" aria-labelledby="heading-step-2">
+        <p class="wiki-eyebrow">Section 3 · Your minion pool</p>
+        <h2 id="heading-step-2">Step 2 — Minion pool, gem levels, and pins</h2>
+        <div class="wiki-guide-prose">
+          <p>Set your engraving <strong>Gem level</strong> (${g.minEngravingLevel}–${g.maxEngravingLevel}) to unlock skills, and add <strong>+ Minion skill levels</strong> from gear to scale effective levels up to ${g.maxEffectiveLevel}. You can override per-skill levels (${g.minEngravingLevel}–${g.maxEffectiveLevel}) directly in Step 2's <strong>Minion pool</strong> (see the <a href="/wiki/minions/">Minions reference</a> for full scaling tables), while a custom sceptre <a href="${escapeHtml(g.links.warrior)}">Skeletal Warrior</a> level (${g.minEngravingLevel}–${g.maxEngravingLevel}) adds your + Minion skill levels automatically.</p>
+          <p>Open <strong>Skill gems by level</strong> to enter owned Uncut Skill Gems (Lv ${g.minEngravingLevel}–Lv ${g.maxEngravingLevel}, or unlimited) for optimal gem assignment across Uncut Skill Gem minions and Bind Spectre species, leaving Uncut Spirit Gems (${escapeHtml(spiritGemMinionNames)}) and granted skills (${escapeHtml(grantedMinionNames)}) outside skill-gem matching. Pin any minion to require it in every ranked lineup, keeping in mind that Companions (${escapeHtml(companionNames)}) share the default limit of ${g.companionCap} active Companion.</p>
+          <p>Rankings score automatic attacks and native minion pools only, excluding triggered commands and leaving <a href="${escapeHtml(g.links.frostMage)}">Skeletal Frost Mage</a> Command: Ice Armour off by default as an opt-in Durability toggle in Advanced assumptions.</p>
+        </div>
+        <p class="wiki-guide-links">Wiki: <a href="/wiki/minions/">All ${model.skills.length} minions</a> · <a href="${escapeHtml(g.links.frostMage)}">Skeletal Frost Mage</a> · References: ${renderGuideRefLink(g.refs.levels)} · ${renderGuideRefLink(g.refs.skillInventory)} · ${renderGuideRefLink(g.refs.commands)}</p>
+      </section>
+
+      <section class="wiki-section" id="supports-sockets-attributes" aria-labelledby="heading-supports-guide">
+        <p class="wiki-eyebrow">Section 4 · Support loadouts</p>
+        <h2 id="heading-supports-guide">Supports, sockets, and attribute limits</h2>
+        <div class="wiki-guide-prose">
+          <p>Choose your default support sockets per skill (${g.minSupportSockets}–${g.maxSupportSockets}, default ${g.defaultSupportSockets}) and override individual minions when your jewelers differ. Limit total supports with <strong>Support gem limit</strong> or enter exact owned Uncut Support Gems by level (Tier ${g.minSupportTier}–${g.maxSupportTier}, where a Level N gem can cut any support of Tier N or lower).</p>
+          <p>Set optional <strong>Strength, Dexterity, and Intelligence limits</strong> when attribute budget matters — each socketed support adds ${escapeHtml(g.supportAttrCostText)} of its color across your lineup. By default the search allows partial support sets so empty sockets never force weak fillers, or you can toggle full support sets and uncheck specific supports in the pool (excluding <a href="${escapeHtml(g.links.muster)}">Muster</a> skips every Muster scenario).</p>
+          <p>Hover, focus, or tap <strong>In-game recs</strong> on any minion to inspect PoE2's official ${escapeHtml(model.recommendedSupportsPatch)} Recommended Support Gems with live <strong>Modeled</strong>, <strong>Not scored here</strong>, <strong>Not modeled</strong>, and <strong>Picked</strong> badges.</p>
+        </div>
+        <p class="wiki-guide-links">Wiki: <a href="/wiki/supports/">All ${model.supports.length} modeled supports</a> · <a href="${escapeHtml(g.links.muster)}">Muster rules</a> · References: ${renderGuideRefLink(g.refs.muster)} · ${renderGuideRefLink(g.refs.supportTiers)} · ${renderGuideRefLink(g.refs.supportAttrs)} · ${renderGuideRefLink(g.refs.inGameRecs)}</p>
+      </section>
+
+      <section class="wiki-section" id="step-3-score-power-sensitivity" aria-labelledby="heading-step-3">
+        <p class="wiki-eyebrow">Section 5 · Reading the rankings</p>
+        <h2 id="heading-step-3">Step 3 — Score, Power level, and sensitivity</h2>
+        <div class="wiki-guide-prose">
+          <p>Step 3 ranks your top ${g.rankedRowLimit} lineups on a <strong>0–100 Score</strong> that blends DPS normalized against the highest-DPS legal lineup, Durability normalized against the highest-Durability legal lineup, and a calibrated Freeze control score across your chosen metric (<strong>Average</strong>, <strong>Boss</strong>, or <strong>Pack</strong>) and Score priority. Every ranked card also headlines an absolute <strong>Power: area level N</strong> ceiling across pinned area levels ${g.minAreaLevel}–${g.maxAreaLevel}, taking the lower of your damage ceiling (default Rare kill target ${formatNum(g.defaultRareKillThresholdSeconds)} s, editable ${formatNum(g.rareKillThresholdRange[0])}–${formatNum(g.rareKillThresholdRange[1])} s) and holding ceiling (default Hold target ${formatNum(g.defaultHoldThresholdSeconds)} s, editable ${formatNum(g.holdThresholdRange[0])}–${formatNum(g.holdThresholdRange[1])} s).</p>
+          <p>Expand <strong>Area-level kill and hold estimate</strong> to inspect ${escapeHtml(raritySummary)} kill times plus discrete-hit overkill cadence, or switch <strong>Results order</strong> without rerunning the search. After results render, a background check evaluates the distinct scenarios from ${g.sensitivityPresetCount} available uptime and Shock presets (skipping duplicates with identical effective inputs) to flag close runners-up with <strong>${escapeHtml(g.nearTiePillLabel)}</strong> and show <strong>Holds #N across X/X presets</strong> or <strong>Rank depends on assumptions</strong> badges. Treat both Power level and sensitivity badges as offence and assumption checks rather than a survival guarantee.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="wiki-table" aria-label="Step 3 Score priority formulas">
+            <thead>
+              <tr>
+                <th scope="col">Score priority</th>
+                <th scope="col">Relative 0–100 weighting</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${objectiveRowsHtml}
+            </tbody>
+          </table>
+        </div>
+        <p class="wiki-callout wiki-callout-warn"><strong>Modeling boundary:</strong> Power level estimates single-target offence and baseline minion HP pool against pinned PoE2 monster tables only. Player defences, minion elemental resistances, pack AI, aggro, Cleric healing or revival, and boss skills remain unmodeled, and sensitivity badges reflect assumption sensitivity rather than survival probability.</p>
+        <p class="wiki-guide-links">References: ${renderGuideRefLink(g.refs.power)} · ${renderGuideRefLink(g.refs.cadence)} · ${renderGuideRefLink(g.refs.sensitivity)}</p>
+      </section>
+
+      <section class="wiki-section" id="sandbox-current-army" aria-labelledby="heading-sandbox">
+        <p class="wiki-eyebrow">Section 6 · Side-by-side comparison</p>
+        <h2 id="heading-sandbox">Check my current army (sandbox)</h2>
+        <div class="wiki-guide-prose">
+          <p>Use <strong>Check my current army</strong> to enter the exact minions, counts, and supports you run in-game right now, or click <strong>Load into sandbox</strong> on any ranked card to tweak it directly. Feasible armies are scored on the exact same basis as the ranked list, showing side-by-side Score, Power level, Boss DPS, Pack DPS, Spirit, first Freeze, and durability differences against #1.</p>
+          <p>If your sandbox army breaks an active constraint — such as going over Spirit, adding a second Companion, or exceeding gem or attribute caps — the sandbox lists every violation with an unranked preview and no score. Sandbox edits stay local on the page and never rerun the search or overwrite your saved inputs.</p>
+        </div>
+      </section>
+
+      <section class="wiki-section" id="uniques-waystones-bosses" aria-labelledby="heading-endgame">
+        <p class="wiki-eyebrow">Section 7 · Gear and endgame targets</p>
+        <h2 id="heading-endgame">Unique items, Waystones, and endgame bosses</h2>
+        <div class="wiki-guide-prose">
+          <p>Open the optional <strong>Unique items</strong> drawer in Step 1 to equip any of ${g.uniqueItemCount} verified ${escapeHtml(model.patch)} minion and Spirit uniques across ${g.uniqueSlotGroupCount} equipment slot groups. Picking a unique applies its conservative integer midpoint directly to your editable Spirit, gem level, reservation, or sceptre inputs with zero double-counting and respects slot exclusivity (including two-handed weapons replacing sceptre grants).</p>
+          <p>Also in Step 1, open <strong>Map modifiers</strong> to test ${g.waystonePresetCount} T4 Waystone presets or ${g.waystoneFieldCount} manual map modifier fields (elemental resistance caps at the ${g.waystoneMaxEleResPercent}% monster base max before penetration, while Waystone Monster Effectiveness remains unmodeled). Use Step 1's <strong>Endgame boss preset</strong> drawer to pick from ${g.bossPresetCount} pinned endgame boss presets (${g.mapBossPresetCount} median Map Bosses and ${g.pinnacleBossPresetCount} Pinnacle bosses — ${escapeHtml(formatList(g.pinnacleBossNames))}), or adjust custom enemy Armour and Chaos resistance under <strong>Advanced assumptions</strong>, keeping in mind that Atlas difficulty tiers, boss skill multipliers, fight phases, and boss Energy Shield remain unmodeled.</p>
+        </div>
+        <p class="wiki-guide-links">References: ${renderGuideRefLink(g.refs.uniques)} · ${renderGuideRefLink(g.refs.waystones)} · ${renderGuideRefLink(g.refs.bosses)}</p>
+      </section>
+
+      <section class="wiki-section" id="share-pob-build-export" aria-labelledby="heading-export">
+        <p class="wiki-eyebrow">Section 8 · Saving and sharing</p>
+        <h2 id="heading-export">Share links, PoB2 codes, and .build export</h2>
+        <div class="wiki-guide-prose">
+          <p>Click <strong>Copy share link</strong> to copy a versioned setup link (format <code>v=${escapeHtml(g.shareVersion)}</code>) carrying your active inputs, metric, Score priority, and sensitivity preset. Opening someone else's link restores their exact setup without replacing your locally saved browser inputs from <strong>Save inputs</strong>.</p>
+          <p>You can import a Path of Building PoE2 code in Step 1, copy a minimal PoB2 code from any ranked lineup or the sandbox with <strong>Copy PoB</strong>, or download GGG's experimental <strong>.build</strong> JSON file (place it in <code>Documents/My Games/Path of Exile 2/BuildPlanner</code> or upload at <code>pathofexile2.com/my-account/builds</code>). Use <strong>Copy</strong> for a quick lineup summary, or <strong>Super copy</strong> for an untruncated Markdown report containing every active input, Score and Power breakdown, per-minion calculation trace, and <code>REFERENCES.md</code> evidence links.</p>
+        </div>
+        <p class="wiki-guide-links">References: ${renderGuideRefLink(g.refs.pob)} · ${renderGuideRefLink(g.refs.gggBuild)} · ${renderGuideRefLink(g.refs.superCopy)}</p>
+      </section>
+
+      <section class="wiki-section" id="verified-vs-assumptions" aria-labelledby="heading-verified">
+        <h2 id="heading-verified">Verified game data vs modeling assumptions</h2>
+        <div class="wiki-split-cards">
+          <article class="wiki-card" data-card="confirmed">
+            <p class="wiki-eyebrow">Verified PoE2 ${escapeHtml(model.patch)} data</p>
+            <h3>Grounded in pinned game tables</h3>
+            <ul class="wiki-list">
+              <li>Pinned Lv ${g.minEngravingLevel}–${g.maxEffectiveLevel} Spirit costs for skeletal minions, Infernal Hound, Ravenous Swarm, and Companions (${g.nonSpectreSkillCount} non-Spectre skills), plus pinned ${escapeHtml(model.patch)} actor Life/ES tables and non-Spectre skill tables (commit <code>${escapeHtml(model.shortCommit)}</code>, checked ${escapeHtml(model.checkedOn)}).</li>
+              <li>${model.supports.length} modeled support multipliers, Tier ${g.minSupportTier}–${g.maxSupportTier} gem rules, ${escapeHtml(g.supportAttrCostText)} attribute costs, and Undead-only <a href="${escapeHtml(g.links.muster)}">Muster</a> gating.</li>
+              <li>${g.reservationPassiveCount} verified ${escapeHtml(model.patch)} reservation passives, ${g.uniqueItemCount} Class A uniques, ${g.bossPresetCount} pinned boss stat rows, and ${escapeHtml(model.recommendedSupportsPatch)} in-game Recommended Support Gems.</li>
+            </ul>
+          </article>
+          <article class="wiki-card wiki-card-warn" data-card="assumptions">
+            <p class="wiki-eyebrow">Editable calculator assumptions</p>
+            <h3>Editable estimates and unmodeled boundaries</h3>
+            <ul class="wiki-list">
+              <li>Bind Spectre Spirit defaults (${g.spectreSkillCount} species: ${escapeHtml(creatorSpectreNames)} from 1.0 creator observations that may reflect build-reduced Spirit, other Spectres from pre-1.0 formula estimates) govern which Spectre armies fit your Spirit budget, while estimated 1.0 Spectre spell or attack scaling governs Spectre damage scoring. You can override any gem's base Spirit under <strong>Custom base Spirit on your gems</strong> in Advanced assumptions (${renderGuideRefLink(g.refs.spectreSpirit)}).</li>
+              <li>Step 0 stage presets are editable starting setups only with zero hidden bonuses.</li>
+              <li>Power level kill-time (${formatNum(g.defaultRareKillThresholdSeconds)} s) and hold-time (${formatNum(g.defaultHoldThresholdSeconds)} s) targets, combat uptime sliders, and sensitivity bands are modeling tools rather than confirmed survivability verdicts.</li>
+              <li>Command skills, player defences, minion resistances, boss skills and phases, aggro, body-blocking, and unmodeled ascendancies stay explicitly outside scored numbers.</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+  `
+
+  return renderShell({
+    title: `Player Guide (PoE2 ${model.patch})`,
+    description: `Plain-English player guide to Summoner of Exile for Path of Exile 2 (${model.patch}). Learn how Step 0 ascendancies and stages, Spirit, gem levels, supports, Score, Power level, sandbox checks, uniques, Waystones, bosses, and share exports work.`,
+    path: '/wiki/guide/',
+    siteUrl,
+    model,
+    activeNav: 'guide',
+    breadcrumbs: [
+      { label: 'Calculator', href: '/' },
+      { label: 'Wiki', href: '/wiki/' },
+      { label: 'Player Guide' },
     ],
     bodyHtml,
   })
@@ -2907,6 +3268,7 @@ function renderSitemapXml(model, siteUrl) {
   const paths = [
     '/',
     '/wiki/',
+    '/wiki/guide/',
     '/wiki/minions/',
     ...model.skills.map(entry => entry.href),
     '/wiki/supports/',
@@ -2979,7 +3341,7 @@ code { padding: 0.08rem 0.3rem; border-radius: 4px; background: #181b1d; color: 
 .wiki-btn-primary { border-color: #8b734b; background: #241f17; color: #f5eddb; }
 .wiki-btn-primary:hover { border-color: #ead099; background: #2f281c; }
 
-.wiki-hub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 1.1rem; margin-top: 1.8rem; }
+.wiki-hub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); gap: 1.1rem; margin-top: 1.8rem; }
 .wiki-card { min-width: 0; padding: 1.35rem 1.45rem; border: 1px solid #393630; border-radius: var(--radius-lg); background: #111416; overflow-wrap: anywhere; }
 .wiki-card h2 { font-size: 1.38rem; margin-bottom: 0.55rem; }
 .wiki-card h2 a { color: #f5eddb; text-decoration: none; }
@@ -2994,7 +3356,7 @@ code { padding: 0.08rem 0.3rem; border-radius: 4px; background: #181b1d; color: 
 .wiki-pill-link, .wiki-toc a { padding: 0.3rem 0.65rem; border: 1px solid #393630; border-radius: var(--radius-sm); background: #131618; color: #d6c39a; font-size: 0.8rem; text-decoration: none; }
 .wiki-pill-link:hover, .wiki-toc a:hover { border-color: #8b734b; background: #1e1c17; color: #f5eddb; }
 
-.wiki-section { margin-top: 2rem; padding: 1.4rem 1.5rem; border: 1px solid #393630; border-radius: var(--radius-lg); background: #111416; min-width: 0; }
+.wiki-section { margin-top: 2rem; padding: 1.4rem 1.5rem; border: 1px solid #393630; border-radius: var(--radius-lg); background: #111416; min-width: 0; scroll-margin-top: 1.25rem; }
 @media (max-width: 520px) {
   .wiki-section { padding: 1.1rem 0.95rem; }
 }
@@ -3003,6 +3365,11 @@ code { padding: 0.08rem 0.3rem; border-radius: 4px; background: #181b1d; color: 
 .wiki-section h3 { font-size: 1.1rem; margin: 1.25rem 0 0.65rem; color: #eae4d7; }
 .wiki-section h4 { font-size: 0.95rem; margin: 1rem 0 0.5rem; color: #d6c39a; font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-weight: 600; }
 .wiki-section-desc, .wiki-note { color: #a8aba4; font-size: 0.88rem; line-height: 1.58; margin-bottom: 0.85rem; overflow-wrap: anywhere; }
+.wiki-guide-prose { max-width: 50rem; color: #cfccc0; font-size: 0.93rem; line-height: 1.65; overflow-wrap: anywhere; }
+.wiki-guide-prose p { margin-bottom: 0.8rem; }
+.wiki-guide-prose p:last-child { margin-bottom: 0.9rem; }
+.wiki-guide-prose strong { color: #f3e6c8; }
+.wiki-guide-links { margin: 0.95rem 0 0; padding-top: 0.75rem; border-top: 1px solid #262928; color: #9c9e96; font-size: 0.81rem; line-height: 1.55; overflow-wrap: anywhere; }
 .wiki-meta-line { color: #b5b5ac; font-size: 0.82rem; margin-bottom: 0.85rem; }
 
 .wiki-minion-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18.5rem, 100%), 1fr)); gap: 0.95rem; }
@@ -3112,6 +3479,7 @@ export function renderWikiSite({
   const files = new Map()
   files.set('wiki/wiki.css', renderWikiCss())
   files.set('wiki/index.html', renderWikiHubPage(model, normalizedSiteUrl))
+  files.set('wiki/guide/index.html', renderGuidePage(model, normalizedSiteUrl))
   files.set('wiki/minions/index.html', renderMinionsIndexPage(model, normalizedSiteUrl))
   for (const entry of model.skills) {
     files.set(`wiki/minions/${entry.id}/index.html`, renderMinionPage(entry, model, normalizedSiteUrl))

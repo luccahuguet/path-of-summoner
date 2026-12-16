@@ -558,9 +558,10 @@ test('renderWikiSite sitemap.xml emits valid absolute URLs only when siteUrl is 
   assert.ok(withUrl.has('sitemap.xml'), 'sitemap.xml must be emitted when siteUrl is set')
   const xml = withUrl.get('sitemap.xml')
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1])
-  assert.equal(locs.length, model.skills.length + model.supports.length + 4)
+  assert.equal(locs.length, model.skills.length + model.supports.length + 5)
   assert.ok(locs.includes('https://example.test/'))
   assert.ok(locs.includes('https://example.test/wiki/'))
+  assert.ok(locs.includes('https://example.test/wiki/guide/'))
   assert.ok(locs.includes('https://example.test/wiki/minions/'))
   assert.ok(locs.includes('https://example.test/wiki/supports/'))
   for (const skill of model.skills) {

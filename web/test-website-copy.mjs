@@ -58,6 +58,7 @@ test('authored website copy contains no semicolons', () => {
   assert.ok(!readme.includes(';'), 'README.md contains a semicolon in public prose')
 
   const { files: generatedWikiFiles } = renderWikiSite()
+  assert.ok(generatedWikiFiles.has('wiki/guide/index.html'), 'renderWikiSite must emit wiki/guide/index.html')
   for (const [relPath, content] of generatedWikiFiles) {
     if (!relPath.endsWith('.html')) continue
     const visible = extractVisibleWikiText(content)

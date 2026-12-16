@@ -439,12 +439,13 @@ export function formatGroupSpiritBadge(snapshot: PlanningSnapshot, group: Planni
   const cost = `${freeCount ? `${freeCount} free + ` : ''}${spiritRange(minCost!, maxCost)} Spirit`
   return maxAffordable === null ? cost : `${cost} · max ${maxAffordable}`
 }
+export const defaultCompanionLimit = 1
 const isCompanion = (group: PlanningGroup) => group.skill.tags.includes('companion')
 // Spirit-only readout for a ranked lineup. Adding a minion may change support or score trade-offs that this does not rerank.
 export function nextSpiritBreakpoints(snapshot: PlanningSnapshot, allocations: readonly { group: string; count: number; skillGemLevel?: number; supports?: readonly string[] }[], spareSpirit: number) {
   const active = allocations.filter(a => a.count > 0).map(a => ({ count: a.count, skillGemLevel: a.skillGemLevel, supports: a.supports, group: snapshot.groups.find(g => g.id === a.group)! }))
   const companions = active.reduce((n, a) => n + (isCompanion(a.group) ? a.count : 0), 0)
-  const expandable = active.filter(a => a.count < a.group.skill.max_count && !(isCompanion(a.group) && companions >= 1))
+  const expandable = active.filter(a => a.count < a.group.skill.max_count && !(isCompanion(a.group) && companions >= defaultCompanionLimit))
   const additions = (modifiers: ReservationModifier[], spare: number) => expandable.flatMap(({ group, skillGemLevel, supports }) => {
     const { minCost, maxCost } = groupSpiritAffordability(snapshot, group, modifiers, skillGemLevel, supports)
     return maxCost ? [{ group: group.id, name: group.skill.name, minCost: minCost!, maxCost, extraSpiritNeeded: Math.max(0, maxCost - spare) }] : []
@@ -1328,7 +1329,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
     else if (g.inputs.summoned.value === false || g.skill.grant === 'ascendancy' && g.inputs.summoned.value !== true) diagnostic('pins', 'pinned-disabled', `Pinned ${name} is not enabled in the minion pool. Enable or unpin it.`)
   }
   const pinnedCompanions = pinned.filter(g => g.skill.tags.includes('companion'))
-  if (pinnedCompanions.length > 1) diagnostic('pins', 'pinned-companions', `Pinned ${pinnedCompanions.map(g => g.skill.name).join(' and ')} exceed the default limit of one Companion. Unpin all but one.`)
+  if (pinnedCompanions.length > defaultCompanionLimit) diagnostic('pins', 'pinned-companions', `Pinned ${pinnedCompanions.map(g => g.skill.name).join(' and ')} exceed the default limit of one Companion. Unpin all but one.`)
   if (skillGemsByLevel !== null) {
     const pinnedSkillGems = pinned.filter(g => g.eligible && g.usesSkillGem)
     if (pinnedSkillGems.length && matchSkillInventory(pinnedSkillGems.map(g => g.skill.min_cut_level!), skillGemsByLevel) === null) {

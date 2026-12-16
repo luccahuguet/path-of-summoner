@@ -517,7 +517,8 @@ test('sitemap.xml includes /wiki/supports/ and all 42 support pages only when si
   assert.ok(withUrl.has('sitemap.xml'))
   const xml = withUrl.get('sitemap.xml')
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1])
-  assert.equal(locs.length, model.skills.length + model.supports.length + 4)
+  assert.equal(locs.length, model.skills.length + model.supports.length + 5)
+  assert.ok(locs.includes('https://example.test/wiki/guide/'))
   assert.ok(locs.includes('https://example.test/wiki/supports/'))
   for (const entry of model.supports) {
     assert.ok(locs.includes(`https://example.test${entry.href}`), `sitemap.xml missing ${entry.href}`)
