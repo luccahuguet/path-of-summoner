@@ -7060,9 +7060,14 @@ if (!hasSmokeUrlFlag) {
             pressed: b.getAttribute('aria-pressed'),
           }))
           const caption = document.querySelector('[data-stage-caption]')?.innerText?.trim() ?? ''
+          const defaultsHint = document.querySelector('[data-defaults-hint]')
           return {
             stageBtns,
             caption,
+            defaultsHintStage: defaultsHint?.getAttribute('data-defaults-hint') ?? '',
+            defaultsHintText: defaultsHint?.innerText?.trim() ?? '',
+            spiritHintText: document.querySelector('[data-spirit-hint]')?.textContent?.trim() ?? '',
+            gemLevelHintText: document.querySelector('[data-gem-level-hint]')?.textContent?.trim() ?? '',
             spirit: form?.elements?.namedItem('spirit')?.value ?? '',
             lvl: form?.elements?.namedItem('effective-level')?.value ?? '',
             bonus: form?.elements?.namedItem('gem-level-bonus')?.value ?? '',
@@ -7079,6 +7084,10 @@ if (!hasSmokeUrlFlag) {
         ], `${viewport.width}px: all 4 progression stages render with Early campaign active`)
         assert.match(initial.caption, /Starting assumptions: Lv 7, \+0 minion levels, 100 Spirit, Rattling Sceptre \(2 free Warriors\)\. All values stay editable below\./)
         assert.doesNotMatch(initial.caption, /;/)
+        assert.equal(initial.defaultsHintStage, 'early-campaign')
+        assert.equal(initial.defaultsHintText, 'Early campaign defaults — set yours. Starts at 100 Spirit, gem level 7, and Rattling Sceptre (2 free Warriors).')
+        assert.equal(initial.spiritHintText, "Your character's total Spirit available for minions. Starts at 100 (early campaign default).")
+        assert.equal(initial.gemLevelHintText, "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked. Starts at 7 (early campaign default).")
         assert.equal(initial.spirit, '100')
         assert.equal(initial.lvl, '7')
         assert.equal(initial.bonus, '0')
@@ -7086,22 +7095,27 @@ if (!hasSmokeUrlFlag) {
         assert.equal(initial.houndVisible, false)
         assert.equal(initial.pageOverflow, 0, `${viewport.width}px: zero overflow on initial stage picker`)
 
-        // Click each stage -> verify exact inputs, honest caption, zero overflow, and updated search URL.
+        // Click each stage -> verify exact inputs, honest caption, dynamic Step 1/2 hints, zero overflow, and updated search URL.
         const stagesToTest = [
-          ['late-campaign', '13', '2', '200', '?v=3&stage=late-campaign&spirit=200&lvl=13&bonus=2'],
-          ['early-maps', '15', '4', '280', '?v=3&stage=early-maps&spirit=280&lvl=15&bonus=4'],
-          ['endgame', '19', '8', '350', '?v=3&stage=endgame&spirit=350&lvl=19&bonus=8'],
+          ['late-campaign', 'Late campaign', '13', '2', '200', '?v=3&stage=late-campaign&spirit=200&lvl=13&bonus=2'],
+          ['early-maps', 'Early maps', '15', '4', '280', '?v=3&stage=early-maps&spirit=280&lvl=15&bonus=4'],
+          ['endgame', 'Endgame', '19', '8', '350', '?v=3&stage=endgame&spirit=350&lvl=19&bonus=8'],
         ]
-        for (const [id, lvl, bonus, spirit, expectedSearch] of stagesToTest) {
+        for (const [id, label, lvl, bonus, spirit, expectedSearch] of stagesToTest) {
           await cdp.evaluate(page.sessionId, `(() => {
             document.querySelector('button[name="stage-${id}"]')?.click()
           })()`)
           await cdp.until(page.sessionId, `location.search === '${expectedSearch}' && (${searchSettled})`, `${id} settled at ${viewport.width}px`)
           const picked = await cdp.evaluate(page.sessionId, `(() => {
             const form = document.querySelector('#minion-planning')
+            const defaultsHint = document.querySelector('[data-defaults-hint]')
             return {
               pressed: document.querySelector('button[name="stage-${id}"]')?.getAttribute('aria-pressed'),
               caption: document.querySelector('[data-stage-caption]')?.innerText?.trim() ?? '',
+              defaultsHintStage: defaultsHint?.getAttribute('data-defaults-hint') ?? '',
+              defaultsHintText: defaultsHint?.innerText?.trim() ?? '',
+              spiritHintText: document.querySelector('[data-spirit-hint]')?.textContent?.trim() ?? '',
+              gemLevelHintText: document.querySelector('[data-gem-level-hint]')?.textContent?.trim() ?? '',
               spirit: form?.elements?.namedItem('spirit')?.value ?? '',
               lvl: form?.elements?.namedItem('effective-level')?.value ?? '',
               bonus: form?.elements?.namedItem('gem-level-bonus')?.value ?? '',
@@ -7114,11 +7128,27 @@ if (!hasSmokeUrlFlag) {
           assert.equal(picked.bonus, bonus, `${viewport.width}px: ${id} +${bonus}`)
           assert.equal(picked.spirit, spirit, `${viewport.width}px: ${id} ${spirit} Spirit`)
           assert.equal(picked.rattlingChecked, true, `${viewport.width}px: ${id} Rattling Sceptre`)
-          assert.doesNotMatch(picked.caption, /;/)
+          assert.equal(picked.defaultsHintStage, id, `${viewport.width}px: ${id} updates data-defaults-hint`)
+          assert.equal(
+            picked.defaultsHintText,
+            `${label} preset — all values stay editable. Starts at ${spirit} Spirit, gem level ${lvl}, +${bonus} minion levels, and Rattling Sceptre (2 free Warriors).`,
+            `${viewport.width}px: ${id} updates Step 1 defaults-hint copy`,
+          )
+          assert.equal(
+            picked.spiritHintText,
+            `Your character's total Spirit available for minions. Starts at ${spirit} (${label} preset).`,
+            `${viewport.width}px: ${id} updates Step 1 Spirit hint`,
+          )
+          assert.equal(
+            picked.gemLevelHintText,
+            `Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked. Starts at ${lvl} (${label} preset).`,
+            `${viewport.width}px: ${id} updates Step 2 Gem level hint`,
+          )
+          assert.doesNotMatch(`${picked.caption}\n${picked.defaultsHintText}\n${picked.spiritHintText}\n${picked.gemLevelHintText}`, /;/)
           assert.equal(picked.pageOverflow, 0, `${viewport.width}px: zero overflow on ${id}`)
         }
 
-        // Manual edit after picking Endgame sticks cleanly and shows Endgame (edited); Reset restores Early campaign + Rattling.
+        // Manual edit after picking Endgame sticks cleanly, hides defaults-hint, drops "Starts at ..." tails, and shows Endgame (edited); Reset restores Early campaign + Rattling + hints.
         await cdp.evaluate(page.sessionId, `(() => {
           const spiritInput = document.querySelector('#minion-planning input[name="spirit"]')
           spiritInput.value = '375'
@@ -7133,6 +7163,9 @@ if (!hasSmokeUrlFlag) {
             bonus: form?.elements?.namedItem('gem-level-bonus')?.value ?? '',
             statusBadge: document.querySelector('[data-stage-status]')?.innerText?.trim() ?? '',
             caption: document.querySelector('[data-stage-caption]')?.innerText?.trim() ?? '',
+            defaultsHintPresent: Boolean(document.querySelector('[data-defaults-hint]')),
+            spiritHintText: document.querySelector('[data-spirit-hint]')?.textContent?.trim() ?? '',
+            gemLevelHintText: document.querySelector('[data-gem-level-hint]')?.textContent?.trim() ?? '',
             pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           }
         })()`)
@@ -7141,7 +7174,10 @@ if (!hasSmokeUrlFlag) {
         assert.equal(edited.bonus, '8')
         assert.equal(edited.statusBadge, 'Endgame (edited)')
         assert.match(edited.caption, /Endgame \(edited\).*Your edits below are kept\./)
-        assert.doesNotMatch(edited.caption, /;/)
+        assert.equal(edited.defaultsHintPresent, false, `${viewport.width}px: manual Spirit edit hides defaults-hint`)
+        assert.equal(edited.spiritHintText, "Your character's total Spirit available for minions.")
+        assert.equal(edited.gemLevelHintText, "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked.")
+        assert.doesNotMatch(`${edited.caption}\n${edited.spiritHintText}\n${edited.gemLevelHintText}`, /;/)
         assert.equal(edited.pageOverflow, 0, `${viewport.width}px: zero overflow on edited stage`)
 
         await cdp.evaluate(page.sessionId, `(() => {
@@ -7150,6 +7186,7 @@ if (!hasSmokeUrlFlag) {
         await cdp.until(page.sessionId, `location.search === '' && (${searchSettled})`, `Reset from edited stage settled at ${viewport.width}px`)
         const afterReset = await cdp.evaluate(page.sessionId, `(() => {
           const form = document.querySelector('#minion-planning')
+          const defaultsHint = document.querySelector('[data-defaults-hint]')
           return {
             earlyPressed: document.querySelector('button[name="stage-early-campaign"]')?.getAttribute('aria-pressed'),
             spirit: form?.elements?.namedItem('spirit')?.value ?? '',
@@ -7157,6 +7194,10 @@ if (!hasSmokeUrlFlag) {
             bonus: form?.elements?.namedItem('gem-level-bonus')?.value ?? '',
             rattlingChecked: Boolean(document.querySelector('input[name="sceptre-type"][value="rattling"]')?.checked),
             houndVisible: Boolean(document.querySelector('input[name="hound-presence"]')),
+            defaultsHintStage: defaultsHint?.getAttribute('data-defaults-hint') ?? '',
+            defaultsHintText: defaultsHint?.innerText?.trim() ?? '',
+            spiritHintText: document.querySelector('[data-spirit-hint]')?.textContent?.trim() ?? '',
+            gemLevelHintText: document.querySelector('[data-gem-level-hint]')?.textContent?.trim() ?? '',
             pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           }
         })()`)
@@ -7166,9 +7207,13 @@ if (!hasSmokeUrlFlag) {
         assert.equal(afterReset.bonus, '0')
         assert.equal(afterReset.rattlingChecked, true)
         assert.equal(afterReset.houndVisible, false)
+        assert.equal(afterReset.defaultsHintStage, 'early-campaign')
+        assert.equal(afterReset.defaultsHintText, 'Early campaign defaults — set yours. Starts at 100 Spirit, gem level 7, and Rattling Sceptre (2 free Warriors).')
+        assert.equal(afterReset.spiritHintText, "Your character's total Spirit available for minions. Starts at 100 (early campaign default).")
+        assert.equal(afterReset.gemLevelHintText, "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked. Starts at 7 (early campaign default).")
         assert.equal(afterReset.pageOverflow, 0, `${viewport.width}px: zero overflow after Reset`)
 
-        // On desktop 1280px, also verify opening a legacy ?v=2&spirit=150 link preserves Other / no sceptre (fw=0) and Customized hint.
+        // On desktop 1280px, also verify opening a legacy ?v=2&spirit=150 link preserves Other / no sceptre (fw=0), hides defaults-hint, and shows Customized.
         if (viewport.width === 1280) {
           const v2Page = await cdp.openPage(`${server.origin}/?v=2&spirit=150`, viewport)
           try {
@@ -7178,12 +7223,18 @@ if (!hasSmokeUrlFlag) {
               otherChecked: Boolean(document.querySelector('input[name="sceptre-type"][value="other"]')?.checked),
               rattlingChecked: Boolean(document.querySelector('input[name="sceptre-type"][value="rattling"]')?.checked),
               statusBadge: document.querySelector('[data-stage-status]')?.innerText?.trim() ?? '',
+              defaultsHintPresent: Boolean(document.querySelector('[data-defaults-hint]')),
+              spiritHintText: document.querySelector('[data-spirit-hint]')?.textContent?.trim() ?? '',
+              gemLevelHintText: document.querySelector('[data-gem-level-hint]')?.textContent?.trim() ?? '',
               houndVisible: Boolean(document.querySelector('input[name="hound-presence"]')),
             }))()`)
             assert.equal(v2State.spirit, '150')
             assert.equal(v2State.otherChecked, true, 'v=2 link preserves Other / no sceptre (fw=0) in real Chrome')
             assert.equal(v2State.rattlingChecked, false)
             assert.equal(v2State.statusBadge, 'Customized')
+            assert.equal(v2State.defaultsHintPresent, false, 'v=2 custom link hides defaults-hint')
+            assert.equal(v2State.spiritHintText, "Your character's total Spirit available for minions.")
+            assert.equal(v2State.gemLevelHintText, "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked.")
             assert.equal(v2State.houndVisible, false)
           } finally {
             await v2Page.close()

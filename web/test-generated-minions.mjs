@@ -10993,3 +10993,146 @@ test('Step 0 Where are you? stage picker populates editable presets, tracks manu
   )
   view.dispose()
 })
+
+test('Step 1 and Step 2 defaults hints track the active Step 0 stage preset, hide on custom edits, reflect Chober Chaber sceptre skip, and restore on Reset', async t => {
+  const { items } = browserStorage(t)
+  const address = browserAddress(t, '')
+  const WorkerClass = class { postMessage() {} terminate() {} }
+  const defaultsHintNode = view => view.nodes().find(n => n.props?.['data-defaults-hint'] !== undefined)
+  const spiritHintText = view => text(view.nodes().find(n => n.props?.['data-spirit-hint'] !== undefined))
+  const gemLevelHintText = view => text(view.nodes().find(n => n.props?.['data-gem-level-hint'] !== undefined))
+
+  // 1. Fresh load shows Early campaign defaults hint, Spirit 100 hint, and Gem level 7 hint.
+  let view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  const initialHint = defaultsHintNode(view)
+  assert.ok(initialHint, 'Fresh load renders defaults-hint banner')
+  assert.equal(initialHint.props['data-defaults-hint'], 'early-campaign')
+  assert.equal(
+    text(initialHint),
+    'Early campaign defaults — set yours. Starts at 100 Spirit, gem level 7, and Rattling Sceptre (2 free Warriors).',
+  )
+  assert.equal(
+    spiritHintText(view),
+    "Your character's total Spirit available for minions. Starts at 100 (early campaign default).",
+  )
+  assert.equal(
+    gemLevelHintText(view),
+    "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked. Starts at 7 (early campaign default).",
+  )
+  assert.doesNotMatch(`${text(initialHint)}\n${spiritHintText(view)}\n${gemLevelHintText(view)}`, /;/)
+
+  // 2. Picking Late campaign, Early maps, and Endgame updates all three hints dynamically.
+  const stageExpectations = [
+    ['late-campaign', 'Late campaign', 200, 13, 2],
+    ['early-maps', 'Early maps', 280, 15, 4],
+    ['endgame', 'Endgame', 350, 19, 8],
+  ]
+  for (const [id, label, spirit, lvl, bonus] of stageExpectations) {
+    view.control(`stage-${id}`).props.onClick()
+    const hint = defaultsHintNode(view)
+    assert.ok(hint, `${id} renders defaults-hint banner`)
+    assert.equal(hint.props['data-defaults-hint'], id)
+    assert.equal(
+      text(hint),
+      `${label} preset — all values stay editable. Starts at ${spirit} Spirit, gem level ${lvl}, +${bonus} minion levels, and Rattling Sceptre (2 free Warriors).`,
+    )
+    assert.equal(
+      spiritHintText(view),
+      `Your character's total Spirit available for minions. Starts at ${spirit} (${label} preset).`,
+    )
+    assert.equal(
+      gemLevelHintText(view),
+      `Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked. Starts at ${lvl} (${label} preset).`,
+    )
+    assert.doesNotMatch(`${text(hint)}\n${spiritHintText(view)}\n${gemLevelHintText(view)}`, /;/)
+  }
+
+  // 3. Equipping two-handed Chober Chaber updates the sceptre portion of defaults-hint on Endgame and Early campaign.
+  view.control('unique-item-chober-chaber').props.onChange({ currentTarget: { checked: true } })
+  view.control('stage-endgame').props.onClick()
+  assert.equal(defaultsHintNode(view)?.props['data-defaults-hint'], 'endgame')
+  assert.equal(
+    text(defaultsHintNode(view)),
+    'Endgame preset — all values stay editable. Starts at 350 Spirit, gem level 19, +8 minion levels, and Other / no sceptre (0 free Warriors).',
+  )
+  view.control('stage-early-campaign').props.onClick()
+  assert.equal(defaultsHintNode(view)?.props['data-defaults-hint'], 'early-campaign')
+  assert.equal(
+    text(defaultsHintNode(view)),
+    'Early campaign defaults — set yours. Starts at 100 Spirit, gem level 7, and Other / no sceptre (0 free Warriors).',
+  )
+  assert.doesNotMatch(text(defaultsHintNode(view)), /;/)
+
+  // 3b. Selecting Stoic Sceptre with Discipline off while Chober Chaber is equipped hides defaults-hint instead of claiming Other / no sceptre.
+  selectSceptreOption(view, 'stoic')
+  assert.equal(sceptreRadio(view, 'stoic').props.checked, true)
+  assert.equal(view.control('discipline-aura').props.checked, false)
+  assertAbsent(defaultsHintNode(view), 'Stoic Sceptre (Discipline off) with Chober Chaber hides defaults-hint banner')
+  assert.equal(spiritHintText(view), "Your character's total Spirit available for minions.")
+  assert.equal(gemLevelHintText(view), "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked.")
+  view.control('stage-early-campaign').props.onClick()
+  assert.equal(defaultsHintNode(view)?.props['data-defaults-hint'], 'early-campaign')
+
+  // 4. Editing Spirit manually or clearing the required Gem level field hides defaults-hint and drops stale "Starts at ..." tails; Reset restores Early campaign hints cleanly.
+  view.control('spirit').props.onInput(inputEvent('225'))
+  assertAbsent(defaultsHintNode(view), 'Customizing Spirit hides the defaults-hint banner')
+  assert.equal(spiritHintText(view), "Your character's total Spirit available for minions.")
+  assert.equal(gemLevelHintText(view), "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked.")
+  assert.doesNotMatch(`${spiritHintText(view)}\n${gemLevelHintText(view)}`, /Starts at|;/)
+
+  view.nodes().find(n => n.type === 'button' && text(n) === 'Reset default assumptions').props.onClick()
+  assert.equal(defaultsHintNode(view)?.props['data-defaults-hint'], 'early-campaign')
+  assert.equal(
+    text(defaultsHintNode(view)),
+    'Early campaign defaults — set yours. Starts at 100 Spirit, gem level 7, and Rattling Sceptre (2 free Warriors).',
+  )
+  assert.equal(
+    spiritHintText(view),
+    "Your character's total Spirit available for minions. Starts at 100 (early campaign default).",
+  )
+  assert.equal(
+    gemLevelHintText(view),
+    "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked. Starts at 7 (early campaign default).",
+  )
+
+  // Clearing the required Gem level field on Early campaign suppresses the banner and both "Starts at ..." tails while blank.
+  view.control('effective-level').props.onInput(inputEvent(''))
+  assert.equal(valueOf(view.control('effective-level')), '')
+  assertAbsent(defaultsHintNode(view), 'Clearing Gem level suppresses defaults-hint banner while blank')
+  assert.equal(spiritHintText(view), "Your character's total Spirit available for minions.")
+  assert.equal(gemLevelHintText(view), "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked.")
+  view.control('effective-level').props.onInput(inputEvent('7'))
+  assert.equal(defaultsHintNode(view)?.props['data-defaults-hint'], 'early-campaign')
+  assert.equal(spiritHintText(view), "Your character's total Spirit available for minions. Starts at 100 (early campaign default).")
+  assert.equal(gemLevelHintText(view), "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked. Starts at 7 (early campaign default).")
+  view.dispose()
+
+  // 5. Loading a custom share link or restoring a customized saved build hides defaults-hint and drops stale "Starts at ..." tails; an unmodified stage share link shows its preset hints.
+  address.location.search = '?v=2&spirit=150'
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assertAbsent(defaultsHintNode(view), 'Custom share link hides defaults-hint banner')
+  assert.equal(spiritHintText(view), "Your character's total Spirit available for minions.")
+  assert.equal(gemLevelHintText(view), "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked.")
+  view.dispose()
+
+  address.location.search = ''
+  items.set(savedInputsVersionKey, '3')
+  items.set(savedInputsKey, JSON.stringify({ stage: 'late-campaign', spirit: 225, effective_level: 14, gem_level_bonus: 2, free_warriors_from_sceptre: 2 }))
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assertAbsent(defaultsHintNode(view), 'Restoring a saved build customized away from its stage preset hides defaults-hint banner')
+  assert.equal(spiritHintText(view), "Your character's total Spirit available for minions.")
+  assert.equal(gemLevelHintText(view), "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked.")
+  view.dispose()
+  items.clear()
+
+  address.location.search = '?v=3&stage=late-campaign&spirit=200&lvl=13&bonus=2'
+  view = await clientView(t, WorkerClass, 'default', {}, v => v.MinionOptions({ compareFeedbackMinMs: 0 }))
+  assert.equal(defaultsHintNode(view)?.props['data-defaults-hint'], 'late-campaign')
+  assert.equal(
+    text(defaultsHintNode(view)),
+    'Late campaign preset — all values stay editable. Starts at 200 Spirit, gem level 13, +2 minion levels, and Rattling Sceptre (2 free Warriors).',
+  )
+  assert.equal(spiritHintText(view), "Your character's total Spirit available for minions. Starts at 200 (Late campaign preset).")
+  assert.equal(gemLevelHintText(view), "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked. Starts at 13 (Late campaign preset).")
+  view.dispose()
+})

@@ -2620,6 +2620,48 @@ export default function GeneratedMinions(props: {
     const map = draft().skill_gems_by_level
     return map !== undefined && skillGemLevels.some(level => map[level] !== undefined)
   })
+  const stageHintPreset = createMemo(() => {
+    const state = activeStageState()
+    if (state.customized || !state.preset) return null
+    if (draft().effective_level === undefined) return null
+    const expectedSceptre = activeUniqueSceptreConflict() ? 'other' : 'rattling'
+    if (sceptreType() !== expectedSceptre) return null
+    return state.preset
+  })
+  const defaultsHint = createMemo(() => {
+    const preset = stageHintPreset()
+    if (!preset) return null
+    const sceptreText = activeUniqueSceptreConflict()
+      ? 'Other / no sceptre (0 free Warriors)'
+      : `Rattling Sceptre (${preset.free_warriors_from_sceptre} free Warriors)`
+    if (preset.id === defaultProgressionStage) {
+      return {
+        stageId: preset.id,
+        text: `Early campaign defaults — set yours. Starts at ${preset.spirit} Spirit, gem level ${preset.effective_level}, and ${sceptreText}.`,
+      }
+    }
+    return {
+      stageId: preset.id,
+      text: `${preset.label} preset — all values stay editable. Starts at ${preset.spirit} Spirit, gem level ${preset.effective_level}, +${preset.gem_level_bonus} minion levels, and ${sceptreText}.`,
+    }
+  })
+  const spiritHintText = createMemo(() => {
+    const base = "Your character's total Spirit available for minions."
+    const preset = stageHintPreset()
+    if (!preset) return base
+    const source = preset.id === defaultProgressionStage ? 'early campaign default' : `${preset.label} preset`
+    return `${base} Starts at ${preset.spirit} (${source}).`
+  })
+  const gemLevelHintText = createMemo(() => {
+    if (hasSkillInventory()) {
+      return 'Used for Uncut Spirit Gems (Ravenous Swarm, Wolf Pack, Rhoa Companion), Warrior (when following) and enemy-level estimate. Uncut Skill Gem minions use Skill gems by level below.'
+    }
+    const base = "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked."
+    const preset = stageHintPreset()
+    if (!preset) return base
+    const source = preset.id === defaultProgressionStage ? 'early campaign default' : `${preset.label} preset`
+    return `${base} Starts at ${preset.effective_level} (${source}).`
+  })
   const canClearSkillInventory = createMemo(() =>
     hasSkillInventory() || hiddenDefaultSkillLevels().size > 0 || addedExtraSkillLevels().size > 0,
   )
@@ -4225,11 +4267,13 @@ export default function GeneratedMinions(props: {
             </summary>
             <div class="step-body">
               <p class="step-lede">Set your Spirit pool and sceptre type, or expand gear options below.</p>
-              <p class="defaults-hint" data-defaults-hint="early-campaign">Early campaign defaults — set yours. Starts at 100 Spirit, gem level 7, and Rattling Sceptre (2 free Warriors).</p>
+              <Show when={defaultsHint()}>
+                {hint => <p class="defaults-hint" data-defaults-hint={hint().stageId}>{hint().text}</p>}
+              </Show>
               <div class="planning-fields planning-basics">
                 <label><span class="field-label"><InputIcon path={inputIconPaths.spirit} />Total Spirit</span>
                   <NumberInput name="spirit" waitOnClear min="0" step="1" placeholder={String(defaultBudget.spirit)} value={draft().spirit ?? ''} fallback={savedValues().spirit ?? defaultBudget.spirit} onValue={value => setDraft(previous => ({ ...previous, spirit: value }))} />
-                  <small>Your character's total Spirit available for minions. Starts at 100 (early campaign default).</small>
+                  <small data-spirit-hint>{spiritHintText()}</small>
                   <Show when={Number.isFinite(draft().spirit) && draft().spirit! > 1000}><small class="spirit-high-hint" id="spirit-high-hint">High Spirit budgets above 1,000 can take longer to search. Narrowing the minion pool or pinning key minions keeps searches fast.</small></Show>
                 </label>
               </div>
@@ -4739,7 +4783,7 @@ export default function GeneratedMinions(props: {
                 <Show when={gemLevel() >= 1 && gemLevel() <= 20 && Number.isInteger(gemLevel())}><input name="gem-level-slider" type="range" min="1" max="20" step="1" aria-label="Gem level slider" value={gemLevel()} onInput={event => setLevels({ effective_level: Number(event.currentTarget.value) })} /></Show>
                 <NumberInput name="effective-level" min="1" max="20" step="1" required aria-label="Gem level" value={draft().effective_level ?? ''} onValue={value => setLevels({ effective_level: value })} />
               </span>
-              <small>{hasSkillInventory() ? 'Used for Uncut Spirit Gems (Ravenous Swarm, Wolf Pack, Rhoa Companion), Warrior (when following) and enemy-level estimate. Uncut Skill Gem minions use Skill gems by level below.' : "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked. Starts at 7 (early campaign default)."}<Show when={props.case === 'conservative'}> Conservative uses level 7 Spectres.</Show></small>
+              <small data-gem-level-hint>{gemLevelHintText()}<Show when={props.case === 'conservative'}> Conservative uses level 7 Spectres.</Show></small>
             </label>
             <label class="planning-option-third"><span class="field-label"><InputIcon path={inputIconPaths.gemBonus} />+ Minion skill levels</span>
               <span class="planning-slider-control">
