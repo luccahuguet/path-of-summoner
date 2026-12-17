@@ -511,7 +511,7 @@ test('Steady-state toggle reproduces all 4 pre-pos-wfo4 golden scenarios (S1, S2
             'vaal-guard': { summoned: true },
             'gargantuan-wasp': { summoned: true },
             'plague-harvester': { summoned: true },
-            'powered-zealot': { summoned: true },
+            // pos-h645 hides Powered Zealot from rankings until pos-5s5p.10.
           },
         },
       },

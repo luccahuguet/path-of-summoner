@@ -217,8 +217,10 @@ test('audit reproducer 1: 5-socket pure-elemental casters drop dead Heft and fil
   near(top.candidate.metrics.damage.averageDps, 546.82992, 'Frost Mage 5-socket Avg DPS preserved', 1e-4)
   assert.deepEqual(top.utilitySupports.map(u => u.name), ['Deep Freeze'])
 
+  const enabledFixture = structuredClone(research)
+  delete enabledFixture.planning_catalog.skills.find(skill => skill.id === 'powered-zealot').disabled_reason
   for (const id of ['storm-mage', 'frost-wraith', 'lightning-wraith', 'powered-zealot']) {
-    const res = compareMinionOptions(journal, research, {
+    const res = compareMinionOptions(journal, enabledFixture, {
       overrides: {
         spirit: 180,
         effective_level: id === 'storm-mage' ? 11 : 10,

@@ -2765,8 +2765,10 @@ function renderMinionsIndexPage(model, siteUrl) {
           <div class="wiki-minion-badges">
             ${renderUndeadBadge(entry.isUndead)}
             <span class="${badgeClass}">${escapeHtml(entry.spirit.provenanceLabel)}</span>
+            ${entry.skill.disabled_reason ? '<span class="wiki-badge wiki-badge-warn">Hidden in calculator</span>' : ''}
             ${packMeta ? `<span class="wiki-badge">${packMeta}</span>` : ''}
           </div>
+          ${entry.skill.disabled_reason ? `<p>${escapeHtml(entry.skill.disabled_reason)}. It is temporarily excluded from rankings.</p>` : ''}
         </article>
       `
     }).join('')
@@ -3370,8 +3372,10 @@ function renderMinionPage(entry, model, siteUrl) {
         <div class="wiki-minion-badges">
           ${renderUndeadBadge(entry.isUndead)}
           <span class="${provenanceClass}" data-provenance-badge>${escapeHtml(entry.spirit.provenanceLabel)}</span>
+          ${skill.disabled_reason ? '<span class="wiki-badge wiki-badge-warn">Hidden in calculator</span>' : ''}
           ${tagsHtml}
         </div>
+        ${skill.disabled_reason ? `<p class="wiki-tip">${escapeHtml(skill.disabled_reason)}. It is temporarily excluded from rankings.</p>` : ''}
         ${skill.context_tip ? `<p class="wiki-tip">${escapeHtml(skill.context_tip)}</p>` : ''}
         <div class="wiki-hero-actions">
           <a class="wiki-btn wiki-btn-primary" href="/">Optimize in calculator</a>

@@ -6,7 +6,7 @@ import { armourBreakHorizonRange, armyIceArmourMultiplier, ascendancyBaseClasses
 import { attributionLine, attributionSummary, attributionTags, compareCustomArmy, comparisonCaseLabels, fitBreakdownLine, prepareMinionComparison, rankingObjectiveLabel, type compareMinionOptions, type ComparisonProgress, type MinionComparisonCase, type MinionComparisonOptions } from './minion-comparison'
 import type { MinionAllocation } from './minion-search'
 import { comparisonCacheKey, defaultComparisonCacheSize, LruCache, stabilityCacheKey } from './comparison-cache'
-import { applyProgressionStageOverrides, attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalProgressionStage, canonicalSceptreMods, canonicalUniqueIds, defaultGemLevel, defaultGemQuality, defaultProgressionStage, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpectreBindLocation, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, getProgressionStage, isProgressionStage, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, matchesProgressionStagePreset, nextSpiritBreakpoints, normalizeAscendancy, normalizeAttributeLimits, normalizePlanningMapModifiers, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, progressionStages, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type ProgressionStage, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel, type UniqueItemId } from './minion-planning'
+import { applyProgressionStageOverrides, attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalProgressionStage, canonicalSceptreMods, canonicalUniqueIds, defaultGemLevel, defaultGemQuality, defaultProgressionStage, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpectreBindLocation, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, getProgressionStage, isProgressionStage, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, matchesProgressionStagePreset, nextSpiritBreakpoints, normalizeAscendancy, normalizeAttributeLimits, normalizePlanningMapModifiers, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, omitDisabledMinionOverrides, progressionStages, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type ProgressionStage, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel, type UniqueItemId } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
 import { encodeShareUrl, legacyPreV4GemLevelBonus, legacyPreV4Spirit, legacyV1FreeWarriors, legacyV2FreeWarriors, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
@@ -50,6 +50,9 @@ const decimal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const percent = (uptime: number) => Number((100 * uptime).toPrecision(15))
 const optionalPercent = (uptime: number | undefined) => uptime === undefined ? '' : percent(uptime)
 const freezeTime = (seconds: number | null) => seconds === null ? 'No modeled buildup' : `~${decimal.format(seconds)}s`
+const selectableSkills = minions.planning_catalog.skills.filter(skill => !skill.disabled_reason)
+const hiddenSkills = minions.planning_catalog.skills.filter(skill => skill.disabled_reason)
+
 export const savedInputsKey = 'path-of-summoner:inputs:v1'
 export const savedInputsVersionKey = 'path-of-summoner:inputs-version'
 const savedInputsVersionValue = '4'
@@ -1965,6 +1968,7 @@ export default function GeneratedMinions(props: {
   const [disciplineEnabled, setDisciplineEnabled] = createSignal(sharedOverrides?.discipline_level !== undefined)
   const [includeSupportVariants, setIncludeSupportVariants] = createSignal(shared?.includeSupportVariants ?? false)
   const [shareStatus, setShareStatus] = createSignal('')
+  const [savedInputNotices, setSavedInputNotices] = createSignal<string[]>([])
   const [shareError, setShareError] = createSignal(untrack(() => props.share?.error ?? ''))
   const [spiritHelper, setSpiritHelper] = createSignal<SpiritHelperInputs>({})
   const [pobCode, setPobCode] = createSignal('')
@@ -2484,7 +2488,7 @@ export default function GeneratedMinions(props: {
       return Object.keys(groups).length ? { ...rest, groups } : rest
     })
     : setGroup(id, { [key]: value })
-  const allSkillIds = minions.planning_catalog.skills.map(s => s.id)
+  const allSkillIds = selectableSkills.map(s => s.id)
   const customSocketsFor = (id: string) => draft().groups?.[id]?.support_sockets
   const hasCustomSockets = () => allSkillIds.some(id => draft().groups?.[id]?.support_sockets !== undefined)
   const setPoolGroupSockets = (id: string, sockets: number | undefined) => setGroupValue(id, 'support_sockets', sockets)
@@ -2493,8 +2497,8 @@ export default function GeneratedMinions(props: {
     const { groups: _oldGroups, ...rest } = previous
     return Object.keys(groups).length ? { ...rest, groups } : rest
   })
-  const allModeledLevelSkillIds = minions.planning_catalog.skills.filter(s => s.model_levels !== null).map(s => s.id)
-  const spectreSkillIds = minions.planning_catalog.skills.filter(s => s.species !== null && s.model_levels !== null).map(s => s.id)
+  const allModeledLevelSkillIds = selectableSkills.filter(s => s.model_levels !== null).map(s => s.id)
+  const spectreSkillIds = selectableSkills.filter(s => s.species !== null && s.model_levels !== null).map(s => s.id)
   const commonCombatLevel = () => gemLevel() + gemLevelBonus()
   const isWarriorCustomLevel = () => draft().warrior_follows_common_level !== true
   const hasWarriorSceptreCustom = () => isWarriorCustomLevel() && draft().warrior_sceptre_level !== undefined
@@ -2577,7 +2581,7 @@ export default function GeneratedMinions(props: {
       ...(Object.keys(groups).length ? { groups } : {}),
     }
   })
-  const baseSpiritSkills = minions.planning_catalog.skills
+  const baseSpiritSkills = selectableSkills
   const customBaseSpiritCount = () => baseSpiritSkills.filter(skill => draft().groups?.[skill.id]?.base_spirit !== undefined).length
   const resetBaseSpirit = () => setDraft(previous => ({ ...previous, groups: withoutGroupKeys(previous.groups, baseSpiritSkills.map(skill => skill.id), 'base_spirit') }))
   const setPresence = (id: string, field: 'present' | 'acting', value: number | undefined) => {
@@ -3456,6 +3460,7 @@ export default function GeneratedMinions(props: {
     cancelCompareFeedback(true)
     batch(() => {
       setSavedInputs(undefined)
+      setSavedInputNotices([])
       setCorruptSavedInputs(false)
       setSpiritHelper({})
       setPobCode('')
@@ -3494,7 +3499,8 @@ export default function GeneratedMinions(props: {
       const isLegacySavedInputs = !isV4SavedInputs && storedVersion !== '3' && !isV2SavedInputs
       const restored = JSON.parse(stored)
       prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, case: 'default', overrides: restored })
-      const cleaned = currentOverrides(restored)
+      const filtered = omitDisabledMinionOverrides(restored, minions.planning_catalog)
+      const cleaned = currentOverrides(filtered.overrides)
       // Unversioned and v1 records had Infernal Hound available by default.
       const migratedGroups = isLegacySavedInputs
         && cleaned.ascendancy?.class !== 'infernalist'
@@ -3516,6 +3522,7 @@ export default function GeneratedMinions(props: {
       batch(() => {
         setSavedInputs(JSON.stringify(next))
         if (shared) return
+        setSavedInputNotices(filtered.omitted.map(skill => `${skill.name} was omitted from your saved inputs because it is currently hidden in the calculator.`))
         const hasDisc = next.discipline_level !== undefined
         setStoicSelected(hasDisc)
         setDisciplineEnabled(hasDisc)
@@ -3912,6 +3919,7 @@ export default function GeneratedMinions(props: {
   }
   const topLineupEmptyText = () => error() ? 'Search stopped' : loading() ? 'Searching…' : cancelled() ? 'Search cancelled' : 'No feasible lineup'
   return <ClearedFields.Provider value={{ report: reportCleared, has: field => clearedFields().has(field) }}><div class="generated-comparison" classList={{ 'has-floating-bar': showFloatingActions() }}>
+    <For each={[...(props.share?.notices ?? []), ...savedInputNotices()]}>{notice => <p class="army-score-note" role="status">{notice}</p>}</For>
     <Show when={shareError()}>{message => <p class="generated-limit share-link-error" role="alert">Shared link could not be loaded. {message()} Showing {savedInputs() === undefined ? 'the default setup' : 'your saved inputs'} instead.</p>}</Show>
     <div class="calculator-layout">
         <section class="mobile-top-shortcut" aria-label="Current #1 lineup">
@@ -4778,6 +4786,7 @@ export default function GeneratedMinions(props: {
         </summary>
         <div class="step-body" onFocusIn={markStep2Interacted} onPointerDown={markStep2Interacted}>
           <p class="step-lede">Set gem levels, support sockets and available minions. Lineups update once you pause editing or press Compare. Save inputs keeps them in this browser.</p>
+          <For each={hiddenSkills}>{skill => <p class="army-score-note">{skill.disabled_reason}.</p>}</For>
           <div class="planning-fields planning-options-grid">
             <label class="planning-option-third"><span class="field-label"><InputIcon path={inputIconPaths.gemLevel} />Gem level</span>
               <span class="planning-slider-control">
@@ -5059,8 +5068,8 @@ export default function GeneratedMinions(props: {
                   <div class="planning-fields">
                     <label>Source name<input name={`reservation-${row().id}-name`} type="text" required value={row().name} onInput={event => editReservation(row().id, { name: event.currentTarget.value })} /></label>
                     <label>Efficiency %<NumberInput name={`reservation-${row().id}-percent`} step="any" required value={row().percent} onValue={value => editReservation(row().id, { percent: value ?? NaN })} /><small>Positive = increased. Negative = reduced.</small></label>
-                    <label>Applies to<select name={`reservation-${row().id}-scope`} value={row().scope} onChange={event => editReservation(row().id, { scope: event.currentTarget.value as CustomReservationModifier['scope'], group: event.currentTarget.value === 'group' ? minions.planning_catalog.skills[0].id : undefined })}><For each={Object.entries(reservationScopeLabels)}>{([value, label]) => <option value={value}>{label}</option>}</For></select></label>
-                    <Show when={row().scope === 'group'}><label>Selected skill<select name={`reservation-${row().id}-group`} value={row().group} onChange={event => editReservation(row().id, { group: event.currentTarget.value })}><For each={minions.planning_catalog.skills}>{skill => <option value={skill.id}>{skill.name}</option>}</For></select></label></Show>
+                    <label>Applies to<select name={`reservation-${row().id}-scope`} value={row().scope} onChange={event => editReservation(row().id, { scope: event.currentTarget.value as CustomReservationModifier['scope'], group: event.currentTarget.value === 'group' ? selectableSkills[0].id : undefined })}><For each={Object.entries(reservationScopeLabels)}>{([value, label]) => <option value={value}>{label}</option>}</For></select></label>
+                    <Show when={row().scope === 'group'}><label>Selected skill<select name={`reservation-${row().id}-group`} value={row().group} onChange={event => editReservation(row().id, { group: event.currentTarget.value })}><For each={selectableSkills}>{skill => <option value={skill.id}>{skill.name}</option>}</For></select></label></Show>
                   </div>
                   <div class="planning-actions"><button type="button" name={`remove-reservation-${row().id}`} class="journal-button" aria-label={`Remove ${row().name}`} onClick={() => setReservation({ custom: draft().reservation_efficiency!.custom!.filter(other => other.id !== row().id) })}>Remove</button></div>
                 </fieldset>}</Index></div>
@@ -5086,7 +5095,7 @@ export default function GeneratedMinions(props: {
                   <label>Firing basis<select name="uptime-basis" value={draft().combat?.uptime_basis ?? 'conditional'} onChange={event => setCombat({ uptime_basis: event.currentTarget.value as 'conditional' | 'encounter' })}><option value="conditional">While able to act</option><option value="encounter">Whole encounter</option></select><small>Use whole encounter for aggregate firing measurements. Availability is already included.</small></label>
                   <label>Melee uptime %<NumberInput name="melee-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.warrior_attack_uptime)} fallback={percent(minions.damage_assumptions.warrior_attack_uptime)} onValue={value => setCombat({ warrior_attack_uptime: value === undefined ? undefined : value / 100 })} /><small>Warriors, Reavers, Brutes, Hound, Wolf Pack, Rhoa, Ravenous Swarm and melee Spectres</small></label>
                   <label>Ranged uptime %<NumberInput name="ranged-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.ranged_firing_uptime)} fallback={percent(minions.damage_assumptions.ranged_firing_uptime ?? 1)} onValue={value => setCombat({ ranged_firing_uptime: value === undefined ? undefined : value / 100, lightning_firing_uptime: value === undefined ? undefined : value / 100 })} /><small>Editing sets every ranged minion</small></label>
-                  <label>Shock uptime %<NumberInput name="shock-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.shock_uptime)} fallback={percent(minions.damage_assumptions.shock_uptime)} onValue={value => setCombat({ shock_uptime: value === undefined ? undefined : value / 100 })} /><small>Requires a firing Lightning Wraith, Powered Zealot or Storm Mage</small></label>
+                  <label>Shock uptime %<NumberInput name="shock-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.shock_uptime)} fallback={percent(minions.damage_assumptions.shock_uptime)} onValue={value => setCombat({ shock_uptime: value === undefined ? undefined : value / 100 })} /><small>Requires a firing minion with modeled native Lightning hits</small></label>
                   <div class="planning-field">
                     <label>Ice Armour uptime % (opt-in)<NumberInput name="ice-armour-uptime" waitOnClear min="0" max="100" step="any" value={optionalPercent(draft().combat?.ice_armour_uptime)} fallback={percent(minions.damage_assumptions.ice_armour_uptime ?? 0)} onValue={value => setCombat({ ice_armour_uptime: value === undefined ? undefined : value / 100 })} /></label>
                     <div class="ice-armour-presets">
@@ -5113,7 +5122,7 @@ export default function GeneratedMinions(props: {
               <details class="calibration-inputs">
                 <summary>Minion presence & ability</summary>
                 <p>Optional encounter fractions for each selected minion. Blank presence assumes 100%. Blank ability follows presence. Ability must be no greater than presence. These inputs do not refund Spirit or estimate deaths.</p>
-                <div class="presence-fields"><For each={minions.planning_catalog.skills.filter(s => s.model_levels !== null)}>{skill => <fieldset><legend>{skill.name}</legend><div class="planning-fields">
+                <div class="presence-fields"><For each={selectableSkills.filter(s => s.model_levels !== null)}>{skill => <fieldset><legend>{skill.name}</legend><div class="planning-fields">
                   <label>Present %<NumberInput name={`${skill.id}-present`} min="0" max="100" step="any" placeholder="100" value={optionalPercent(draft().groups?.[skill.id]?.presence?.present)} onValue={value => setPresence(skill.id, 'present', value)} /><small>Exists, including idle time</small></label>
                   <label>Able to act %<NumberInput name={`${skill.id}-acting`} min="0" max="100" step="any" placeholder={String(percent(draft().groups?.[skill.id]?.presence?.present ?? 1))} value={optionalPercent(draft().groups?.[skill.id]?.presence?.acting)} onValue={value => setPresence(skill.id, 'acting', value)} /><small>Whole encounter. Blank follows presence</small></label>
                 </div></fieldset>}</For></div>

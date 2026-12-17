@@ -41,6 +41,7 @@ export default function MinionOptions(props: { compareFeedbackMinMs?: number; is
           <li><strong>Automatic attacks only</strong> — triggered command skills (Gas Arrow, Explosive Demise, Death Storm, Enrage, Shattering Roar, Instability) are not scored, and Skeletal Frost Mage's Ice Armour is off by default (opt-in Durability only in Advanced assumptions).</li>
           <li><strong>Spectre estimates</strong> — Bind Spectre spell and attack scaling remain 1.0 estimates pending live verification. Vaal Guard (32), Plague Harvester (60) and Forgotten Stag (65) use GhazzyTV 1.0 creator observations (base vs build-reduced unknown), while other Spectre Spirit costs still use PoB2's pre-1.0 formula.</li>
           <li><strong>Partial profiles</strong> — Brute stun payoff, Cleric healing and revival, Reaver intrinsic Rage speed, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here.</li>
+          <For each={minions.planning_catalog.skills.filter(skill => skill.disabled_reason)}>{skill => <li>{skill.disabled_reason}.</li>}</For>
         </ul>
         <details class="assumptions-full">
           <summary>All {minions.planning_catalog.limits.length} model limits and data notes</summary>

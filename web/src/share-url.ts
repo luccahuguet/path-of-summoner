@@ -3,7 +3,7 @@ import { isBossPresetId } from './boss-presets.ts'
 import { canonicalUniqueIds, findUniqueSlotConflicts, isUniqueItemId, type UniqueItemId } from './unique-items.ts'
 import { ascendancyClassLabels, ascendancyOverrideForClass, defaultArmourBreakHorizonSeconds, defaultRageMode, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isAscendancyClass, isRageMode, isRankingObjective, lichMaxManaLimit, lichNodeKeys, lichNodes, lichUnscoredNodeKeys, mapModifierLimits, rageModes, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifiers, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
-import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalProgressionStage, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultProgressionStage, defaultPublicJournal, defaultSupportSockets, getProgressionStage, isKnownReservationPassive, isProgressionStage, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
+import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalProgressionStage, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultProgressionStage, defaultPublicJournal, defaultSupportSockets, getProgressionStage, isKnownReservationPassive, isProgressionStage, omitDisabledMinionOverrides, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
 
 export interface ShareState {
   overrides: PlanningOverrides
@@ -14,7 +14,7 @@ export interface ShareState {
   includeSupportVariants: boolean
 }
 export type ShareVersion = '1' | '2' | '3' | '4'
-export interface ShareDecodeResult { hasParams: boolean; version?: ShareVersion; state?: ShareState & { objective: RankingObjective }; error?: string }
+export interface ShareDecodeResult { hasParams: boolean; version?: ShareVersion; state?: ShareState & { objective: RankingObjective }; error?: string; notices?: string[] }
 
 export const shareVersion = '4'
 export const legacyV1FreeWarriors = 2
@@ -268,7 +268,7 @@ const encodeUptimeToken = (fraction: number) => `u${shiftDecimalString(String(fr
 const pairs = (entries: [string, string][]) => entries.map(([key, value]) => `${key}:${value}`).join(',')
 
 export function encodeShareUrl(state: ShareState, research?: Pick<MinionComparisonResearch, 'planning_catalog'>, options?: { explicitDefault?: boolean }) {
-  const o = canonicalShareOverrides(state.overrides)
+  const o = canonicalShareOverrides(research ? omitDisabledMinionOverrides(state.overrides, research.planning_catalog).overrides : state.overrides)
   const values: Partial<Record<Param, string>> = {}
   const number = (param: Param, value: number | undefined, neutral?: number) => { if (value !== undefined && value !== neutral) values[param] = formatNumber(value) }
   if (o.stage !== undefined && o.stage !== defaultProgressionStage) values.stage = o.stage
@@ -641,7 +641,7 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     const included = raw('on') === undefined ? [] : parseList(raw('on')!, 'Enabled minions')
     const excluded = raw('off') === undefined ? [] : parseList(raw('off')!, 'Disabled minions')
     for (const id of [...included, ...excluded]) if (!groupIds.includes(id)) fail('The minion pool names an unknown minion.')
-    if (included.some(id => excluded.includes(id))) fail('A minion cannot be both enabled and disabled.')
+    if (included.some(id => excluded.includes(id) && !research.planning_catalog.skills.find(skill => skill.id === id)?.disabled_reason)) fail('A minion cannot be both enabled and disabled.')
     for (const id of included) groups[id] = { ...groups[id], summoned: true }
     for (const id of excluded) groups[id] = { ...groups[id], summoned: false }
     if (included.includes('hound') && groups.hound.unlocked === undefined && overrides.ascendancy?.class !== 'infernalist') {
@@ -712,10 +712,12 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
     if (!Object.hasOwn(comparisonCaseLabels, selectedCase)) fail('Sensitivity preset is not a known option.')
     const includeSupportVariants = raw('variants') === undefined ? false : parseFlag(raw('variants')!, 'Support variants')
 
-    const canonical = canonicalShareOverrides(defined(overrides))
+    const cleaned = omitDisabledMinionOverrides(overrides, research.planning_catalog)
+    const notices = cleaned.omitted.map(skill => `${skill.name} was omitted from this link because it is currently hidden in the calculator.`)
+    const canonical = canonicalShareOverrides(defined(cleaned.overrides))
     try { prepareMinionComparison(journal, research, { metric: metric as DamageMetric, objective: objective as RankingObjective, case: selectedCase as MinionComparisonCase, overrides: canonical }) }
     catch (e) { fail(`${(e instanceof Error ? e.message : 'Invalid inputs').replace(/[.\s]+$/, '')}.`) }
-    return { hasParams: true, version: version as ShareVersion, state: { overrides: canonical, metric: metric as DamageMetric, objective: objective as RankingObjective, case: selectedCase as MinionComparisonCase, includeSupportVariants } }
+    return { hasParams: true, version: version as ShareVersion, ...(notices.length ? { notices } : {}), state: { overrides: canonical, metric: metric as DamageMetric, objective: objective as RankingObjective, case: selectedCase as MinionComparisonCase, includeSupportVariants } }
   } catch (e) {
     const message = e instanceof ShareError ? e.message : 'Shared link settings are invalid.'
     return { hasParams: true, error: message.replace(/;/g, ',') }

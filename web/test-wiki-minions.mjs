@@ -185,6 +185,12 @@ test('built web/dist emits /wiki/, /wiki/minions/, every modeled minion page, st
 
   const hubHtml = readFileSync(hubPath, 'utf8')
   const indexHtml = readFileSync(indexPath, 'utf8')
+  const zealotPage = readFileSync(join(distDir, 'wiki', 'minions', 'powered-zealot', 'index.html'), 'utf8')
+  assert.match(indexHtml, /data-minion-card="powered-zealot"(?:(?!<\/article>)[\s\S])*Hidden in calculator/)
+  for (const html of [indexHtml, zealotPage]) {
+    assert.match(extractVisibleText(html), /Powered Zealot is hidden while we fix its Spark damage model\. It is temporarily excluded from rankings\./)
+  }
+  assert.match(extractVisibleText(zealotPage), /Hidden in calculator/)
 
   assert.ok(hubHtml.includes('href="/wiki/minions/"'), '/wiki/index.html must link to /wiki/minions/')
   assert.ok(hubHtml.includes('href="/"'), '/wiki/index.html must link back to the calculator')

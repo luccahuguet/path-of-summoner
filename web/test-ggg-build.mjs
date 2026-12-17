@@ -56,7 +56,9 @@ function assertValidGggBuildSchema(exported) {
 }
 
 test('exportGggBuild maps all 19 non-granted minion profiles and all 42 supports to verified BaseItemTypes IDs', () => {
-  const snapshot = normalizeMinionPlanning(defaultPublicJournal, research, {
+  const enabledFixture = structuredClone(research)
+  delete enabledFixture.planning_catalog.skills.find(skill => skill.id === 'powered-zealot').disabled_reason
+  const snapshot = normalizeMinionPlanning(defaultPublicJournal, enabledFixture, {
     spirit: 500,
     effective_level: 14,
     groups: {

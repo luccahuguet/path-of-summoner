@@ -286,6 +286,8 @@ test('importPobCode merges PoB fields onto current overrides without wiping non-
 })
 
 test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every modeled skill and support', async () => {
+  const enabledFixture = structuredClone(research)
+  delete enabledFixture.planning_catalog.skills.find(skill => skill.id === 'powered-zealot').disabled_reason
   const batches = [
     {
       spirit: 310,
@@ -358,7 +360,7 @@ test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every m
 
     // Verify round-trip back through browser-compatible decode + import.
     assert.equal(await decodePobCodeToXml(code), xml)
-    const reimported = await importPobCode(code, research)
+    const reimported = await importPobCode(code, enabledFixture)
     assert.equal(reimported.ok, true)
     assert.equal(reimported.spirit, batch.spirit)
     assert.equal(reimported.commonLevel, batch.commonLevel)

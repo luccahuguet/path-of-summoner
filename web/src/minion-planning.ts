@@ -139,6 +139,7 @@ export interface PlanningCatalog {
     profiles: string[]; tags: string[]; grant: 'sceptre' | 'ascendancy' | null
     min_cut_level: number | null; max_count: number; model_levels: [number, number] | null
     default_included?: boolean
+    disabled_reason?: string | null
     bind_location?: SpectreBindLocation | null
     pack?: { sizes: number[]; quality_per_actor?: number | null }
     reservation: { scope: 'undead' | 'none'; levels: [number, number] | null; costs: number[] | null; constant: [number, number] | null; source: string; evidence?: AssumptionEvidence }
@@ -991,6 +992,27 @@ function ensure(condition: unknown, message: string): asserts condition { if (!c
 const integer = (value: unknown, min = 0): value is number => Number.isSafeInteger(value) && (value as number) >= min
 const validSupportSockets = (value: unknown): value is number => integer(value, supportSocketRange[0]) && value <= supportSocketRange[1]
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+export function omitDisabledMinionOverrides(overrides: PlanningOverrides, catalog: Pick<PlanningCatalog, 'skills'>) {
+  const disabled = catalog.skills.filter(skill => skill.disabled_reason)
+  const groups = object(overrides.groups) ? overrides.groups : undefined
+  const pins = Array.isArray(overrides.required_groups) ? overrides.required_groups : undefined
+  const custom = Array.isArray(overrides.reservation_efficiency?.custom) ? overrides.reservation_efficiency.custom : undefined
+  const omitted = disabled.filter(({ id }) => (groups && Object.hasOwn(groups, id)) || pins?.includes(id)
+    || custom?.some(row => row?.scope === 'group' && row.group === id))
+  if (!omitted.length) return { overrides, omitted }
+
+  const ids = new Set(omitted.map(skill => skill.id))
+  return {
+    overrides: {
+      ...overrides,
+      ...(groups && { groups: Object.fromEntries(Object.entries(groups).filter(([id]) => !ids.has(id))) }),
+      ...(pins && { required_groups: pins.filter(id => !ids.has(id)) }),
+      ...(custom && { reservation_efficiency: { ...overrides.reservation_efficiency, custom: custom.filter(row => row?.scope !== 'group' || row.group === undefined || !ids.has(row.group)) } }),
+    },
+    omitted,
+  }
+}
 const strings = (value: unknown): value is string[] => Array.isArray(value) && [...value].every(v => typeof v === 'string' && v.trim()) && new Set(value).size === value.length
 const range = (value: unknown): value is [number, number] => Array.isArray(value) && value.length === 2 && value.every(v => integer(v)) && value[0] <= value[1]
 const keys = (value: unknown, allowed: string[], label: string) => {
@@ -1049,6 +1071,7 @@ export function validatePlanningCatalog(catalog: PlanningCatalog) {
     ensure(integer(skill.max_count, 1) && (skill.min_cut_level === null || integer(skill.min_cut_level, 1)), 'Invalid skill bounds')
     ensure(skill.model_levels === null || range(skill.model_levels) && skill.model_levels[0] > 0, 'Invalid model level range')
     ensure(skill.default_included === undefined || typeof skill.default_included === 'boolean', 'Invalid default inclusion')
+    ensure(skill.disabled_reason == null || typeof skill.disabled_reason === 'string' && skill.disabled_reason.trim() && !/;/.test(skill.disabled_reason), `Skill ${skill.id} disabled_reason must be a non-empty string without semicolons`)
     if (skill.pack !== undefined) ensure(object(skill.pack) && skill.model_levels && Array.isArray(skill.pack.sizes) && skill.pack.sizes.length === skill.model_levels[1] - skill.model_levels[0] + 1 && [...skill.pack.sizes].every(n => integer(n, 1)) && (skill.pack.quality_per_actor == null || integer(skill.pack.quality_per_actor, 1)), 'Invalid pack size table')
     const reservation = skill.reservation
     ensure(object(reservation) && ['undead', 'none'].includes(reservation.scope) && (reservation.levels === null || range(reservation.levels) && reservation.levels[0] > 0), 'Invalid reservation scope/range')
@@ -1110,6 +1133,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   for (const key of Object.keys(research.damage_assumptions)) ensure(Object.hasOwn(research.assumption_evidence, key), `Missing assumption evidence: ${key}`)
   for (const entry of Object.values(research.model_assumptions)) ensure(Object.hasOwn(entry, 'value') && entry.value !== undefined, 'Missing model assumption value')
   keys(overrides, ['stage', 'spirit', 'free_warriors_from_sceptre', 'discipline_level', 'sceptre_mods', 'ascendancy', 'map_mods', 'uniques', 'support_sockets', 'max_support_gems', 'support_gems_by_level', 'skill_gems_by_level', 'require_full_supports', 'loyal_pack', 'effective_level', 'gem_level_bonus', 'warrior_follows_common_level', 'warrior_sceptre_level', 'quality', 'bones_of_ullr_efficiency_percent', 'reservation_efficiency', 'combat', 'target', 'attributes', 'groups', 'purchases', 'required_groups', 'excluded_supports'], 'planning override')
+  overrides = omitDisabledMinionOverrides(overrides, catalog).overrides
   keys(overrides.target, ['boss_preset', 'level', 'armour', 'cold_resistance', 'fire_resistance', 'lightning_resistance', 'chaos_resistance', 'freeze_threshold', 'life'], 'target override')
   for (const [key, value] of Object.entries(overrides.target ?? {})) {
     if (value === undefined) continue
@@ -1239,7 +1263,7 @@ export function normalizeMinionPlanning(journal: PlanningJournal, research: Plan
   if (disciplineLevel !== null && freeWarriorsFromSceptre.value !== null && freeWarriorsFromSceptre.value > 0) {
     diagnostic('sceptre', 'sceptre-overlap', 'Discipline aura (Stoic Sceptre) and free sceptre Warriors (Rattling Sceptre) are both active. In one weapon set, a single sceptre grants only one of them.')
   }
-  const groups = catalog.skills.map(skill => {
+  const groups = catalog.skills.filter(skill => !skill.disabled_reason).map(skill => {
     keys(overrides.groups?.[skill.id], ['base_level', 'effective_level', 'quality', 'unlocked', 'summoned', 'support_sockets', 'base_spirit', 'presence'], `group ${skill.id}`)
     const change = overrides.groups?.[skill.id] ?? {}
     ensure(change.unlocked === undefined || typeof change.unlocked === 'boolean', `Invalid ${skill.id} unlocked override`)

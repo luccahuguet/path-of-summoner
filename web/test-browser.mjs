@@ -876,7 +876,7 @@ async function checkPage() {
         }
       })
       const spectreLegend = minionPool.querySelector('legend.spectre-legend')
-      const spectreRowsWithLevel = ['frost-wraith', 'lightning-wraith', 'vaal-guard', 'gargantuan-wasp', 'plague-harvester', 'powered-zealot', 'unearthed-runecaster', 'faridun-impaler', 'forgotten-stag'].filter(id => Boolean(minionPool.querySelector(`[data-level-control="${id}"]`)))
+      const spectreRowsWithLevel = ['frost-wraith', 'lightning-wraith', 'vaal-guard', 'gargantuan-wasp', 'plague-harvester', 'unearthed-runecaster', 'faridun-impaler', 'forgotten-stag'].filter(id => Boolean(minionPool.querySelector(`[data-level-control="${id}"]`)))
       const warriorRow = form.elements.namedItem('warrior-presence').closest('.minion-pool-row')
       const warriorTipEl = warriorRow?.querySelector('.minion-warrior-level-tip')
       const warriorTip = {
@@ -1090,7 +1090,7 @@ async function checkPage() {
       const afterEnableAll = {
         enableDisabled: enableAll.disabled,
         disableDisabled: disableAll.disabled,
-        allChecked: enabledChecks.length === 14 && enabledChecks.every(c => c.checked && !c.disabled),
+        allChecked: enabledChecks.length === 13 && enabledChecks.every(c => c.checked && !c.disabled && c.name !== 'powered-zealot-presence'),
         pinStillPressed: sniperPin.getAttribute('aria-pressed'),
         poolOverflow: minionPool.scrollWidth - minionPool.clientWidth,
         pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -1101,7 +1101,7 @@ async function checkPage() {
       const afterDisableAll = {
         enableDisabled: enableAll.disabled,
         disableDisabled: disableAll.disabled,
-        noneChecked: disabledChecks.length === 14 && disabledChecks.every(c => !c.checked),
+        noneChecked: disabledChecks.length === 13 && disabledChecks.every(c => !c.checked && c.name !== 'powered-zealot-presence'),
         pinCleared: sniperPin.getAttribute('aria-pressed'),
         step2Summary: step2.querySelector('.step-collapsed-summary')?.textContent ?? '',
         actionsOverflow: actionsBar.scrollWidth - actionsBar.clientWidth,
@@ -1602,11 +1602,12 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(shell.assumptions.visible, true, 'Honest assumptions panel is visible on first load')
   assert.equal(shell.assumptions.insideDetails, false, 'Honest assumptions panel is not hidden in a disclosure')
   assert.match(shell.assumptions.text, /Honest assumptions & model limits/)
-  assert.equal(shell.assumptions.summaryItems.length, 3, 'Assumptions panel shows the 3-line player summary by default')
-  assert.ok(shell.assumptions.summaryItems.every(item => item.visible && item.overflow === 0 && !item.text.includes(';')), 'All 3 player summary bullets are visible without overflow or semicolons')
+  assert.equal(shell.assumptions.summaryItems.length, 4, 'Assumptions panel includes the hidden Spectre notice in its summary')
+  assert.ok(shell.assumptions.summaryItems.every(item => item.visible && item.overflow === 0 && !item.text.includes(';')), 'All four player summary bullets are visible without overflow or semicolons')
   assert.match(shell.assumptions.summaryItems[0].text, /^Automatic attacks only — triggered command skills \(Gas Arrow, Explosive Demise, Death Storm, Enrage, Shattering Roar, Instability\) are not scored, and Skeletal Frost Mage's Ice Armour is off by default \(opt-in Durability only in Advanced assumptions\)\.$/)
   assert.match(shell.assumptions.summaryItems[1].text, /^Spectre estimates — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification\. Vaal Guard \(32\), Plague Harvester \(60\) and Forgotten Stag \(65\) use GhazzyTV 1\.0 creator observations \(base vs build-reduced unknown\), while other Spectre Spirit costs still use PoB2's pre-1\.0 formula\.$/)
   assert.match(shell.assumptions.summaryItems[2].text, /^Partial profiles — Brute stun payoff, Cleric healing and revival, Reaver intrinsic Rage speed, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\.$/)
+  assert.equal(shell.assumptions.summaryItems[3].text, 'Powered Zealot is hidden while we fix its Spark damage model.')
   assert.equal(shell.assumptions.fullDetails.exists, true, 'Full model limits live inside details.assumptions-full')
   assert.equal(shell.assumptions.fullDetails.initiallyClosed, true, 'Full model limits disclosure starts collapsed')
   assert.equal(shell.assumptions.fullDetails.listHiddenInitially, true, 'Full 17-bullet assumptions list is hidden while collapsed')
@@ -1897,9 +1898,9 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.equal(submitted, 0, 'Invalid inputs cannot apply')
     assert.equal(saved, null, 'Invalid inputs cannot save')
   }
-  assert.equal(level20.pool.length, 20)
+  assert.equal(level20.pool.length, 19)
   assert.equal(level20.viewport, width, 'The browser uses the requested desktop or phone width')
-  assert.ok(level20.pool.every(input => !input.disabled), 'All twenty non-Infernalist profiles remain eligible at effective level 20 (Infernal Hound stays locked)')
+  assert.ok(level20.pool.every(input => !input.disabled), 'All nineteen visible non-Infernalist profiles remain eligible at effective level 20 (Infernal Hound stays locked)')
   assert.equal(level20.overflow, 0, 'The expanded minion pool fits the viewport')
   assert.ok(level20.badges.length >= 10, 'Every visible eligible minion shows a live cost badge')
   for (const badge of level20.badges) {
@@ -1908,7 +1909,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   }
   assert.equal(level20.badges.find(b => b.minion === 'wolf-pack-presence')?.text, '60 Spirit · max 1')
   assert.equal(spectreBaseSpirit.inlinePoolInputs, 0, 'Minion pool no longer renders inline base Spirit inputs')
-  assert.deepEqual(spectreBaseSpirit.names, research.planning_catalog.skills.map(s => `${s.id}-base-spirit`), 'Every modeled minion, companion, and Spectre gets a base Spirit input inside Advanced assumptions')
+  assert.deepEqual(spectreBaseSpirit.names, research.planning_catalog.skills.filter(s => !s.disabled_reason).map(s => `${s.id}-base-spirit`), 'Every selectable minion, companion, and Spectre gets a base Spirit input inside Advanced assumptions')
   assert.equal(spectreBaseSpirit.summary, 'Custom base Spirit on your gems')
   assert.equal(spectreBaseSpirit.caption, 'Catalog 1.0 table costs, GhazzyTV 1.0 creator observations (Vaal Guard 32, Plague Harvester 60, Forgotten Stag 65), and pre-1.0 costs for other Spectres are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
   assert.deepEqual(spectreBaseSpirit.resetInitial, { visible: true, disabled: true })
@@ -1918,14 +1919,14 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   }
   const placeholderById = Object.fromEntries(spectreBaseSpirit.rows.map(row => [row.id, row.placeholder]))
   assert.deepEqual(placeholderById, {
-    sniper: '30', warrior: '22', 'frost-mage': '39', 'storm-mage': '39', 'frost-wraith': '59', 'lightning-wraith': '71', 'vaal-guard': '32', 'gargantuan-wasp': '84', 'plague-harvester': '60', 'powered-zealot': '55', 'unearthed-runecaster': '60', 'faridun-impaler': '67', 'forgotten-stag': '65',
+    sniper: '30', warrior: '22', 'frost-mage': '39', 'storm-mage': '39', 'frost-wraith': '59', 'lightning-wraith': '71', 'vaal-guard': '32', 'gargantuan-wasp': '84', 'plague-harvester': '60', 'unearthed-runecaster': '60', 'faridun-impaler': '67', 'forgotten-stag': '65',
     arsonist: '39', reaver: '30', brute: '48', cleric: '20', hound: '0', 'wolf-pack': '60', 'rhoa-companion': '100', 'ravenous-swarm': '30',
   }, 'Base Spirit placeholders match 1.0 table costs, GhazzyTV creator observations (Vaal Guard 32, Plague Harvester 60, Forgotten Stag 65), and pre-1.0 Spectre defaults')
-  // Bones of Ullr is 22% here: round(42 / 1.22) = 34, round(59 / 1.22) = 48, round(32 / 1.22) = 26, round(60 / 1.22) = 49, round(55 / 1.22) = 45, round(84 / 1.22) = 69.
+  // Bones of Ullr is 22% here: round(42 / 1.22) = 34, round(59 / 1.22) = 48, round(32 / 1.22) = 26, round(60 / 1.22) = 49, round(84 / 1.22) = 69.
   assert.equal(level20.badges.find(b => b.minion === 'frost-wraith-presence')?.text, '48 Spirit · max 2')
   assert.equal(level20.badges.find(b => b.minion === 'vaal-guard-presence')?.text, '26 Spirit · max 3')
   assert.equal(level20.badges.find(b => b.minion === 'plague-harvester-presence')?.text, '49 Spirit · max 2')
-  assert.equal(level20.badges.find(b => b.minion === 'powered-zealot-presence')?.text, '45 Spirit · max 2')
+  assert.ok(!level20.badges.some(b => b.minion === 'powered-zealot-presence'))
   assert.equal(level20.badges.find(b => b.minion === 'gargantuan-wasp-presence')?.text, '69 Spirit · max 1')
   assert.equal(spectreBaseSpirit.badInput.badInput, true, 'Typing a minus sign keeps native badInput state instead of wiping the field')
   assert.equal(spectreBaseSpirit.badInput.placeholder, '59', 'badInput preserves the catalog placeholder instead of NaN–NaN')
@@ -6162,16 +6163,16 @@ if (!hasSmokeUrlFlag) {
     }
   })
 
-  test('Step 2 shows all nine Spectre bind locations without overflow or errors at 390, 1279, 1280 and 1607px', { timeout: 120000 }, async t => {
+  test('Step 2 shows eight available Spectre bind locations without overflow or errors at 390, 1279, 1280 and 1607px', { timeout: 120000 }, async t => {
     if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
     const directory = mkdtempSync(join(tmpdir(), 'poe2-spectre-bind-'))
     let server, cdp
     t.after(async () => { await cdp?.close(); await server?.close(); rmSync(directory, { recursive: true, force: true }) })
     server = await serveDist()
     cdp = await openCdpChrome(directory)
-    const labels = research.planning_catalog.skills.filter(skill => skill.species !== null)
+    const labels = research.planning_catalog.skills.filter(skill => skill.species !== null && !skill.disabled_reason)
       .map(skill => [skill.id, formatSpectreBindLocation(skill.bind_location)])
-    assert.equal(labels.length, 9)
+    assert.equal(labels.length, 8)
 
     for (const width of [390, 1279, 1280, 1607]) {
       const page = await cdp.openPage(`${server.origin}/`, { width, height: 900, mobile: width === 390 }, { trackErrors: true })
@@ -6191,6 +6192,9 @@ if (!hasSmokeUrlFlag) {
           const overflow = element => element.scrollWidth - element.clientWidth
           return {
             labels: labels.map(label => [label.dataset.bindLocation, label.innerText]),
+            hiddenRow: pool.querySelector('[name="powered-zealot-presence"]') !== null,
+            stepNotice: step.innerText.includes('Powered Zealot is hidden while we fix its Spark damage model.'),
+            assumptionsNotice: document.querySelector('.assumptions-panel').innerText.includes('Powered Zealot is hidden while we fix its Spark damage model.'),
             layout: labels.map(label => {
               const badge = label.previousElementSibling
               const row = label.closest('.minion-pool-row')
@@ -6204,6 +6208,8 @@ if (!hasSmokeUrlFlag) {
             bottom: Math.ceil(labels.at(-1).closest('.minion-pool-row').getBoundingClientRect().bottom + scrollY + 6),
           }
         })()`)
+        assert.equal(report.hiddenRow, false, `${width}px: Powered Zealot has no pool row`)
+        assert.ok(report.stepNotice && report.assumptionsNotice, `${width}px: Step 2 and Assumptions explain the omission`)
         assert.deepEqual(report.labels, labels, `${width}px: sourced labels, in catalog order`)
         assert.ok(report.layout.every(Boolean), `${width}px: labels are visible and fit below their Spirit badges`)
         assert.deepEqual(report.overflow, [0, 0, 0], `${width}px: page, Minion pool, and Spectre fieldset fit`)
@@ -6223,6 +6229,25 @@ if (!hasSmokeUrlFlag) {
       } finally {
         await page.close()
       }
+    }
+
+    const shared = await cdp.openPage(`${server.origin}/?v=3&on=powered-zealot&pin=powered-zealot`, { width: 390, height: 900, mobile: true }, { trackErrors: true })
+    try {
+      await cdp.until(shared.sessionId, searchSettled, 'legacy Powered Zealot link settles')
+      const restored = await cdp.evaluate(shared.sessionId, `({
+        notice: [...document.querySelectorAll('[role="status"]')].find(node => node.innerText.includes('Powered Zealot was omitted from this link'))?.innerText,
+        error: Boolean(document.querySelector('.share-link-error')),
+        pin: Boolean(document.querySelector('[name="powered-zealot-presence"]')),
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      })`)
+      assert.deepEqual(restored, {
+        notice: 'Powered Zealot was omitted from this link because it is currently hidden in the calculator.',
+        error: false, pin: false, overflow: 0,
+      })
+      assert.deepEqual(shared.consoleErrors, [])
+      assert.deepEqual(shared.pageErrors, [])
+    } finally {
+      await shared.close()
     }
   })
 

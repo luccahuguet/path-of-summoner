@@ -462,3 +462,27 @@ test('omitted Spirit and minion levels preserve the original link version defaul
     assert.deepEqual(decodeShareUrl(encodeShareUrl(decoded.state, research), research).state, decoded.state)
   }
 })
+
+test('all supported share versions omit the hidden Powered Zealot while preserving other minions', () => {
+  for (const version of [1, 2, 3, 4]) {
+    for (const fields of [
+      { on: 'powered-zealot', pin: 'powered-zealot' },
+      { on: 'powered-zealot,frost-wraith', pin: 'powered-zealot,frost-wraith' },
+      { off: 'powered-zealot' },
+      { groups: JSON.stringify({ 'powered-zealot': { base_spirit: [39, 39] } }) },
+      { custom: JSON.stringify([{ id: 'zealot', name: 'Zealot efficiency', percent: 10, scope: 'group', group: 'powered-zealot' }]) },
+    ]) {
+      const query = new URLSearchParams({ v: String(version), ...fields })
+      const decoded = decodeShareUrl(`?${query}`, research)
+      assert.equal(decoded.error, undefined, query.toString())
+      assert.ok(!JSON.stringify(decoded.state).includes('powered-zealot'))
+      assert.equal(decoded.notices?.length, 1)
+      assert.match(decoded.notices[0], /^Powered Zealot was omitted from this link/)
+      assert.ok(!decoded.notices[0].includes(';'))
+      if (fields.pin?.includes('frost-wraith')) {
+        assert.deepEqual(decoded.state.overrides.required_groups, ['frost-wraith'])
+        assert.equal(decoded.state.overrides.groups['frost-wraith'].summoned, true)
+      }
+    }
+  }
+})

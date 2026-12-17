@@ -1580,6 +1580,8 @@ The mandatory references gate **passes** (**high** confidence on GGG's Build Pla
 
 ## Powered Zealot Spectre (pos-t206.1, checked 2026-12-12)
 
+Calculator availability (**pos-h645**, checked **2026-12-17**, Content Update **1.0.0**): Powered Zealot is hidden from the calculator list and rankings pending **pos-5s5p.10**. The retained one-Spark-hit model omits Spark multi-hit, Spark Nova, Lightning Blast, Wildshards, and Pierce. See the [pinned Spectre skill data](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/spectre.lua#L7290-L7394) and the [creator's 1.0 assessment, 2026-12-12](https://www.youtube.com/watch?v=_CCIiTK-MhI). The model omissions are confirmed in the calculator. The creator assessment is qualitative and does not establish a hit count or support multiplier.
+
 Mandatory references gate for **pos-t206.1**, checked **2026-12-12** against pinned Content Update **1.0.0** PoB2 GGPK export commit **`dcfa74d121b8c4763270b2524bf000428176a774`** (PR #2725 `"1.0 Export"`, 2026-12-11) and official [Content Update 1.0.0 patch notes](https://pathofexile2.com/community/post/683) (posted 2026-12-07, revised 2026-12-08 NZT). Builds on the [Most-used Spectres gate](#content-update-100--most-used-spectres-gate-checked-2026-12-11).
 
 ### Official 1.0.0 statements

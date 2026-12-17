@@ -141,6 +141,7 @@ const generated = compareMinionOptions(build, research, { metric, objective: val
 } })
 
 const sockets = supportSocketSummary(generated.snapshot)
+for (const skill of research.planning_catalog.skills) if (skill.disabled_reason) console.log(`${skill.disabled_reason}.`)
 const socketSummary = sockets.mixed ? `${sockets.min}–${sockets.max} support sockets per active group (per-skill overrides)` : `${sockets.max} support sockets per active group`
 console.log(`Generated top ten for ${metric}, ${generated.case}; ${socketSummary}:`)
 console.log(`Priority: ${rankingObjectiveLabel(generated.objective)}. Score weights are user ranking preferences, not measured survival probabilities.`)

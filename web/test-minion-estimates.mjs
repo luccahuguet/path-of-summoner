@@ -24,11 +24,12 @@ test('estimate CLI reports an empty generated domain and unknown Spirit leaves t
   symlinkSync(fileURLToPath(new URL('node_modules', import.meta.url)), join(root, 'web', 'node_modules'), 'dir')
   const research = loadResolvedMinionCatalog({ minionsPath: join(root, 'data', 'minions.yml'), referencesPath: join(root, 'REFERENCES.md') })
   const planningPath = join(root, 'planning.yml')
-  // Disable all groups to keep this CLI boundary check small.
-  const groups = Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: false }]))
+  // A legacy file enabling and pinning only Powered Zealot has an empty active pool.
+  const groups = Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: s.id === 'powered-zealot' }]))
   for (const spirit of [307, 311, 0]) {
-    writeFileSync(planningPath, stringify({ spirit, groups }))
+    writeFileSync(planningPath, stringify({ spirit, groups, required_groups: ['powered-zealot'] }))
     const output = execFileSync(process.execPath, [join(root, 'web', 'minion-estimates.mjs'), '--planning', planningPath], { encoding: 'utf8' })
+    assert.match(output, /Powered Zealot is hidden while we fix its Spark damage model\./)
     assert.match(output, /Generated top ten/)
     assert.match(output, /100% ranged, 100% Lightning Wraith firing/)
     assert.doesNotMatch(output, /Shared scoring reference|Suggested next step|Best raw DPS among|Conservative case:|historical affordability/)

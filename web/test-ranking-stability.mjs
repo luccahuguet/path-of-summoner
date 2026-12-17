@@ -223,7 +223,7 @@ test('S1–S4 empirical near-tie band and rank stability match the passed gate c
         'vaal-guard': { summoned: true },
         'gargantuan-wasp': { summoned: true },
         'plague-harvester': { summoned: true },
-        'powered-zealot': { summoned: true },
+        // pos-h645 hides Powered Zealot from rankings until pos-5s5p.10.
       },
     },
   })

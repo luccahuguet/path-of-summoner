@@ -309,6 +309,7 @@ export function prepareMinionComparison(journal: PlanningJournal, research: Mini
   const groups = { ...overrides.groups }
   let changed = false
   for (const skill of research.planning_catalog.skills) {
+    if (skill.disabled_reason) continue
     const levelKey = skill.species ? 'spectre_effective_level' : skill.id === 'warrior' ? 'warrior_effective_level' : skill.id === 'arsonist' ? 'arsonist_effective_level' : null
     if (!levelKey) continue
     const value = scenarioOverrides[levelKey] ?? (groups[skill.id]?.effective_level === undefined && options.overrides?.effective_level === undefined && options.overrides?.gem_level_bonus === undefined ? damage[levelKey] : undefined)
@@ -666,7 +667,8 @@ function previewArmy(snapshot: PlanningSnapshot, assumptions: DamageAssumptions,
 // Feasible armies share the ranked rows' reference and scoring. Infeasible drafts get reasons only, never a Fit score.
 export function compareCustomArmy(result: Pick<Comparison, 'snapshot' | 'assumptions' | 'reference' | 'metric' | 'objective' | 'rows'>, allocations: readonly MinionAllocation[]) {
   const { snapshot, assumptions } = result
-  const active = (Array.isArray(allocations) ? allocations : []).filter(a => a && a.count !== 0)
+  const disabled = new Set(snapshot.catalog.skills.filter(skill => skill.disabled_reason).map(skill => skill.id))
+  const active = (Array.isArray(allocations) ? allocations : []).filter(a => a && a.count !== 0 && !disabled.has(a.group))
   if (!active.length) return { status: 'empty' as const, candidate: null, reasons: [] as string[], messages: [] as string[], preview: null, fitScore: null }
   const invalid = active.filter(a => typeof a.group !== 'string' || !snapshot.groups.some(g => g.id === a.group) || !Number.isSafeInteger(a.count) || a.count < 0
     || !Array.isArray(a.supports) || a.supports.some((name: unknown) => typeof name !== 'string') || new Set(a.supports).size !== a.supports.length)

@@ -1103,7 +1103,9 @@ test('collapsible minion pool filters eligibility and preserves inclusion choice
   assert.equal(text(bindLocation('frost-wraith')), 'Bind in Act 1 · Cemetery of the Eternals')
   assert.equal(bindLocation('frost-wraith').props.id, 'frost-wraith-bind-location')
   assert.equal(view.control('frost-wraith-presence').props['aria-describedby'], 'frost-wraith-bind-location')
-  assert.equal(text(bindLocation('powered-zealot')), 'Bind in Maps')
+  assertAbsent(bindLocation('powered-zealot'))
+  assertAbsent(view.control('powered-zealot-presence'))
+  assert.match(text(pool().parent), /Powered Zealot is hidden while we fix its Spark damage model\./)
   assertAbsent(bindLocation('frost-mage'))
   assert.equal(view.control('frost-mage-presence').props['aria-describedby'], undefined)
   assert.equal(view.control('frost-wraith-presence').props.checked, true)
@@ -1176,7 +1178,7 @@ test('planning controls preserve identities and neutral defaults without per-ski
   const view = await clientView(t)
   assertAbsent(view.control('hound-presence'), 'Infernal Hound starts locked and hidden for non-Infernalist characters')
   view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
-  const names = ['spirit', 'sceptre-type', 'effective-level', 'quality', 'hound-presence', 'uptime-basis', ...research.planning_catalog.skills.filter(s => s.model_levels !== null).flatMap(s => [`${s.id}-present`, `${s.id}-acting`])]
+  const names = ['spirit', 'sceptre-type', 'effective-level', 'quality', 'hound-presence', 'uptime-basis', ...research.planning_catalog.skills.filter(s => s.model_levels !== null && !s.disabled_reason).flatMap(s => [`${s.id}-present`, `${s.id}-acting`])]
   const before = names.map(view.control)
   assert.ok(before.every(Boolean))
   assert.equal(view.control('hound-presence').props.checked, false, 'Hound defaults to locked false')
@@ -4560,6 +4562,8 @@ test('Check my current army sandbox loads ranked armies, compares locally and ne
   assert.match(badge(), /Matches #1/)
   assert.equal(view.control('sandbox-add').props.disabled, false)
   view.control('sandbox-add').props.onClick()
+  const picker = view.control(`sandbox-group-${top.candidate.allocations.length}`)
+  assert.ok(!picker.children.some(option => option.props?.value === 'powered-zealot'))
   assert.equal(view.nodes().filter(node => node.props?.class === 'sandbox-row').length, top.candidate.allocations.length + 1)
   view.control('sandbox-clear').props.onClick()
   assert.equal(view.nodes().filter(node => node.props?.class === 'sandbox-row').length, 0)
@@ -4676,7 +4680,7 @@ test('Spectre base Spirit inputs show catalog costs, update live badges and requ
   assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'summary')), 'Custom base Spirit on your gems')
   assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'p')), 'Catalog 1.0 table costs, GhazzyTV 1.0 creator observations (Vaal Guard 32, Plague Harvester 60, Forgotten Stag 65), and pre-1.0 costs for other Spectres are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
   assert.equal(view.nodes().filter(n => n.props?.class === 'minion-pool-setting').length, 0, 'Minion pool no longer renders inline Spectre base Spirit rows')
-  for (const skill of research.planning_catalog.skills) {
+  for (const skill of research.planning_catalog.skills.filter(s => !s.disabled_reason)) {
     const input = view.control(`${skill.id}-base-spirit`)
     assert.ok(input, `${skill.name} has a base Spirit input`)
     assert.ok(descendants(baseSpiritPanel).includes(input), `${skill.name} base Spirit input lives inside Custom base Spirit on your gems`)
@@ -4788,7 +4792,7 @@ test('Minion pool per-skill and shared Spectre levels follow Gem level, survive 
   const levelControl = id => view.nodes().find(n => n.props?.['data-level-control'] === id)
   const levelText = id => text(levelControl(id))
   const rowText = id => text(view.control(`${id}-presence`).parent.parent)
-  const spectreIds = research.planning_catalog.skills.filter(s => s.species !== null && s.model_levels !== null).map(s => s.id)
+  const spectreIds = research.planning_catalog.skills.filter(s => s.species !== null && s.model_levels !== null && !s.disabled_reason).map(s => s.id)
 
   // Old Advanced per-skill levels panel is gone.
   assert.equal(view.nodes().some(n => n.props?.class?.includes('per-skill-levels')), false)
@@ -5879,7 +5883,7 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   const enableBtn = () => view.control('minion-pool-enable-all')
   const disableBtn = () => view.control('minion-pool-disable-all')
   const poolNode = () => view.nodes().find(n => n.type === 'details' && n.props?.['aria-labelledby'] === 'minion-pool-title')
-  const allSkills = research.planning_catalog.skills
+  const allSkills = research.planning_catalog.skills.filter(s => !s.disabled_reason)
   const level7Eligible = allSkills.filter(s => s.min_cut_level === null || s.min_cut_level <= 7).map(s => s.id)
   const level7Locked = allSkills.filter(s => s.min_cut_level !== null && s.min_cut_level > 7).map(s => s.id)
 
@@ -5933,6 +5937,8 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   submit(true)
   const savedAfterEnableAll = JSON.parse(items.get(savedInputsKey))
   assert.equal(savedAfterEnableAll.free_warriors_from_sceptre, 0)
+  assertAbsent(view.control('powered-zealot-presence'))
+  assert.equal(savedAfterEnableAll.groups['powered-zealot'], undefined)
   for (const id of level7Eligible) assert.equal(savedAfterEnableAll.groups[id]?.summoned, true)
   for (const id of level7Locked) assert.equal(savedAfterEnableAll.groups[id]?.summoned, undefined, `Locked ${id} has no summoned override`)
   const enableShareQuery = encodeShareUrl({ overrides: savedAfterEnableAll, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false })
@@ -6083,9 +6089,9 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   const baseSpiritFieldCaption = id => text(view.control(`${id}-base-spirit`).parent.children.find(n => n.type === 'small'))
   const group = id => normalizeMinionPlanning(defaultPublicJournal, research, requests.at(-1).options.overrides).groups.find(g => g.id === id)
 
-  // Every modeled skill (all 21 minions, companions, and Spectres) appears in catalog order with level-scaled placeholders.
-  const allSkills = research.planning_catalog.skills
-  assert.equal(allSkills.length, 21)
+  // Every selectable skill appears in catalog order with level-scaled placeholders.
+  const allSkills = research.planning_catalog.skills.filter(s => !s.disabled_reason)
+  assert.equal(allSkills.length, 20)
   assert.equal(panel().props.open, undefined, 'Custom base Spirit disclosure starts collapsed')
   assert.equal(summary(), 'Custom base Spirit on your gems')
   assert.equal(resetCosts().props.disabled, true)
@@ -6113,7 +6119,7 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   assert.equal(baseSpiritFieldCaption('vaal-guard'), 'Blank uses 1.0 creator observation (base vs build-reduced unknown)')
   assert.equal(baseSpiritFieldCaption('plague-harvester'), 'Blank uses 1.0 creator observation (base vs build-reduced unknown)')
   assert.equal(baseSpiritFieldCaption('forgotten-stag'), 'Blank uses 1.0 creator observation (base vs build-reduced unknown)')
-  assert.equal(baseSpiritFieldCaption('powered-zealot'), 'Blank uses pre-1.0 Spectre cost')
+  assertAbsent(view.control('powered-zealot-base-spirit'))
   assert.equal(baseSpiritFieldCaption('hound'), 'Blank uses fixed Spirit cost')
   assert.equal(baseSpiritFieldCaption('wolf-pack'), 'Blank uses fixed Spirit cost')
   assert.equal(baseSpiritFieldCaption('rhoa-companion'), 'Blank uses fixed Spirit cost')
@@ -6809,6 +6815,9 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
 				<Gem nameSpec="Rapid Casting I" skillId="SupportRapidCastingPlayer" gemId="Metadata/Items/Gems/SupportGemArcaneTempo" variantId="RapidCastingSupport" level="1" quality="0" enabled="true" count="1"/>
 				<Gem nameSpec="Pinpoint Critical" skillId="SupportPinpointCriticalPlayer" gemId="Metadata/Items/Gems/SupportGemPinpointCritical" variantId="PinpointCriticalSupport" level="1" quality="0" enabled="true" count="1"/>
 			</Skill>
+			<Skill enabled="true">
+				<Gem nameSpec="Spectre: Powered Zealot" skillId="SummonSpectrePlayer" skillMinion="Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning" level="19" quality="20" count="2"/>
+			</Skill>
 			<Skill enabled="true" label="Curse">
 				<Gem nameSpec="Despair" skillId="DespairPlayer" level="8" quality="0" enabled="true" count="1"/>
 			</Skill>
@@ -6857,6 +6866,9 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
   assert.match(reportText, /Pinpoint Critical/)
   assert.match(reportText, /The Soul Meridian/)
   assert.match(reportText, /Despair/)
+  assert.match(reportText, /Powered Zealot was omitted from this import/)
+  assert.equal(node(n => n.props?.class === 'pob-import-report').props.role, 'status')
+  assert.equal(workers.at(-1).request.options.overrides.groups?.['powered-zealot'], undefined)
 
   // Complete the worker search with a fast subset result so GeneratedResults + sandbox + Copy PoB render.
   const worker = workers.at(-1)
@@ -11220,4 +11232,25 @@ test('Step 1 and Step 2 defaults hints track the active Step 0 stage preset, hid
   assert.equal(spiritHintText(view), "Your character's total Spirit available for minions. Starts at 320 (Late campaign preset).")
   assert.equal(gemLevelHintText(view), "Sets every minion you haven't changed in the Minion pool. Also decides which skills are unlocked. Starts at 13 (Late campaign preset).")
   view.dispose()
+})
+
+test('legacy shared and saved Powered Zealot settings are omitted with a non-error notice', async t => {
+  browserStorage(t, {
+    [savedInputsVersionKey]: '4',
+    [savedInputsKey]: JSON.stringify({ spirit: 137, groups: { 'powered-zealot': { summoned: true } }, required_groups: ['powered-zealot'] }),
+  })
+  const requests = []
+  const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
+  const share = decodeShareUrl('?v=3&on=powered-zealot&pin=powered-zealot', research)
+  for (const [source, props] of [['this link', { share }], ['your saved inputs', {}]]) {
+    const view = await clientView(t, WorkerClass, 'default', props)
+    const notice = view.nodes().find(node => node.type === 'p' && text(node).includes(`Powered Zealot was omitted from ${source}`))
+    assert.equal(notice?.props.role, 'status')
+    assert.ok(!text(notice).includes(';'))
+    assertAbsent(view.nodes().find(node => node.props?.role === 'alert'))
+    assertAbsent(view.control('powered-zealot-presence'))
+    assert.ok(!JSON.stringify(requests.at(-1).options.overrides).includes('powered-zealot'))
+    if (!props.share) assert.equal(requests.at(-1).options.overrides.spirit, 137)
+    view.dispose()
+  }
 })

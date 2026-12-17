@@ -2,7 +2,7 @@
 // Format verified against PathOfBuildingCommunity/PathOfBuilding-PoE2 v0.25.0 (commit 9a094f8085).
 import { getAscendancyMeta, maxEffectiveGemLevel } from './minion-budget.ts'
 import { prepareMinionComparison, type MinionComparisonResearch } from './minion-comparison.ts'
-import { defaultGemLevel, defaultGemQuality, defaultProgressionStage, defaultPublicJournal, defaultSupportSockets, isUndeadMinion, matchesProgressionStagePreset, normalizeSkillGemsByLevel, reservationPassives, retiredReservationPassives, supportSocketRange, usesUncutSkillGem, type PlanningOverrides, type PlanningSnapshot } from './minion-planning.ts'
+import { defaultGemLevel, defaultGemQuality, defaultProgressionStage, defaultPublicJournal, defaultSupportSockets, isUndeadMinion, matchesProgressionStagePreset, normalizeSkillGemsByLevel, omitDisabledMinionOverrides, reservationPassives, retiredReservationPassives, supportSocketRange, usesUncutSkillGem, type PlanningOverrides, type PlanningSnapshot } from './minion-planning.ts'
 import { canonicalShareOverrides, publicDefaultBudget, publicDefaultLevels } from './share-url.ts'
 
 export const pobTargetVersion = '0_1'
@@ -477,8 +477,11 @@ function matchActiveMinionGem(attrs: Record<string, string>, research: MinionCom
       const label = cleanLabel(attrs.nameSpec ?? '') || `Spectre: ${shortMetadataName(minionId)}`
       return { kind: 'unmodeled-spectre', label }
     }
-    // Without skillMinion, only match uniquely named modeled Spectre species (never ambiguous Vaal Guard or Powered Zealot).
+    // A hidden Spectre can match by name for the omission notice. Importing requires an unambiguous species.
     const clean = attrs.nameSpec?.trim().toLowerCase() ?? ''
+    const hidden = research.planning_catalog.skills.find(skill => skill.species && skill.disabled_reason
+      && (clean === skill.species.toLowerCase() || clean === `spectre: ${skill.species.toLowerCase()}`))
+    if (hidden) return { kind: 'modeled', groupId: hidden.id }
     if (clean === 'spectre: frost wraith' || clean === 'frost wraith') return { kind: 'modeled', groupId: 'frost-wraith' }
     if (clean === 'spectre: lightning wraith' || clean === 'lightning wraith') return { kind: 'modeled', groupId: 'lightning-wraith' }
     if (clean === 'spectre: gargantuan wasp' || clean === 'gargantuan wasp') return { kind: 'modeled', groupId: 'gargantuan-wasp' }
@@ -648,6 +651,7 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
   const ignoredDisabledGroups: string[] = []
   const unmodeledSpectres: string[] = []
   const combinedGroups = new Set<string>()
+  const omittedMinions = new Map<string, string>()
   const cappedLevelNotes: string[] = []
   const incompatibleSupportNotes: string[] = []
 
@@ -662,8 +666,6 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
       ignoredDisabledGroups.push(label)
       continue
     }
-    const enabledGems = gems.filter(g => g.attrs.enabled !== 'false')
-    if (!enabledGems.length) continue
 
     const isItemSourced = Boolean(skillEl.attrs.source?.toLowerCase().startsWith('item:'))
     const matchedMinionsInGroup: { groupId: string; gem: XmlNode }[] = []
@@ -671,14 +673,23 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
     const ignoredSupportsInGroup: string[] = []
     let totalEnabledSupportsInGroup = 0
 
-    for (const gem of enabledGems) {
+    for (const gem of gems) {
+      const minionMatch = matchActiveMinionGem(gem.attrs, research)
+      const skill = minionMatch?.kind === 'modeled' ? skillsById.get(minionMatch.groupId) : undefined
+      if (gem.attrs.enabled === 'false') {
+        if (skill?.disabled_reason) ignoredDisabledGroups.push(gemLabel(gem.attrs))
+        continue
+      }
+      if (skill?.disabled_reason) {
+        omittedMinions.set(skill.id, skill.name)
+        continue
+      }
       const supportName = matchSupportGem(gem.attrs, research)
       if (supportName) {
         totalEnabledSupportsInGroup++
         if (!matchedSupportsInGroup.includes(supportName)) matchedSupportsInGroup.push(supportName)
         continue
       }
-      const minionMatch = matchActiveMinionGem(gem.attrs, research)
       if (minionMatch?.kind === 'modeled') {
         matchedMinionsInGroup.push({ groupId: minionMatch.groupId, gem })
         continue
@@ -760,13 +771,16 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
     ignored.push('Loyal Pack (node 10694): Infernal Hound is not active in this PoB')
   }
 
-  if (spirit === null && minions.length === 0 && matchedPassives.length === 0) {
+  if (spirit === null && minions.length === 0 && matchedPassives.length === 0 && omittedMinions.size === 0) {
     return { ok: false, error: 'This PoB2 code has no Spirit stat, modeled minion skills or supported reservation passives to import.' }
   }
 
   // 5. Merge PoB-sourced fields onto existing overrides so non-PoB settings stay untouched.
   const base = baseOverrides ? structuredClone(baseOverrides) : { ...publicDefaultLevels }
-  const overrides: PlanningOverrides = { ...base }
+  const cleaned = omitDisabledMinionOverrides(base, research.planning_catalog)
+  for (const skill of cleaned.omitted) omittedMinions.set(skill.id, skill.name)
+  for (const name of omittedMinions.values()) warnings.push(`${name} was omitted from this import because it is currently hidden in the calculator.`)
+  const overrides: PlanningOverrides = { ...cleaned.overrides }
   delete overrides.stage
   if (minions.length > 0 && baseOverrides && matchesProgressionStagePreset(baseOverrides.stage ?? defaultProgressionStage, baseOverrides)) {
     overrides.gem_level_bonus = 0

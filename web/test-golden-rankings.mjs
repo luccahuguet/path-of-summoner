@@ -189,7 +189,7 @@ const GOLDEN_SCENARIOS = [
           'vaal-guard': { summoned: true },
           'gargantuan-wasp': { summoned: true },
           'plague-harvester': { summoned: true },
-          'powered-zealot': { summoned: true },
+          // pos-h645 hides Powered Zealot from rankings until pos-5s5p.10.
         },
       },
     },

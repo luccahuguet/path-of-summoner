@@ -20,6 +20,9 @@ import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultI
 import { buildSuperCopyMarkdown } from './src/super-copy.ts'
 
 const research = loadResolvedMinionCatalog()
+const enabledFixture = structuredClone(research)
+delete enabledFixture.planning_catalog.skills.find(skill => skill.id === 'powered-zealot').disabled_reason
+
 test('modeled Spectres have sourced 1.0 bind locations and stable labels', () => {
   const spectres = research.planning_catalog.skills.filter(skill => skill.species !== null)
   const labels = Object.fromEntries(spectres.map(({ id, bind_location: location }) => {
@@ -126,12 +129,12 @@ test('all 9 modeled Bind Spectres have exact 1.0 creator-observation or retained
   assert.match(research.budget_note, /Vaal Guard \(32\)/)
   assert.match(research.budget_note, /Plague Harvester \(60\)/)
   assert.match(research.budget_note, /Forgotten Stag \(65\)/)
-  assert.match(research.budget_note, /Powered Zealot 55/)
+  assert.match(research.budget_note, /Powered Zealot is hidden while we fix its Spark damage model\. Its pre-1\.0 Spirit estimate is 55\./)
   assert.match(research.budget_note, /pre-1\.0/)
 })
 
 test('custom base_spirit overrides Vaal Guard (32) and Plague Harvester (60), applies efficiency, and round-trips via share URL', () => {
-  const defaultSnap = normalizeMinionPlanning(journal, research, {
+  const defaultSnap = normalizeMinionPlanning(journal, enabledFixture, {
     spirit: 300,
     effective_level: 10,
     groups: { 'vaal-guard': { summoned: true }, 'plague-harvester': { summoned: true }, 'powered-zealot': { summoned: true } },
@@ -182,8 +185,8 @@ test('custom base_spirit overrides Vaal Guard (32) and Plague Harvester (60), ap
 })
 
 test('calculation trace and Super copy surface GhazzyTV 2026-12-13 provenance, pre-1.0 retention, and custom base_spirit override distinctly', () => {
-  // 1. Default Vaal Guard (32) + Plague Harvester (60) + Powered Zealot (55) without custom base_spirit.
-  const result = compareMinionOptions(journal, research, {
+  // Exercise the retained pre-1.0 Spirit trace with Powered Zealot re-enabled in the fixture.
+  const result = compareMinionOptions(journal, enabledFixture, {
     overrides: {
       effective_level: 16,
       spirit: 240,

@@ -6,7 +6,7 @@ Summoner of Exile (formerly Path of Summoner) is a minion setup calculator for P
 
 ![Ranked minion lineups in Summoner of Exile](docs/ranked-lineup.png)
 
-- **Exact Spirit search** across 21 modeled minions, companions, and Spectres with 42 support gems, finding the strongest mix without guesswork.
+- **Exact Spirit search** across modeled minions, companions, and Spectres with 42 support gems, finding the strongest mix without guesswork.
 - **Real constraints built in** for gem levels, owned uncut skill and support gems, support attribute limits, sceptre bonuses, unique items, and reservation passives.
 - **Clear area-level and boss estimates** showing kill times, minion holding time, Waystone map modifiers, and whether a lineup holds its rank when combat assumptions change.
 - **Check your current army** in the on-page sandbox, or copy your setup directly to a share link, Path of Building PoE2 code, or GGG `.build` file.
