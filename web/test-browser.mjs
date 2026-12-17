@@ -799,6 +799,34 @@ async function checkPage() {
     frostCost.dispatchEvent(new Event('blur'))
     await frame()
     report.spectreBaseSpirit.clearedBadge = frostRow.querySelector('.minion-cost-badge')?.innerText ?? ''
+    // Forgotten Stag starts at the GhazzyTV 65 placeholder and accepts a live Custom base Spirit override.
+    const stagCost = form.elements.namedItem('forgotten-stag-base-spirit')
+    const stagRow = form.elements.namedItem('forgotten-stag-presence').closest('.minion-pool-row')
+    const stagBadgeBefore = stagRow.querySelector('.minion-cost-badge')?.innerText ?? ''
+    const stagPlaceholder = stagCost.placeholder
+    stagCost.value = '50'
+    stagCost.dispatchEvent(new Event('input', { bubbles: true }))
+    await frame()
+    report.spectreBaseSpirit.forgottenStagCustom = {
+      placeholder: stagPlaceholder,
+      badgeBefore: stagBadgeBefore,
+      badgeAfter: stagRow.querySelector('.minion-cost-badge')?.innerText ?? '',
+      summary: baseSpiritPanel.querySelector('summary')?.innerText ?? '',
+      inputValue: stagCost.value,
+      inputInside: inside(stagCost, baseSpiritPanel),
+      rowOverflow: stagRow.scrollWidth - stagRow.clientWidth,
+      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }
+    stagCost.value = ''
+    stagCost.dispatchEvent(new Event('input', { bubbles: true }))
+    stagCost.dispatchEvent(new Event('blur'))
+    await frame()
+    report.spectreBaseSpirit.forgottenStagCleared = {
+      badge: stagRow.querySelector('.minion-cost-badge')?.innerText ?? '',
+      value: stagCost.value,
+      placeholder: stagCost.placeholder,
+      summary: baseSpiritPanel.querySelector('summary')?.innerText ?? '',
+    }
     // Also verify non-Spectre (Frost Mage) and Companion (Wolf Pack) overrides plus one-click Reset.
     const frostMageCost = form.elements.namedItem('frost-mage-base-spirit')
     const frostMageRow = form.elements.namedItem('frost-mage-presence').closest('.minion-pool-row')
@@ -848,7 +876,7 @@ async function checkPage() {
         }
       })
       const spectreLegend = minionPool.querySelector('legend.spectre-legend')
-      const spectreRowsWithLevel = ['frost-wraith', 'lightning-wraith', 'vaal-guard', 'gargantuan-wasp', 'plague-harvester', 'powered-zealot', 'unearthed-runecaster', 'faridun-impaler'].filter(id => Boolean(minionPool.querySelector(`[data-level-control="${id}"]`)))
+      const spectreRowsWithLevel = ['frost-wraith', 'lightning-wraith', 'vaal-guard', 'gargantuan-wasp', 'plague-harvester', 'powered-zealot', 'unearthed-runecaster', 'faridun-impaler', 'forgotten-stag'].filter(id => Boolean(minionPool.querySelector(`[data-level-control="${id}"]`)))
       const warriorRow = form.elements.namedItem('warrior-presence').closest('.minion-pool-row')
       const warriorTipEl = warriorRow?.querySelector('.minion-warrior-level-tip')
       const warriorTip = {
@@ -1062,7 +1090,7 @@ async function checkPage() {
       const afterEnableAll = {
         enableDisabled: enableAll.disabled,
         disableDisabled: disableAll.disabled,
-        allChecked: enabledChecks.length === 13 && enabledChecks.every(c => c.checked && !c.disabled),
+        allChecked: enabledChecks.length === 14 && enabledChecks.every(c => c.checked && !c.disabled),
         pinStillPressed: sniperPin.getAttribute('aria-pressed'),
         poolOverflow: minionPool.scrollWidth - minionPool.clientWidth,
         pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -1073,7 +1101,7 @@ async function checkPage() {
       const afterDisableAll = {
         enableDisabled: enableAll.disabled,
         disableDisabled: disableAll.disabled,
-        noneChecked: disabledChecks.length === 13 && disabledChecks.every(c => !c.checked),
+        noneChecked: disabledChecks.length === 14 && disabledChecks.every(c => !c.checked),
         pinCleared: sniperPin.getAttribute('aria-pressed'),
         step2Summary: step2.querySelector('.step-collapsed-summary')?.textContent ?? '',
         actionsOverflow: actionsBar.scrollWidth - actionsBar.clientWidth,
@@ -1563,7 +1591,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(shell.hasNav, false, 'Public root renders the calculator directly without personal nav tabs')
   assert.equal(shell.hasJournalError, false, 'Public shell never renders a missing-journal error')
   assert.equal(shell.patchBadge.visible, true, 'Patch provenance badge is visible on first load')
-  assert.equal(shell.patchBadge.text, 'Updated for 1.0.0 game data. Spectre scaling is an estimate, Vaal Guard and Plague Harvester Spirit use 1.0 creator observations, and other Spectre costs are pre-1.0.', 'Hero patch badge uses plain player wording')
+  assert.equal(shell.patchBadge.text, 'Updated for 1.0.0 game data. Spectre scaling is an estimate, Vaal Guard, Plague Harvester and Forgotten Stag Spirit use 1.0 creator observations, and other Spectre costs are pre-1.0.', 'Hero patch badge uses plain player wording')
   assert.ok(shell.assumptions.text.toLowerCase().includes(`patch ${research.planning_catalog.source.game_patch.toLowerCase()}`), 'Exact patch provenance remains in assumptions panel')
   assert.ok(shell.assumptions.text.toLowerCase().includes(`checked ${research.checked_on.toLowerCase()}`), 'Checked date remains in assumptions panel')
   const expectedScopeNote = "Scores count only the minions' own automatic attacks. Command skills you trigger are not included."
@@ -1577,7 +1605,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(shell.assumptions.summaryItems.length, 3, 'Assumptions panel shows the 3-line player summary by default')
   assert.ok(shell.assumptions.summaryItems.every(item => item.visible && item.overflow === 0 && !item.text.includes(';')), 'All 3 player summary bullets are visible without overflow or semicolons')
   assert.match(shell.assumptions.summaryItems[0].text, /^Automatic attacks only — triggered command skills \(Gas Arrow, Explosive Demise, Death Storm, Enrage, Shattering Roar, Instability\) are not scored, and Skeletal Frost Mage's Ice Armour is off by default \(opt-in Durability only in Advanced assumptions\)\.$/)
-  assert.match(shell.assumptions.summaryItems[1].text, /^Spectre estimates — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification\. Vaal Guard \(32\) and Plague Harvester \(60\) use GhazzyTV 1\.0 creator observations \(base vs build-reduced unknown\), while other Spectre Spirit costs still use PoB2's pre-1\.0 formula\.$/)
+  assert.match(shell.assumptions.summaryItems[1].text, /^Spectre estimates — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification\. Vaal Guard \(32\), Plague Harvester \(60\) and Forgotten Stag \(65\) use GhazzyTV 1\.0 creator observations \(base vs build-reduced unknown\), while other Spectre Spirit costs still use PoB2's pre-1\.0 formula\.$/)
   assert.match(shell.assumptions.summaryItems[2].text, /^Partial profiles — Brute stun payoff, Cleric healing and revival, Reaver intrinsic Rage speed, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\.$/)
   assert.equal(shell.assumptions.fullDetails.exists, true, 'Full model limits live inside details.assumptions-full')
   assert.equal(shell.assumptions.fullDetails.initiallyClosed, true, 'Full model limits disclosure starts collapsed')
@@ -1686,7 +1714,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.ok(budgetBars.cardCount > 0, 'Ranked lineup cards render in the browser')
   assert.equal(spectreTags.length, budgetBars.cardCount)
   const chipLabel = 'Spectre · 1.0 estimate'
-  const chipDetail = "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Vaal Guard (32) and Plague Harvester (60) use GhazzyTV 1.0 creator-observation Spirit defaults (2026-12-13, base vs build-reduced unknown), while other Spectres keep pre-1.0 costs."
+  const chipDetail = "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Vaal Guard (32), Plague Harvester (60) and Forgotten Stag (65) use GhazzyTV 1.0 creator-observation Spirit defaults (2026-12-13, base vs build-reduced unknown), while other Spectres keep pre-1.0 costs."
   const copyNote = `Note: ${chipLabel}. ${chipDetail}`
   assert.ok(spectreTags.some(card => card.hasSpectre), 'Default level 7 comparison includes at least one Bind Spectre lineup')
   assert.ok(spectreTags.some(card => !card.hasSpectre), 'Default level 7 comparison includes at least one non-Spectre lineup')
@@ -1869,9 +1897,9 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
     assert.equal(submitted, 0, 'Invalid inputs cannot apply')
     assert.equal(saved, null, 'Invalid inputs cannot save')
   }
-  assert.equal(level20.pool.length, 19)
+  assert.equal(level20.pool.length, 20)
   assert.equal(level20.viewport, width, 'The browser uses the requested desktop or phone width')
-  assert.ok(level20.pool.every(input => !input.disabled), 'All nineteen non-Infernalist profiles remain eligible at effective level 20 (Infernal Hound stays locked)')
+  assert.ok(level20.pool.every(input => !input.disabled), 'All twenty non-Infernalist profiles remain eligible at effective level 20 (Infernal Hound stays locked)')
   assert.equal(level20.overflow, 0, 'The expanded minion pool fits the viewport')
   assert.ok(level20.badges.length >= 10, 'Every visible eligible minion shows a live cost badge')
   for (const badge of level20.badges) {
@@ -1882,7 +1910,7 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(spectreBaseSpirit.inlinePoolInputs, 0, 'Minion pool no longer renders inline base Spirit inputs')
   assert.deepEqual(spectreBaseSpirit.names, research.planning_catalog.skills.map(s => `${s.id}-base-spirit`), 'Every modeled minion, companion, and Spectre gets a base Spirit input inside Advanced assumptions')
   assert.equal(spectreBaseSpirit.summary, 'Custom base Spirit on your gems')
-  assert.equal(spectreBaseSpirit.caption, 'Catalog 1.0 table costs, GhazzyTV 1.0 creator observations (Vaal Guard 32, Plague Harvester 60), and pre-1.0 costs for other Spectres are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
+  assert.equal(spectreBaseSpirit.caption, 'Catalog 1.0 table costs, GhazzyTV 1.0 creator observations (Vaal Guard 32, Plague Harvester 60, Forgotten Stag 65), and pre-1.0 costs for other Spectres are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
   assert.deepEqual(spectreBaseSpirit.resetInitial, { visible: true, disabled: true })
   assert.deepEqual([spectreBaseSpirit.panelOverflow, spectreBaseSpirit.gridOverflow], [0, 0], 'Expanded base Spirit panel and grid have zero horizontal overflow')
   for (const row of spectreBaseSpirit.rows) {
@@ -1890,9 +1918,9 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   }
   const placeholderById = Object.fromEntries(spectreBaseSpirit.rows.map(row => [row.id, row.placeholder]))
   assert.deepEqual(placeholderById, {
-    sniper: '30', warrior: '22', 'frost-mage': '39', 'storm-mage': '39', 'frost-wraith': '59', 'lightning-wraith': '71', 'vaal-guard': '32', 'gargantuan-wasp': '84', 'plague-harvester': '60', 'powered-zealot': '55', 'unearthed-runecaster': '60', 'faridun-impaler': '67',
+    sniper: '30', warrior: '22', 'frost-mage': '39', 'storm-mage': '39', 'frost-wraith': '59', 'lightning-wraith': '71', 'vaal-guard': '32', 'gargantuan-wasp': '84', 'plague-harvester': '60', 'powered-zealot': '55', 'unearthed-runecaster': '60', 'faridun-impaler': '67', 'forgotten-stag': '65',
     arsonist: '39', reaver: '30', brute: '48', cleric: '20', hound: '0', 'wolf-pack': '60', 'rhoa-companion': '100', 'ravenous-swarm': '30',
-  }, 'Base Spirit placeholders match 1.0 table costs, GhazzyTV creator observations (Vaal Guard 32, Plague Harvester 60), and pre-1.0 Spectre defaults')
+  }, 'Base Spirit placeholders match 1.0 table costs, GhazzyTV creator observations (Vaal Guard 32, Plague Harvester 60, Forgotten Stag 65), and pre-1.0 Spectre defaults')
   // Bones of Ullr is 22% here: round(42 / 1.22) = 34, round(59 / 1.22) = 48, round(32 / 1.22) = 26, round(60 / 1.22) = 49, round(55 / 1.22) = 45, round(84 / 1.22) = 69.
   assert.equal(level20.badges.find(b => b.minion === 'frost-wraith-presence')?.text, '48 Spirit · max 2')
   assert.equal(level20.badges.find(b => b.minion === 'vaal-guard-presence')?.text, '26 Spirit · max 3')
@@ -1906,6 +1934,22 @@ if (!hasSmokeUrlFlag) for (const width of [1279, 1280, 1607, 390]) test(`the pub
   assert.equal(spectreBaseSpirit.customBadge, '34 Spirit · max 2', 'A typed gem cost updates the live badge')
   assert.equal(spectreBaseSpirit.customSummary, 'Custom base Spirit on your gems · 1 custom', 'Summary shows count of custom base Spirit overrides')
   assert.equal(spectreBaseSpirit.clearedBadge, '48 Spirit · max 2', 'Clearing returns to the catalog cost')
+  assert.deepEqual(spectreBaseSpirit.forgottenStagCustom, {
+    placeholder: '65',
+    badgeBefore: '53 Spirit · max 1',
+    badgeAfter: '41 Spirit · max 2',
+    summary: 'Custom base Spirit on your gems · 1 custom',
+    inputValue: '50',
+    inputInside: true,
+    rowOverflow: 0,
+    pageOverflow: 0,
+  }, 'Forgotten Stag exposes the 65 Spirit placeholder and a live Custom base Spirit override')
+  assert.deepEqual(spectreBaseSpirit.forgottenStagCleared, {
+    badge: '53 Spirit · max 1',
+    value: '',
+    placeholder: '65',
+    summary: 'Custom base Spirit on your gems',
+  }, 'Clearing Forgotten Stag Custom base Spirit restores the 65 Spirit creator-observation default')
   // Non-Spectre Frost Mage (25 / 1.22 -> 20) and Companion Wolf Pack (40, unaffected by Ullr) update live and reset cleanly.
   assert.deepEqual(spectreBaseSpirit.nonSpectreCustom, {
     frostMageBadge: '20 Spirit · max 5',
@@ -3161,7 +3205,7 @@ if (!hasSmokeUrlFlag) test('wide sidebar quick-edit controls mirror main-form dr
   } finally { await phonePage.close() }
 })
 
-const EXPECTED_PATCH_BADGE = 'Updated for 1.0.0 game data. Spectre scaling is an estimate, Vaal Guard and Plague Harvester Spirit use 1.0 creator observations, and other Spectre costs are pre-1.0.'
+const EXPECTED_PATCH_BADGE = 'Updated for 1.0.0 game data. Spectre scaling is an estimate, Vaal Guard, Plague Harvester and Forgotten Stag Spirit use 1.0 creator observations, and other Spectre costs are pre-1.0.'
 const SMOKE_VIEWPORTS = [
   { label: 'desktop', width: 1280, height: 900, mobile: false },
   { label: 'phone', width: 390, height: 844, mobile: true },
@@ -6118,7 +6162,7 @@ if (!hasSmokeUrlFlag) {
     }
   })
 
-  test('Step 2 shows all eight Spectre bind locations without overflow or errors at 390, 1279, 1280 and 1607px', { timeout: 120000 }, async t => {
+  test('Step 2 shows all nine Spectre bind locations without overflow or errors at 390, 1279, 1280 and 1607px', { timeout: 120000 }, async t => {
     if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
     const directory = mkdtempSync(join(tmpdir(), 'poe2-spectre-bind-'))
     let server, cdp
@@ -6127,7 +6171,7 @@ if (!hasSmokeUrlFlag) {
     cdp = await openCdpChrome(directory)
     const labels = research.planning_catalog.skills.filter(skill => skill.species !== null)
       .map(skill => [skill.id, formatSpectreBindLocation(skill.bind_location)])
-    assert.equal(labels.length, 8)
+    assert.equal(labels.length, 9)
 
     for (const width of [390, 1279, 1280, 1607]) {
       const page = await cdp.openPage(`${server.origin}/`, { width, height: 900, mobile: width === 390 }, { trackErrors: true })
@@ -6678,6 +6722,7 @@ if (!hasSmokeUrlFlag) {
       { path: '/wiki/minions/', expectedH1: 'Minions, Companions and Spectres', checkMinionsIndex: true },
       { path: '/wiki/minions/frost-mage/', expectedH1: 'Skeletal Frost Mage', expectedHeroUndead: 'Undead' },
       { path: '/wiki/minions/vaal-guard/', expectedH1: 'Vaal Guard', expectedHeroUndead: 'Undead' },
+      { path: '/wiki/minions/forgotten-stag/', expectedH1: 'Forgotten Stag', expectedHeroUndead: 'Undead' },
       { path: '/wiki/minions/ravenous-swarm/', expectedH1: 'Ravenous Swarm', expectedHeroUndead: 'Not Undead' },
       { path: '/wiki/supports/', expectedH1: 'Support Gems' },
       { path: '/wiki/supports/multishot-ii/', expectedH1: 'Multishot II' },
@@ -6792,7 +6837,7 @@ if (!hasSmokeUrlFlag) {
             assert.ok(report.legendCheck.text.includes('Muster supports Undead minions only'), `${viewport.width}px ${route.path}: Muster legend text present`)
             assert.equal(report.legendCheck.hasMusterLink, true, `${viewport.width}px ${route.path}: Muster legend links to /wiki/supports/muster/`)
             assert.equal(report.legendCheck.overflow, 0, `${viewport.width}px ${route.path}: Muster legend has zero horizontal overflow`)
-            assert.equal(report.minionCards.length, 20, `${viewport.width}px ${route.path}: all 20 minion cards rendered`)
+            assert.equal(report.minionCards.length, 21, `${viewport.width}px ${route.path}: all 21 minion cards rendered`)
             for (const card of report.minionCards) {
               assert.equal(card.visible, true, `${viewport.width}px ${route.path}: Undead badge visible on ${card.id}`)
               assert.equal(card.text, card.flag === 'true' ? 'Undead' : 'Not Undead', `${viewport.width}px ${route.path}: Undead badge text matches flag on ${card.id}`)

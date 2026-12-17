@@ -1776,7 +1776,7 @@ export function spectreAttackHit(actor: number, damage: number, spread: number):
   return [Math.floor(base * (1 - spread)) * fixup, Math.floor(base * (1 + spread)) * fixup]
 }
 // Bind Spectre species profiles take the shared Spectre effective level.
-export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard', 'gargantuan_wasp', 'plague_harvester', 'powered_zealot', 'unearthed_runecaster', 'faridun_impaler']
+export const spectreProfiles = ['frost_wraith', 'lightning_wraith', 'vaal_guard', 'gargantuan_wasp', 'plague_harvester', 'powered_zealot', 'unearthed_runecaster', 'faridun_impaler', 'forgotten_stag']
 // Gargantuan Wasp and Plague Harvester share identical pinned 1.0.0 Spectres.lua stats (differing only in name, metadata ID and spawns).
 const plagueBringerProfiles = ['gargantuan_wasp', 'plague_harvester']
 const plagueBringerMeleeStats = { damage: 2, attackTime: 1.755, life: 2, spread: .2 }
@@ -1824,6 +1824,8 @@ const meleeProfiles: Record<string, { damage: number; attackTime: number; life: 
   plague_harvester: plagueBringerMeleeStats,
   // Faridun Impaler Spectre (REFERENCES.md, pos-t206.2): scores Basic Attack only (1.5 s melee Physical hit), leaving 10 cooldown/triggered skills and 34% Bleed unscored.
   faridun_impaler: { damage: 1.5, attackTime: 1.5, life: 1.5, spread: .2 },
+  // Forgotten Stag Spectre (REFERENCES.md, pos-5s5p.7.1): scores Basic Attack only (1.5 s melee Physical hit), leaving Corrupted Blood, tentacles, charge impact and AI rotation unscored.
+  forgotten_stag: { damage: 2.25, attackTime: 1.5, life: 2.25, spread: .2 },
 }
 // Companion profiles accept Loyalty. Infernal Hound lost Companion status in 1.0.0 (L736).
 const companionProfiles = ['wolf_pack', 'rhoa_companion']
@@ -2266,14 +2268,14 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       if (assumptions.pierce_followthrough && pierceDamage !== null && targets > primary) {
         add('Basic Spell after Pierce', spell, .05, true, Math.min(primary, targets - primary), 1, 1, { packOnly: true, damage: pierceDamage })
       }
-    } else if (profile === 'vaal_guard' || plagueBringerProfiles.includes(profile) || profile === 'faridun_impaler') {
+    } else if (profile === 'vaal_guard' || plagueBringerProfiles.includes(profile) || profile === 'faridun_impaler' || profile === 'forgotten_stag') {
       // Spectre attacks: legacy added_attack_cold stays unapplied, while sceptre Allies in Presence added Attack damage
       // applies directly without multiplying by the pre-1.0 Spectre base-attack fixup ratio (REFERENCES.md, pos-mo8j).
-      // Model convention (REFERENCES.md, pos-t206, pos-t206.2, pos-t206.4, pos-t206.5 & pos-ov8m): Vaal Guard allows Multishot I and II using its 2 s cooldown
+      // Model convention (REFERENCES.md, pos-t206, pos-t206.2, pos-t206.4, pos-t206.5, pos-ov8m & pos-5s5p.7.1): Vaal Guard allows Multishot I and II using its 2 s cooldown
       // cadence and distinct pack targets only (single-target grenade overlap is unmodeled). Pierce I and II stay excluded by model convention
       // because Explosive Grenade is a bouncing detonated area grenade with no modeled direct-hit projectile. Gargantuan Wasp,
-      // Plague Harvester and Faridun Impaler Basic Attack have no projectile or area hit for Multishot I/II, Pierce I/II or Magnified Area I/II.
-      const isMeleeSpectre = plagueBringerProfiles.includes(profile) || profile === 'faridun_impaler'
+      // Plague Harvester, Faridun Impaler and Forgotten Stag Basic Attack have no projectile or area hit for Multishot I/II, Pierce I/II or Magnified Area I/II.
+      const isMeleeSpectre = plagueBringerProfiles.includes(profile) || profile === 'faridun_impaler' || profile === 'forgotten_stag'
       if (supports.some(isPierceSupport) || isMeleeSpectre && supports.some(s => isMultishotSupport(s) || isMagnifiedAreaSupport(s))) throw new Error('Projectile or area support is outside the Spectre attack profile')
       const actor = actorFor(unit.effective_level ?? assumptions.spectre_effective_level)
       if (plagueBringerProfiles.includes(profile)) {
@@ -2282,6 +2284,9 @@ export function calculateArmyHits(units: MinionUnit[], mageLevel: number, assump
       } else if (profile === 'faridun_impaler') {
         const baseHit = spectreAttackHit(actor, 1.5, .2)
         add('Basic Attack (10 skills + Bleed unscored)', parts(smAddedMap ? sumRange(baseHit, smPhys) : baseHit, [...smCold], [...smFire], [...smLtng]), .05, false, 1)
+      } else if (profile === 'forgotten_stag') {
+        const baseHit = spectreAttackHit(actor, 2.25, .2)
+        add('Basic Attack (Corrupted Blood and skills unscored)', parts(smAddedMap ? sumRange(baseHit, smPhys) : baseHit, [...smCold], [...smFire], [...smLtng]), .05, false, 1)
       } else {
         // Explosive Grenade: baseMultiplier 4.4 and 20% Physical converted to Fire (spectre.lua#L3991-L4039, CalcOffence.lua#L4305).
         const grenade = spectreAttackHit(actor, 1, .2).map(value => value * 4.4) as HitRange

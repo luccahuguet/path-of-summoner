@@ -268,8 +268,8 @@ test('Reference search keeps every Poison loadout when the per-loadout best lose
   assert.ok(flipped > 0, 'Some Cold input must flip the per-copy and army orderings')
 })
 
-test('Only opt-in Ravenous Swarm carries sourced Poison in the 20-minion catalog; default rankings stay Poison-free', () => {
-  assert.equal(research.planning_catalog.skills.length, 20)
+test('Only opt-in Ravenous Swarm carries sourced Poison in the 21-minion catalog; default rankings stay Poison-free', () => {
+  assert.equal(research.planning_catalog.skills.length, 21)
   assert.deepEqual(research.planning_catalog.skills.filter(s => s.poison !== undefined).map(s => s.id), ['ravenous-swarm'], 'Only Ravenous Swarm has a sourced Poison chance')
   const { snapshot, assumptions } = prepareMinionComparison(journal, research, { overrides: { effective_level: 20 } })
   for (const g of snapshot.groups) {

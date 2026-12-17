@@ -63,7 +63,7 @@ const mkUnit = (profile, name, level, supports = [], extra = {}) => ({
   ...extra,
 })
 
-test('Elemental Penetration catalog metadata, .datc64 provenance, 19 damaging groups, and Cleric exclusion', () => {
+test('Elemental Penetration catalog metadata, .datc64 provenance, 20 damaging groups, and Cleric exclusion', () => {
   const supports = research.planning_catalog.supports
   assert.equal(supports.length, 42, 'Catalog models 42 supports')
   assert.equal(new Set(supports.map(s => s.family)).size, 29, 'Catalog models 29 support families')
@@ -72,7 +72,7 @@ test('Elemental Penetration catalog metadata, .datc64 provenance, 19 damaging gr
     .filter(skill => skill.id !== 'cleric')
     .map(skill => skill.id)
     .sort()
-  assert.equal(expectedDamaging.length, 19, 'Exactly 19 damaging minion and Spectre groups')
+  assert.equal(expectedDamaging.length, 20, 'Exactly 20 damaging minion and Spectre groups')
 
   const cat = supports.find(s => s.name === 'Elemental Penetration')
   assert.ok(cat, 'Elemental Penetration must exist in planning_catalog.supports')

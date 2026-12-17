@@ -145,7 +145,7 @@ test('Minion Mastery extraction, catalog overlay, icon provenance, and PoB2 / GG
   assert.deepEqual(cat.requires, ['Minion'])
   assert.deepEqual(cat.excludes, ['SingleLevelSkill'])
   assert.deepEqual(cat.coverage, { damage: 'scored', freeze: 'scored', durability: 'scored' })
-  assert.equal(cat.compatible_groups.length, 20, 'Minion Mastery is compatible with all 20 modeled groups')
+  assert.equal(cat.compatible_groups.length, 21, 'Minion Mastery is compatible with all 21 modeled groups')
   assert.deepEqual([...cat.compatible_groups].sort(), [...allGroupIds].sort())
   assert.equal(research.model_assumptions.minion_mastery_support.value.supported_minion_skill_gem_level_plus, 1)
   assert.equal(research.model_assumptions.minion_mastery_support.value.max_modeled_effective_level, 40)

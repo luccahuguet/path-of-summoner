@@ -40,6 +40,7 @@ test('modeled Spectres have sourced 1.0 bind locations and stable labels', () =>
     'powered-zealot': 'Bind in Maps',
     'unearthed-runecaster': 'Bind in Act 1 · Lost Catacombs (Expedition)',
     'faridun-impaler': 'Bind in Act 2 · The Spires of Deshar',
+    'forgotten-stag': 'Bind in Act 5 · Eternal Pantheon',
   })
   assert.equal(formatSpectreBindLocation(null), null)
   assert.equal(formatSpectreBindLocation(undefined), null)
@@ -63,7 +64,7 @@ const ghazzyVideoUrl = 'https://youtu.be/_sgbRRJrWIw'
 const expectedAnchor = 'content-update-100--bind-spectre-spirit-costs-pos-5s5p6-checked-2026-12-14'
 const onlyGroups = ids => Object.fromEntries(research.planning_catalog.skills.map(s => [s.id, { summoned: ids.includes(s.id) }]))
 
-test('all 8 modeled Bind Spectres have exact 1.0 creator-observation or retained pre-1.0 default Spirit costs and provenance', () => {
+test('all 9 modeled Bind Spectres have exact 1.0 creator-observation or retained pre-1.0 default Spirit costs and provenance', () => {
   const expected = [
     ['frost-wraith', 59, 'spectres', false],
     ['lightning-wraith', 71, 'spectres', false],
@@ -73,10 +74,11 @@ test('all 8 modeled Bind Spectres have exact 1.0 creator-observation or retained
     ['powered-zealot', 55, 'spectres', false],
     ['unearthed-runecaster', 60, 'spectres', false],
     ['faridun-impaler', 67, 'spectres', false],
+    ['forgotten-stag', 65, 'ghazzy_10_spectres', true],
   ]
 
   const spectres = research.planning_catalog.skills.filter(s => s.species !== null)
-  assert.equal(spectres.length, 8, 'Catalog has exactly 8 modeled Bind Spectre species')
+  assert.equal(spectres.length, 9, 'Catalog has exactly 9 modeled Bind Spectre species')
   assert.equal(research.planning_catalog.source.files.ghazzy_10_spectres, ghazzyVideoUrl)
 
   for (const [id, cost, sourceKey, isCreatorObs] of expected) {
@@ -107,7 +109,7 @@ test('all 8 modeled Bind Spectres have exact 1.0 creator-observation or retained
   const refsText = readFileSync(new URL('../REFERENCES.md', import.meta.url), 'utf8')
   const slugs = extractMarkdownHeadingSlugs(refsText)
   assert.ok(slugs.has(expectedAnchor), `REFERENCES.md defines heading anchor #${expectedAnchor}`)
-  for (const [id, value] of [['vaal-guard', 32], ['plague-harvester', 60]]) {
+  for (const [id, value] of [['vaal-guard', 32], ['plague-harvester', 60], ['forgotten-stag', 65]]) {
     const rawSkill = rawCatalog.planning_catalog.skills.find(s => s.id === id)
     assert.equal(rawSkill.reservation.constant.length, 2)
     for (const entry of rawSkill.reservation.constant) {
@@ -123,6 +125,7 @@ test('all 8 modeled Bind Spectres have exact 1.0 creator-observation or retained
   assert.match(research.budget_note, /https:\/\/youtu\.be\/_sgbRRJrWIw/)
   assert.match(research.budget_note, /Vaal Guard \(32\)/)
   assert.match(research.budget_note, /Plague Harvester \(60\)/)
+  assert.match(research.budget_note, /Forgotten Stag \(65\)/)
   assert.match(research.budget_note, /Powered Zealot 55/)
   assert.match(research.budget_note, /pre-1\.0/)
 })

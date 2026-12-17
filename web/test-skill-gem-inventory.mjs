@@ -105,15 +105,15 @@ function bruteForceSkillGemOracle(b, r, overrides, activeIds, supportNames, metr
   }
 }
 
-test('usesUncutSkillGem classifies all 20 modeled 1.0.0 skills accurately and normalization validates 1..20 counts', () => {
+test('usesUncutSkillGem classifies all 21 modeled 1.0.0 skills accurately and normalization validates 1..20 counts', () => {
   const uncutIds = research.planning_catalog.skills.filter(usesUncutSkillGem).map(s => s.id).sort()
   const nonUncutIds = research.planning_catalog.skills.filter(s => !usesUncutSkillGem(s)).map(s => s.id).sort()
   assert.deepEqual(nonUncutIds, ['hound', 'ravenous-swarm', 'rhoa-companion', 'warrior', 'wolf-pack'], 'Ravenous Swarm, Wolf Pack, Rhoa Companion (Spirit gems), Warrior (sceptre), and Hound (Ascendancy) stay outside Uncut Skill Gem matching')
   assert.deepEqual(uncutIds, [
-    'arsonist', 'brute', 'cleric', 'faridun-impaler', 'frost-mage', 'frost-wraith', 'gargantuan-wasp',
+    'arsonist', 'brute', 'cleric', 'faridun-impaler', 'forgotten-stag', 'frost-mage', 'frost-wraith', 'gargantuan-wasp',
     'lightning-wraith', 'plague-harvester', 'powered-zealot', 'reaver', 'sniper',
     'storm-mage', 'unearthed-runecaster', 'vaal-guard',
-  ], 'All 7 skeletal Uncut Skill Gem skills + all 8 distinct Bind Spectre species consume Uncut Skill Gems')
+  ], 'All 7 skeletal Uncut Skill Gem skills + all 9 distinct Bind Spectre species consume Uncut Skill Gems')
 
   assert.equal(normalizeSkillGemsByLevel(undefined), null)
   assert.equal(normalizeSkillGemsByLevel({}), null)

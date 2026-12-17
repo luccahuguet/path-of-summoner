@@ -25,6 +25,8 @@ export interface PobSkillMapping {
   variantId: string
   nameSpec: string
   skillMinion?: string
+  // Additional actor IDs accepted on PoB2 import when the calculator's extracted actor differs from PoB2's registered ID.
+  skillMinionAliases?: readonly string[]
   grantedBy?: 'sceptre' | 'ascendancy'
 }
 
@@ -49,6 +51,7 @@ export const pobSkillMappings: readonly PobSkillMapping[] = [
   { groupId: 'powered-zealot', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Powered Zealot', skillMinion: 'Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning' },
   { groupId: 'unearthed-runecaster', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Unearthed Runecaster', skillMinion: 'Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster' },
   { groupId: 'faridun-impaler', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Faridun Impaler', skillMinion: 'Metadata/Monsters/Mutewind/MutewindWomanSpearCorrodedEliteSpectre_' },
+  { groupId: 'forgotten-stag', skillId: 'SummonSpectrePlayer', gemId: 'Metadata/Items/Gems/SkillGemSummonSpectre', variantId: 'SummonSpectre', nameSpec: 'Spectre: Forgotten Stag', skillMinion: 'Metadata/Monsters/LeagueRitual/DryadFaction/DruidicFallenStag', skillMinionAliases: ['Metadata/Monsters/FallenGods/FallenStag'] },
   { groupId: 'arsonist', skillId: 'SummonSkeletalArsonistsPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalArsonist', variantId: 'SkeletalArsonist', nameSpec: 'Skeletal Arsonist' },
   { groupId: 'reaver', skillId: 'SummonSkeletalReaversPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalReaver', variantId: 'SkeletalReaver', nameSpec: 'Skeletal Reaver' },
   { groupId: 'brute', skillId: 'SummonSkeletalBrutesPlayer', gemId: 'Metadata/Items/Gems/SkillGemSkeletalBrute', variantId: 'SkeletalBrute', nameSpec: 'Skeletal Brute' },
@@ -108,7 +111,12 @@ const skillByGroupId = new Map(pobSkillMappings.map(m => [m.groupId, m]))
 const nonSpectreSkillBySkillId = new Map(pobSkillMappings.filter(m => !m.skillMinion).map(m => [m.skillId, m]))
 const nonSpectreSkillByGemId = new Map(pobSkillMappings.filter(m => !m.skillMinion).map(m => [m.gemId, m]))
 const nonSpectreSkillByVariantId = new Map(pobSkillMappings.filter(m => !m.skillMinion).map(m => [m.variantId, m]))
-const spectreByMinionId = new Map(pobSkillMappings.filter(m => m.skillMinion).map(m => [m.skillMinion!, m]))
+const spectreByMinionId = new Map<string, PobSkillMapping>()
+for (const mapping of pobSkillMappings) {
+  if (!mapping.skillMinion) continue
+  spectreByMinionId.set(mapping.skillMinion, mapping)
+  for (const alias of mapping.skillMinionAliases ?? []) spectreByMinionId.set(alias, mapping)
+}
 const supportByName = new Map(pobSupportMappings.map(m => [m.name, m]))
 const supportBySkillId = new Map(pobSupportMappings.map(m => [m.skillId, m]))
 const supportByGemId = new Map(pobSupportMappings.map(m => [m.gemId, m]))
@@ -477,6 +485,7 @@ function matchActiveMinionGem(attrs: Record<string, string>, research: MinionCom
     if (clean === 'spectre: plague harvester' || clean === 'plague harvester') return { kind: 'modeled', groupId: 'plague-harvester' }
     if (clean === 'spectre: unearthed runecaster' || clean === 'unearthed runecaster') return { kind: 'modeled', groupId: 'unearthed-runecaster' }
     if (clean === 'spectre: faridun impaler' || clean === 'faridun impaler') return { kind: 'modeled', groupId: 'faridun-impaler' }
+    if (clean === 'spectre: forgotten stag' || clean === 'forgotten stag') return { kind: 'modeled', groupId: 'forgotten-stag' }
     return { kind: 'unmodeled-spectre', label: cleanLabel(attrs.nameSpec ?? '') || 'Bind Spectre (no modeled species selected)' }
   }
   if (attrs.skillId && nonSpectreSkillBySkillId.has(attrs.skillId)) return { kind: 'modeled', groupId: nonSpectreSkillBySkillId.get(attrs.skillId)!.groupId }

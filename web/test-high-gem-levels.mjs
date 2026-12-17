@@ -118,7 +118,7 @@ test('pinned 1.0.0.1 Spirit reservations for Lv 21..40 match extracted data acro
   }
 })
 
-test('all 20 modeled minion and Spectre profiles scale monotonically across Lv 21–40 with independent Lv 26 & Lv 40 formula checks', () => {
+test('all 21 modeled minion and Spectre profiles scale monotonically across Lv 21–40 with independent Lv 26 & Lv 40 formula checks', () => {
   const assumptions = {
     ...research.damage_assumptions,
     shock_uptime: 0,

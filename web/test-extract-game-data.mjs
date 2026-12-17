@@ -61,7 +61,7 @@ test('data/upstream.lock.json is valid and aligned with pinned repo versions', (
   assert.ok(budgetTs.includes(lock.pob2.commit), 'upstream.lock.json PoB2 commit must match minion-budget.ts')
 
   assert.equal(MODELED_ACTIVE_SKILLS.length, 13)
-  assert.equal(MODELED_ACTORS.length, 20)
+  assert.equal(MODELED_ACTORS.length, 21)
   assert.equal(MODELED_MINION_SKILLS.length, 15)
   assert.equal(MODELED_SUPPORTS.length, 42)
   assert.ok(REQUIRED_TABLES.includes('GrantedEffects'))

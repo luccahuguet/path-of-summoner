@@ -378,7 +378,7 @@ test('dynamic per-minion modeled classification checks compatible_groups and Mus
 
   // Every modeled Spectre species resolves to Bind Spectre cleanly with explicit Bind Spectre heading.
   const spectreSkills = catalog.skills.filter(s => s.species !== null)
-  assert.equal(spectreSkills.length, 8, 'Expected all 8 modeled Spectre species')
+  assert.equal(spectreSkills.length, 9, 'Expected all 9 modeled Spectre species')
   for (const skill of spectreSkills) {
     assert.equal(resolveRecommendedSkillId(skill), 'bind-spectre')
     const resolved = getRecommendedSupportsForSkill(skill, catalog.supports)
@@ -392,7 +392,7 @@ test('dynamic per-minion modeled classification checks compatible_groups and Mus
     assert.equal(resolved.unmodeledCount, 2)
   }
 
-  // All 20 catalog skills resolve to a valid recommendation list.
+  // All 21 catalog skills resolve to a valid recommendation list.
   for (const skill of catalog.skills) {
     const resolved = getRecommendedSupportsForSkill(skill, catalog.supports)
     assert.ok(resolved && resolved.totalCount > 0, `Catalog skill ${skill.id} must resolve recommended supports`)

@@ -88,6 +88,7 @@ export const MODELED_ACTORS = [
   { id: 'powered-zealot', name: 'Powered Zealot', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning', pobKey: 'Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning', pobFile: 'src/Data/Spectres.lua' },
   { id: 'unearthed-runecaster', name: 'Unearthed Runecaster', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster', pobKey: 'Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster', pobFile: 'src/Data/Spectres.lua' },
   { id: 'faridun-impaler', name: 'Faridun Impaler', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/Mutewind/MutewindWomanSpearCorrodedEliteSpectre_', pobKey: 'Metadata/Monsters/Mutewind/MutewindWomanSpearCorrodedEliteSpectre_', pobFile: 'src/Data/Spectres.lua' },
+  { id: 'forgotten-stag', name: 'Forgotten Stag', kind: 'spectre', monsterVarietyId: 'Metadata/Monsters/FallenGods/FallenStag', pobKey: 'Metadata/Monsters/LeagueRitual/DryadFaction/DruidicFallenStag', pobFile: 'src/Data/Spectres.lua' },
 ]
 
 export const MODELED_MINION_SKILLS = [
@@ -677,6 +678,47 @@ function extractGrantedEffectRecord(geId, tables, patch, { gemId = null, maxLeve
   return record
 }
 
+export function extractActorRecord(spec, tables, patch, mvIdx = tables.mvById?.get(spec.monsterVarietyId)) {
+  const { mv, mt } = tables
+  if (mvIdx == null) throw new Error(`MonsterVarieties row not found for Id "${spec.monsterVarietyId}"`)
+  const mtIdx = mv.cols.MonsterType[mvIdx]
+  if (mtIdx == null) throw new Error(`MonsterType foreign key missing on MonsterVarieties[${mvIdx}]`)
+  const esRaw = mt.cols.EnergyShieldFromLife[mtIdx]
+  const expRaw = mv.cols.ExperienceMultiplier[mvIdx]
+  const actorRecord = {
+    name: spec.name,
+    game_name: mv.cols.Name[mvIdx],
+    kind: spec.kind,
+    monster_variety_id: spec.monsterVarietyId,
+    monster_variety_row: mvIdx,
+    monster_type_id: mt.cols.Id[mtIdx],
+    monster_type_row: mtIdx,
+    pob_key: spec.pobKey,
+    pob_file: spec.pobFile,
+    life: provenance(mv.cols.LifeMultiplier[mvIdx] / 100, patch, 'MonsterVarieties', mvIdx, 'LifeMultiplier'),
+    damage: provenance(mv.cols.DamageMultiplier[mvIdx] / 100, patch, 'MonsterVarieties', mvIdx, 'DamageMultiplier'),
+    damage_spread: provenance(mt.cols.DamageSpread[mtIdx] / 100, patch, 'MonsterTypes', mtIdx, 'DamageSpread'),
+    attack_time: provenance(mv.cols.AttackSpeed[mvIdx] / 1000, patch, 'MonsterVarieties', mvIdx, 'AttackSpeed'),
+    attack_range: provenance(mv.cols.MaximumAttackDistance[mvIdx], patch, 'MonsterVarieties', mvIdx, 'MaximumAttackDistance'),
+    crit_chance: provenance(roundTo(mv.cols.AttackCrit[mvIdx] * 100, 2), patch, 'MonsterVarieties', mvIdx, 'AttackCrit'),
+  }
+  if (esRaw !== 0) {
+    actorRecord.energy_shield = provenance(esRaw / 100, patch, 'MonsterTypes', mtIdx, 'EnergyShieldFromLife')
+  }
+  if (spec.kind === 'spectre') {
+    actorRecord.experience_multiplier = provenance(expRaw, patch, 'MonsterVarieties', mvIdx, 'ExperienceMultiplier')
+    // PoB2's pre-1.0 Spectre reservation formula (kept explicit so parity checks stay honest).
+    actorRecord.pob_pre10_spectre_reservation = provenance(
+      Math.floor(((expRaw / 100) ** 0.75) * 50),
+      patch,
+      'MonsterVarieties',
+      mvIdx,
+      'ExperienceMultiplier',
+    )
+  }
+  return actorRecord
+}
+
 export async function extractModeledData({ patch, loader, schema, sources = null }) {
   assertSafePatchVersion(patch)
   const bit = await readPoE2Table(loader, schema, 'BaseItemTypes', ['Id', 'Name'])
@@ -808,44 +850,7 @@ export async function extractModeledData({ patch, loader, schema, sources = null
 
   const actors = {}
   for (const spec of MODELED_ACTORS) {
-    const mvIdx = mvById.get(spec.monsterVarietyId)
-    if (mvIdx == null) throw new Error(`MonsterVarieties row not found for Id "${spec.monsterVarietyId}"`)
-    const mtIdx = mv.cols.MonsterType[mvIdx]
-    if (mtIdx == null) throw new Error(`MonsterType foreign key missing on MonsterVarieties[${mvIdx}]`)
-    const esRaw = mt.cols.EnergyShieldFromLife[mtIdx]
-    const expRaw = mv.cols.ExperienceMultiplier[mvIdx]
-    const actorRecord = {
-      name: spec.name,
-      game_name: mv.cols.Name[mvIdx],
-      kind: spec.kind,
-      monster_variety_id: spec.monsterVarietyId,
-      monster_variety_row: mvIdx,
-      monster_type_id: mt.cols.Id[mtIdx],
-      monster_type_row: mtIdx,
-      pob_key: spec.pobKey,
-      pob_file: spec.pobFile,
-      life: provenance(mv.cols.LifeMultiplier[mvIdx] / 100, patch, 'MonsterVarieties', mvIdx, 'LifeMultiplier'),
-      damage: provenance(mv.cols.DamageMultiplier[mvIdx] / 100, patch, 'MonsterVarieties', mvIdx, 'DamageMultiplier'),
-      damage_spread: provenance(mt.cols.DamageSpread[mtIdx] / 100, patch, 'MonsterTypes', mtIdx, 'DamageSpread'),
-      attack_time: provenance(mv.cols.AttackSpeed[mvIdx] / 1000, patch, 'MonsterVarieties', mvIdx, 'AttackSpeed'),
-      attack_range: provenance(mv.cols.MaximumAttackDistance[mvIdx], patch, 'MonsterVarieties', mvIdx, 'MaximumAttackDistance'),
-      crit_chance: provenance(roundTo(mv.cols.AttackCrit[mvIdx] * 100, 2), patch, 'MonsterVarieties', mvIdx, 'AttackCrit'),
-    }
-    if (esRaw !== 0) {
-      actorRecord.energy_shield = provenance(esRaw / 100, patch, 'MonsterTypes', mtIdx, 'EnergyShieldFromLife')
-    }
-    if (spec.kind === 'spectre') {
-      actorRecord.experience_multiplier = provenance(expRaw, patch, 'MonsterVarieties', mvIdx, 'ExperienceMultiplier')
-      // PoB2's pre-1.0 Spectre reservation formula (kept explicit so parity checks stay honest).
-      actorRecord.pob_pre10_spectre_reservation = provenance(
-        Math.floor(((expRaw / 100) ** 0.75) * 50),
-        patch,
-        'MonsterVarieties',
-        mvIdx,
-        'ExperienceMultiplier',
-      )
-    }
-    actors[spec.id] = actorRecord
+    actors[spec.id] = extractActorRecord(spec, tables, patch)
   }
 
   const minionSkills = {}

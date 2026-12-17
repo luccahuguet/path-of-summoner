@@ -315,6 +315,10 @@ const SKILL_REFERENCE_ANCHORS = {
     { anchor: 'faridun-impaler-spectre-pos-t2062-checked-2026-12-12', label: 'Faridun Impaler Spectre gate' },
     { anchor: 'content-update-100--bind-spectre-spirit-costs-pos-5s5p6-checked-2026-12-14', label: 'Bind Spectre Spirit costs' },
   ],
+  'forgotten-stag': [
+    { anchor: 'forgotten-stag-spectre-pos-5s5p71-checked-2026-12-16', label: 'Forgotten Stag Spectre gate' },
+    { anchor: 'content-update-100--bind-spectre-spirit-costs-pos-5s5p6-checked-2026-12-14', label: 'Bind Spectre Spirit costs' },
+  ],
 }
 
 const SUPPORT_ATTRIBUTE_GROUPS = [

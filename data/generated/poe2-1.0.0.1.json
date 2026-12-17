@@ -11488,6 +11488,73 @@
         "value": 67
       }
     },
+    "forgotten-stag": {
+      "attack_range": {
+        "column": "MaximumAttackDistance",
+        "patch": "1.0.0.1",
+        "row": 1701,
+        "table": "MonsterVarieties",
+        "value": 17
+      },
+      "attack_time": {
+        "column": "AttackSpeed",
+        "patch": "1.0.0.1",
+        "row": 1701,
+        "table": "MonsterVarieties",
+        "value": 1.5
+      },
+      "crit_chance": {
+        "column": "AttackCrit",
+        "patch": "1.0.0.1",
+        "row": 1701,
+        "table": "MonsterVarieties",
+        "value": 5
+      },
+      "damage": {
+        "column": "DamageMultiplier",
+        "patch": "1.0.0.1",
+        "row": 1701,
+        "table": "MonsterVarieties",
+        "value": 2.25
+      },
+      "damage_spread": {
+        "column": "DamageSpread",
+        "patch": "1.0.0.1",
+        "row": 1029,
+        "table": "MonsterTypes",
+        "value": 0.2
+      },
+      "experience_multiplier": {
+        "column": "ExperienceMultiplier",
+        "patch": "1.0.0.1",
+        "row": 1701,
+        "table": "MonsterVarieties",
+        "value": 225
+      },
+      "game_name": "Forgotten Stag",
+      "kind": "spectre",
+      "life": {
+        "column": "LifeMultiplier",
+        "patch": "1.0.0.1",
+        "row": 1701,
+        "table": "MonsterVarieties",
+        "value": 2.25
+      },
+      "monster_type_id": "FallenStag",
+      "monster_type_row": 1029,
+      "monster_variety_id": "Metadata/Monsters/FallenGods/FallenStag",
+      "monster_variety_row": 1701,
+      "name": "Forgotten Stag",
+      "pob_file": "src/Data/Spectres.lua",
+      "pob_key": "Metadata/Monsters/LeagueRitual/DryadFaction/DruidicFallenStag",
+      "pob_pre10_spectre_reservation": {
+        "column": "ExperienceMultiplier",
+        "patch": "1.0.0.1",
+        "row": 1701,
+        "table": "MonsterVarieties",
+        "value": 91
+      }
+    },
     "frost-mage": {
       "attack_range": {
         "column": "MaximumAttackDistance",

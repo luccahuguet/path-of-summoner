@@ -55,7 +55,7 @@ function assertValidGggBuildSchema(exported) {
   }
 }
 
-test('exportGggBuild maps all 18 non-granted minion profiles and all 42 supports to verified BaseItemTypes IDs', () => {
+test('exportGggBuild maps all 19 non-granted minion profiles and all 42 supports to verified BaseItemTypes IDs', () => {
   const snapshot = normalizeMinionPlanning(defaultPublicJournal, research, {
     spirit: 500,
     effective_level: 14,
@@ -68,6 +68,7 @@ test('exportGggBuild maps all 18 non-granted minion profiles and all 42 supports
       'powered-zealot': { summoned: true },
       'unearthed-runecaster': { summoned: true },
       'faridun-impaler': { summoned: true },
+      'forgotten-stag': { summoned: true },
       'wolf-pack': { summoned: true },
       'rhoa-companion': { summoned: true },
       'ravenous-swarm': { summoned: true },
@@ -75,7 +76,7 @@ test('exportGggBuild maps all 18 non-granted minion profiles and all 42 supports
   })
 
   const uncutSkills = research.planning_catalog.skills.filter(skill => skill.grant === null)
-  assert.equal(uncutSkills.length, 18, '10 non-Spectre Uncut Gem skills + 8 Bind Spectre species')
+  assert.equal(uncutSkills.length, 19, '10 non-Spectre Uncut Gem skills + 9 Bind Spectre species')
 
   const allSupportNames = research.planning_catalog.supports.map(s => s.name)
   assert.equal(allSupportNames.length, 42)

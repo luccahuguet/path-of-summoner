@@ -382,7 +382,7 @@ test('load-catalog rejects unsafe generated_data paths', t => {
   }
 })
 
-test('real data/minions.yml resolves all 20 modeled skills and 42 supports cleanly with full overlay coverage and zero leakage', () => {
+test('real data/minions.yml resolves all 21 modeled skills and 42 supports cleanly with full overlay coverage and zero leakage', () => {
   const rawYamlText = readFileSync(join(repoRoot, 'data', 'minions.yml'), 'utf8')
   assert.equal(rawYamlText.includes(';'), false, 'Raw data/minions.yml must contain zero semicolons')
 
@@ -395,7 +395,7 @@ test('real data/minions.yml resolves all 20 modeled skills and 42 supports clean
   const rawSupports = rawCatalog.planning_catalog.supports
   const resolvedSkills = resolved.planning_catalog.skills
   const resolvedSupports = resolved.planning_catalog.supports
-  assert.equal(resolvedSkills.length, 20, 'Expected 20 modeled minion, companion, and Spectre groups')
+  assert.equal(resolvedSkills.length, 21, 'Expected 21 modeled minion, companion, and Spectre groups')
   assert.equal(resolvedSupports.length, 42, 'Expected 42 modeled support gems')
 
   const isRefDirective = node => Boolean(node && typeof node === 'object' && !Array.isArray(node) && Object.hasOwn(node, '$ref'))
@@ -449,9 +449,9 @@ test('real data/minions.yml resolves all 20 modeled skills and 42 supports clean
     for (const value of Object.values(node)) countDirectives(value)
   }
   countDirectives(rawCatalog)
-  assert.equal(refCount, 171, 'Expected 171 $ref bindings across data/minions.yml')
+  assert.equal(refCount, 176, 'Expected 176 $ref bindings across data/minions.yml')
   assert.equal(refLevelsCount, 11, 'Expected 11 $ref_levels bindings across data/minions.yml')
-  assert.equal(overrideCount, 12, 'Expected 8 Bind Spectre min_cut_level overrides + 4 GhazzyTV 1.0 Spectre reservation overrides')
+  assert.equal(overrideCount, 15, 'Expected 9 Bind Spectre min_cut_level overrides + 6 GhazzyTV 1.0 Spectre reservation overrides')
 
   const skillById = new Map(resolvedSkills.map(skill => [skill.id, skill]))
   const supportByName = new Map(resolvedSupports.map(support => [support.name, support]))
@@ -520,6 +520,7 @@ test('real data/minions.yml resolves all 20 modeled skills and 42 supports clean
     ['powered-zealot', 55],
     ['unearthed-runecaster', 60],
     ['faridun-impaler', 67],
+    ['forgotten-stag', 65],
   ]) {
     const spectre = skillById.get(id)
     assert.ok(spectre, `Expected Spectre ${id} in resolved catalog`)
@@ -589,11 +590,12 @@ test('committed data/generated/poe2-1.0.0.1.json matches data/upstream.lock.json
 
   assert.equal(Object.keys(snapshot.active_skills).length, 13)
   assert.ok(Object.hasOwn(snapshot.active_skills, 'ravenous-swarm'))
-  assert.equal(Object.keys(snapshot.actors).length, 20)
+  assert.equal(Object.keys(snapshot.actors).length, 21)
   assert.ok(Object.hasOwn(snapshot.actors, 'ravenous-swarm'))
   assert.ok(Object.hasOwn(snapshot.actors, 'plague-harvester'))
   assert.ok(Object.hasOwn(snapshot.actors, 'unearthed-runecaster'))
   assert.ok(Object.hasOwn(snapshot.actors, 'faridun-impaler'))
+  assert.ok(Object.hasOwn(snapshot.actors, 'forgotten-stag'))
   assert.equal(Object.keys(snapshot.minion_skills).length, 15)
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'RavenousSwarmAttack'))
   assert.ok(Object.hasOwn(snapshot.minion_skills, 'MPSMercurialCasterEnrage'))

@@ -323,6 +323,7 @@ test('exportLineupToPobCode produces valid zlib PoB2 XML and round-trips every m
         { group: 'powered-zealot', count: 1, level: 14, quality: 10, supports: ['Lightning Attunement', 'Rapid Casting II', 'Controlled Destruction', 'Elemental Penetration'] },
         { group: 'unearthed-runecaster', count: 1, level: 14, quality: 10, supports: ['Cold Attunement', 'Rapid Casting I', 'Multishot II', 'Pierce II'] },
         { group: 'faridun-impaler', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Rage II', 'Rapid Attacks II', 'Muster'] },
+        { group: 'forgotten-stag', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Rage II', 'Rapid Attacks II', 'Muster'] },
         { group: 'wolf-pack', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Meat Shield II'] },
         { group: 'rhoa-companion', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Heft', 'Loyalty', 'Minion Mastery'] },
         { group: 'ravenous-swarm', count: 1, level: 14, quality: 10, supports: ['Heavy Swing', 'Corrosion', 'Armour Demolisher I', 'Rage I'] },

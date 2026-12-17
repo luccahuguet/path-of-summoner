@@ -74,7 +74,7 @@ const mkSwarm = (supports = [], extra = {}) => mkUnit('ravenous_swarm', 'Ravenou
   ...extra,
 })
 
-test('all 5 poison supports match pinned 1.0.0.1 .datc64 rows, catalog metadata, 19 damaging groups, PoB2 mappings, and icons', () => {
+test('all 5 poison supports match pinned 1.0.0.1 .datc64 rows, catalog metadata, 20 damaging groups, PoB2 mappings, and icons', () => {
   const supports = research.planning_catalog.supports
   assert.equal(supports.length, 42, 'Catalog models 42 supports')
   assert.equal(new Set(supports.map(s => s.family)).size, 29, 'Catalog models 29 support families')
@@ -83,7 +83,7 @@ test('all 5 poison supports match pinned 1.0.0.1 .datc64 rows, catalog metadata,
     .filter(skill => skill.id !== 'cleric')
     .map(skill => skill.id)
     .sort()
-  assert.equal(expectedDamaging.length, 19, 'Exactly 19 damaging minion and Spectre groups')
+  assert.equal(expectedDamaging.length, 20, 'Exactly 20 damaging minion and Spectre groups')
 
   const specs = [
     {

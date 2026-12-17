@@ -478,7 +478,7 @@ const isPoisonScalingSupport = (name: string) =>
   || name === 'Swift Affliction II'
 const purePhysicalBaseProfiles: ReadonlySet<string> = new Set([
   'warrior', 'sniper', 'reaver', 'brute', 'hound', 'wolf_pack', 'rhoa_companion',
-  'ravenous_swarm', 'gargantuan_wasp', 'plague_harvester', 'faridun_impaler',
+  'ravenous_swarm', 'gargantuan_wasp', 'plague_harvester', 'faridun_impaler', 'forgotten_stag',
 ])
 
 interface PreparedGroupOrdering {
