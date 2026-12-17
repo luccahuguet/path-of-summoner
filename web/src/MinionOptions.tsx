@@ -4,7 +4,7 @@ import { minions } from './data'
 import { defaultRankingObjective, type DamageMetric, type RankingObjective } from './minion-budget'
 import type { MinionComparisonCase } from './minion-comparison'
 import GeneratedMinions from './GeneratedMinions'
-import { decodeShareUrl } from './share-url'
+import { decodeShareUrl, publicDefaultBudget, publicDefaultLevels } from './share-url'
 
 export default function MinionOptions(props: { compareFeedbackMinMs?: number; issuesUrl?: string | null } = {}) {
   // A shared link sets the starting setup before the first search runs.
@@ -22,7 +22,7 @@ export default function MinionOptions(props: { compareFeedbackMinMs?: number; is
           </p>
           <h1>Minion setup optimizer</h1>
           <p class="lede">Enter your Spirit and the minion gems you have. Summoner of Exile ranks the strongest minion lineups for that Spirit by damage, durability, and Freeze.</p>
-          <p class="lede-example">Example: with 100 Spirit at gem level 7, it compares Frost Mages, Arsonists, Snipers, and supports to find your highest-scoring setup.</p>
+          <p class="lede-example">{`Example: with ${publicDefaultBudget.spirit} Spirit at gem level ${publicDefaultLevels.effective_level}, it compares Frost Mages, Arsonists, Snipers, and supports to find your highest-scoring setup.`}</p>
         </div>
       </div>
 

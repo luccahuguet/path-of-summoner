@@ -7,9 +7,10 @@ import { evaluateMusterCandidate } from './src/minion-muster.ts'
 import { defaultPublicJournal } from './src/minion-planning.ts'
 import { publicDefaultInputs } from './src/share-url.ts'
 
-// Public defaults only, so the standalone public repository runs this file unchanged.
+// Fixed Spirit and gem levels keep the budget-bound tests independent of UI presets.
 const research = loadResolvedMinionCatalog()
-const result = compareMinionOptions(defaultPublicJournal, research, { overrides: publicDefaultInputs })
+const fixedInputs = { ...publicDefaultInputs, spirit: 100, gem_level_bonus: 0, groups: { warrior: { effective_level: 7 } } }
+const result = compareMinionOptions(defaultPublicJournal, research, { overrides: fixedInputs })
 const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-9, `${message ?? ''} ${actual} != ${expected}`)
 const unranked = prepared => ({ ...prepared, reference: { damage: 0, durability: 0, freezePressure: 0 }, rows: [] })
 const warrior = (count, supports = []) => ({ group: 'warrior', count, supports })
@@ -130,7 +131,7 @@ test('infeasible armies return structured reasons with no Fit score', () => {
   assert.equal(over.preview.spirit.remaining, 100 - over.preview.spirit.max)
   assert.ok(over.preview.damage.singleTarget > 0 && over.preview.capacity.available > 0)
   // Ten Warriors with two free (Rattling Sceptre): the preview spends the same Spirit as eight paid Warriors.
-  const rattling = unranked(prepareMinionComparison(defaultPublicJournal, research, { overrides: { ...publicDefaultInputs, free_warriors_from_sceptre: 2 } }))
+  const rattling = unranked(prepareMinionComparison(defaultPublicJournal, research, { overrides: fixedInputs }))
   const overRattling = check(rattling, [warrior(10)], ['Spirit budget'], ['Spirit budget: reserves more than 100 Spirit'])
   const eight = evaluateMusterCandidate({ ...rattling.snapshot, resources: { ...rattling.snapshot.resources, spirit: { ...rattling.snapshot.resources.spirit, value: 1000 } } }, rattling.assumptions, [warrior(10)]).candidate
   assert.equal(overRattling.preview.spirit.max, eight.resources.spirit.max)

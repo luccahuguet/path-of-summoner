@@ -178,6 +178,7 @@ test('PoB2 section matches the exporters: samples resolve Endgame level 27, pars
   assert.ok(text.includes("A Count of 0 skips that skill's row in Check my current army while keeping the group's existing summoned state"),
     'PoB import copy must describe Count 0 as skipping the sandbox row while preserving the existing summoned state')
   assert.ok(!text.includes('marks that group disabled'), 'PoB import copy must not claim Count 0 disables the group')
+  assert.ok(text.includes('When the setup still matches its stage preset, importing minion skills resets the preset’s + Minion skill levels to zero. An edited setup keeps its existing bonus.'))
   assert.ok(text.includes('Reservation passives are updated only when the import contains an allocated passive tree'),
     'PoB import copy must qualify reservation passive updates by an allocated passive tree')
   assert.ok(text.includes(`Support sockets are inferred from the highest linked support count across imported minions when that count is at least ${supportSocketRange[0]} (capped at ${supportSocketRange[1]})`),
@@ -189,6 +190,7 @@ test('PoB2 section matches the exporters: samples resolve Endgame level 27, pars
   assert.ok(section.includes('<code>description</code>') && section.includes('<code>additional_text</code>'))
 
   const exampleStage = model.planning.exampleStage
+  assert.equal(exampleStage.spirit, 440, 'Endgame preset uses 440 Spirit')
   assert.equal(model.pob.sampleLevel, exampleStage.effective_level + exampleStage.gem_level_bonus, 'sample level must apply the stage gem level bonus')
   assert.equal(model.pob.sampleLevel, 27, 'Endgame preset resolves 19 + 8 to level 27')
   const catalog = loadResolvedMinionCatalog()
@@ -383,14 +385,14 @@ test('share link table lists every parameter from share-url.ts with exact versio
   assert.ok(visibleText(section).includes(`v=${shareVersion}`))
 
   const research = loadResolvedMinionCatalog()
-  const allVersions = ['1', '2', shareVersion]
+  const allVersions = ['1', '2', '3', shareVersion]
   for (const [, name, rowHtml] of rows) {
     const doc = shareParamDocs[name]
     const cells = [...rowHtml.matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map(m => visibleText(m[1]))
     assert.equal(cells.length, 3, `${name}: param, versions, meaning columns`)
     assert.equal(cells[0], name)
-    assert.deepEqual([...doc.versions], name === 'stage' ? [shareVersion] : allVersions, `${name}: documented versions`)
-    const versionText = name === 'stage' ? `v=${shareVersion} only` : 'v=1, v=2, v=3'
+    assert.deepEqual([...doc.versions], name === 'stage' ? ['3', shareVersion] : allVersions, `${name}: documented versions`)
+    const versionText = name === 'stage' ? `v=3, v=${shareVersion}` : `v=1, v=2, v=3, v=${shareVersion}`
     assert.equal(cells[1], doc.versionNote ? `${versionText} ${doc.versionNote}` : versionText, `${name}: exact versions cell`)
     assert.equal(cells[2], doc.meaning)
     const fixture = SHARE_FIXTURES[name]
@@ -414,7 +416,7 @@ test('share link table lists every parameter from share-url.ts with exact versio
     }
   }
 
-  assert.deepEqual(shareParamDocs.stage.versions, [shareVersion], 'stage is a v=3 only parameter')
+  assert.deepEqual(shareParamDocs.stage.versions, ['3', shareVersion], 'stage is read starting in v=3')
   for (const version of ['1', '2']) {
     const ignored = decodeShareUrl(`?v=${version}&stage=endgame`, research)
     assert.equal(ignored.error, undefined, `stage must be ignored without error under v=${version}`)
@@ -426,7 +428,7 @@ test('share link table lists every parameter from share-url.ts with exact versio
   assert.ok(shareParamDocs.v.versionNote.includes('groups.hound.unlocked=false'), 'v version note must qualify the explicit Hound lock')
   assert.ok(shareParamDocs.on.meaning.includes('groups.hound.unlocked=false'), 'on meaning must qualify the explicit Hound lock')
   const lockedHound = encodeURIComponent(JSON.stringify({ hound: { unlocked: false } }))
-  for (const version of ['1', '2', shareVersion]) {
+  for (const version of ['1', '2', '3', shareVersion]) {
     const locked = decodeShareUrl(`?v=${version}&groups=${lockedHound}`, research)
     assert.equal(locked.error, undefined)
     assert.equal(locked.state.overrides.groups?.hound?.unlocked, false, `explicit hound lock must survive v=${version}`)

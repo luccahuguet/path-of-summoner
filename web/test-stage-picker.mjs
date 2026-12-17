@@ -45,10 +45,10 @@ test('progressionStages catalog exposes exact derived editable assumptions with 
   assert.equal(progressionStages.length, 4)
 
   const expected = {
-    'early-campaign': { label: 'Early campaign', effective_level: 7, gem_level_bonus: 0, spirit: 100, free_warriors_from_sceptre: 2 },
-    'late-campaign': { label: 'Late campaign', effective_level: 13, gem_level_bonus: 2, spirit: 200, free_warriors_from_sceptre: 2 },
-    'early-maps': { label: 'Early maps', effective_level: 15, gem_level_bonus: 4, spirit: 280, free_warriors_from_sceptre: 2 },
-    endgame: { label: 'Endgame', effective_level: 19, gem_level_bonus: 8, spirit: 350, free_warriors_from_sceptre: 2 },
+    'early-campaign': { label: 'Early campaign', effective_level: 7, gem_level_bonus: 1, spirit: 220, free_warriors_from_sceptre: 2 },
+    'late-campaign': { label: 'Late campaign', effective_level: 13, gem_level_bonus: 3, spirit: 320, free_warriors_from_sceptre: 2 },
+    'early-maps': { label: 'Early maps', effective_level: 15, gem_level_bonus: 5, spirit: 380, free_warriors_from_sceptre: 2 },
+    endgame: { label: 'Endgame', effective_level: 19, gem_level_bonus: 8, spirit: 440, free_warriors_from_sceptre: 2 },
   }
 
   for (const id of progressionStageIds) {
@@ -62,6 +62,7 @@ test('progressionStages catalog exposes exact derived editable assumptions with 
     assert.equal(preset.effective_level, expected[id].effective_level)
     assert.equal(preset.gem_level_bonus, expected[id].gem_level_bonus)
     assert.equal(preset.spirit, expected[id].spirit)
+    assert.equal(preset.shortHint, `Lv ${expected[id].effective_level} · +${expected[id].gem_level_bonus} · ${expected[id].spirit} Spirit`)
     assert.equal(preset.free_warriors_from_sceptre, expected[id].free_warriors_from_sceptre)
 
     assert.ok(!preset.label.includes(';'), `${id} label has no semicolons`)
@@ -88,8 +89,8 @@ test('progressionStages catalog exposes exact derived editable assumptions with 
   const defaultApplied = applyProgressionStageOverrides({}, 'early-campaign', { omitDefaultStage: true })
   assert.equal(defaultApplied.stage, undefined)
   assert.equal(defaultApplied.effective_level, 7)
-  assert.equal(defaultApplied.gem_level_bonus, 0)
-  assert.equal(defaultApplied.spirit, 100)
+  assert.equal(defaultApplied.gem_level_bonus, 1)
+  assert.equal(defaultApplied.spirit, 220)
   assert.equal(defaultApplied.free_warriors_from_sceptre, 2)
 
   // Sceptre-blocking uniques keep free_warriors_from_sceptre at 0 when applying any stage so impossible 2H/Shrine/dual-hand + Rattling setups never occur.
@@ -99,7 +100,7 @@ test('progressionStages catalog exposes exact derived editable assumptions with 
     assert.equal(appliedConflict.stage, 'endgame')
     assert.equal(appliedConflict.effective_level, 19)
     assert.equal(appliedConflict.gem_level_bonus, 8)
-    assert.equal(appliedConflict.spirit, 350)
+    assert.equal(appliedConflict.spirit, 440)
     assert.equal(appliedConflict.free_warriors_from_sceptre, 0, `${conflictingUniques.join('+')} blocks Rattling free Warriors`)
     assert.equal(appliedConflict.discipline_level, undefined)
     assert.equal(matchesProgressionStagePreset('endgame', appliedConflict), true, `${conflictingUniques.join('+')} conflict-adjusted fw=0 matches Endgame preset`)
@@ -161,45 +162,45 @@ test('pure preset contract: stage causes zero hidden math or double-counting in 
   }
 
   // Setting stage: 'endgame' with manually edited early-campaign numbers MUST NOT override the edited numbers.
-  const manualNumbers = { effective_level: 7, gem_level_bonus: 0, spirit: 100, free_warriors_from_sceptre: 0, groups: pool }
+  const manualNumbers = { effective_level: 7, gem_level_bonus: 1, spirit: 220, free_warriors_from_sceptre: 0, groups: pool }
   const plainManual = compareMinionOptions(defaultPublicJournal, research, { overrides: manualNumbers })
   const editedEndgame = compareMinionOptions(defaultPublicJournal, research, { overrides: { ...manualNumbers, stage: 'endgame' } })
   assert.deepEqual(editedEndgame.reference, plainManual.reference)
   assert.deepEqual(summarize(editedEndgame), summarize(plainManual))
 })
 
-test('share URL v=3 restores Rattling default, encodes stage cleanly, and keeps 100% v=1 and v=2 backward compatibility', () => {
-  assert.equal(shareVersion, '3')
+test('share URL v=4 restores Rattling default, encodes stage cleanly, and keeps 100% v=1 and v=2 backward compatibility', () => {
+  assert.equal(shareVersion, '4')
   assert.equal(legacyV1FreeWarriors, 2)
   assert.equal(legacyV2FreeWarriors, 0)
   assert.equal(publicDefaultBudget.free_warriors_from_sceptre, 2)
   assert.equal(defaultPublicJournal.skills.infernal_hound.unlocked, false)
 
-  // Default public setup omits all params in address bar and emits ?v=3 on explicitDefault (Copy share link).
+  // Default public setup omits all params in address bar and emits ?v=4 on explicitDefault (Copy share link).
   const baseState = { overrides: publicDefaultInputs, metric: 'averageDps', case: 'default', includeSupportVariants: false }
   assert.equal(encodeShareUrl(baseState, research), '')
-  assert.equal(encodeShareUrl(baseState, research, { explicitDefault: true }), '?v=3')
+  assert.equal(encodeShareUrl(baseState, research, { explicitDefault: true }), '?v=4')
   assert.equal(encodeShareUrl({ ...baseState, overrides: { ...publicDefaultInputs, stage: 'early-campaign' } }, research), '')
-  assert.equal(encodeShareUrl({ ...baseState, overrides: { ...publicDefaultInputs, stage: 'early-campaign' } }, research, { explicitDefault: true }), '?v=3')
+  assert.equal(encodeShareUrl({ ...baseState, overrides: { ...publicDefaultInputs, stage: 'early-campaign' } }, research, { explicitDefault: true }), '?v=4')
 
-  // Decoding ?v=3 and ?v=3&stage=early-campaign yields Rattling default (fw=2), Hound locked, stage omitted.
-  for (const query of ['?v=3', '?v=3&stage=early-campaign']) {
+  // Decoding ?v=4 and ?v=4&stage=early-campaign yields Rattling default (fw=2), Hound locked, stage omitted.
+  for (const query of ['?v=4', '?v=4&stage=early-campaign']) {
     const decoded = decodeShareUrl(query, research)
     assert.equal(decoded.error, undefined, `${query} decodes cleanly`)
     assert.equal(decoded.state.overrides.free_warriors_from_sceptre, 2)
-    assert.equal(decoded.state.overrides.spirit, 100)
+    assert.equal(decoded.state.overrides.spirit, 220)
     assert.equal(decoded.state.overrides.effective_level, 7)
-    assert.equal(decoded.state.overrides.gem_level_bonus, 0)
+    assert.equal(decoded.state.overrides.gem_level_bonus, 1)
     assert.equal(decoded.state.overrides.stage, undefined)
     const snap = normalizeMinionPlanning(defaultPublicJournal, research, decoded.state.overrides)
     assert.equal(snap.groups.find(g => g.id === 'hound').eligible, false, `${query} keeps Infernal Hound locked`)
   }
 
-  // Non-default stages round-trip cleanly in v=3.
+  // Non-default stages round-trip cleanly in v=4.
   const stageUrls = [
-    ['late-campaign', '?v=3&stage=late-campaign&spirit=200&lvl=13&bonus=2'],
-    ['early-maps', '?v=3&stage=early-maps&spirit=280&lvl=15&bonus=4'],
-    ['endgame', '?v=3&stage=endgame&spirit=350&lvl=19&bonus=8'],
+    ['late-campaign', '?v=4&stage=late-campaign&spirit=320&lvl=13&bonus=3'],
+    ['early-maps', '?v=4&stage=early-maps&spirit=380&lvl=15&bonus=5'],
+    ['endgame', '?v=4&stage=endgame&spirit=440&lvl=19&bonus=8'],
   ]
   for (const [stageId, expectedUrl] of stageUrls) {
     const overrides = applyProgressionStageOverrides({ ...publicDefaultInputs }, stageId)
@@ -220,7 +221,7 @@ test('share URL v=3 restores Rattling default, encodes stage cleanly, and keeps 
     discipline_level: 12,
   }
   const editedEncoded = encodeShareUrl({ ...baseState, overrides: editedOverrides }, research)
-  assert.equal(editedEncoded, '?v=3&stage=early-maps&spirit=310&fw=0&disc=12&lvl=15&bonus=4')
+  assert.equal(editedEncoded, '?v=4&stage=early-maps&spirit=310&fw=0&disc=12&lvl=15&bonus=5')
   const editedDecoded = decodeShareUrl(editedEncoded, research)
   assert.equal(editedDecoded.error, undefined)
   assert.equal(editedDecoded.state.overrides.stage, 'early-maps')
@@ -237,7 +238,7 @@ test('share URL v=3 restores Rattling default, encodes stage cleanly, and keeps 
   assert.equal(v2Neutral.state.overrides.effective_level, 7)
   assert.equal(v2Neutral.state.overrides.stage, undefined)
   assert.equal(normalizeMinionPlanning(defaultPublicJournal, research, v2Neutral.state.overrides).groups.find(g => g.id === 'hound').eligible, false)
-  assert.equal(encodeShareUrl(v2Neutral.state, research), '?v=3&fw=0', 're-encoding ?v=2 under v=3 preserves fw=0 explicitly')
+  assert.equal(encodeShareUrl(v2Neutral.state, research), '?v=4&spirit=100&fw=0&bonus=0', 're-encoding ?v=2 under v=4 preserves legacy defaults explicitly')
 
   const v2Spirit = decodeShareUrl('?v=2&spirit=150', research)
   assert.equal(v2Spirit.error, undefined)
@@ -277,7 +278,7 @@ test('share URL v=3 restores Rattling default, encodes stage cleanly, and keeps 
   assert.equal(v1DiscSnap.diagnostics.some(d => d.code === 'sceptre-overlap'), true)
 
   // Invalid stage tokens and unsupported versions fail cleanly without semicolons.
-  for (const bad of ['?v=3&stage=bogus', '?v=3&stage=', '?v=3&stage=early-maps&stage=endgame', '?v=4&spirit=100']) {
+  for (const bad of ['?v=3&stage=bogus', '?v=3&stage=', '?v=3&stage=early-maps&stage=endgame', '?v=5&spirit=100', '?v=4&stage=bogus']) {
     const res = decodeShareUrl(bad, research)
     assert.equal(res.hasParams, true)
     assert.ok(res.error, `${bad} returns validation error`)
@@ -304,14 +305,14 @@ test('Super copy, comparisonCacheKey, YAML planning files, and CLI handle progre
   })
   const mdExact = buildSuperCopyMarkdown({ result: earlyMapsExact, rowIndex: 0 })
   assert.ok(!mdExact.includes(';'), 'Super copy exact stage has no semicolons')
-  assert.ok(mdExact.includes('- **Starting stage assumption**: Early maps (Lv 15, +4 minion levels, 280 Spirit, Rattling Sceptre (2 free Warriors)) — editable starting assumption only, never applied as a hidden modifier'))
+  assert.ok(mdExact.includes('- **Starting stage assumption**: Early maps (Lv 15, +5 minion levels, 380 Spirit, Rattling Sceptre (2 free Warriors)) — editable starting assumption only, never applied as a hidden modifier'))
 
   const earlyMapsEdited = compareMinionOptions(defaultPublicJournal, research, {
     overrides: { ...applyProgressionStageOverrides({ groups: pool }, 'early-maps'), spirit: 310 },
   })
   const mdEdited = buildSuperCopyMarkdown({ result: earlyMapsEdited, rowIndex: 0 })
   assert.ok(!mdEdited.includes(';'), 'Super copy edited stage has no semicolons')
-  assert.ok(mdEdited.includes('- **Starting stage assumption**: Early maps (edited) (Lv 15, +4 minion levels, 280 Spirit, Rattling Sceptre (2 free Warriors)) — editable starting assumption only, never applied as a hidden modifier'))
+  assert.ok(mdEdited.includes('- **Starting stage assumption**: Early maps (edited) (Lv 15, +5 minion levels, 380 Spirit, Rattling Sceptre (2 free Warriors)) — editable starting assumption only, never applied as a hidden modifier'))
 
   // CLI --stage and YAML planning file round-trip.
   const dir = mkdtempSync(join(tmpdir(), 'soe-stage-cli-'))
@@ -324,8 +325,8 @@ test('Super copy, comparisonCacheKey, YAML planning files, and CLI handle progre
       cwd: fileURLToPath(new URL('.', import.meta.url)),
       encoding: 'utf8',
     })
-    assert.ok(outStageFlag.includes('Starting stage assumption: Late campaign (Lv 13, +2 minion levels, 200 Spirit, Rattling Sceptre (2 free Warriors)). Editable starting values only, never applied as a hidden modifier.'))
-    assert.ok(outStageFlag.includes('Common engraving level before bonuses: 13. Shared gem level bonus: +2.'))
+    assert.ok(outStageFlag.includes('Starting stage assumption: Late campaign (Lv 13, +3 minion levels, 320 Spirit, Rattling Sceptre (2 free Warriors)). Editable starting values only, never applied as a hidden modifier.'))
+    assert.ok(outStageFlag.includes('Common engraving level before bonuses: 13. Shared gem level bonus: +3.'))
 
     const editedPath = join(dir, 'edited.yml')
     writeFileSync(editedPath, stringify({
@@ -340,7 +341,7 @@ test('Super copy, comparisonCacheKey, YAML planning files, and CLI handle progre
       cwd: fileURLToPath(new URL('.', import.meta.url)),
       encoding: 'utf8',
     })
-    assert.ok(outEditedYaml.includes('Starting stage assumption: Late campaign (edited) (Lv 13, +2 minion levels, 200 Spirit, Rattling Sceptre (2 free Warriors)).'))
+    assert.ok(outEditedYaml.includes('Starting stage assumption: Late campaign (edited) (Lv 13, +3 minion levels, 320 Spirit, Rattling Sceptre (2 free Warriors)).'))
 
     assert.throws(() => execFileSync(process.execPath, [cliPath, '--stage', 'bogus'], {
       cwd: fileURLToPath(new URL('.', import.meta.url)),

@@ -9,7 +9,7 @@ import { comparisonCacheKey, defaultComparisonCacheSize, LruCache, stabilityCach
 import { applyProgressionStageOverrides, attributeIndex, attributeLabels, attributeShortLabels, candidateAttributeUsage, candidateSkillInventoryUsage, candidateSupportInventoryUsage, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalProgressionStage, canonicalSceptreMods, canonicalUniqueIds, defaultGemLevel, defaultGemQuality, defaultProgressionStage, defaultPublicJournal, defaultRequireFullSupports, defaultSupportSockets, formatAttributeLimits, formatAttributeUsage, formatAttributeUsageDetail, formatGroupSpiritBadge, formatSkillGemAssignments, formatSkillInventory, formatSkillInventoryUsage, formatSpiritBreakpoints, formatSupportInventory, formatSupportInventoryUsage, fullSupportsLimitIssue, getProgressionStage, isProgressionStage, isUndeadMinion, isUnlimitedSkillCount, isUnlimitedSupportCount, matchesProgressionStagePreset, nextSpiritBreakpoints, normalizeAscendancy, normalizeAttributeLimits, normalizePlanningMapModifiers, normalizeSceptreMods, normalizeSkillGemsByLevel, normalizeSupportGemsByLevel, progressionStages, reservationEfficiency, reservationGroupSummary, reservationPassives, reservationScopeLabels, reservationModifierText, reservationSummary, retiredReservationPassives, searchConstraintSummary, skillGemBudgetSummary, skillGemLevels, skillInventoryTotal, supportAttributes, supportGemBudgetSummary, supportGemLevels, supportInventoryTotal, supportSocketRange, supportSocketSummary, type Attribute, type AttributeLimits, type AttributeLimitTuple, type CustomReservationModifier, type PlanningOverrides, type PlanningSnapshot, type ProgressionStage, type SkillGemLevel, type SkillGemLevelCount, type SkillGemsByLevel, type SupportGemLevel, type SupportGemLevelCount, type SupportGemsByLevel, type UniqueItemId } from './minion-planning'
 import { bruteCoverageWarning, clericCoverageWarning, ravenousSwarmCoverageWarning, rhoaCoverageWarning, spectreCoverageWarnings, wolfCoverageWarning, stormCoverageWarning, minionActionSummary, minionDeliveryDetails } from './minion-delivery'
 import { calculateSpiritTotal, type SpiritHelperInputs } from './spirit-helper'
-import { encodeShareUrl, legacyV1FreeWarriors, legacyV2FreeWarriors, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
+import { encodeShareUrl, legacyPreV4GemLevelBonus, legacyPreV4Spirit, legacyV1FreeWarriors, legacyV2FreeWarriors, publicDefaultBudget as defaultBudget, publicDefaultInputs as initialDefaultInputs, publicDefaultLevels as defaultLevels, type ShareDecodeResult, type ShareState } from './share-url'
 import { buildWrongNumberIssueUrl, formatBrowserContext, readConfiguredIssuesUrl, REPO_URL, resolveIssuesUrl } from './issue-link'
 import { clearUniquesFromOverrides, findUniqueSceptreConflict, formatUniqueItemsBadge, formatUniqueItemsSummary, formatUniqueSceptreOverlapWarning, formatUniqueSceptreStageSkipNotice, formatUniqueSceptreSwitchNotice, isUniqueItemId, toggleUniqueInOverrides, uniqueItemsByUiGroup } from './unique-items'
 import { exportGggBuild } from './ggg-build'
@@ -52,6 +52,7 @@ const optionalPercent = (uptime: number | undefined) => uptime === undefined ? '
 const freezeTime = (seconds: number | null) => seconds === null ? 'No modeled buildup' : `~${decimal.format(seconds)}s`
 export const savedInputsKey = 'path-of-summoner:inputs:v1'
 export const savedInputsVersionKey = 'path-of-summoner:inputs-version'
+const savedInputsVersionValue = '4'
 export const stepsOpenKey = 'path-of-summoner:steps-open:v1'
 // Quiet period after the last draft edit before valid, changed inputs apply automatically.
 export const autoCompareDelayMs = 500
@@ -1947,7 +1948,7 @@ export default function GeneratedMinions(props: {
     if (!props.forceStepsOpen) writeStepsOpen(next)
   }
   // A valid shared link supplies the draft and applied inputs. Saved browser inputs stay untouched until Save inputs.
-  // Only legacy v=1 links migrate fixed Warrior levels into warrior_sceptre_level. v=2 and v=3 preserve explicit wlvl verbatim.
+  // Only legacy v=1 links migrate fixed Warrior levels into warrior_sceptre_level. v=2 and later preserve explicit wlvl verbatim.
   const sharedOverrides = shared
     ? (sharedVersion === '1' ? migrateLegacyWarriorLevel(structuredClone(shared.overrides)) : structuredClone(shared.overrides))
     : undefined
@@ -2634,15 +2635,10 @@ export default function GeneratedMinions(props: {
     const sceptreText = activeUniqueSceptreConflict()
       ? 'Other / no sceptre (0 free Warriors)'
       : `Rattling Sceptre (${preset.free_warriors_from_sceptre} free Warriors)`
-    if (preset.id === defaultProgressionStage) {
-      return {
-        stageId: preset.id,
-        text: `Early campaign defaults — set yours. Starts at ${preset.spirit} Spirit, gem level ${preset.effective_level}, and ${sceptreText}.`,
-      }
-    }
+    const levelBonus = `+${preset.gem_level_bonus} minion level${preset.gem_level_bonus === 1 ? '' : 's'}`
     return {
       stageId: preset.id,
-      text: `${preset.label} preset — all values stay editable. Starts at ${preset.spirit} Spirit, gem level ${preset.effective_level}, +${preset.gem_level_bonus} minion levels, and ${sceptreText}.`,
+      text: `${preset.label} starting assumptions. Starts at ${preset.spirit} Spirit, gem level ${preset.effective_level}, ${levelBonus}, and ${sceptreText}. All values stay editable.`,
     }
   })
   const spiritHintText = createMemo(() => {
@@ -3299,7 +3295,7 @@ export default function GeneratedMinions(props: {
           previousVersion = localStorage.getItem(savedInputsVersionKey)
           previousPayload = localStorage.getItem(savedInputsKey)
           capturedPrevious = true
-          localStorage.setItem(savedInputsVersionKey, '3')
+          localStorage.setItem(savedInputsVersionKey, savedInputsVersionValue)
           localStorage.setItem(savedInputsKey, serialized)
         } catch {
           if (capturedPrevious) {
@@ -3486,27 +3482,25 @@ export default function GeneratedMinions(props: {
       stored = globalThis.localStorage?.getItem(savedInputsKey)
       if (stored == null) return
       const storedVersion = globalThis.localStorage?.getItem(savedInputsVersionKey)
-      const isV3SavedInputs = storedVersion === '3'
+      const isV4SavedInputs = storedVersion === savedInputsVersionValue
       const isV2SavedInputs = storedVersion === '2'
-      const isLegacySavedInputs = !isV3SavedInputs && !isV2SavedInputs
+      const isLegacySavedInputs = !isV4SavedInputs && storedVersion !== '3' && !isV2SavedInputs
       const restored = JSON.parse(stored)
       prepareMinionComparison(defaultPublicJournal, minions, { metric: props.metric, case: 'default', overrides: restored })
       const cleaned = currentOverrides(restored)
-      // Pre-pos-bc94 saved records have no version marker: migrate omitted free_warriors_from_sceptre
-      // to the old default (2) and omitted non-Infernalist groups.hound.unlocked to true.
-      // pos-bc94 saves (version '2') had neutral fw=0 default and locked Hound: preserve omitted fw as 0 without unlocking Hound.
-      // Current saves (version '3') restore verbatim with zero migration.
+      // Unversioned and v1 records had Infernal Hound available by default.
       const migratedGroups = isLegacySavedInputs
         && cleaned.ascendancy?.class !== 'infernalist'
         && cleaned.groups?.hound?.unlocked === undefined
         ? { ...cleaned.groups, hound: { ...cleaned.groups?.hound, unlocked: true } }
         : cleaned.groups
-      const migratedFreeWarriors = restored.free_warriors_from_sceptre === undefined
-        ? (isLegacySavedInputs ? { free_warriors_from_sceptre: legacyV1FreeWarriors } : isV2SavedInputs ? { free_warriors_from_sceptre: legacyV2FreeWarriors } : {})
-        : {}
       const migratedBase: PlanningOverrides = {
         effective_level: defaultGemLevel,
-        ...migratedFreeWarriors,
+        ...(!isV4SavedInputs ? {
+          spirit: legacyPreV4Spirit,
+          gem_level_bonus: legacyPreV4GemLevelBonus,
+          free_warriors_from_sceptre: isV2SavedInputs ? legacyV2FreeWarriors : legacyV1FreeWarriors,
+        } : {}),
         ...cleaned,
         ...(migratedGroups ? { groups: migratedGroups } : {}),
       }
@@ -4345,8 +4339,8 @@ export default function GeneratedMinions(props: {
               <details class="unique-items-drawer army-guidance">
                 <summary>Unique items (optional)<Show when={uniqueItemsBadgeText()}><span class="per-skill-count"> · {uniqueItemsBadgeText()}</span></Show></summary>
                 <div class="generated-detail">
-                  <p class="unique-items-intro">Choosing a unique adds its conservative rolled-range midpoint to the matching Step 1 and Step 2 inputs (all inputs stay editable and are never double-counted).</p>
-                  <p class="unique-items-hint">Using the Spirit helper too? Do not enter the same unique's Spirit in both the Spirit helper and this picker.</p>
+                  <p class="unique-items-intro">Choosing a unique adds its conservative rolled-range midpoint to the matching Step 1 and Step 2 inputs. You can edit the totals after choosing a unique.</p>
+                  <p class="unique-items-hint">Stage presets include Spirit and + Minion skill levels from rare gear. When a unique Body Armour, Amulet, or Helmet replaces a rare, subtract any Spirit or minion level roll from the old item that is already in your totals. Count the unique’s Spirit once if you also use the Spirit helper.</p>
                   <Show when={uniqueSceptreNotice()}>
                     {notice => <p class="unique-sceptre-notice" role="status">{notice()}</p>}
                   </Show>
@@ -4788,9 +4782,9 @@ export default function GeneratedMinions(props: {
             <label class="planning-option-third"><span class="field-label"><InputIcon path={inputIconPaths.gemBonus} />+ Minion skill levels</span>
               <span class="planning-slider-control">
                 <Show when={gemLevelBonus() >= 0 && gemLevelBonus() <= 10 && Number.isInteger(gemLevelBonus())}><input name="gem-level-bonus-slider" type="range" min="0" max="10" step="1" aria-label="+ Minion skill levels slider" value={gemLevelBonus()} onInput={event => setLevels({ gem_level_bonus: Number(event.currentTarget.value) })} /></Show>
-                <NumberInput name="gem-level-bonus" waitOnClear min="0" step="1" aria-label="+ Minion skill levels" placeholder="0" value={draft().gem_level_bonus ?? ''} fallback={savedValues().gem_level_bonus ?? defaultBudget.gem_level_bonus} onValue={value => setLevels({ gem_level_bonus: value })} />
+                <NumberInput name="gem-level-bonus" waitOnClear min="0" step="1" aria-label="+ Minion skill levels" placeholder={String(defaultBudget.gem_level_bonus)} value={draft().gem_level_bonus ?? ''} fallback={savedValues().gem_level_bonus ?? defaultBudget.gem_level_bonus} onValue={value => setLevels({ gem_level_bonus: value })} />
               </span>
-              <small>From gear, such as +1 to Level of all Minion Skills. Adds to every minion. Does not unlock skills.</small>
+              <small>Enter the bonus from your gear. It adds to each minion’s level without unlocking skills.</small>
             </label>
             <label class="planning-option-third"><span class="gem-slider-label"><span class="field-label"><InputIcon path={inputIconPaths.gemQuality} />Common gem quality %</span><Show when={gemQuality() > 20 && gemQuality() <= 23 && Number.isInteger(gemQuality())}><span class="gem-corruption-label">Corrupt / bonus</span></Show></span>
               <span class="planning-slider-control" classList={{ 'is-corrupted': gemQuality() > 20 }}>

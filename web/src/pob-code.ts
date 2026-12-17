@@ -2,7 +2,7 @@
 // Format verified against PathOfBuildingCommunity/PathOfBuilding-PoE2 v0.25.0 (commit 9a094f8085).
 import { getAscendancyMeta, maxEffectiveGemLevel } from './minion-budget.ts'
 import { prepareMinionComparison, type MinionComparisonResearch } from './minion-comparison.ts'
-import { defaultGemLevel, defaultGemQuality, defaultPublicJournal, defaultSupportSockets, isUndeadMinion, normalizeSkillGemsByLevel, reservationPassives, retiredReservationPassives, supportSocketRange, usesUncutSkillGem, type PlanningOverrides, type PlanningSnapshot } from './minion-planning.ts'
+import { defaultGemLevel, defaultGemQuality, defaultProgressionStage, defaultPublicJournal, defaultSupportSockets, isUndeadMinion, matchesProgressionStagePreset, normalizeSkillGemsByLevel, reservationPassives, retiredReservationPassives, supportSocketRange, usesUncutSkillGem, type PlanningOverrides, type PlanningSnapshot } from './minion-planning.ts'
 import { canonicalShareOverrides, publicDefaultBudget, publicDefaultLevels } from './share-url.ts'
 
 export const pobTargetVersion = '0_1'
@@ -759,7 +759,10 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
   const base = baseOverrides ? structuredClone(baseOverrides) : { ...publicDefaultLevels }
   const overrides: PlanningOverrides = { ...base }
   delete overrides.stage
-  const existingBonus = overrides.gem_level_bonus ?? publicDefaultBudget.gem_level_bonus
+  if (minions.length > 0 && baseOverrides && matchesProgressionStagePreset(baseOverrides.stage ?? defaultProgressionStage, baseOverrides)) {
+    overrides.gem_level_bonus = 0
+  }
+  const existingBonus = overrides.gem_level_bonus ?? 0
   const existingFreeWarriors = overrides.free_warriors_from_sceptre ?? publicDefaultBudget.free_warriors_from_sceptre
 
   if (spirit !== null) {
@@ -896,7 +899,7 @@ export async function importPobCode(rawCode: string, research: MinionComparisonR
     ignored.push(`Disabled skill groups: ${summarizeList(ignoredDisabledGroups)}`)
   }
 
-  const canonical = canonicalShareOverrides(overrides)
+  const canonical = canonicalShareOverrides({ ...overrides, gem_level_bonus: existingBonus })
   try {
     prepareMinionComparison(defaultPublicJournal, research, { metric: 'averageDps', case: 'default', overrides: canonical })
   } catch (e) {

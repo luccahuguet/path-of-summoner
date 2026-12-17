@@ -630,7 +630,7 @@ test('area-power.ts, cadence-kill-time.ts, trace, Super copy, share URL, and CLI
   const baseShare = { metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false }
   assert.equal(encodeShareUrl({ ...baseShare, overrides: { ...publicDefaultInputs, combat: { rage_mode: 'ramped' } } }, research), '', 'Default ramped mode omitted from share URL')
   const steadyUrl = encodeShareUrl({ ...baseShare, overrides: { ...publicDefaultInputs, combat: { rage_mode: 'steady' } } }, research)
-  assert.equal(steadyUrl, '?v=3&rmode=steady', 'Steady mode encodes compactly as rmode=steady')
+  assert.equal(steadyUrl, '?v=4&rmode=steady', 'Steady mode encodes compactly as rmode=steady')
   const steadyDecoded = decodeShareUrl(steadyUrl, research)
   assert.equal(steadyDecoded.error, undefined)
   assert.equal(steadyDecoded.state.overrides.combat.rage_mode, 'steady')
@@ -641,7 +641,7 @@ test('area-power.ts, cadence-kill-time.ts, trace, Super copy, share URL, and CLI
   assert.equal(legacyCombatSteady.state.overrides.combat.rage_mode, 'steady')
   assert.equal(legacyCombatSteady.state.overrides.free_warriors_from_sceptre, 2, 'Legacy v=1 link preserves old Rattling Sceptre fw=2 default')
   const reencodedLegacyRage = encodeShareUrl(legacyCombatSteady.state, research)
-  assert.match(reencodedLegacyRage, /^\?v=3&rmode=steady/)
+  assert.match(reencodedLegacyRage, /^\?v=4&spirit=100&bonus=0&rmode=steady/)
   assert.deepEqual(decodeShareUrl(reencodedLegacyRage, research).state, legacyCombatSteady.state)
 
   const badRmode = decodeShareUrl('?v=1&rmode=instant', research)

@@ -465,7 +465,7 @@ test('share URL encodes and decodes smods parameter cleanly, omits defaults, and
     case: 'default',
     includeSupportVariants: false,
   })
-  assert.equal(encoded, '?v=3&smods=dmg:45,as:7,cs:10,life:24,phys:2-4,fire:3-6,cold:1-3,ltng:1-5')
+  assert.equal(encoded, '?v=4&smods=dmg:45,as:7,cs:10,life:24,phys:2-4,fire:3-6,cold:1-3,ltng:1-5')
   const decoded = decodeShareUrl(encoded, research, defaultPublicJournal)
   assert.equal(decoded.error, undefined)
   assert.deepEqual(decoded.state.overrides.sceptre_mods, fullMods)
@@ -479,7 +479,7 @@ test('share URL encodes and decodes smods parameter cleanly, omits defaults, and
     case: 'default',
     includeSupportVariants: false,
   })
-  assert.equal(luccaQuery, '?v=3&smods=as:7,life:24')
+  assert.equal(luccaQuery, '?v=4&smods=as:7,life:24')
   const decodedLucca = decodeShareUrl(luccaQuery, research, defaultPublicJournal)
   assert.equal(decodedLucca.error, undefined)
   assert.deepEqual(decodedLucca.state.overrides.sceptre_mods, { ally_attack_speed_percent: 7, minion_life_percent: 24 })

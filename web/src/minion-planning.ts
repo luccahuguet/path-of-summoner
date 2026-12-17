@@ -209,48 +209,48 @@ export interface ProgressionStagePreset {
   readonly assumptionSummary: string
 }
 
-// Editable starting modeling assumptions (REFERENCES.md#step-0-progression-stage-presets-pos-hyp71-checked-2026-12-15).
+// Editable starting modeling assumptions (REFERENCES.md#step-0-progression-stage-presets).
 // Pure preset metadata: calculateArmy and search scoring never read stage or add hidden modifiers.
 export const progressionStages: readonly ProgressionStagePreset[] = Object.freeze([
   Object.freeze({
     id: 'early-campaign',
     label: 'Early campaign',
-    shortHint: 'Lv 7 · +0 · 100 Spirit',
+    shortHint: 'Lv 7 · +1 · 220 Spirit',
     effective_level: 7,
-    gem_level_bonus: 0,
-    spirit: 100,
+    gem_level_bonus: 1,
+    spirit: 220,
     free_warriors_from_sceptre: 2,
-    assumptionSummary: 'Lv 7, +0 minion levels, 100 Spirit, Rattling Sceptre (2 free Warriors)',
+    assumptionSummary: 'Lv 7, +1 minion level, 220 Spirit, Rattling Sceptre (2 free Warriors)',
   }),
   Object.freeze({
     id: 'late-campaign',
     label: 'Late campaign',
-    shortHint: 'Lv 13 · +2 · 200 Spirit',
+    shortHint: 'Lv 13 · +3 · 320 Spirit',
     effective_level: 13,
-    gem_level_bonus: 2,
-    spirit: 200,
+    gem_level_bonus: 3,
+    spirit: 320,
     free_warriors_from_sceptre: 2,
-    assumptionSummary: 'Lv 13, +2 minion levels, 200 Spirit, Rattling Sceptre (2 free Warriors)',
+    assumptionSummary: 'Lv 13, +3 minion levels, 320 Spirit, Rattling Sceptre (2 free Warriors)',
   }),
   Object.freeze({
     id: 'early-maps',
     label: 'Early maps',
-    shortHint: 'Lv 15 · +4 · 280 Spirit',
+    shortHint: 'Lv 15 · +5 · 380 Spirit',
     effective_level: 15,
-    gem_level_bonus: 4,
-    spirit: 280,
+    gem_level_bonus: 5,
+    spirit: 380,
     free_warriors_from_sceptre: 2,
-    assumptionSummary: 'Lv 15, +4 minion levels, 280 Spirit, Rattling Sceptre (2 free Warriors)',
+    assumptionSummary: 'Lv 15, +5 minion levels, 380 Spirit, Rattling Sceptre (2 free Warriors)',
   }),
   Object.freeze({
     id: 'endgame',
     label: 'Endgame',
-    shortHint: 'Lv 19 · +8 · 350 Spirit',
+    shortHint: 'Lv 19 · +8 · 440 Spirit',
     effective_level: 19,
     gem_level_bonus: 8,
-    spirit: 350,
+    spirit: 440,
     free_warriors_from_sceptre: 2,
-    assumptionSummary: 'Lv 19, +8 minion levels, 350 Spirit, Rattling Sceptre (2 free Warriors)',
+    assumptionSummary: 'Lv 19, +8 minion levels, 440 Spirit, Rattling Sceptre (2 free Warriors)',
   }),
 ])
 

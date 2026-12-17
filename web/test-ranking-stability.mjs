@@ -14,6 +14,7 @@ import {
   stabilityDisclaimer,
   summarizeRankingStability,
 } from './src/ranking-stability.ts'
+import { publicDefaultInputs } from './src/share-url.ts'
 import { buildSuperCopyMarkdown } from './src/super-copy.ts'
 
 const research = loadResolvedMinionCatalog()
@@ -130,8 +131,17 @@ test('effective-input deduplication collapses identical presets without inflatin
   assert.ok(!asConservative.distinctCases.includes('default'))
 })
 
+test('Early campaign web defaults rank across all five sensitivity presets', () => {
+  const { activeResult, summary } = runAllPresets({ overrides: publicDefaultInputs })
+  assert.equal(activeResult.snapshot.resources.spirit.value, 220)
+  assert.equal(activeResult.gemLevelBonus, 1)
+  assert.equal(summary.testedPresets, 5)
+  assert.ok(Number.isFinite(summary.nearTieBand) && summary.nearTieBand > 0)
+  assert.equal(summary.rows[0].stability.stabilityLabel, 'Rank depends on assumptions (#3 under Level 7 Spectres · no Shock, +1 more)')
+})
+
 test('S1–S4 empirical near-tie band and rank stability match the passed gate contract', () => {
-  // S1 Default Lv 7 / 100 Spirit (public web defaults with Rattling Sceptre free Warriors)
+  // S1 former web defaults at Lv 7 and 100 Spirit with Rattling Sceptre
   const s1Web = runAllPresets({
     objective: 'balanced',
     overrides: { spirit: 100, effective_level: 7, free_warriors_from_sceptre: 2 },

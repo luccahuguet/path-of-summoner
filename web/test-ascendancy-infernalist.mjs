@@ -427,7 +427,7 @@ test('share URL asc parameter round-trips deterministically and rejects malforme
     case: 'default',
     includeSupportVariants: false,
   })
-  assert.equal(bareUrl, '?v=3&asc=inf')
+  assert.equal(bareUrl, '?v=4&asc=inf')
   const bareDecoded = decodeShareUrl(bareUrl, research)
   assert.equal(bareDecoded.error, undefined)
   assert.deepEqual(bareDecoded.state.overrides.ascendancy, { class: 'infernalist' })
@@ -449,7 +449,7 @@ test('share URL asc parameter round-trips deterministically and rejects malforme
     case: 'default',
     includeSupportVariants: false,
   })
-  assert.equal(fullUrl, '?v=3&asc=inf.dmg.life.ktash.cov.rev')
+  assert.equal(fullUrl, '?v=4&asc=inf.dmg.life.ktash.cov.rev')
   const fullDecoded = decodeShareUrl(fullUrl, research)
   assert.equal(fullDecoded.error, undefined)
   assert.deepEqual(fullDecoded.state.overrides.ascendancy, {

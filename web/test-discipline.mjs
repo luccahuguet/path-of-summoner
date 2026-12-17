@@ -269,7 +269,7 @@ test('share URL encodes and decodes disc parameter with backward compatibility a
     case: 'default',
     includeSupportVariants: false,
   })
-  assert.equal(stoicQuery, '?v=3&fw=0&disc=5')
+  assert.equal(stoicQuery, '?v=4&fw=0&disc=5')
   const decodedStoic = decodeShareUrl(stoicQuery, research, defaultPublicJournal)
   assert.equal(decodedStoic.error, undefined)
   assert.equal(decodedStoic.state.overrides.free_warriors_from_sceptre, 0)

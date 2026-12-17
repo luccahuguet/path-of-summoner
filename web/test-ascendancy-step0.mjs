@@ -149,13 +149,13 @@ test('share URL asc parameter round-trips all 27 ascendancies, keeps v=1 and v=2
       case: 'default',
       includeSupportVariants: false,
     })
-    assert.equal(encoded, `?v=3&asc=${id}`, `${id} encodes cleanly as ?v=3&asc=${id}`)
+    assert.equal(encoded, `?v=4&asc=${id}`, `${id} encodes cleanly as ?v=4&asc=${id}`)
 
-    for (const version of ['1', '2', '3']) {
+    for (const version of ['1', '2', '3', '4']) {
       const decoded = decodeShareUrl(`?v=${version}&asc=${id}`, research)
       assert.equal(decoded.error, undefined, `v=${version} asc=${id} decodes cleanly`)
       assert.deepEqual(decoded.state.overrides.ascendancy, { class: id })
-      if (version === '3') {
+      if (version === '4') {
         assert.equal(encodeShareUrl(decoded.state), encoded, `${id} re-encodes byte-identically`)
       }
     }
@@ -163,21 +163,21 @@ test('share URL asc parameter round-trips all 27 ascendancies, keeps v=1 and v=2
 
   // Backward-compatible Infernalist & Lich forms in v=1, v=2, and v=3 (dot syntax AND colon/comma syntax).
   const compatCases = [
-    ['asc=inf', { class: 'infernalist' }, '?v=3&asc=inf'],
-    ['asc=infernalist', { class: 'infernalist' }, '?v=3&asc=inf'],
-    ['asc=inf.dmg.life', { class: 'infernalist', minion_damage_node: true, minion_life_node: true }, '?v=3&asc=inf.dmg.life'],
-    ['asc=infernalist:dmg,life', { class: 'infernalist', minion_damage_node: true, minion_life_node: true }, '?v=3&asc=inf.dmg.life'],
-    ['asc=lich', { class: 'lich' }, '?v=3&asc=lich'],
-    ['asc=lich.nc.u50', { class: 'lich', necromantic_conduit: true, necromantic_conduit_uptime: 0.5 }, '?v=3&asc=lich.nc.u50'],
-    ['asc=lich:nc,u50', { class: 'lich', necromantic_conduit: true, necromantic_conduit_uptime: 0.5 }, '?v=3&asc=lich.nc.u50'],
+    ['asc=inf', { class: 'infernalist' }, '?v=4&asc=inf'],
+    ['asc=infernalist', { class: 'infernalist' }, '?v=4&asc=inf'],
+    ['asc=inf.dmg.life', { class: 'infernalist', minion_damage_node: true, minion_life_node: true }, '?v=4&asc=inf.dmg.life'],
+    ['asc=infernalist:dmg,life', { class: 'infernalist', minion_damage_node: true, minion_life_node: true }, '?v=4&asc=inf.dmg.life'],
+    ['asc=lich', { class: 'lich' }, '?v=4&asc=lich'],
+    ['asc=lich.nc.u50', { class: 'lich', necromantic_conduit: true, necromantic_conduit_uptime: 0.5 }, '?v=4&asc=lich.nc.u50'],
+    ['asc=lich:nc,u50', { class: 'lich', necromantic_conduit: true, necromantic_conduit_uptime: 0.5 }, '?v=4&asc=lich.nc.u50'],
   ]
-  for (const [param, expectedAsc, canonicalV3] of compatCases) {
-    for (const version of ['1', '2', '3']) {
+  for (const [param, expectedAsc, canonicalV4] of compatCases) {
+    for (const version of ['1', '2', '3', '4']) {
       const decoded = decodeShareUrl(`?v=${version}&${param}`, research)
       assert.equal(decoded.error, undefined, `v=${version}&${param} decodes cleanly`)
       assert.deepEqual(decoded.state.overrides.ascendancy, expectedAsc, `v=${version}&${param} resolves expected ascendancy`)
-      if (version === '3') {
-        assert.equal(encodeShareUrl(decoded.state), canonicalV3, `v=3&${param} canonicalizes to ${canonicalV3}`)
+      if (version === '4') {
+        assert.equal(encodeShareUrl(decoded.state), canonicalV4, `v=4&${param} canonicalizes to ${canonicalV4}`)
       }
     }
   }

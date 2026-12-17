@@ -501,7 +501,7 @@ test('Share URL asc parameter encodes, round-trips, and rejects malformed Lich t
     case: 'default',
     includeSupportVariants: false,
   })
-  assert.equal(bareUrl, '?v=3&asc=lich')
+  assert.equal(bareUrl, '?v=4&asc=lich')
   const bareDecoded = decodeShareUrl(bareUrl, research)
   assert.equal(bareDecoded.error, undefined)
   assert.deepEqual(bareDecoded.state.overrides.ascendancy, { class: 'lich' })
@@ -520,7 +520,7 @@ test('Share URL asc parameter encodes, round-trips, and rejects malformed Lich t
     },
   }
   const fullUrl = encodeShareUrl({ overrides: fullOverrides, metric: 'averageDps', case: 'default', includeSupportVariants: false })
-  assert.equal(fullUrl, '?v=3&asc=lich.nc.u80.bh.m1200.rts.ic.cp')
+  assert.equal(fullUrl, '?v=4&asc=lich.nc.u80.bh.m1200.rts.ic.cp')
   const fullDecoded = decodeShareUrl(fullUrl, research)
   assert.equal(fullDecoded.error, undefined)
   assert.deepEqual(fullDecoded.state.overrides.ascendancy, fullOverrides.ascendancy)
@@ -532,7 +532,7 @@ test('Share URL asc parameter encodes, round-trips, and rejects malformed Lich t
     ascendancy: { class: 'lich', necromantic_conduit: true, necromantic_conduit_uptime: 0.667 },
   }
   const fracUrl = encodeShareUrl({ overrides: fracOverrides, metric: 'averageDps', case: 'default', includeSupportVariants: false })
-  assert.equal(fracUrl, '?v=3&asc=lich.nc.u66_7')
+  assert.equal(fracUrl, '?v=4&asc=lich.nc.u66_7')
   const fracDecoded = decodeShareUrl(fracUrl, research)
   assert.equal(fracDecoded.error, undefined)
   assert.deepEqual(fracDecoded.state.overrides.ascendancy, fracOverrides.ascendancy)

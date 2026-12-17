@@ -120,7 +120,7 @@ test('all 21 Class A unique items have verified IDs, conservative midpoints, val
 })
 
 test('midpoint deltas apply, replace, remove, clamp safely, and preserve manual edits without double-counting', () => {
-  const start = { ...publicDefaultInputs }
+  const start = { ...publicDefaultInputs, spirit: 100, gem_level_bonus: 0 }
 
   // Enfolding Dawn (+100 Spirit): 100 -> 200
   const withDawn = toggleUniqueInOverrides(start, 'enfolding-dawn', true)
@@ -222,7 +222,7 @@ test('midpoint deltas apply, replace, remove, clamp safely, and preserve manual 
 
 test('slot exclusivity: 2 rings coexist, Chober Chaber clears weapon/sceptre/offhand and switches Stoic/Rattling to Other', () => {
   // Two distinct rings coexist
-  const withVentors = toggleUniqueInOverrides(publicDefaultInputs, 'ventors-gamble', true)
+  const withVentors = toggleUniqueInOverrides({ ...publicDefaultInputs, spirit: 100 }, 'ventors-gamble', true)
   assert.equal(withVentors.overrides.spirit, 110)
   const withTwoRings = toggleUniqueInOverrides(withVentors.overrides, 'heartbound-loop', true)
   assert.deepEqual(withTwoRings.overrides.uniques, ['heartbound-loop', 'ventors-gamble'])
@@ -231,7 +231,7 @@ test('slot exclusivity: 2 rings coexist, Chober Chaber clears weapon/sceptre/off
 
   // 1H weapon + off-hand unique pair fills both hands and switches Rattling/Stoic sceptre to Other (preventing 3 hand items)
   // Case 1: Rattling Sceptre + Trenchtimbre (OK) -> + Prism Guardian (both hands full -> Other)
-  const rattlingBase = { ...publicDefaultInputs, free_warriors_from_sceptre: 2 }
+  const rattlingBase = { ...publicDefaultInputs, spirit: 100, gem_level_bonus: 0, free_warriors_from_sceptre: 2 }
   const rattlingWithTrench = toggleUniqueInOverrides(rattlingBase, 'trenchtimbre', true)
   assert.equal(rattlingWithTrench.switchedSceptreToOther, false)
   assert.equal(rattlingWithTrench.sceptreConflict, undefined)
@@ -263,7 +263,7 @@ test('slot exclusivity: 2 rings coexist, Chober Chaber clears weapon/sceptre/off
   assert.equal(rattlingWithCarrionAndTrench.sceptreConflict?.kind, 'hands-full')
 
   // Case 3: Stoic Sceptre (Discipline Lv 7) + Trenchtimbre -> + Carrion Call switches Stoic Discipline off cleanly
-  const stoicBase = { ...publicDefaultInputs, free_warriors_from_sceptre: 0, discipline_level: 7 }
+  const stoicBase = { ...publicDefaultInputs, spirit: 100, gem_level_bonus: 0, free_warriors_from_sceptre: 0, discipline_level: 7 }
   const stoicWithTrench = toggleUniqueInOverrides(stoicBase, 'trenchtimbre', true)
   assert.equal(stoicWithTrench.switchedSceptreToOther, false)
   assert.equal(stoicWithTrench.overrides.discipline_level, 7)
@@ -411,7 +411,7 @@ test('share URL (uniq=...), Super copy provenance/sources, and default share URL
     uniques: ['enfolding-dawn', 'bones-of-ullr'],
   }
   const query = encodeShareUrl({ ...baseState, overrides: equippedOverrides }, research)
-  assert.equal(query, '?v=3&spirit=200&uniq=bones-of-ullr,enfolding-dawn&ullr=25')
+  assert.equal(query, '?v=4&spirit=200&uniq=bones-of-ullr,enfolding-dawn&ullr=25')
 
   const decoded = decodeShareUrl(query, research)
   assert.equal(decoded.error, undefined)
@@ -662,7 +662,7 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
           isOpen: drawer.open,
           slotGroupCount: drawer.querySelectorAll('[data-unique-slot-group]').length,
           uniqueRowCount: drawer.querySelectorAll('[data-unique-id]').length,
-          spiritHelperHint: drawer.querySelector('.unique-items-hint')?.innerText?.trim() ?? '',
+          uniqueHint: drawer.querySelector('.unique-items-hint')?.innerText?.trim() ?? '',
           linkInsideLabel: Boolean(dawnSourceLink.closest('label')),
           linkTarget: dawnSourceLink.getAttribute('target'),
           linkRel: dawnSourceLink.getAttribute('rel'),
@@ -675,8 +675,10 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
       assert.equal(openCheck.isOpen, true)
       assert.equal(openCheck.slotGroupCount, 8, `${viewport.width}px: 8 gear slot groups`)
       assert.equal(openCheck.uniqueRowCount, 21, `${viewport.width}px: 21 Class A unique items`)
-      assert.match(openCheck.spiritHelperHint, /Spirit helper/, `${viewport.width}px: Spirit helper double-count hint visible`)
-      assert.doesNotMatch(openCheck.spiritHelperHint, /;/, `${viewport.width}px: Spirit helper hint has zero semicolons`)
+      assert.match(openCheck.uniqueHint, /Spirit helper/, `${viewport.width}px: Spirit helper double-count hint visible`)
+      assert.match(openCheck.uniqueHint, /Stage presets include Spirit and \+ Minion skill levels from rare gear/)
+      assert.match(openCheck.uniqueHint, /unique Body Armour, Amulet, or Helmet replaces a rare, subtract any Spirit or minion level roll/)
+      assert.doesNotMatch(openCheck.uniqueHint, /;/, `${viewport.width}px: Spirit helper hint has zero semicolons`)
       assert.equal(openCheck.linkInsideLabel, false, `${viewport.width}px: source link is not nested inside checkbox label`)
       assert.equal(openCheck.linkTarget, '_blank')
       assert.equal(openCheck.linkRel, 'noopener noreferrer')
@@ -710,11 +712,11 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
           pageOverflowAfterPick: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         }
       })()`)
-      assert.equal(afterPick.spirit, '200', `${viewport.width}px: Enfolding Dawn fills Spirit 100 -> 200`)
+      assert.equal(afterPick.spirit, '320', `${viewport.width}px: Enfolding Dawn fills Spirit 220 -> 320`)
       assert.equal(afterPick.ullr, '25', `${viewport.width}px: Bones of Ullr fills Undead efficiency 0 -> 25`)
       assert.equal(afterPick.summaryText, 'Unique items (optional) · Bones of Ullr · Enfolding Dawn')
       assert.equal(afterPick.clearButtonVisible, true)
-      assert.match(afterPick.search, /spirit=200/)
+      assert.match(afterPick.search, /spirit=320/)
       assert.match(afterPick.search, /uniq=bones-of-ullr,enfolding-dawn/)
       assert.match(afterPick.search, /ullr=25/)
       assert.equal(afterPick.pageOverflowAfterPick, 0, `${viewport.width}px: 0 overflow after picking uniques`)
@@ -744,8 +746,8 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
             search: location.search,
           }
         })()`)
-        assert.equal(afterSwap.spirit, '200', 'Spirit: 200 - 100 (Enfolding Dawn) + 50 (Pariah) + 50 (Chober) = 200')
-        assert.equal(afterSwap.bonus, '2', 'Chober Chaber fills +2 Minion skill levels')
+        assert.equal(afterSwap.spirit, '320', 'Spirit: 320 - 100 (Enfolding Dawn) + 50 (Pariah) + 50 (Chober) = 320')
+        assert.equal(afterSwap.bonus, '3', 'Chober Chaber adds +2 to the starting +1 Minion skill levels')
         assert.equal(afterSwap.sceptreOtherChecked, true, 'Chober Chaber switches Rattling Sceptre to Other / no sceptre')
         assert.equal(afterSwap.dawnChecked, false)
         assert.equal(afterSwap.pariahChecked, true)
@@ -754,7 +756,7 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
         assert.match(afterSwap.noticeText, /Subtract any replaced sceptre's Spirit from Total Spirit/)
         assert.match(afterSwap.noticeText, /Sceptre ally mods/)
         assert.match(afterSwap.search, /fw=0/)
-        assert.match(afterSwap.search, /bonus=2/)
+        assert.match(afterSwap.search, /bonus=3/)
 
         // Save inputs -> reload clean root URL -> verify localStorage restored uniques & inputs without double-counting
         await cdp.evaluate(page.sessionId, `(() => {
@@ -768,8 +770,8 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
         const storedRaw = await cdp.evaluate(page.sessionId, `localStorage.getItem('path-of-summoner:inputs:v1')`)
         const storedParsed = JSON.parse(storedRaw)
         assert.deepEqual(storedParsed.uniques, ['bones-of-ullr', 'chober-chaber', 'pariahs-embrace'])
-        assert.equal(storedParsed.spirit, 200)
-        assert.equal(storedParsed.gem_level_bonus, 2)
+        assert.equal(storedParsed.spirit, 320)
+        assert.equal(storedParsed.gem_level_bonus, 3)
 
         await page.reload(`${server.origin}/`)
         await cdp.until(page.sessionId, settledExpr, 'restored localStorage search settled')
@@ -783,9 +785,9 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
             choberChecked: document.querySelector('input[name="unique-item-chober-chaber"]').checked,
           }
         })()`)
-        assert.equal(restored.spirit, '200', 'Reloaded Spirit stays 200 without double-counting')
+        assert.equal(restored.spirit, '320', 'Reloaded Spirit stays 320 without double-counting')
         assert.equal(restored.ullr, '25')
-        assert.equal(restored.bonus, '2')
+        assert.equal(restored.bonus, '3')
         assert.equal(restored.choberChecked, true)
         assert.match(restored.summaryText, /Bones of Ullr · Chober Chaber \(\+1 more\)/)
 
@@ -795,7 +797,7 @@ test('real Chrome 4-viewport verification (390, 1279, 1280, 1607 px): drawer UX,
         })()`)
         await cdp.until(
           page.sessionId,
-          `location.search === '' && document.querySelector('#minion-planning').elements.namedItem('spirit').value === '100' && ${settledExpr}`,
+          `location.search === '' && document.querySelector('#minion-planning').elements.namedItem('spirit').value === '220' && ${settledExpr}`,
           'Reset restores default state and clean URL',
         )
         const afterReset = await cdp.evaluate(page.sessionId, `(() => ({

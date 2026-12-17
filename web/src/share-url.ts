@@ -3,7 +3,7 @@ import { isBossPresetId } from './boss-presets.ts'
 import { canonicalUniqueIds, findUniqueSlotConflicts, isUniqueItemId, type UniqueItemId } from './unique-items.ts'
 import { ascendancyClassLabels, ascendancyOverrideForClass, defaultArmourBreakHorizonSeconds, defaultRageMode, defaultRankingObjective, infernalistNodeKeys, infernalistNodes, isAscendancyClass, isRageMode, isRankingObjective, lichMaxManaLimit, lichNodeKeys, lichNodes, lichUnscoredNodeKeys, mapModifierLimits, rageModes, sceptreAddedMax, sceptreModLimits, type DamageMetric, type HitRange, type InfernalistAscendancyOverrides, type InfernalistNodeKey, type LichAscendancyOverrides, type LichNodeKey, type MapModifiers, type RankingObjective, type SceptreMods } from './minion-budget.ts'
 import { comparisonCaseLabels, prepareMinionComparison, type MinionComparisonCase, type MinionComparisonResearch } from './minion-comparison.ts'
-import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalProgressionStage, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultProgressionStage, defaultPublicJournal, defaultSupportSockets, isKnownReservationPassive, isProgressionStage, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
+import { attributeLabels, canonicalAscendancy, canonicalAttributeLimits, canonicalMapModifiers, canonicalProgressionStage, canonicalSceptreMods, canonicalSkillGemsByLevel, canonicalSupportGemsByLevel, defaultGemLevel, defaultGemQuality, defaultProgressionStage, defaultPublicJournal, defaultSupportSockets, getProgressionStage, isKnownReservationPassive, isProgressionStage, skillGemLevels, supportAttributes, supportGemLevels, type Attribute, type CustomReservationModifier, type PlanningJournal, type PlanningOverrides, type SkillGemLevel, type SkillGemLevelCount, type SupportGemLevel, type SupportGemLevelCount } from './minion-planning.ts'
 
 export interface ShareState {
   overrides: PlanningOverrides
@@ -13,16 +13,28 @@ export interface ShareState {
   case: MinionComparisonCase
   includeSupportVariants: boolean
 }
-export type ShareVersion = '1' | '2' | '3'
+export type ShareVersion = '1' | '2' | '3' | '4'
 export interface ShareDecodeResult { hasParams: boolean; version?: ShareVersion; state?: ShareState & { objective: RankingObjective }; error?: string }
 
-export const shareVersion = '3'
+export const shareVersion = '4'
 export const legacyV1FreeWarriors = 2
 export const legacyV2FreeWarriors = 0
+export const legacyPreV4Spirit = 100
+export const legacyPreV4GemLevelBonus = 0
+const defaultStage = getProgressionStage(defaultProgressionStage)
 // Public calculator defaults. A link omits any field equal to these values.
-export const publicDefaultBudget = { spirit: 100, free_warriors_from_sceptre: 2, bones_of_ullr_efficiency_percent: 0, gem_level_bonus: 0 }
-export const publicDefaultLevels = { effective_level: defaultGemLevel, warrior_follows_common_level: true }
-export const publicDefaultInputs: PlanningOverrides = { ...publicDefaultLevels, ...publicDefaultBudget, groups: { warrior: { effective_level: defaultGemLevel } } }
+export const publicDefaultBudget = {
+  spirit: defaultStage.spirit,
+  free_warriors_from_sceptre: defaultStage.free_warriors_from_sceptre,
+  bones_of_ullr_efficiency_percent: 0,
+  gem_level_bonus: defaultStage.gem_level_bonus,
+}
+export const publicDefaultLevels = { effective_level: defaultStage.effective_level, warrior_follows_common_level: true }
+export const publicDefaultInputs: PlanningOverrides = {
+  ...publicDefaultLevels,
+  ...publicDefaultBudget,
+  groups: { warrior: { effective_level: defaultStage.effective_level + defaultStage.gem_level_bonus } },
+}
 const metrics: DamageMetric[] = ['averageDps', 'singleTarget', 'multipleMobs']
 const defaultState = { metric: 'averageDps' as DamageMetric, case: 'default' as MinionComparisonCase, includeSupportVariants: false }
 
@@ -80,14 +92,15 @@ export interface ShareParamDoc {
   versions: readonly ShareVersion[]
   versionNote?: string
 }
-const allShareVersions: readonly ShareVersion[] = ['1', '2', shareVersion]
+const stageVersions: readonly ShareVersion[] = ['3', shareVersion]
+const allShareVersions: readonly ShareVersion[] = ['1', '2', '3', shareVersion]
 const keyList = (keys: readonly string[]) => keys.join(', ')
 export const shareParams: readonly Param[] = params
 export const shareParamDocs: Readonly<Record<Param, ShareParamDoc>> = {
-  v: { meaning: `Share link format version. New links write v=${shareVersion}, and older v=1 and v=2 links still load.`, versions: allShareVersions, versionNote: 'v=1 links also keep Infernal Hound unlocked for non-Infernalist setups unless groups.hound.unlocked=false is explicit.' },
-  stage: { meaning: 'Step 0 progression stage preset id. Omitted means the default stage.', versions: [shareVersion], versionNote: `Read only from v=${shareVersion} links. Older links ignore it.` },
-  spirit: { meaning: `Total Spirit. Omitted means ${publicDefaultBudget.spirit}.`, versions: allShareVersions },
-  fw: { meaning: 'Free Skeletal Warriors granted by the sceptre at 0 Spirit.', versions: allShareVersions, versionNote: `When omitted, v=1 links mean ${legacyV1FreeWarriors} and v=2 links mean ${legacyV2FreeWarriors}.` },
+  v: { meaning: `Share link format version. New links write v=${shareVersion}, and older v=1 through v=3 links still load.`, versions: allShareVersions, versionNote: 'v=1 links also keep Infernal Hound unlocked for non-Infernalist setups unless groups.hound.unlocked=false is explicit.' },
+  stage: { meaning: 'Step 0 progression stage preset id. Omitted means the default stage.', versions: stageVersions, versionNote: 'Versions 1 and 2 ignore it.' },
+  spirit: { meaning: `Total Spirit. Omitted means ${legacyPreV4Spirit} in v=1 through v=3 and ${publicDefaultBudget.spirit} in v=${shareVersion}.`, versions: allShareVersions },
+  fw: { meaning: 'Free Skeletal Warriors granted by the sceptre at 0 Spirit.', versions: allShareVersions, versionNote: `Omitted means ${legacyV2FreeWarriors} in v=2 and ${legacyV1FreeWarriors} in v=1 and v=3. In v=${shareVersion}, omitted means ${publicDefaultBudget.free_warriors_from_sceptre}.` },
   disc: { meaning: 'Stoic Sceptre Discipline aura gem level.', versions: allShareVersions },
   smods: { meaning: `Sceptre ally modifiers as key:value pairs (${keyList(sceptreModParamKeys)}). Added damage keys take a min-max range.`, versions: allShareVersions },
   asc: { meaning: 'Ascendancy class, plus dot-separated node tokens for Infernalist and Lich.', versions: allShareVersions },
@@ -95,7 +108,7 @@ export const shareParamDocs: Readonly<Record<Param, ShareParamDoc>> = {
   boss: { meaning: 'Endgame boss preset id.', versions: allShareVersions },
   uniq: { meaning: 'Comma-separated unique item ids.', versions: allShareVersions },
   lvl: { meaning: `Common minion gem level. Omitted means ${defaultGemLevel}.`, versions: allShareVersions },
-  bonus: { meaning: '+ Minion skill levels from gear.', versions: allShareVersions },
+  bonus: { meaning: `+ Minion skill levels from gear. Omitted means ${legacyPreV4GemLevelBonus} in v=1 through v=3 and ${publicDefaultBudget.gem_level_bonus} in v=${shareVersion}.`, versions: allShareVersions },
   qual: { meaning: 'Common gem quality percent.', versions: allShareVersions },
   skinv: { meaning: 'Owned Uncut Skill Gems by level as LEVELxCOUNT entries, where inf means unlimited.', versions: allShareVersions },
   sock: { meaning: `Default support sockets per skill. Omitted means ${defaultSupportSockets}.`, versions: allShareVersions },
@@ -439,18 +452,19 @@ const onlyKeys = (value: unknown, allowed: string[], label: string): Plain => {
 export function decodeShareUrl(search: string, research: MinionComparisonResearch, journal: PlanningJournal = defaultPublicJournal): ShareDecodeResult {
   let query: URLSearchParams
   try { query = new URLSearchParams(search) } catch { return { hasParams: false } }
-  const relevantParams = query.get('v') === shareVersion ? params : params.filter(param => param !== 'stage')
+  const version = query.get('v')
+  const hasStage = stageVersions.some(stageVersion => stageVersion === version)
+  const relevantParams = hasStage ? params : params.filter(param => param !== 'stage')
   if (!relevantParams.some(param => query.has(param))) return { hasParams: false }
   try {
     if (query.getAll('v').length > 1) fail('The v setting appears more than once.')
     const raw = (param: Param) => query.get(param) ?? undefined
-    const version = raw('v')
-    if (version === undefined) fail('Shared link is missing its version.')
-    if (version !== '1' && version !== '2' && version !== shareVersion) fail('Shared link version is not supported.')
+    if (version === null) fail('Shared link is missing its version.')
+    if (!allShareVersions.some(supported => supported === version)) fail('Shared link version is not supported.')
     for (const param of relevantParams) if (query.getAll(param).length > 1) fail(`The ${param} setting appears more than once.`)
     const groupIds = research.planning_catalog.skills.map(skill => skill.id)
     const overrides: PlanningOverrides = {}
-    if (version === shareVersion) {
+    if (hasStage) {
       const rawStage = raw('stage')
       if (rawStage !== undefined) {
         if (!isProgressionStage(rawStage)) return fail('Progression stage is not a known option.')
@@ -458,16 +472,11 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
       }
     }
     const integerParam = (param: Param, label: string, min = 0, max?: number) => { const value = raw(param); return value === undefined ? undefined : parseInteger(value, label, min, max) }
-    overrides.spirit = integerParam('spirit', 'Spirit')
+    overrides.spirit = integerParam('spirit', 'Spirit') ?? (version === shareVersion ? publicDefaultBudget.spirit : legacyPreV4Spirit)
     overrides.free_warriors_from_sceptre = integerParam('fw', 'Free Warriors')
     overrides.discipline_level = integerParam('disc', 'Discipline level', 1, 20)
-    // Legacy v=1 links omitted fw when using the Rattling Sceptre default (2 free Warriors),
-    // even when disc was present (which intentionally surfaced the sceptre-overlap diagnostic).
-    // v=2 links (created between pos-bc94 and pos-hyp7.1) omitted fw when using the neutral 0 free Warriors default.
-    if (overrides.free_warriors_from_sceptre === undefined) {
-      if (version === '1') overrides.free_warriors_from_sceptre = legacyV1FreeWarriors
-      else if (version === '2') overrides.free_warriors_from_sceptre = legacyV2FreeWarriors
-    }
+    // Legacy defaults also apply when disc is present so v=1 retains the sceptre-overlap diagnostic.
+    if (version !== shareVersion) overrides.free_warriors_from_sceptre ??= version === '2' ? legacyV2FreeWarriors : legacyV1FreeWarriors
     if (raw('smods') !== undefined) {
       const nonnegDecimal = /^(?:\d+\.?\d*|\.\d+)$/
       const rangePattern = /^((?:\d+\.?\d*|\.\d+))-((?:\d+\.?\d*|\.\d+))$/
@@ -579,7 +588,7 @@ export function decodeShareUrl(search: string, research: MinionComparisonResearc
       overrides.uniques = validatedIds
     }
     overrides.effective_level = integerParam('lvl', 'Common gem level', 1, 20)
-    overrides.gem_level_bonus = integerParam('bonus', 'Gem level bonus')
+    overrides.gem_level_bonus = integerParam('bonus', 'Gem level bonus') ?? (version === shareVersion ? publicDefaultBudget.gem_level_bonus : legacyPreV4GemLevelBonus)
     overrides.quality = integerParam('qual', 'Gem quality')
     if (raw('skinv') !== undefined) {
       const entries = parseList(raw('skinv')!, 'Skill gems by level').map(item => {
