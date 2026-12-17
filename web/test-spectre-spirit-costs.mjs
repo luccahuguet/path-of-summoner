@@ -128,7 +128,7 @@ test('all 9 modeled Bind Spectres have exact 1.0 creator-observation or retained
   assert.match(research.budget_note, /https:\/\/youtu\.be\/_sgbRRJrWIw/)
   assert.match(research.budget_note, /Vaal Guard \(32\)/)
   assert.match(research.budget_note, /Plague Harvester \(60\)/)
-  assert.match(research.budget_note, /Forgotten Stag \(65\)/)
+  assert.match(research.budget_note, /Forgotten Stag is hidden while we model its Corrupted Blood spread\. The retained GhazzyTV 1\.0 Spirit observation is 65\./)
   assert.match(research.budget_note, /Powered Zealot is hidden while we fix its Spark damage model\. Its pre-1\.0 Spirit estimate is 55\./)
   assert.match(research.budget_note, /pre-1\.0/)
 })

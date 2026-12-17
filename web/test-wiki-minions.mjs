@@ -185,12 +185,20 @@ test('built web/dist emits /wiki/, /wiki/minions/, every modeled minion page, st
 
   const hubHtml = readFileSync(hubPath, 'utf8')
   const indexHtml = readFileSync(indexPath, 'utf8')
-  const zealotPage = readFileSync(join(distDir, 'wiki', 'minions', 'powered-zealot', 'index.html'), 'utf8')
-  assert.match(indexHtml, /data-minion-card="powered-zealot"(?:(?!<\/article>)[\s\S])*Hidden in calculator/)
-  for (const html of [indexHtml, zealotPage]) {
-    assert.match(extractVisibleText(html), /Powered Zealot is hidden while we fix its Spark damage model\. It is temporarily excluded from rankings\./)
+  for (const [id, reason] of [
+    ['powered-zealot', 'Powered Zealot is hidden while we fix its Spark damage model'],
+    ['forgotten-stag', 'Forgotten Stag is hidden while we model its Corrupted Blood spread'],
+  ]) {
+    const page = readFileSync(join(distDir, 'wiki', 'minions', id, 'index.html'), 'utf8')
+    const card = indexHtml.match(new RegExp(`data-minion-card="${id}"([\\s\\S]*?)</article>`))?.[1]
+    assert.ok(card, `${id} is listed on the wiki index`)
+    for (const html of [card, page]) {
+      const visible = extractVisibleText(html)
+      assert.match(visible, /Hidden in calculator/)
+      assert.ok(visible.includes(`${reason}. It is temporarily excluded from rankings.`))
+      assert.doesNotMatch(visible, /;/)
+    }
   }
-  assert.match(extractVisibleText(zealotPage), /Hidden in calculator/)
 
   assert.ok(hubHtml.includes('href="/wiki/minions/"'), '/wiki/index.html must link to /wiki/minions/')
   assert.ok(hubHtml.includes('href="/"'), '/wiki/index.html must link back to the calculator')

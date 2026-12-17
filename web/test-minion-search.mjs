@@ -507,6 +507,7 @@ test('scenario batches preserve standalone output, replay validation and owned c
 test('Rage I search counts and best lineup, melee compatibility, alias normalization and exclusions', () => {
   const [b, r] = fresh()
   delete r.planning_catalog.skills.find(skill => skill.id === 'powered-zealot').disabled_reason
+  delete r.planning_catalog.skills.find(skill => skill.id === 'forgotten-stag').disabled_reason
   const snapshot = normalizeMinionPlanning(b, r, {
     spirit: 60, effective_level: 14, quality: 0, support_sockets: 2,
     groups: { 'wolf-pack': { summoned: true }, 'rhoa-companion': { summoned: true }, 'vaal-guard': { summoned: true }, 'gargantuan-wasp': { summoned: true }, 'plague-harvester': { summoned: true }, 'powered-zealot': { summoned: true }, 'unearthed-runecaster': { summoned: true }, 'faridun-impaler': { summoned: true }, 'forgotten-stag': { summoned: true }, hound: { summoned: true } },
@@ -564,6 +565,7 @@ test('Rage I search counts and best lineup, melee compatibility, alias normaliza
 test('Rapid Attacks I compatibility, alias normalization, exclusions, and Lucca stream Str-limited Warrior exact parity', () => {
   const [b, r] = fresh()
   delete r.planning_catalog.skills.find(skill => skill.id === 'powered-zealot').disabled_reason
+  delete r.planning_catalog.skills.find(skill => skill.id === 'forgotten-stag').disabled_reason
   const attackGroups = ['warrior', 'sniper', 'arsonist', 'reaver', 'brute', 'hound', 'wolf-pack', 'rhoa-companion', 'ravenous-swarm', 'vaal-guard', 'gargantuan-wasp', 'plague-harvester', 'faridun-impaler', 'forgotten-stag']
   const nonAttackGroups = ['frost-mage', 'storm-mage', 'cleric', 'frost-wraith', 'lightning-wraith', 'powered-zealot', 'unearthed-runecaster']
   const wide = normalizeMinionPlanning(b, r, {

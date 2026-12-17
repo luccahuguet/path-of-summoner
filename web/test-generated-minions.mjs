@@ -1105,7 +1105,11 @@ test('collapsible minion pool filters eligibility and preserves inclusion choice
   assert.equal(view.control('frost-wraith-presence').props['aria-describedby'], 'frost-wraith-bind-location')
   assertAbsent(bindLocation('powered-zealot'))
   assertAbsent(view.control('powered-zealot-presence'))
+  assertAbsent(bindLocation('forgotten-stag'))
+  assertAbsent(view.control('forgotten-stag-presence'))
   assert.match(text(pool().parent), /Powered Zealot is hidden while we fix its Spark damage model\./)
+  assert.match(text(pool().parent), /Forgotten Stag is hidden while we model its Corrupted Blood spread\./)
+  assert.equal(view.nodes().filter(node => node.props?.['data-bind-location']).length, 7)
   assertAbsent(bindLocation('frost-mage'))
   assert.equal(view.control('frost-mage-presence').props['aria-describedby'], undefined)
   assert.equal(view.control('frost-wraith-presence').props.checked, true)
@@ -3421,8 +3425,8 @@ test('ranked lineup cards and copied summaries show the compact Spectre 1.0 esti
   const viewModule = await views(t)
   const label = viewModule.spectreEstimateChipLabel, detail = viewModule.spectreEstimateDetail
   assert.equal(label, 'Spectre · 1.0 estimate')
-  assert.equal(detail, "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Vaal Guard (32), Plague Harvester (60) and Forgotten Stag (65) use GhazzyTV 1.0 creator-observation Spirit defaults (2026-12-13, base vs build-reduced unknown), while other Spectres keep pre-1.0 costs.")
-  const note = "Note: Spectre · 1.0 estimate. Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Vaal Guard (32), Plague Harvester (60) and Forgotten Stag (65) use GhazzyTV 1.0 creator-observation Spirit defaults (2026-12-13, base vs build-reduced unknown), while other Spectres keep pre-1.0 costs."
+  assert.equal(detail, "Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Vaal Guard (32) and Plague Harvester (60) use GhazzyTV 1.0 creator-observation Spirit defaults (2026-12-13, base vs build-reduced unknown), while other Spectres keep pre-1.0 costs.")
+  const note = "Note: Spectre · 1.0 estimate. Spell damage uses 1.0 Summon Spectre ×1.25 without the pre-1.0 attack ratio. Attack Spectres keep pinned 1.0 actor tables and estimated attack scaling. Vaal Guard (32) and Plague Harvester (60) use GhazzyTV 1.0 creator-observation Spirit defaults (2026-12-13, base vs build-reduced unknown), while other Spectres keep pre-1.0 costs."
   assert.equal(viewModule.spectreEstimateCopyNote, note)
   assert.equal('spectrePre1Warning' in viewModule, false, 'The poe2-lln.12 warning box copy is gone')
   for (const value of [label, detail, note]) assert.doesNotMatch(value, /;/)
@@ -4563,7 +4567,7 @@ test('Check my current army sandbox loads ranked armies, compares locally and ne
   assert.equal(view.control('sandbox-add').props.disabled, false)
   view.control('sandbox-add').props.onClick()
   const picker = view.control(`sandbox-group-${top.candidate.allocations.length}`)
-  assert.ok(!picker.children.some(option => option.props?.value === 'powered-zealot'))
+  assert.ok(!picker.children.some(option => ['powered-zealot', 'forgotten-stag'].includes(option.props?.value)))
   assert.equal(view.nodes().filter(node => node.props?.class === 'sandbox-row').length, top.candidate.allocations.length + 1)
   view.control('sandbox-clear').props.onClick()
   assert.equal(view.nodes().filter(node => node.props?.class === 'sandbox-row').length, 0)
@@ -4678,7 +4682,7 @@ test('Spectre base Spirit inputs show catalog costs, update live badges and requ
   assert.ok(baseSpiritPanel, 'Custom base Spirit on your gems sits inside Advanced assumptions')
   assert.equal(baseSpiritPanel.props.open, undefined, 'Custom base Spirit on your gems starts collapsed')
   assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'summary')), 'Custom base Spirit on your gems')
-  assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'p')), 'Catalog 1.0 table costs, GhazzyTV 1.0 creator observations (Vaal Guard 32, Plague Harvester 60, Forgotten Stag 65), and pre-1.0 costs for other Spectres are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
+  assert.equal(text(baseSpiritPanel.children.find(n => n.type === 'p')), 'Catalog 1.0 table costs, GhazzyTV 1.0 creator observations (Vaal Guard 32 and Plague Harvester 60), and pre-1.0 costs for other Spectres are used by default. Enter the base Spirit shown on your skill gem before reservation efficiency. Bones of Ullr and passives apply on top.')
   assert.equal(view.nodes().filter(n => n.props?.class === 'minion-pool-setting').length, 0, 'Minion pool no longer renders inline Spectre base Spirit rows')
   for (const skill of research.planning_catalog.skills.filter(s => !s.disabled_reason)) {
     const input = view.control(`${skill.id}-base-spirit`)
@@ -5345,7 +5349,7 @@ test('automatic-attacks-only scope, command labels in MinionPool, and collapsed 
   assert.equal(scopeMatches, 1, 'Automatic-attacks-only scope sentence appears exactly once on the page')
   assert.match(page, /<ul class="assumptions-summary">/)
   assert.match(page, /<strong>Automatic attacks only<\/strong> — triggered command skills \(Gas Arrow, Explosive Demise, Death Storm, Enrage, Shattering Roar, Instability\) are not scored, and Skeletal Frost Mage&#39;s Ice Armour is off by default \(opt-in Durability only in Advanced assumptions\)\.|<strong>Automatic attacks only<\/strong> — triggered command skills \(Gas Arrow, Explosive Demise, Death Storm, Enrage, Shattering Roar, Instability\) are not scored, and Skeletal Frost Mage's Ice Armour is off by default \(opt-in Durability only in Advanced assumptions\)\./)
-  assert.match(page, /<strong>Spectre estimates<\/strong> — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification\. Vaal Guard \(32\), Plague Harvester \(60\) and Forgotten Stag \(65\) use GhazzyTV 1\.0 creator observations \(base vs build-reduced unknown\), while other Spectre Spirit costs still use PoB2(?:'|&#39;)s pre-1\.0 formula\./)
+  assert.match(page, /<strong>Spectre estimates<\/strong> — Bind Spectre spell and attack scaling remain 1\.0 estimates pending live verification\. Vaal Guard \(32\) and Plague Harvester \(60\) use GhazzyTV 1\.0 creator observations \(base vs build-reduced unknown\), while other Spectre Spirit costs still use PoB2(?:'|&#39;)s pre-1\.0 formula\./)
   assert.match(page, /<strong>Partial profiles<\/strong> — Brute stun payoff, Cleric healing and revival, Reaver intrinsic Rage speed, Wolf Leap Slam and Rhoa riding are unmodeled, so those minions are undervalued here\./)
   assert.match(page, new RegExp(`<details class="assumptions-full"><summary>All ${research.planning_catalog.limits.length} model limits and data notes</summary><ul class="assumptions-list">`), 'Full catalog limits sit inside a collapsed-by-default disclosure')
 
@@ -5694,7 +5698,7 @@ test('lineup cards label Score and chips with Durability, collapse theorycrafter
 test('plain hero badge, monochrome setup input SVG icons, and collapsed Bones of Ullr drawer render cleanly', async t => {
   const ssr = await views(t)
   const page = render(() => ssr.MinionOptions())
-  assert.match(page, /<p class="patch-badge">Updated for 1\.0\.0 game data\. Spectre scaling is an estimate, Vaal Guard, Plague Harvester and Forgotten Stag Spirit use 1\.0 creator observations, and other Spectre costs are pre-1\.0\.<\/p>/)
+  assert.match(page, /<p class="patch-badge">Updated for 1\.0\.0 game data\. Spectre scaling is an estimate, Vaal Guard and Plague Harvester Spirit use 1\.0 creator observations, and other Spectre costs are pre-1\.0\.<\/p>/)
   assert.ok(page.includes(`Patch ${research.planning_catalog.source.game_patch}`), 'Exact patch provenance remains in assumptions panel')
   assert.ok(page.includes(`Checked ${research.checked_on}`), 'Checked date remains in assumptions panel')
 
@@ -5897,6 +5901,7 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   assert.equal(text(disableBtn()), 'Disable all')
   assert.equal(disableBtn().props.disabled, false, 'Disable all starts enabled at level 7 because 6 minions are checked')
   assertAbsent(view.control('hound-presence'), 'Infernal Hound starts locked and hidden for non-Infernalists')
+  assert.equal(view.nodes().filter(n => n.type === 'input' && n.props?.name?.endsWith('-presence')).length, 12)
   const poolNote = text(poolNode())
   assert.ok(poolNote.includes('Disable all clears any pins.'), 'Helper text explains that Disable all clears pins')
   assert.ok(!poolNote.includes(';'), 'MinionPool copy contains no semicolons')
@@ -5909,7 +5914,7 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   assert.ok(view.control('hound-presence'), 'Selecting Infernalist unlocks Hound in Step 2')
   assert.equal(view.control('hound-presence').props.checked, false)
 
-  // 1. Enable all at level 7: enables all 7 eligible minions, never enables locked skills, preserves free_warriors_from_sceptre = 0 and loyal_pack.
+  // 1. Enable all at level 7: enables all eligible minions, preserves free_warriors_from_sceptre = 0 and loyal_pack.
   selectSceptreOption(view, 'other')
   view.control('show-unavailable-minions').props.onChange({ currentTarget: { checked: true } })
   enableBtn().props.onClick()
@@ -5939,6 +5944,8 @@ test('MinionPool Enable all and Disable all respect eligibility, Companion limit
   assert.equal(savedAfterEnableAll.free_warriors_from_sceptre, 0)
   assertAbsent(view.control('powered-zealot-presence'))
   assert.equal(savedAfterEnableAll.groups['powered-zealot'], undefined)
+  assertAbsent(view.control('forgotten-stag-presence'))
+  assert.equal(savedAfterEnableAll.groups['forgotten-stag'], undefined)
   for (const id of level7Eligible) assert.equal(savedAfterEnableAll.groups[id]?.summoned, true)
   for (const id of level7Locked) assert.equal(savedAfterEnableAll.groups[id]?.summoned, undefined, `Locked ${id} has no summoned override`)
   const enableShareQuery = encodeShareUrl({ overrides: savedAfterEnableAll, metric: 'averageDps', objective: 'balanced', case: 'default', includeSupportVariants: false })
@@ -6091,7 +6098,7 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
 
   // Every selectable skill appears in catalog order with level-scaled placeholders.
   const allSkills = research.planning_catalog.skills.filter(s => !s.disabled_reason)
-  assert.equal(allSkills.length, 20)
+  assert.equal(allSkills.length, 19)
   assert.equal(panel().props.open, undefined, 'Custom base Spirit disclosure starts collapsed')
   assert.equal(summary(), 'Custom base Spirit on your gems')
   assert.equal(resetCosts().props.disabled, true)
@@ -6118,7 +6125,7 @@ test('Custom base Spirit overrides work for every modeled minion and companion, 
   assert.equal(baseSpiritFieldCaption('lightning-wraith'), 'Blank uses pre-1.0 Spectre cost')
   assert.equal(baseSpiritFieldCaption('vaal-guard'), 'Blank uses 1.0 creator observation (base vs build-reduced unknown)')
   assert.equal(baseSpiritFieldCaption('plague-harvester'), 'Blank uses 1.0 creator observation (base vs build-reduced unknown)')
-  assert.equal(baseSpiritFieldCaption('forgotten-stag'), 'Blank uses 1.0 creator observation (base vs build-reduced unknown)')
+  assertAbsent(view.control('forgotten-stag-base-spirit'))
   assertAbsent(view.control('powered-zealot-base-spirit'))
   assert.equal(baseSpiritFieldCaption('hound'), 'Blank uses fixed Spirit cost')
   assert.equal(baseSpiritFieldCaption('wolf-pack'), 'Blank uses fixed Spirit cost')
@@ -6818,6 +6825,9 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
 			<Skill enabled="true">
 				<Gem nameSpec="Spectre: Powered Zealot" skillId="SummonSpectrePlayer" skillMinion="Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning" level="19" quality="20" count="2"/>
 			</Skill>
+			<Skill enabled="true">
+				<Gem nameSpec="Spectre: Forgotten Stag" skillId="SummonSpectrePlayer" skillMinion="Metadata/Monsters/FallenGods/FallenStag" level="19" quality="20" count="2"/>
+			</Skill>
 			<Skill enabled="true" label="Curse">
 				<Gem nameSpec="Despair" skillId="DespairPlayer" level="8" quality="0" enabled="true" count="1"/>
 			</Skill>
@@ -6866,9 +6876,13 @@ test('PoB2 import prefills inputs, reports ignored items, loads sandbox, and Cop
   assert.match(reportText, /Pinpoint Critical/)
   assert.match(reportText, /The Soul Meridian/)
   assert.match(reportText, /Despair/)
-  assert.match(reportText, /Powered Zealot was omitted from this import/)
+  for (const [id, name] of [['powered-zealot', 'Powered Zealot'], ['forgotten-stag', 'Forgotten Stag']]) {
+    const notice = `${name} was omitted from this import because it is currently hidden in the calculator.`
+    assert.equal(reportText.split(notice).length, 2)
+    assert.equal(workers.at(-1).request.options.overrides.groups?.[id], undefined)
+  }
+  assert.doesNotMatch(reportText, /;|Unmodeled Spectres/)
   assert.equal(node(n => n.props?.class === 'pob-import-report').props.role, 'status')
-  assert.equal(workers.at(-1).request.options.overrides.groups?.['powered-zealot'], undefined)
 
   // Complete the worker search with a fast subset result so GeneratedResults + sandbox + Copy PoB render.
   const worker = workers.at(-1)
@@ -11234,23 +11248,27 @@ test('Step 1 and Step 2 defaults hints track the active Step 0 stage preset, hid
   view.dispose()
 })
 
-test('legacy shared and saved Powered Zealot settings are omitted with a non-error notice', async t => {
-  browserStorage(t, {
-    [savedInputsVersionKey]: '4',
-    [savedInputsKey]: JSON.stringify({ spirit: 137, groups: { 'powered-zealot': { summoned: true } }, required_groups: ['powered-zealot'] }),
-  })
+test('legacy shared and saved hidden Spectre settings are omitted with one non-error notice per species', async t => {
+  const { items } = browserStorage(t, { [savedInputsVersionKey]: '4' })
   const requests = []
   const WorkerClass = class { postMessage(request) { requests.push(request) } terminate() {} }
-  const share = decodeShareUrl('?v=3&on=powered-zealot&pin=powered-zealot', research)
-  for (const [source, props] of [['this link', { share }], ['your saved inputs', {}]]) {
-    const view = await clientView(t, WorkerClass, 'default', props)
-    const notice = view.nodes().find(node => node.type === 'p' && text(node).includes(`Powered Zealot was omitted from ${source}`))
-    assert.equal(notice?.props.role, 'status')
-    assert.ok(!text(notice).includes(';'))
-    assertAbsent(view.nodes().find(node => node.props?.role === 'alert'))
-    assertAbsent(view.control('powered-zealot-presence'))
-    assert.ok(!JSON.stringify(requests.at(-1).options.overrides).includes('powered-zealot'))
-    if (!props.share) assert.equal(requests.at(-1).options.overrides.spirit, 137)
-    view.dispose()
+  const hidden = [['powered-zealot', 'Powered Zealot'], ['forgotten-stag', 'Forgotten Stag']]
+  for (const [version, species] of [[3, hidden.slice(0, 1)], [4, hidden.slice(1)], [4, hidden]]) {
+    const ids = species.map(([id]) => id)
+    const share = decodeShareUrl(`?v=${version}&on=${ids.join(',')}&pin=${ids.join(',')}`, research)
+    assert.equal(share.error, undefined)
+    for (const [source, props] of [['this link', { share }], ['your saved inputs', {}]]) {
+      items.set(savedInputsKey, JSON.stringify({ spirit: 137, groups: Object.fromEntries(ids.map(id => [id, { summoned: true }])), required_groups: ids }))
+      const view = await clientView(t, WorkerClass, 'default', props)
+      const notices = view.nodes().filter(node => node.type === 'p' && node.props?.role === 'status' && text(node).includes('was omitted from'))
+      assert.deepEqual(notices.map(text), species.map(([, name]) => `${name} was omitted from ${source} because it is currently hidden in the calculator.`))
+      assertAbsent(view.nodes().find(node => node.props?.role === 'alert'))
+      for (const [id] of hidden) {
+        assertAbsent(view.control(`${id}-presence`))
+        assert.ok(!JSON.stringify(requests.at(-1).options.overrides).includes(id))
+      }
+      if (!props.share) assert.equal(requests.at(-1).options.overrides.spirit, 137)
+      view.dispose()
+    }
   }
 })

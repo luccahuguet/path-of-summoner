@@ -1582,6 +1582,8 @@ The mandatory references gate **passes** (**high** confidence on GGG's Build Pla
 
 Calculator availability (**pos-h645**, checked **2026-12-17**, Content Update **1.0.0**): Powered Zealot is hidden from the calculator list and rankings pending **pos-5s5p.10**. The retained one-Spark-hit model omits Spark multi-hit, Spark Nova, Lightning Blast, Wildshards, and Pierce. See the [pinned Spectre skill data](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Skills/spectre.lua#L7290-L7394) and the [creator's 1.0 assessment, 2026-12-12](https://www.youtube.com/watch?v=_CCIiTK-MhI). The model omissions are confirmed in the calculator. The creator assessment is qualitative and does not establish a hit count or support multiplier.
 
+Lucca's 2026-12-17 calculator policy keeps Spectres whose main damage source is unscored out of the calculator list and rankings until that damage is modeled. Their data, combat code and `/wiki/minions/<id>/` reference pages stay available. This applies to Powered Zealot pending **pos-5s5p.10** and [Forgotten Stag](#forgotten-stag-spectre-pos-5s5p71-checked-2026-12-16) pending **pos-5s5p.11**.
+
 Mandatory references gate for **pos-t206.1**, checked **2026-12-12** against pinned Content Update **1.0.0** PoB2 GGPK export commit **`dcfa74d121b8c4763270b2524bf000428176a774`** (PR #2725 `"1.0 Export"`, 2026-12-11) and official [Content Update 1.0.0 patch notes](https://pathofexile2.com/community/post/683) (posted 2026-12-07, revised 2026-12-08 NZT). Builds on the [Most-used Spectres gate](#content-update-100--most-used-spectres-gate-checked-2026-12-11).
 
 ### Official 1.0.0 statements
@@ -2446,6 +2448,8 @@ Mandatory references gate for **`pos-5s5p.6`** (**PASSED 2026-12-14** under expl
   - **#3:** `1× Storm Mage + 5× Vaal Guard` (`289` Spirit, `fitScore 63.0218`) → **`1× Storm Mage + 7× Vaal Guard + 1× Warrior`** (`283` Spirit = `39 + 7×32 + 20`, `fitScore 63.1545`, Boss DPS `8957.99`, Pack DPS `26806.79`, Durability `18073.97`).
 
 ## Forgotten Stag Spectre (`pos-5s5p.7.1`, checked 2026-12-16)
+
+Calculator availability (**pos-5jgb**, checked **2026-12-17**, Content Update **1.0.0**): Lucca approved hiding Spectres whose main damage source is unscored from the calculator list and rankings until modeled. Forgotten Stag is hidden pending **pos-5s5p.11** because its retained calculation scores only Basic Attack and omits Corrupted Blood spread. The [1.0 creator assessment from 2026-12-13](https://youtu.be/_sgbRRJrWIw) highlights the spread as a reason to use the Spectre. That qualitative observation does not establish its damage or spread rules. The catalog flag follows [Powered Zealot](#powered-zealot-spectre-pos-t2061-checked-2026-12-12), which is pending **pos-5s5p.10**. Both Spectres retain their actor data, combat code and `/wiki/minions/<id>/` reference pages. Legacy share links and PoB2 imports omit the hidden Spectres with a notice.
 
 Mandatory references gate for **`pos-5s5p.7.1`** (**PASSED 2026-12-14**), checked for **Content Update 1.0.0** against pinned PoE2 `1.0.0.1` `.datc64` tables (`MonsterVarieties`, `MonsterTypes`), pinned PoB2 commit **`dcfa74d121b8c4763270b2524bf000428176a774`**, and [GhazzyTV's 1.0 Spectre testing video (*"I Tested the BEST Spectres in PoE2 1.0 (so far)"*, uploaded 2026-12-13)](https://youtu.be/_sgbRRJrWIw). Exact actor provenance has two dated steps:
 

@@ -36,7 +36,7 @@ const faqItems: readonly FaqItem[] = [
     question: 'Why is my in-game Spirit cost different?',
     answer: () => (
       <p>
-        Skeletal minions and companions use 1.0 tables. Vaal Guard (32), Plague Harvester (60) and Forgotten Stag (65) use GhazzyTV 1.0 creator observations (2026-12-13, base vs build-reduced Spirit unknown), while other Bind Spectre defaults still use PoB2's pre-1.0 formula until 1.0 species costs are verified. Bones of Ullr and passive tree reservation presets (Lord of Horrors, Easy Going, Evocational Practitioner, The Noble Wolf, three +2% Spirit Reservation Efficiency small nodes and Companion Reservation +8%) in Step 1 also change your in-game cost. Enter the exact base Spirit shown on any gem under Custom base Spirit on your gems in Advanced assumptions.
+        Skeletal minions and companions use 1.0 tables. Vaal Guard (32) and Plague Harvester (60) use GhazzyTV 1.0 creator observations (2026-12-13, base vs build-reduced Spirit unknown), while other Bind Spectre defaults still use PoB2's pre-1.0 formula until 1.0 species costs are verified. Bones of Ullr and passive tree reservation presets (Lord of Horrors, Easy Going, Evocational Practitioner, The Noble Wolf, three +2% Spirit Reservation Efficiency small nodes and Companion Reservation +8%) in Step 1 also change your in-game cost. Enter the exact base Spirit shown on any gem under Custom base Spirit on your gems in Advanced assumptions.
       </p>
     ),
   },

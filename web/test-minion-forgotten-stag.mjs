@@ -37,7 +37,9 @@ import { buildSuperCopyMarkdown } from './src/super-copy.ts'
 // extract-game-data.mjs's exact actor schema because the 1.0.0.1 CDN had rotated to 1.0.0.4.
 // Basic Attack (MeleeAtAnimationSpeed) only is scored. Corrupted Blood, GAFallenStagTentacles (1.00x AoE + Corrupted Blood),
 // GAFallenGodStagChargeImpact (0.80x AoE), TCFallenStag (0.33x) and AI skill rotation remain explicitly unscored.
-const research = loadResolvedMinionCatalog()
+const publicResearch = loadResolvedMinionCatalog()
+const research = structuredClone(publicResearch)
+delete research.planning_catalog.skills.find(skill => skill.id === 'forgotten-stag').disabled_reason
 const journal = defaultPublicJournal
 const assumptions = {
   ...research.damage_assumptions,
@@ -372,6 +374,13 @@ test('Forgotten Stag catalog metadata, opt-in behavior, GhazzyTV 65 Spirit defau
   })
   const stagDefault = defaultSnap.groups.find(g => g.id === 'forgotten-stag')
   assert.equal(formatGroupSpiritBadge(defaultSnap, stagDefault), '65 Spirit · max 4')
+  for (const [base_spirit, badge] of [[undefined, '53 Spirit · max 1'], [[50, 50], '41 Spirit · max 2']]) {
+    const snap = normalizeMinionPlanning(journal, research, {
+      spirit: 100, effective_level: 7, bones_of_ullr_efficiency_percent: 22,
+      groups: { 'forgotten-stag': { summoned: true, base_spirit } },
+    })
+    assert.equal(formatGroupSpiritBadge(snap, snap.groups.find(g => g.id === 'forgotten-stag')), badge)
+  }
 
   // Excluded supports are rejected by the candidate evaluator across all categories.
   const { snapshot: wideSnap, assumptions: wideAssumptions } = prepareMinionComparison(journal, research, {
@@ -455,6 +464,38 @@ test('Forgotten Stag opt-in default leaves share URLs and default rankings untou
   assert.equal(encodeShareUrl(decoded.state), query)
 })
 
+test('Hidden Spectres stay out of planning, rankings and sandbox even when enabled and pinned', () => {
+  const hiddenGroups = ['powered-zealot', 'forgotten-stag']
+  const overrides = { spirit: 100, effective_level: 7, support_sockets: 2 }
+  const fresh = normalizeMinionPlanning(journal, publicResearch, overrides)
+  assert.ok(fresh.groups.every(group => !hiddenGroups.includes(group.id)))
+
+  const result = compareMinionOptions(journal, publicResearch, {
+    overrides: { ...overrides, groups: onlyGroups(['warrior', ...hiddenGroups]), required_groups: hiddenGroups },
+  })
+  assert.ok(result.rows.length > 0)
+  assert.deepEqual(result.snapshot.resources.requiredGroups, [])
+  assert.ok(result.snapshot.groups.every(group => !hiddenGroups.includes(group.id)))
+  assert.ok(result.rows.every(row => row.candidate.allocations.every(allocation => !hiddenGroups.includes(allocation.group))))
+  const staleRows = hiddenGroups.map(group => ({ group, count: 1, supports: [] }))
+  assert.equal(compareCustomArmy(result, staleRows).status, 'empty')
+  const warrior = { group: 'warrior', count: 1, supports: [] }
+  assert.deepEqual(compareCustomArmy(result, [warrior, ...staleRows]), compareCustomArmy(result, [warrior]))
+})
+
+test('Legacy v4 links omit Forgotten Stag alone or with Powered Zealot and report each omission once', () => {
+  for (const ids of [['forgotten-stag'], ['powered-zealot', 'forgotten-stag']]) {
+    const decoded = decodeShareUrl(`?v=4&on=${ids.join(',')}&pin=${ids.join(',')}`, publicResearch)
+    assert.equal(decoded.error, undefined)
+    for (const id of ids) {
+      assert.equal(decoded.state.overrides.groups?.[id], undefined)
+      assert.ok(!decoded.state.overrides.required_groups?.includes(id))
+    }
+    const names = ids.length === 1 ? ['Forgotten Stag'] : ['Powered Zealot', 'Forgotten Stag']
+    assert.deepEqual(decoded.notices, names.map(name => `${name} was omitted from this link because it is currently hidden in the calculator.`))
+  }
+})
+
 test('Forgotten Stag PoB2 export, GGG .build export, calculation trace, Super copy and static wiki', async () => {
   const mapping = pobSkillMappings.find(m => m.groupId === 'forgotten-stag')
   assert.deepEqual(mapping, {
@@ -510,7 +551,8 @@ test('Forgotten Stag PoB2 export, GGG .build export, calculation trace, Super co
     </SkillSet>
   </Skills>
 </PathOfBuilding2>`
-    const actorImport = await importPobCode(await encodeXmlToPobCode(actorXml), research)
+    const actorCode = await encodeXmlToPobCode(actorXml)
+    const actorImport = await importPobCode(actorCode, research)
     assert.equal(actorImport.ok, true, actorId)
     assert.equal(actorImport.commonLevel, 12, actorId)
     assert.equal(actorImport.minions.find(m => m.groupId === 'forgotten-stag')?.level, 12, actorId)
@@ -520,6 +562,17 @@ test('Forgotten Stag PoB2 export, GGG .build export, calculation trace, Super co
       supports: [],
     }, actorId)
     assert.equal([...actorImport.ignored, ...actorImport.warnings].some(line => line.includes('Unmodeled Spectres')), false, `${actorId} must not report Unmodeled Spectres`)
+
+    const hiddenImport = await importPobCode(actorCode, publicResearch)
+    assert.equal(hiddenImport.ok, true, actorId)
+    assert.equal(hiddenImport.overrides.groups?.['forgotten-stag'], undefined)
+    assert.deepEqual(hiddenImport.minions, [])
+    assert.deepEqual(hiddenImport.sandboxRows, [])
+    assert.deepEqual(hiddenImport.warnings.filter(line => line.includes('was omitted')), [
+      'Forgotten Stag was omitted from this import because it is currently hidden in the calculator.',
+    ])
+    assert.doesNotMatch(hiddenImport.warnings.join('\n'), /;/)
+    assert.ok(!hiddenImport.ignored.some(line => line.includes('Unmodeled Spectres')))
   }
 
   // Uniquely named nameSpec-only fallback without skillMinion resolves Forgotten Stag cleanly.
@@ -608,6 +661,8 @@ test('Forgotten Stag PoB2 export, GGG .build export, calculation trace, Super co
   const html = files.get('wiki/minions/forgotten-stag/index.html')
   assert.ok(html, 'Static wiki emits /wiki/minions/forgotten-stag/index.html')
   assert.ok(html.includes('<h1>Forgotten Stag</h1>'))
+  assert.ok(html.includes('Hidden in calculator'))
+  assert.ok(html.includes('Forgotten Stag is hidden while we model its Corrupted Blood spread. It is temporarily excluded from rankings.'))
   assert.ok(html.includes('data-undead="true"'))
   assert.ok(html.includes('Undead'))
   assert.ok(html.includes('Spectre · 1.0 estimate · 1.0 creator Spirit'))
