@@ -9,6 +9,7 @@ import { runInNewContext } from 'node:vm'
 import { parse } from 'yaml'
 import { chrome, distDir, openCdpChrome, serveDist } from './cdp-helper.mjs'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
+import { formatSpectreBindLocation } from './src/minion-planning.ts'
 
 const research = loadResolvedMinionCatalog()
 const hasSmokeUrlFlag = process.argv.slice(2).some(arg => arg === '--url' || arg.startsWith('--url='))
@@ -6111,6 +6112,70 @@ if (!hasSmokeUrlFlag) {
         assert.equal(cleared.urlSearch, '', `${viewport.width}px: Clear + Compare strips skinv from share URL`)
         assert.deepEqual(cleared.cards, initial.cards, `${viewport.width}px: Cleared blank rows reproduce identical ranked candidate IDs, scores, and h4.army-mix titles`)
         assert.equal(cleared.pageOverflow, 0, `${viewport.width}px: zero overflow after Clear`)
+      } finally {
+        await page.close()
+      }
+    }
+  })
+
+  test('Step 2 shows all eight Spectre bind locations without overflow or errors at 390, 1279, 1280 and 1607px', { timeout: 120000 }, async t => {
+    if (!chrome) { t.skip('Chrome/Chromium unavailable; set CHROME_BIN to enable the browser check'); return }
+    const directory = mkdtempSync(join(tmpdir(), 'poe2-spectre-bind-'))
+    let server, cdp
+    t.after(async () => { await cdp?.close(); await server?.close(); rmSync(directory, { recursive: true, force: true }) })
+    server = await serveDist()
+    cdp = await openCdpChrome(directory)
+    const labels = research.planning_catalog.skills.filter(skill => skill.species !== null)
+      .map(skill => [skill.id, formatSpectreBindLocation(skill.bind_location)])
+    assert.equal(labels.length, 8)
+
+    for (const width of [390, 1279, 1280, 1607]) {
+      const page = await cdp.openPage(`${server.origin}/`, { width, height: 900, mobile: width === 390 }, { trackErrors: true })
+      try {
+        await cdp.until(page.sessionId, searchSettled, `initial search at ${width}px`)
+        const report = await cdp.evaluate(page.sessionId, `(async () => {
+          const step = document.querySelector('[data-step="step2"]')
+          step.open = true
+          const pool = step.querySelector('.minion-pool')
+          pool.open = true
+          const legend = pool.querySelector('.spectre-legend')
+          await document.fonts.ready
+          const headingHeight = step.querySelector('.step-heading').offsetHeight
+          window.scrollBy({ top: legend.getBoundingClientRect().top - headingHeight - 12, behavior: 'instant' })
+          const fieldset = legend.closest('fieldset')
+          const labels = [...document.querySelectorAll('.spectre-bind-location')]
+          const overflow = element => element.scrollWidth - element.clientWidth
+          return {
+            labels: labels.map(label => [label.dataset.bindLocation, label.innerText]),
+            layout: labels.map(label => {
+              const badge = label.previousElementSibling
+              const row = label.closest('.minion-pool-row')
+              return label.checkVisibility() && fieldset.contains(row) && badge?.matches('.minion-cost-badge')
+                && label.getBoundingClientRect().top >= badge.getBoundingClientRect().bottom
+                && overflow(label) === 0 && overflow(row) === 0
+            }),
+            overflow: [document.documentElement, pool, fieldset].map(overflow),
+            query: location.search,
+            top: Math.floor(legend.getBoundingClientRect().top + scrollY - 6),
+            bottom: Math.ceil(labels.at(-1).closest('.minion-pool-row').getBoundingClientRect().bottom + scrollY + 6),
+          }
+        })()`)
+        assert.deepEqual(report.labels, labels, `${width}px: sourced labels, in catalog order`)
+        assert.ok(report.layout.every(Boolean), `${width}px: labels are visible and fit below their Spirit badges`)
+        assert.deepEqual(report.overflow, [0, 0, 0], `${width}px: page, Minion pool, and Spectre fieldset fit`)
+        assert.equal(report.query, '', `${width}px: default URL`)
+        assert.deepEqual(page.consoleErrors, [], `${width}px: no console errors`)
+        assert.deepEqual(page.pageErrors, [], `${width}px: no page exceptions`)
+        const screenshotDir = process.env.SPECTRE_BIND_SCREENSHOT_DIR
+        if (screenshotDir && (width === 390 || width === 1280)) {
+          const top = report.top - (width === 1280 ? 24 : 0)
+          const { data } = await cdp.send('Page.captureScreenshot', {
+            format: 'png',
+            captureBeyondViewport: true,
+            clip: { x: 0, y: top, width, height: report.bottom - top, scale: 1 },
+          }, page.sessionId)
+          writeFileSync(join(screenshotDir, width === 390 ? 'pos-6wbl-mobile-390.png' : 'pos-6wbl-desktop-1280.png'), Buffer.from(data, 'base64'))
+        }
       } finally {
         await page.close()
       }

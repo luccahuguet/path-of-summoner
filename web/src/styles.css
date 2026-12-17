@@ -541,6 +541,7 @@ details[open] > .step-summary .step-collapsed-summary { display: none; }
 .minion-pool input { flex: none; margin: 0; accent-color: #d1b77d; cursor: inherit; }
 .minion-pool input:focus-visible { outline: 2px solid #ead099; outline-offset: 3px; }
 .minion-pool-option span { min-width: 0; overflow-wrap: anywhere; }
+.spectre-bind-location { display: block; margin-top: 0.2rem; color: #b8b2a3; font-size: 0.75rem; }
 .minion-pool-option small { display: block; margin-top: 0.2rem; color: #989d96; font-size: 0.72rem; }
 .minion-pool-option.is-unavailable { color: #989d96; cursor: default; }
 .minion-pool-option.is-unavailable .game-icon { opacity: 0.4; }

@@ -113,6 +113,22 @@ export type AttributeCostTuple = readonly [number, number, number]
 export const attributeIndex = (attribute: Attribute): 0 | 1 | 2 => attribute === 'strength' ? 0 : attribute === 'dexterity' ? 1 : 2
 type Coverage = 'scored' | 'none' | 'unscored'
 type Metrics = Record<'damage' | 'freeze' | 'durability', Coverage>
+export interface SpectreBindLocation {
+  act: 1 | 2 | 3 | 4 | 5 | 6 | null
+  area: string
+  note?: string | null
+  source: string
+  secondary_source?: string
+  confidence: 'high' | 'medium' | 'low'
+}
+
+export function formatSpectreBindLocation(location: SpectreBindLocation | null | undefined): string | null {
+  if (location == null) return null
+  const place = location.act === null ? location.area : `Act ${location.act} · ${location.area}`
+  const note = location.note
+  return `Bind in ${place}${note ? ` (${note})` : ''}`
+}
+
 export interface PlanningCatalog {
   version: 1
   source: { commit: string; game_patch: string; files: Record<string, string> }
@@ -123,6 +139,7 @@ export interface PlanningCatalog {
     profiles: string[]; tags: string[]; grant: 'sceptre' | 'ascendancy' | null
     min_cut_level: number | null; max_count: number; model_levels: [number, number] | null
     default_included?: boolean
+    bind_location?: SpectreBindLocation | null
     pack?: { sizes: number[]; quality_per_actor?: number | null }
     reservation: { scope: 'undead' | 'none'; levels: [number, number] | null; costs: number[] | null; constant: [number, number] | null; source: string; evidence?: AssumptionEvidence }
     coverage: Metrics; quality_coverage: Metrics; source: string; delivery: MinionDelivery
@@ -982,6 +999,15 @@ const keys = (value: unknown, allowed: string[], label: string) => {
   for (const key of Object.keys(value)) ensure(allowed.includes(key), `Unsupported ${label} field: ${key}`)
 }
 const validEvidence = (entry: unknown) => object(entry) && ['source', 'patch', 'note'].every(key => typeof entry[key] === 'string' && entry[key].trim()) && ['high', 'medium', 'low'].includes(entry.confidence as string)
+function webUrl(value: unknown): boolean {
+  if (typeof value !== 'string' || !/^https?:\/\/[^/\s][^\s]*$/.test(value)) return false
+  try {
+    new URL(value)
+    return true
+  } catch {
+    return false
+  }
+}
 
 export function validatePlanningCatalog(catalog: PlanningCatalog) {
   ensure(object(catalog) && catalog.version === 1, 'Unsupported planning catalog version')
@@ -1007,6 +1033,18 @@ export function validatePlanningCatalog(catalog: PlanningCatalog) {
   for (const skill of catalog.skills) {
     ensure(typeof skill.id === 'string' && skill.id.trim() && typeof skill.name === 'string' && skill.name.trim() && typeof skill.gem === 'string' && skill.gem.trim() && typeof skill.reviving_type === 'string' && skill.reviving_type.trim(), 'Invalid skill identity')
     ensure(skill.species === null || typeof skill.species === 'string' && skill.species.trim(), 'Invalid Spectre species')
+    const location = skill.bind_location
+    if (location != null) {
+      const label = `${skill.id} bind_location`
+      keys(location, ['act', 'area', 'note', 'source', 'secondary_source', 'confidence'], label)
+      ensure(skill.species !== null, `${label} is only allowed on Spectres`)
+      ensure(location.act === null || integer(location.act, 1) && location.act <= 6, `Invalid ${label} act`)
+      ensure(typeof location.area === 'string' && location.area.trim(), `Invalid ${label} area`)
+      ensure(location.note == null || typeof location.note === 'string' && location.note.trim(), `Invalid ${label} note`)
+      ensure(['high', 'medium', 'low'].includes(location.confidence), `Invalid ${label} confidence`)
+      ensure(webUrl(location.source), `Invalid ${label} source URL`)
+      ensure(location.secondary_source === undefined || webUrl(location.secondary_source), `Invalid ${label} secondary source URL`)
+    }
     ensure(strings(skill.tags) && strings(skill.profiles) && [null, 'sceptre', 'ascendancy'].includes(skill.grant), 'Invalid skill tags/profiles/grant')
     ensure(integer(skill.max_count, 1) && (skill.min_cut_level === null || integer(skill.min_cut_level, 1)), 'Invalid skill bounds')
     ensure(skill.model_levels === null || range(skill.model_levels) && skill.model_levels[0] > 0, 'Invalid model level range')

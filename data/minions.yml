@@ -587,6 +587,12 @@ planning_catalog:
       name: Frost Wraith
       gem: Bind Spectre
       species: Frost Wraith
+      bind_location:
+        act: 1
+        area: Cemetery of the Eternals
+        source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua#L5319-L5360
+        secondary_source: https://poe2db.tw/us/Frost_Wraith
+        confidence: high
       reviving_type: spectre
       profiles: [ frost_wraith ]
       tags: [ minion, persistent, undead, spell, area, cold ]
@@ -629,6 +635,12 @@ planning_catalog:
       name: Lightning Wraith
       gem: Bind Spectre
       species: Lightning Wraith
+      bind_location:
+        act: 1
+        area: Mausoleum of the Praetor
+        source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua#L5362-L5398
+        secondary_source: https://poe2db.tw/us/Lightning_Wraith
+        confidence: high
       reviving_type: spectre
       profiles: [ lightning_wraith ]
       tags: [ minion, persistent, undead, spell, chain, lightning ]
@@ -673,6 +685,12 @@ planning_catalog:
       name: Vaal Guard
       gem: Bind Spectre
       species: Vaal Guard
+      bind_location:
+        act: 3
+        area: Utzaal
+        source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua#L4702-L4745
+        secondary_source: https://poe2db.tw/us/Vaal_Guard
+        confidence: high
       reviving_type: spectre
       profiles: [ vaal_guard ]
       tags: [ minion, persistent, undead, attack, projectile, area, fire ]
@@ -726,6 +744,12 @@ planning_catalog:
       name: Gargantuan Wasp
       gem: Bind Spectre
       species: Gargantuan Wasp
+      bind_location:
+        act: 4
+        area: Arastas
+        source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua#L16187-L16225
+        secondary_source: https://poe2db.tw/us/Gargantuan_Wasp
+        confidence: high
       reviving_type: spectre
       profiles: [ gargantuan_wasp ]
       tags: [ minion, persistent, undead, attack, melee, physical ]
@@ -769,6 +793,12 @@ planning_catalog:
       name: Plague Harvester
       gem: Bind Spectre
       species: Plague Harvester
+      bind_location:
+        act: 2
+        area: Mawdun Quarry
+        source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua#L9630-L9668
+        secondary_source: https://poe2db.tw/us/Plague_Harvester
+        confidence: high
       reviving_type: spectre
       profiles: [ plague_harvester ]
       tags: [ minion, persistent, undead, attack, melee, physical ]
@@ -822,6 +852,12 @@ planning_catalog:
       name: Powered Zealot
       gem: Bind Spectre
       species: Powered Zealot
+      bind_location:
+        act: null
+        area: Maps
+        source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua#L12322-L12365
+        secondary_source: https://poe2db.tw/us/Powered_Zealot
+        confidence: high
       reviving_type: spectre
       profiles: [ powered_zealot ]
       tags: [ minion, persistent, undead, spell, projectile, lightning ]
@@ -865,6 +901,13 @@ planning_catalog:
       name: Unearthed Runecaster
       gem: Bind Spectre
       species: Unearthed Runecaster
+      bind_location:
+        act: 1
+        area: Lost Catacombs
+        note: Expedition
+        source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua#L7572-L7615
+        secondary_source: https://poe2db.tw/us/Lost_Catacombs
+        confidence: medium
       reviving_type: spectre
       profiles: [ unearthed_runecaster ]
       tags: [ minion, persistent, undead, spell, projectile, fire, cold ]
@@ -904,6 +947,12 @@ planning_catalog:
       name: Faridun Impaler
       gem: Bind Spectre
       species: Faridun Impaler
+      bind_location:
+        act: 2
+        area: The Spires of Deshar
+        source: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/dcfa74d121b8c4763270b2524bf000428176a774/src/Data/Spectres.lua#L2875-L2930
+        secondary_source: https://poe2db.tw/us/Faridun_Impaler
+        confidence: high
       reviving_type: spectre
       profiles: [ faridun_impaler ]
       tags: [ minion, persistent, undead, attack, melee, physical ]

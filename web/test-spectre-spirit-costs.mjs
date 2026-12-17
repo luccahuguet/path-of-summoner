@@ -10,6 +10,7 @@ import { spectreCoverageWarnings } from './src/minion-delivery.ts'
 import {
   createDefaultPlanningJournal,
   formatGroupSpiritBadge,
+  formatSpectreBindLocation,
   normalizeMinionPlanning,
   reservationGroupSummary,
   validatePlanningCatalog,
@@ -19,6 +20,44 @@ import { canonicalShareOverrides, decodeShareUrl, encodeShareUrl, publicDefaultI
 import { buildSuperCopyMarkdown } from './src/super-copy.ts'
 
 const research = loadResolvedMinionCatalog()
+test('modeled Spectres have sourced 1.0 bind locations and stable labels', () => {
+  const spectres = research.planning_catalog.skills.filter(skill => skill.species !== null)
+  const labels = Object.fromEntries(spectres.map(({ id, bind_location: location }) => {
+    assert.ok(location, id)
+    assert.ok(['https:', 'http:'].includes(new URL(location.source).protocol), id)
+    assert.ok(location.act === null || Number.isInteger(location.act) && location.act >= 1 && location.act <= 6, id)
+    assert.ok(location.area.trim(), id)
+    const label = formatSpectreBindLocation(location)
+    assert.doesNotMatch(label, /;/, id)
+    return [id, label]
+  }))
+  assert.deepEqual(labels, {
+    'frost-wraith': 'Bind in Act 1 · Cemetery of the Eternals',
+    'lightning-wraith': 'Bind in Act 1 · Mausoleum of the Praetor',
+    'vaal-guard': 'Bind in Act 3 · Utzaal',
+    'gargantuan-wasp': 'Bind in Act 4 · Arastas',
+    'plague-harvester': 'Bind in Act 2 · Mawdun Quarry',
+    'powered-zealot': 'Bind in Maps',
+    'unearthed-runecaster': 'Bind in Act 1 · Lost Catacombs (Expedition)',
+    'faridun-impaler': 'Bind in Act 2 · The Spires of Deshar',
+  })
+  assert.equal(formatSpectreBindLocation(null), null)
+  assert.equal(formatSpectreBindLocation(undefined), null)
+})
+
+test('catalog rejects malformed bind locations and accepts explicit unknowns', () => {
+  const catalog = structuredClone(research.planning_catalog)
+  const skill = catalog.skills.find(skill => skill.id === 'vaal-guard')
+  const known = skill.bind_location
+  for (const invalid of [{ act: 0 }, { act: 7 }, { act: 2.5 }, { act: undefined }, { area: ' ' }, { confidence: 'certain' },
+    { source: '' }, { source: 'https://' }, { source: 'https://[broken' }, { source: 'example.org' }, { source: 'javascript:void(0)' }]) {
+    skill.bind_location = { ...known, ...invalid }
+    assert.throws(() => validatePlanningCatalog(catalog), /vaal-guard bind_location/)
+  }
+  skill.bind_location = null
+  assert.doesNotThrow(() => validatePlanningCatalog(catalog))
+})
+
 const journal = createDefaultPlanningJournal()
 const ghazzyVideoUrl = 'https://youtu.be/_sgbRRJrWIw'
 const expectedAnchor = 'content-update-100--bind-spectre-spirit-costs-pos-5s5p6-checked-2026-12-14'

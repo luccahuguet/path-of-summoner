@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { loadResolvedMinionCatalog } from './load-catalog.mjs'
-import { defaultPublicJournal, normalizeMinionPlanning } from './src/minion-planning.ts'
+import { defaultPublicJournal, formatSpectreBindLocation, normalizeMinionPlanning } from './src/minion-planning.ts'
 
 const minions = loadResolvedMinionCatalog()
 normalizeMinionPlanning(defaultPublicJournal, minions)
@@ -15,6 +15,10 @@ for (const key of Object.keys(minions.damage_assumptions)) assert.ok(minions.ass
 for (const key of ['freeze_formula', 'first_freeze_model', 'first_freeze_timeliness', 'fit_weights', 'attack_and_pool_model', 'hit_coverage', 'added_attack_cold', 'support_sockets']) assert.ok(minions.model_assumptions[key] && Object.hasOwn(minions.model_assumptions[key], 'value'), `Missing model assumption: ${key}`)
 const tippedSkillIds = []
 for (const skill of minions.planning_catalog.skills) {
+  if (skill.species !== null) {
+    assert.notEqual(skill.bind_location, undefined, `Skill ${skill.id} must declare bind_location (null if unknown)`)
+    assert.ok(!formatSpectreBindLocation(skill.bind_location)?.includes(';'), `Skill ${skill.id} bind_location must not contain semicolons`)
+  }
   if (skill.context_tip === undefined) continue
   assert.ok(typeof skill.context_tip === 'string' && skill.context_tip.trim().length > 0, `Skill ${skill.id} context_tip must be a non-empty string`)
   assert.ok(!skill.context_tip.includes(';'), `Skill ${skill.id} context_tip must not contain semicolons`)
